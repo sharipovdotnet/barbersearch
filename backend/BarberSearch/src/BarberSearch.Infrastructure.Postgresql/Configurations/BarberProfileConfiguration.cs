@@ -45,6 +45,11 @@ public class BarberProfileConfiguration : IEntityTypeConfiguration<BarberProfile
             table.HasCheckConstraint(
                 "ck_barber_profiles_reviews_count",
                 "reviews_count >= 0");
+            // Буфер между клиентами — операционная настройка профиля: 0 = перерыва нет.
+            table.HasCheckConstraint(
+                "ck_barber_profiles_buffer_minutes",
+                FormattableString.Invariant(
+                    $"buffer_minutes BETWEEN {Constants.MIN_BUFFER_MINUTES} AND {Constants.MAX_BUFFER_MINUTES}"));
         });
 
         builder.HasKey(x => x.Id).HasName("pk_barber_profiles");
@@ -63,6 +68,15 @@ public class BarberProfileConfiguration : IEntityTypeConfiguration<BarberProfile
             .HasPrecision(ColumnPrecision.RATING_PRECISION, ColumnPrecision.RATING_SCALE);
         builder.Property(x => x.ReviewsCount).HasColumnName("reviews_count");
         builder.Property(x => x.LatePolicy).HasColumnName("late_policy").IsRequired();
+
+        // Перерыв между клиентами: default 0 — у существующих профилей прежнее поведение.
+        // Значение не входит в длительность визита и в Booking.EndAt, поэтому в броне
+        // не снимается snapshot'ом.
+        builder.Property(x => x.BufferMinutes)
+            .HasColumnName("buffer_minutes")
+            .HasDefaultValue(0)
+            .IsRequired();
+
         builder.Property(x => x.IsActive).HasColumnName("is_active");
         builder.Property(x => x.IsVerified).HasColumnName("is_verified");
 

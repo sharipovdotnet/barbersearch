@@ -354,21 +354,28 @@ public sealed class RescheduleBookingHandler : ICommandHandler<RescheduleBooking
 
         // Своя бронь слот не занимает: иначе перенос на соседний слот упирался бы в себя же.
         // Остальные визиты — препятствия для сетки, поэтому перенос проверяется тем же
-        // расчётом свободных окон, что и публичные слоты.
+        // расчётом свободных окон, что и публичные слоты, а конец чужого визита расширен
+        // на буфер профиля: перерыв — тоже занятое время.
         var busy = activeResult.Value
             .Where(other => other.Id != booking.Id)
-            .Select(other => new BusyInterval(other.StartAt, other.EndAt))
+            .Select(other => new BusyInterval(
+                other.StartAt,
+                other.EndAt.AddMinutes(context.BufferMinutes)))
             .ToList();
 
         // Отдельный код на занятость нужен до проверки сетки: «время занято» и «это не
         // начало слота» — разные причины отказа, и тест/клиент различают их по коду.
-        var candidateEnd = SalonTimeZone.ToUtc(
-            TimeZoneInfo.ConvertTime(command.StartAt, timeZone).DateTime.AddMinutes(durationMinutes),
+        // Пробник включает буфер после визита, а конец чужой занятости уже расширен на него.
+        var candidateLocalStart = TimeZoneInfo.ConvertTime(command.StartAt, timeZone).DateTime;
+        var candidateProbeEnd = SalonTimeZone.ToUtc(
+            candidateLocalStart
+                .AddMinutes(durationMinutes)
+                .AddMinutes(context.BufferMinutes > 0 ? context.BufferMinutes : 0),
             timeZone);
 
-        if (candidateEnd is not null
+        if (candidateProbeEnd is not null
             && busy.Any(interval =>
-                interval.StartAt < candidateEnd.Value && command.StartAt < interval.EndAt))
+                interval.StartAt < candidateProbeEnd.Value && command.StartAt < interval.EndAt))
         {
             return new Failure(Error.Conflict(
                 ApiErrorCodes.Booking.RescheduleOverlap,
@@ -384,7 +391,8 @@ public sealed class RescheduleBookingHandler : ICommandHandler<RescheduleBooking
                 context.EndTime,
                 durationMinutes,
                 context.TimeOffs,
-                busy)
+                busy,
+                context.BufferMinutes)
             .FirstOrDefault(candidate => candidate.StartAt == command.StartAt);
 
         if (slot is null)

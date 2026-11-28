@@ -471,6 +471,52 @@ public class BookingCreateTests
     }
 
     /// <summary>
+    /// Ручная запись уважает буфер профиля: визит 10:00–10:45 по Берлину оставляет перерыв
+    /// до 10:55, поэтому запись на 10:47 отклоняется как пересечение, хотя с концом визита
+    /// она не пересекается.
+    /// </summary>
+    [Fact]
+    public async Task CreateByBarber_StartInsidePreviousVisitBuffer_ReturnsOverlap()
+    {
+        var context = CreateContext(durationMinutes: 45, bufferMinutes: 10);
+        var existingStart = new DateTimeOffset(2026, 10, 29, 9, 0, 0, TimeSpan.Zero);
+        var existing = Booking.Create(
+            context.UserId,
+            context.Profile.Id,
+            context.Service.Id,
+            SalonId,
+            existingStart,
+            existingStart.AddMinutes(45),
+            context.Service.Price,
+            "manual-buffer-existing-key").Value;
+        context.Bookings.Add(existing);
+        var handler = CreateHandler(
+            context,
+            userId: Guid.CreateVersion7(),
+            barberProfileId: context.Profile.Id);
+        var request = CreateRequest(
+            context.Profile.Id,
+            context.Service.Id,
+            "manual-buffer-key") with
+        {
+            StartAt = existingStart.AddMinutes(47)
+        };
+
+        var result = await handler.Handle(
+            new CreateBookingCommand(
+                request,
+                ConfirmImmediately: true,
+                GuestFirstName: "Ivan",
+                GuestPhone: "+7 999 123-45-67"),
+            CancellationToken.None);
+
+        Assert.True(result.IsFailure);
+        Assert.Equal(ErrorType.CONFLICT, result.Error.Errors[0].Type);
+        Assert.Equal("booking.create.startAt.overlap", result.Error.Errors[0].Code);
+        Assert.Equal(0, context.Bookings.AddCalls);
+    }
+
+    /// <summary>
     /// Ни цены, ни конца визита клиент не задаёт: поле <c>Price</c> удалено в R-33, а
     /// <c>EndAt</c> — вместе с переходом на длительность услуги. Контракт не должен даже
     /// предлагать такие свойства или параметры конструктора, иначе старый клиент решит,
@@ -1411,7 +1457,8 @@ public class BookingCreateTests
         bool worksAtSalon = true,
         int durationMinutes = 30,
         bool isWorkingDay = true,
-        IReadOnlyList<TimeOffInterval>? timeOffs = null)
+        IReadOnlyList<TimeOffInterval>? timeOffs = null,
+        int bufferMinutes = 0)
     {
         var profiles = new FakeBarberProfileRepository();
         var (profile, service) = CreateProfileWithService(price, active, durationMinutes);
@@ -1424,7 +1471,8 @@ public class BookingCreateTests
             service.HairServiceId,
             durationMinutes,
             isWorkingDay,
-            timeOffs);
+            timeOffs,
+            bufferMinutes);
         profiles.Add(profile);
 
         if (worksAtSalon)
@@ -1467,7 +1515,8 @@ public class BookingCreateTests
         Guid hairServiceId,
         int durationMinutes = 30,
         bool isWorkingDay = true,
-        IReadOnlyList<TimeOffInterval>? timeOffs = null)
+        IReadOnlyList<TimeOffInterval>? timeOffs = null,
+        int bufferMinutes = 0)
         => new(
             barberProfileId,
             SalonId,
@@ -1479,7 +1528,8 @@ public class BookingCreateTests
             durationMinutes,
             barberServiceId,
             hairServiceId,
-            timeOffs ?? []);
+            timeOffs ?? [],
+            bufferMinutes);
 
     private static (BarberProfile Profile, BarberService Service) CreateProfileWithService(
         decimal price,

@@ -494,7 +494,9 @@ public class CreateBookingHandler : ICommandHandler<Guid, CreateBookingCommand>
             }
 
             var busy = active.Value
-                .Select(booking => new BusyInterval(booking.StartAt, booking.EndAt))
+                .Select(booking => new BusyInterval(
+                    booking.StartAt,
+                    booking.EndAt.AddMinutes(context.BufferMinutes)))
                 .ToList();
 
             BarberSlotResponse? slot;
@@ -502,8 +504,8 @@ public class CreateBookingHandler : ICommandHandler<Guid, CreateBookingCommand>
             if (command.ConfirmImmediately)
             {
                 // Ручной путь барбера: время не обязано совпадать с шагом сетки (клиент
-                // пришёл к 10:07), но визит целиком помещается в рабочий день и не
-                // пересекается ни с отпуском, ни с чужой бронью.
+                // пришёл к 10:07), но визит целиком помещается в рабочий день вместе с
+                // буфером после него и не пересекается ни с отпуском, ни с чужой бронью.
                 var fit = SlotGrid.Fit(
                     localDate,
                     context.TimeZoneId,
@@ -513,7 +515,8 @@ public class CreateBookingHandler : ICommandHandler<Guid, CreateBookingCommand>
                     context.TimeOffs,
                     busy,
                     request.StartAt,
-                    out slot);
+                    out slot,
+                    context.BufferMinutes);
 
                 if (fit == SlotFit.OutsideSchedule)
                 {
@@ -542,7 +545,8 @@ public class CreateBookingHandler : ICommandHandler<Guid, CreateBookingCommand>
                         context.EndTime,
                         context.DurationMinutes,
                         context.TimeOffs,
-                        busy)
+                        busy,
+                        context.BufferMinutes)
                     .FirstOrDefault(candidate => candidate.StartAt == request.StartAt);
 
                 if (slot is null)
@@ -558,7 +562,8 @@ public class CreateBookingHandler : ICommandHandler<Guid, CreateBookingCommand>
                         context.TimeOffs,
                         busy,
                         request.StartAt,
-                        out _);
+                        out _,
+                        context.BufferMinutes);
 
                     return fit switch
                     {

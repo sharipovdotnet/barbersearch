@@ -155,6 +155,10 @@ public sealed class BarberProfileOwnReadTests
         Assert.NotNull(card);
         Assert.Equal(created.Id, card.Id);
         Assert.False(card.IsVerified);
+
+        // Старый клиент не присылает поле буфера: действует default 0 из контракта,
+        // а не отсутствующее значение в ответе карточки.
+        Assert.Equal(0, card.BufferMinutes);
     }
 
     private static async Task<SeededProfileBarber> SeedUnverifiedBarberAsync(

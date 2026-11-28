@@ -27,7 +27,7 @@ namespace BarberSearch.Application.UnitTests;
 /// </summary>
 public class BarberProfileNarrowReadTests
 {
-    private static BarberProfile CreateProfile(Guid userId)
+    private static BarberProfile CreateProfile(Guid userId, int bufferMinutes = 0)
         => BarberProfile.Create(
             userId,
             "Master Barber",
@@ -39,7 +39,8 @@ public class BarberProfileNarrowReadTests
             null,
             null,
             null,
-            null).Value;
+            null,
+            bufferMinutes: bufferMinutes).Value;
 
     private static (BarberProfile Profile, FakeBarberProfileRepository Repository, Guid OwnerId) CreateOwner()
     {
@@ -96,6 +97,39 @@ public class BarberProfileNarrowReadTests
         Assert.True(result.IsSuccess);
         Assert.Equal(["root"], repository.LoadCalls);
         Assert.Equal("Updated Barber", profile.DisplayName.Value);
+    }
+
+    [Fact]
+    public async Task UpdateProfile_WithoutBufferField_KeepsTheStoredBuffer()
+    {
+        var ownerId = Guid.CreateVersion7();
+        var profile = CreateProfile(ownerId, bufferMinutes: 15);
+        var repository = new FakeBarberProfileRepository();
+        repository.Add(profile);
+        var handler = new UpdateBarberProfileHandler(
+            repository,
+            NullLogger<UpdateBarberProfileHandler>.Instance,
+            new FakeCurrentUser(ownerId));
+        var request = new BarberProfileUpdateRequest(
+            DisplayName: "Updated Barber",
+            YearsOfExperience: 7,
+            Bio: "New bio",
+            Languages: [Language.Ru],
+            CertificatesAndTraining: [],
+            Achievements: [],
+            PaymentMethods: [],
+            CommunicationFormat: [],
+            Goodies: [],
+            LatePolicy: "10 minutes",
+            AdditionalServices: []);
+
+        var result = await handler.Handle(
+            new UpdateBarberProfileCommand(profile.Id, request),
+            CancellationToken.None);
+
+        Assert.True(result.IsSuccess);
+        // null в запросе — «не менять»: старый клиент не сбрасывает буфер в ноль.
+        Assert.Equal(15, profile.BufferMinutes);
     }
 
     [Fact]

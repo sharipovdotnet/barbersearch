@@ -170,6 +170,40 @@ public class BarberSlotsTests
             result.Value.Slots[^1].StartAt);
     }
 
+    /// <summary>
+    /// Буфер профиля удлиняет шаг сетки, но не визит: первый слот 10:00–10:45 (по Берлину),
+    /// следующий начинается в 10:55, а <c>EndAt</c> первого остаётся 10:45.
+    /// </summary>
+    [Fact]
+    public async Task Slots_Buffer_ShiftsNextStartButKeepsVisitEnd()
+    {
+        var context = CreateContext(durationMinutes: 45) with
+        {
+            StartTime = new TimeOnly(10, 0),
+            BufferMinutes = 10
+        };
+        var handler = CreateHandler(context);
+
+        var result = await handler.Handle(
+            new GetBarberSlotsQuery(BarberProfileId, Date, Guid.CreateVersion7(), null),
+            CancellationToken.None);
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal(45, result.Value.DurationMinutes);
+        Assert.Equal(
+            new DateTimeOffset(2026, 12, 1, 9, 0, 0, TimeSpan.Zero),
+            result.Value.Slots[0].StartAt);
+        Assert.Equal(
+            new DateTimeOffset(2026, 12, 1, 9, 45, 0, TimeSpan.Zero),
+            result.Value.Slots[0].EndAt);
+        Assert.Equal(
+            new DateTimeOffset(2026, 12, 1, 9, 55, 0, TimeSpan.Zero),
+            result.Value.Slots[1].StartAt);
+        Assert.All(
+            result.Value.Slots,
+            slot => Assert.Equal(45, (slot.EndAt - slot.StartAt).TotalMinutes));
+    }
+
     [Fact]
     public async Task Slots_WithHairService_ReturnThePairUsedForDuration()
     {
@@ -282,7 +316,8 @@ public class BarberSlotsTests
         IReadOnlyList<TimeOffInterval>? timeOffs = null,
         string timeZoneId = "Europe/Berlin",
         Guid? barberServiceId = null,
-        Guid? hairServiceId = null)
+        Guid? hairServiceId = null,
+        int bufferMinutes = 0)
         => new(
             BarberProfileId,
             SalonId,
@@ -294,7 +329,8 @@ public class BarberSlotsTests
             durationMinutes,
             barberServiceId,
             hairServiceId,
-            timeOffs ?? []);
+            timeOffs ?? [],
+            bufferMinutes);
 
     private static Booking CreateBooking(DateTimeOffset startAt, int durationMinutes = 30)
         => Booking.Create(

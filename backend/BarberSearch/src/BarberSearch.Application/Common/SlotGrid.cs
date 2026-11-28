@@ -31,22 +31,37 @@ namespace BarberSearch.Application.Common;
 public static class SlotGrid
 {
     /// <summary>
-    /// Свободные старты сетки на локальную дату: визит целиком помещается в свободное окно
-    /// дня, не пересекается с отпуском и активной бронью, а начало идёт с шагом длительности
-    /// или примыкает к границе окна.
+    /// Свободные старты сетки на локальную дату: визит вместе с буфером после него помещается
+    /// в свободное окно дня, не пересекается с отпуском и активной бронью, а начало идёт
+    /// с шагом «длительность + буфер» или примыкает к границе окна.
     /// </summary>
     /// <remarks>
+    /// <para>
+    /// Шаг сетки — <c>durationMinutes + bufferMinutes</c>, а <c>EndAt</c> слота — конец визита
+    /// (<c>durationMinutes</c>). Буфер нужен, чтобы следующий клиент не сел вплотную: он
+    /// резервирует время после визита и входит в правый стык окна, поэтому последний визит
+    /// дня заканчивается на буфер раньше закрытия — мастер успевает убрать рабочее место
+    /// к закрытию. Это осознанная цена простоты: буфер после последнего визита тоже
+    /// резервируется.
+    /// </para>
+    /// <para>
     /// Неразрешимый пояс и неположительная длительность дают пустую сетку: это исторические
     /// или повреждённые данные, а решение «какой код вернуть» принимает вызывающий обработчик
-    /// (у публичных слотов и у переноса он разный).
+    /// (у публичных слотов и у переноса он разный). Отрицательный буфер защитно считается
+    /// нулевым: схема его не допускает, но сетка не должна на нём ломаться.
+    /// </para>
     /// </remarks>
     /// <param name="date">Локальная дата салона.</param>
     /// <param name="timeZoneId">IANA-идентификатор пояса салона.</param>
     /// <param name="startTime">Начало рабочего дня по локальному времени салона.</param>
     /// <param name="endTime">Окончание рабочего дня по локальному времени салона.</param>
-    /// <param name="durationMinutes">Шаг сетки и длительность визита в минутах.</param>
+    /// <param name="durationMinutes">Длительность визита в минутах.</param>
     /// <param name="timeOffs">Отпуска барбера, пересекающиеся с окном вокруг даты.</param>
     /// <param name="busy">Активные брони барбера на эту дату: их время уже занято.</param>
+    /// <param name="bufferMinutes">
+    /// Перерыв между клиентами в минутах: прибавляется к шагу сетки и к правому стыку окна,
+    /// но не к <c>EndAt</c> слота.
+    /// </param>
     public static IReadOnlyList<BarberSlotResponse> Legal(
         DateOnly date,
         string timeZoneId,
@@ -54,7 +69,8 @@ public static class SlotGrid
         TimeOnly endTime,
         int durationMinutes,
         IReadOnlyList<TimeOffInterval> timeOffs,
-        IReadOnlyList<BusyInterval> busy)
+        IReadOnlyList<BusyInterval> busy,
+        int bufferMinutes = 0)
     {
         ArgumentNullException.ThrowIfNull(timeOffs);
         ArgumentNullException.ThrowIfNull(busy);
@@ -77,7 +93,9 @@ public static class SlotGrid
             return [];
         }
 
-        var step = TimeSpan.FromMinutes(durationMinutes);
+        var buffer = bufferMinutes > 0 ? bufferMinutes : 0;
+        var visitDuration = TimeSpan.FromMinutes(durationMinutes);
+        var step = TimeSpan.FromMinutes(durationMinutes + buffer);
         var blocked = MergeBlocked(timeOffs, busy, timeZone, workStart, workEnd);
         var slots = new List<BarberSlotResponse>();
         var seen = new HashSet<DateTimeOffset>();
@@ -107,6 +125,8 @@ public static class SlotGrid
 
             // Первый слот окна примыкает к его началу: это конец предыдущей брони,
             // конец отпуска или открытие дня — перед таким визитом дыры не будет.
+            // Шаг включает буфер, поэтому следующий клиент не садится вплотную
+            // к предыдущему визиту.
             for (var localStart = segmentStart;
                  localStart + step <= segmentEnd;
                  localStart += step)
@@ -121,7 +141,9 @@ public static class SlotGrid
 
         void AddSlot(DateTime localStart)
         {
-            var localEnd = localStart + step;
+            // Конец слота — конец визита, без буфера: буфер резервирует время после него
+            // и уже учтён в шаге и в правом стыке окна.
+            var localEnd = localStart + visitDuration;
             var slotStart = SalonTimeZone.ToUtc(localStart, timeZone);
             var slotEnd = SalonTimeZone.ToUtc(localEnd, timeZone);
 
@@ -141,7 +163,8 @@ public static class SlotGrid
     }
 
     /// <summary>
-    /// Проверяет, помещается ли визит, начинающийся в <paramref name="startAt"/>, в день барбера.
+    /// Проверяет, помещается ли визит, начинающийся в <paramref name="startAt"/>, в день барбера
+    /// вместе с буфером после него.
     /// </summary>
     /// <remarks>
     /// <para>
@@ -149,6 +172,13 @@ public static class SlotGrid
     /// (клиент пришёл к 10:07), но визит обязан целиком лежать в рабочем дне и не пересекаться
     /// с отпуском или чужой бронью. Публичная запись так не проверяет: там время обязано
     /// совпасть со стартом из <see cref="Legal"/>, иначе клиент записался бы мимо сетки.
+    /// </para>
+    /// <para>
+    /// Буфер проверяется зеркально сетке: визит вместе с перерывом после него обязан помещаться
+    /// в рабочий день (<c>local start + duration + buffer &lt;= workEnd</c>), а с занятостью
+    /// пересекается не только сам визит, но и его буфер — занятость приходит с уже расширенным
+    /// на буфер концом, а пробник здесь тоже включает буфер. Отпуск — не визит, поэтому
+    /// пересечение с ним считается по концу визита, без буфера.
     /// </para>
     /// <para>
     /// Конец визита считается по локальному времени салона (<c>local start + duration</c>),
@@ -165,6 +195,10 @@ public static class SlotGrid
     /// <param name="busy">Активные брони барбера на эту дату.</param>
     /// <param name="startAt">Проверяемое начало визита.</param>
     /// <param name="slot">Слот с концом, посчитанным в поясе салона; только при <see cref="SlotFit.Fits"/>.</param>
+    /// <param name="bufferMinutes">
+    /// Перерыв между клиентами в минутах: входит в проверку окна и в пробник занятости,
+    /// но не в <c>EndAt</c> слота. Отрицательное значение защитно считается нулевым.
+    /// </param>
     public static SlotFit Fit(
         DateOnly date,
         string timeZoneId,
@@ -174,7 +208,8 @@ public static class SlotGrid
         IReadOnlyList<TimeOffInterval> timeOffs,
         IReadOnlyList<BusyInterval> busy,
         DateTimeOffset startAt,
-        out BarberSlotResponse? slot)
+        out BarberSlotResponse? slot,
+        int bufferMinutes = 0)
     {
         ArgumentNullException.ThrowIfNull(timeOffs);
         ArgumentNullException.ThrowIfNull(busy);
@@ -194,29 +229,37 @@ public static class SlotGrid
             return SlotFit.OutsideSchedule;
         }
 
+        var buffer = bufferMinutes > 0 ? bufferMinutes : 0;
         var localStart = TimeZoneInfo.ConvertTime(startAt, timeZone).DateTime;
         var localEnd = localStart.AddMinutes(durationMinutes);
+        var localProbeEnd = localEnd.AddMinutes(buffer);
 
-        if (localStart < workStart || localEnd > workEnd)
+        // Буфер резервирует время после визита, поэтому в рабочий день обязан помещаться
+        // визит вместе с ним — иначе мастер не успеет закончить к закрытию.
+        if (localStart < workStart || localProbeEnd > workEnd)
         {
             return SlotFit.OutsideSchedule;
         }
 
         var endAt = SalonTimeZone.ToUtc(localEnd, timeZone);
+        var probeEnd = SalonTimeZone.ToUtc(localProbeEnd, timeZone);
 
-        if (endAt is null)
+        if (endAt is null || probeEnd is null)
         {
             return SlotFit.OutsideSchedule;
         }
 
         var endInstant = endAt.Value;
 
+        // Отпуск — не визит: буфер вокруг него не нужен, пересечение считается по концу визита.
         if (timeOffs.Any(timeOff => timeOff.StartAt < endInstant && startAt < timeOff.EndAt))
         {
             return SlotFit.OutsideSchedule;
         }
 
-        if (busy.Any(interval => interval.StartAt < endInstant && startAt < interval.EndAt))
+        // Пробник включает буфер, а конец занятости уже расширен на него: следующий клиент
+        // не садится вплотную к чужому визиту.
+        if (busy.Any(interval => interval.StartAt < probeEnd.Value && startAt < interval.EndAt))
         {
             return SlotFit.Overlap;
         }

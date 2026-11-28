@@ -174,9 +174,12 @@ public sealed class GetBarberSlotsHandler
 
         // Занятость передаётся в сетку, а не вычитается после: сетка строит свободные окна
         // дня и ставит слоты от их краёв, поэтому чужая бронь не просто скрывает один старт,
-        // а сдвигает шаг так, чтобы следующий визит начинался сразу после неё.
+        // а сдвигает шаг так, чтобы следующий визит начинался сразу после неё. Конец чужой
+        // брони расширен на буфер профиля: перерыв — тоже занятое время.
         var busy = bookingsResult.Value
-            .Select(booking => new BusyInterval(booking.StartAt, booking.EndAt))
+            .Select(booking => new BusyInterval(
+                booking.StartAt,
+                booking.EndAt.AddMinutes(context.BufferMinutes)))
             .ToList();
 
         // Сама сетка — чистая функция SlotGrid: тот же расчёт нужен переносу визита,
@@ -189,7 +192,8 @@ public sealed class GetBarberSlotsHandler
                 context.EndTime,
                 context.DurationMinutes,
                 context.TimeOffs,
-                busy)
+                busy,
+                context.BufferMinutes)
             .Where(slot => slot.StartAt > now)
             .ToList();
 

@@ -4,8 +4,8 @@
 > Code state: **15 projects**. The slice history (R-01…R-54 and later stages) lives in the
 > commit and PR history. §9.13 lists the open minor issues only; the closed history is in
 > `CODE-REVIEW.md`.
-> Tests: **716 domain + 1219 application + 462 infrastructure** unit tests, all green locally
-> (2026-11-28); the whole integration project **371 tests** is green on a local PostgreSQL 16
+> Tests: **725 domain + 1226 application + 464 infrastructure** unit tests, all green locally
+> (2026-11-29); the whole integration project **373 tests** is green on a local PostgreSQL 16
 > via `BARBERSEARCH_TEST_POSTGRES` (the VSTest testhost cannot open its parent process handle
 > in this sandbox, so `dotnet test` runs with `-p:BaseOutputPath=<temp>`, §5.2).
 > `dotnet ef migrations has-pending-model-changes` reports no pending changes.
@@ -576,8 +576,8 @@ dotnet exec XunitRunner.dll <absolute path to BarberSearch.Application.UnitTests
 dotnet exec XunitRunner.dll <absolute path to BarberSearch.Infrastructure.UnitTests.dll>
 ```
 
-Актуальный baseline на 2026-11-28 (срез «запись по свободным окнам»): domain **716**,
-application **1219**, infrastructure **462**, integration **371** — всего **2768**, все зелёные
+Актуальный baseline на 2026-11-29 (срез «буфер между клиентами»): domain **725**,
+application **1226**, infrastructure **464**, integration **373** — всего **2788**, все зелёные
 на локальной PostgreSQL.
 История прогонов по срезам и
 негативные проверки живут в описании PR: отдельного `HANDOFF.md` в репозитории нет.
@@ -2279,10 +2279,16 @@ carries only `StartAt` — see «Slot packing» below.
 measured in salon-local time, so «book 30 minutes and occupy four hours» is not expressible and
 an old client that still sends `endAt` is ignored by `System.Text.Json` (R-33 precedent).
 `SlotGrid.Legal` builds a day from **free windows** — working day minus time offs minus active
-bookings (`BusyInterval`) — and inside each window emits starts stepping by the duration from
-the window's start plus one flush against its end. That is what packs the barber's day: the
-first offered start is right after the previous client, the last one ends right before the next,
-and a 60-minute service after a 12:00–12:30 booking gets 12:30 instead of 13:00. The public path
+bookings (`BusyInterval`, whose end is extended by the profile's buffer) — and inside each window
+emits starts stepping by `duration + BarberProfile.BufferMinutes` from the window's start plus one
+flush against its end (`windowEnd - duration - buffer`). A slot's `EndAt` stays the visit end
+(`start + duration`): the buffer reserves the time after the visit, so the next client never starts
+flush against the previous one. That is what packs the barber's day: the first offered start is
+right after the previous client and their buffer, the last visit ends one buffer before the next
+booking, and the buffer after the last visit of the day is reserved too — the barber finishes
+cleanup by closing time. `BufferMinutes` defaults to 0 (the previous behaviour) and is **not**
+snapshotted in `Booking`: it is an operational profile setting, so changing it affects only future
+slot calculations and never invalidates existing visits. The public path
 (`ConfirmImmediately = false`) requires `StartAt` to equal an offered start exactly
 (`409 booking.create.startAt.notASlot`); the manual barber path accepts any fitting start (a
 client who walked in at 10:07) but still rejects schedule/time-off

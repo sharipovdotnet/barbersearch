@@ -25,12 +25,14 @@ namespace BarberSearch.Contracts.BarberProfiles.GetBarberSlots;
 /// <param name="DayStart">Начало локального дня в UTC.</param>
 /// <param name="DayEnd">Окончание локального дня в UTC (начало следующего дня).</param>
 /// <param name="DurationMinutes">
-/// Шаг сетки: длительность услуги из <c>barber_services</c> либо
+/// Длительность визита: длительность услуги из <c>barber_services</c> либо
 /// <c>Constants.DEFAULT_SLOT_DURATION_MINUTES</c> (30 минут) по умолчанию.
 /// Если задана услуга, она всегда читается из той же строки, чей
 /// <paramref name="BarberServiceId"/> возвращается, поэтому пару можно передать в бронь.
 /// Для переноса визита — длительность самой брони (<c>EndAt − StartAt</c>), потому что она
 /// могла разойтись с текущим прайсом: перенос обязан сохранить обещанное клиенту время.
+/// Шаг сетки этим полем не является: к длительности добавляется буфер профиля
+/// (<c>BarberProfile.BufferMinutes</c>), который резервирует время после визита.
 /// </param>
 /// <param name="IsWorkingDay">Есть ли у барбера рабочий день в этот день недели.</param>
 /// <param name="Slots">Свободные слоты в порядке возрастания времени.</param>

@@ -64,7 +64,9 @@ public class UpdateBarberProfileHandler : ICommandHandler<UpdateBarberProfileCom
             communicationFormat: request.CommunicationFormat,
             goodies: request.Goodies,
             latePolicy: request.LatePolicy,
-            additionalServices: request.AdditionalServices);
+            additionalServices: request.AdditionalServices,
+            // null = «не менять»: старый клиент, не приславший поле, не сбрасывает буфер в 0.
+            bufferMinutes: request.BufferMinutes ?? profile.BufferMinutes);
         if (updated.IsFailure)
         {
             return updated.Error;

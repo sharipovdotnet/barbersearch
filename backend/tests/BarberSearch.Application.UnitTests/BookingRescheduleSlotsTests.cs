@@ -439,7 +439,8 @@ public class BookingRescheduleSlotsTests
                 durationMinutes,
                 BarberServiceId: null,
                 HairServiceId: null,
-                TimeOffs: [])
+                TimeOffs: [],
+                BufferMinutes: 0)
         };
         repository.Add(profile);
         repository.OwnershipOverrides[BarberProfileId] = BarberUserId;

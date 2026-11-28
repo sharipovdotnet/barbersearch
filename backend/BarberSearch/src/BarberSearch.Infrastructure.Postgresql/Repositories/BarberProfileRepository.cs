@@ -1580,24 +1580,31 @@ public sealed class BarberProfileRepository : RepositoryBase<BarberProfile>, IBa
         bool requireVisibleProfile,
         CancellationToken cancellationToken)
     {
-        if (requireVisibleProfile)
-        {
-            var isVisible = await Context.BarberProfiles
-                .AsNoTracking()
-                .AnyAsync(
-                    profile => profile.Id == barberProfileId
-                               && profile.IsActive
-                               && profile.IsVerified,
-                    cancellationToken);
-
-            if (!isVisible)
+        // Профиль читается один раз: видимость для публичного чтения и буфер для сетки.
+        // У собственного чтения видимость не проверяется (claim уже подтвердил профиль),
+        // но буфер нужен в обоих случаях; отсутствующая строка даёт 0 и дальше упирается
+        // в «нет активного салона».
+        var profileRow = await Context.BarberProfiles
+            .AsNoTracking()
+            .Where(profile => profile.Id == barberProfileId)
+            .Select(profile => new
             {
-                return NotFound(
-                    ApiErrorCodes.BarberProfile.SlotsNotFound,
-                    nameof(BarberProfile),
-                    barberProfileId);
-            }
+                profile.IsActive,
+                profile.IsVerified,
+                profile.BufferMinutes
+            })
+            .FirstOrDefaultAsync(cancellationToken);
+
+        if (requireVisibleProfile
+            && (profileRow is null || !profileRow.IsActive || !profileRow.IsVerified))
+        {
+            return NotFound(
+                ApiErrorCodes.BarberProfile.SlotsNotFound,
+                nameof(BarberProfile),
+                barberProfileId);
         }
+
+        var bufferMinutes = profileRow?.BufferMinutes ?? 0;
 
         // Салон выбирается среди активных: неактивный салон не должен давать слоты.
         var salonLinks = await (
@@ -1721,7 +1728,8 @@ public sealed class BarberProfileRepository : RepositoryBase<BarberProfile>, IBa
             durationMinutes,
             barberServiceId,
             requestedHairServiceId,
-            timeOffs);
+            timeOffs,
+            bufferMinutes);
     }
 
     /// <summary>
@@ -1958,7 +1966,8 @@ public sealed class BarberProfileRepository : RepositoryBase<BarberProfile>, IBa
             salons,
             specializations,
             [.. profile.AdditionalServices],
-            photos);
+            photos,
+            profile.BufferMinutes);
     }
 
     /// <summary>

@@ -45,6 +45,12 @@ namespace BarberSearch.Infrastructure.Postgresql.Migrations
                         .HasColumnType("text")
                         .HasColumnName("bio");
 
+                    b.Property<int>("BufferMinutes")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0)
+                        .HasColumnName("buffer_minutes");
+
                     b.PrimitiveCollection<string[]>("CertificatesAndTraining")
                         .IsRequired()
                         .HasColumnType("text[]")
@@ -128,6 +134,8 @@ namespace BarberSearch.Infrastructure.Postgresql.Migrations
 
                     b.ToTable("barber_profiles", null, t =>
                         {
+                            t.HasCheckConstraint("ck_barber_profiles_buffer_minutes", "buffer_minutes BETWEEN 0 AND 60");
+
                             t.HasCheckConstraint("ck_barber_profiles_display_name", "char_length(display_name) BETWEEN 1 AND 120");
 
                             t.HasCheckConstraint("ck_barber_profiles_grade", "grade BETWEEN 0 AND 10");

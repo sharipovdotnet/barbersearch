@@ -86,7 +86,8 @@ public class CreateBarberProfileHandler : ICommandHandler<Guid, CreateBarberProf
             goodies: request.Goodies,
             latePolicy: request.LatePolicy,
             grade: request.Grade,
-            additionalServices: request.AdditionalServices);
+            additionalServices: request.AdditionalServices,
+            bufferMinutes: request.BufferMinutes);
         if (entity.IsFailure)
         {
             return entity.Error;

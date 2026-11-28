@@ -277,6 +277,59 @@ public class SlotGridTests
         Assert.Equal(new DateTimeOffset(2026, 12, 1, 12, 7, 0, TimeSpan.Zero), slot.EndAt);
     }
 
+    /// <summary>
+    /// Буфер входит в проверку окна: визит 10:50–11:00 (по Берлину) помещается по длительности,
+    /// но с перерывом 10 минут после него мастер не успевает закончить к закрытию в 11:00.
+    /// </summary>
+    [Fact]
+    public void Fit_VisitFitsByDurationButNotWithBuffer_ReturnsOutsideSchedule()
+    {
+        var fit = SlotGrid.Fit(
+            Date,
+            "Europe/Berlin",
+            new TimeOnly(10, 0),
+            new TimeOnly(11, 0),
+            10,
+            [],
+            [],
+            new DateTimeOffset(2026, 12, 1, 9, 50, 0, TimeSpan.Zero),
+            out var slot,
+            bufferMinutes: 10);
+
+        Assert.Equal(SlotFit.OutsideSchedule, fit);
+        Assert.Null(slot);
+    }
+
+    /// <summary>
+    /// Буфер нового визита тоже участвует в проверке занятости: визит 10:55–11:25 по Берлину
+    /// не задевает чужой визит, начинающийся в 11:30, но его перерыв до 11:35 — задевает.
+    /// </summary>
+    [Fact]
+    public void Fit_NextVisitStartsInsideNewVisitBuffer_ReturnsOverlap()
+    {
+        var busy = new[]
+        {
+            new BusyInterval(
+                new DateTimeOffset(2026, 12, 1, 10, 30, 0, TimeSpan.Zero),
+                new DateTimeOffset(2026, 12, 1, 11, 0, 0, TimeSpan.Zero))
+        };
+
+        var fit = SlotGrid.Fit(
+            Date,
+            "Europe/Berlin",
+            new TimeOnly(10, 0),
+            new TimeOnly(18, 0),
+            30,
+            [],
+            busy,
+            new DateTimeOffset(2026, 12, 1, 9, 55, 0, TimeSpan.Zero),
+            out var slot,
+            bufferMinutes: 10);
+
+        Assert.Equal(SlotFit.Overlap, fit);
+        Assert.Null(slot);
+    }
+
     [Fact]
     public void Fit_InsideBusyInterval_ReturnsOverlap()
     {

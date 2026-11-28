@@ -103,6 +103,17 @@ public class BarberProfile : AggregateRoot
     public bool IsActive { get; private set; }
     public bool IsVerified { get; private set; }
 
+    /// <summary>
+    /// Перерыв между клиентами в минутах: сдвигает следующий доступный старт и резервирует
+    /// время после визита, но не входит в длительность визита и в <c>Booking.EndAt</c>.
+    /// </summary>
+    /// <remarks>
+    /// Буфер — операционная настройка мастера, а не свойство визита: в брони он не снимается
+    /// snapshot'ом, поэтому изменение влияет только на будущий расчёт слотов, а уже созданные
+    /// визиты не инвалидируются. Один перерыв на профиль, не на услугу.
+    /// </remarks>
+    public int BufferMinutes { get; private set; }
+
     public IReadOnlyCollection<BarberSalon> Salons
         => _salons.AsReadOnly();
 
@@ -133,6 +144,11 @@ public class BarberProfile : AggregateRoot
     /// Грейд приходит при создании и по умолчанию равен <see cref="Grade.None"/>: так профиль,
     /// созданный старым клиентом или административным сценарием без грейда, не меняет поведение.
     /// Дальше грейд меняется только через <see cref="ChangeGrade"/>.
+    /// <para>
+    /// Буфер между клиентами необязателен и по умолчанию равен нулю: старый клиент, не приславший
+    /// поле, получает прежнее поведение сетки. Буфер не входит в длительность визита и не
+    /// снимается в snapshot брони — это операционная настройка профиля.
+    /// </para>
     /// </remarks>
     public static Result<BarberProfile, Failure> Create(
         Guid userId,
@@ -147,7 +163,8 @@ public class BarberProfile : AggregateRoot
         List<string>? goodies,
         string? latePolicy,
         Grade grade = Grade.None,
-        List<string>? additionalServices = null)
+        List<string>? additionalServices = null,
+        int bufferMinutes = 0)
     {
         if (!Enum.IsDefined(grade))
         {
@@ -161,7 +178,8 @@ public class BarberProfile : AggregateRoot
             displayName,
             yearsOfExperience,
             languages,
-            paymentMethods);
+            paymentMethods,
+            bufferMinutes);
         if (inputResult.IsFailure)
         {
             return inputResult.Error;
@@ -184,6 +202,8 @@ public class BarberProfile : AggregateRoot
             _additionalServices = NormalizeAdditionalServices(additionalServices),
             LatePolicy = latePolicy ?? string.Empty,
             Grade = grade,
+            // Буфер влияет только на будущий расчёт слотов; длина визита из него не растёт.
+            BufferMinutes = bufferMinutes,
             // null = отзывов ещё нет. Ноль в этом поле больше не пишется: это второе
             // представление «нет отзывов» в одном и том же поле.
             Rating = null,
@@ -197,6 +217,10 @@ public class BarberProfile : AggregateRoot
     /// Обновляет редактируемые барбером поля. Коллекции заменяются целиком, а не дополняются.
     /// Грейд здесь не меняется — см. <see cref="ChangeGrade"/>.
     /// </summary>
+    /// <remarks>
+    /// <paramref name="bufferMinutes"/> = <c>null</c> означает «не менять»: старый клиент,
+    /// не приславший поле, не должен сбрасывать настроенный перерыв в ноль.
+    /// </remarks>
     public UnitResult<Failure> UpdateProfile(
         string displayName,
         int yearsOfExperience,
@@ -208,13 +232,15 @@ public class BarberProfile : AggregateRoot
         List<string>? communicationFormat,
         List<string>? goodies,
         string? latePolicy,
-        List<string>? additionalServices)
+        List<string>? additionalServices,
+        int? bufferMinutes = null)
     {
         var inputResult = ValidateInput(
             displayName,
             yearsOfExperience,
             languages,
-            paymentMethods);
+            paymentMethods,
+            bufferMinutes);
         if (inputResult.IsFailure)
         {
             return inputResult.Error;
@@ -226,6 +252,11 @@ public class BarberProfile : AggregateRoot
         YearsOfExperience = validYearsOfExperience;
         Bio = bio;
         LatePolicy = latePolicy ?? string.Empty;
+
+        if (bufferMinutes is { } newBufferMinutes)
+        {
+            BufferMinutes = newBufferMinutes;
+        }
 
         Replace(_languages, languages);
         Replace(_certificatesAndTraining, certificatesAndTraining);
@@ -901,7 +932,8 @@ public class BarberProfile : AggregateRoot
         string displayName,
         int yearsOfExperience,
         IEnumerable<Language>? languages,
-        IEnumerable<PaymentMethod>? paymentMethods)
+        IEnumerable<PaymentMethod>? paymentMethods,
+        int? bufferMinutes)
     {
         var errors = DomainErrors.Collect();
 
@@ -915,6 +947,11 @@ public class BarberProfile : AggregateRoot
         if (yearsOfExperienceResult.IsFailure)
         {
             errors.Add(yearsOfExperienceResult.Error);
+        }
+
+        if (ValidateBufferMinutes(bufferMinutes) is { } bufferError)
+        {
+            errors.Add(bufferError);
         }
 
         CollectUnknownEnumErrors(
@@ -937,6 +974,22 @@ public class BarberProfile : AggregateRoot
 
         return (displayNameResult.Value, yearsOfExperienceResult.Value);
     }
+
+    /// <summary>
+    /// Проверяет перерыв между клиентами. <c>null</c> — «не менять», это не ошибка.
+    /// </summary>
+    /// <remarks>
+    /// Диапазон берётся из доменных констант, а не из схемы: 0 — «перерыва нет»,
+    /// 60 — верхняя граница, которую ещё можно объяснить одним часом.
+    /// </remarks>
+    private static Error? ValidateBufferMinutes(int? bufferMinutes)
+        => bufferMinutes is { } value
+           && (value < Constants.MIN_BUFFER_MINUTES || value > Constants.MAX_BUFFER_MINUTES)
+            ? Error.Validation(
+                "barberProfile.bufferMinutes.range",
+                $"Buffer must be between {Constants.MIN_BUFFER_MINUTES} and {Constants.MAX_BUFFER_MINUTES} minutes.",
+                nameof(bufferMinutes))
+            : null;
 
     /// <summary>
     /// Добавляет ошибку на каждое значение перечисления, которого нет в определении типа.

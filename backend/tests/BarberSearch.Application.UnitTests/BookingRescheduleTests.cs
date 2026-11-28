@@ -531,6 +531,33 @@ public class BookingRescheduleTests
         Assert.Equal(0, bookings.UpdateCalls);
     }
 
+    /// <summary>
+    /// Перенос уважает буфер профиля: чужой визит 12:00–12:30 (по Берлину) занимает время
+    /// до 12:40, поэтому перенос на 12:30 отклоняется как пересечение, хотя сам визит
+    /// на 12:30 не задевает.
+    /// </summary>
+    [Fact]
+    public async Task Handle_TargetInsidePreviousVisitBuffer_ReturnsOverlap()
+    {
+        var salon = CreateSalon();
+        var booking = CreateBooking(salon.Id);
+        var bookings = AddBooking(booking);
+        bookings.Add(CreateBooking(
+            salon.Id,
+            startAt: FreeSlot,
+            userId: Guid.CreateVersion7()));
+        var handler = CreateHandler(bookings, salon, bufferMinutes: 10);
+
+        var result = await handler.Handle(
+            new RescheduleBookingCommand(booking.Id, FreeSlot.AddMinutes(30)),
+            CancellationToken.None);
+
+        Assert.True(result.IsFailure);
+        Assert.Equal(ErrorType.CONFLICT, result.Error.Errors[0].Type);
+        Assert.Equal("booking.reschedule.overlap", result.Error.Errors[0].Code);
+        Assert.Equal(0, bookings.UpdateCalls);
+    }
+
     [Fact]
     public async Task Handle_OwnBookingDoesNotBlockTheTargetSlot()
     {
@@ -640,6 +667,7 @@ public class BookingRescheduleTests
         bool isWorkingDay = true,
         int contextDurationMinutes = 30,
         IReadOnlyList<TimeOffInterval>? timeOffs = null,
+        int bufferMinutes = 0,
         FakeBookingStatusPushNotifier? pushNotifier = null,
         IBookingChangeEmailNotifier? emailNotifier = null)
     {
@@ -648,7 +676,8 @@ public class BookingRescheduleTests
             salon.Id,
             isWorkingDay: isWorkingDay,
             durationMinutes: contextDurationMinutes,
-            timeOffs: timeOffs);
+            timeOffs: timeOffs,
+            bufferMinutes: bufferMinutes);
 
         return new RescheduleBookingHandler(
             bookings,
@@ -690,7 +719,8 @@ public class BookingRescheduleTests
         Guid salonId,
         bool isWorkingDay = true,
         int durationMinutes = 30,
-        IReadOnlyList<TimeOffInterval>? timeOffs = null)
+        IReadOnlyList<TimeOffInterval>? timeOffs = null,
+        int bufferMinutes = 0)
     {
         var repository = new FakeBarberProfileRepository
         {
@@ -705,7 +735,8 @@ public class BookingRescheduleTests
                 durationMinutes,
                 BarberServiceId: null,
                 HairServiceId: null,
-                TimeOffs: timeOffs ?? [])
+                TimeOffs: timeOffs ?? [],
+                BufferMinutes: bufferMinutes)
         };
         repository.OwnershipOverrides[BarberProfileId] = BarberUserId;
 
