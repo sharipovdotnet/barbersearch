@@ -3,8 +3,10 @@ import { describe, expect, it } from 'vitest'
 
 import {
   fetchBarberSlots,
+  findNearestSlot,
   salonDateOf,
   todayInTimeZone,
+  type BarberSlot,
   type BarberSlots,
 } from '@/lib/barber-slots'
 import { server } from '@/test/msw/server'
@@ -68,6 +70,39 @@ describe('salonDateOf', () => {
 describe('todayInTimeZone', () => {
   it('без пояса считает в поясе браузера и отдаёт YYYY-MM-DD', () => {
     expect(todayInTimeZone()).toMatch(/^\d{4}-\d{2}-\d{2}$/)
+  })
+})
+
+describe('findNearestSlot', () => {
+  const slots: BarberSlot[] = [
+    { startAt: '2026-11-06T05:00:00Z', endAt: '2026-11-06T05:30:00Z' },
+    { startAt: '2026-11-06T05:30:00Z', endAt: '2026-11-06T06:00:00Z' },
+    { startAt: '2026-11-06T06:00:00Z', endAt: '2026-11-06T06:30:00Z' },
+  ]
+
+  it('точное совпадение возвращает этот слот', () => {
+    expect(findNearestSlot(slots, '2026-11-06T05:30:00Z')).toBe(slots[1])
+  })
+
+  it('сравнивает абсолютные инстанты, а не строки', () => {
+    // 10:30+05:00 — тот же инстант, что 05:30Z.
+    expect(findNearestSlot(slots, '2026-11-06T10:30:00+05:00')).toBe(slots[1])
+  })
+
+  it('берёт ближайший старт не раньше цели', () => {
+    expect(findNearestSlot(slots, '2026-11-06T05:10:00Z')).toBe(slots[1])
+  })
+
+  it('когда все старты раньше цели — последний', () => {
+    expect(findNearestSlot(slots, '2026-11-06T12:00:00Z')).toBe(slots[2])
+  })
+
+  it('пустой список возвращает null', () => {
+    expect(findNearestSlot([], '2026-11-06T05:30:00Z')).toBeNull()
+  })
+
+  it('битый target возвращает первый слот', () => {
+    expect(findNearestSlot(slots, 'не дата')).toBe(slots[0])
   })
 })
 

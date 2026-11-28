@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { Check, Loader2, Plus, TriangleAlert } from 'lucide-react'
 
+import { BarberSlotChangeNotice } from '@/components/barber/barber-slot-change-notice'
 import { BarberSlotOptions } from '@/components/barber/barber-slot-options'
 import { Button } from '@/components/ui/button'
 import {
@@ -38,9 +39,11 @@ import {
 } from '@/lib/barber-clients'
 import {
   addDays,
+  findNearestSlot,
   isSalonDate,
   todayInTimeZone,
   type BarberSlot,
+  type BarberSlots,
 } from '@/lib/barber-slots'
 import type { BarberProfileSalon, BarberProfileService } from '@/lib/catalog'
 import { describeBarberBookingCreateFailure } from '@/lib/errors'
@@ -68,6 +71,13 @@ const CLIENT_SKELETON_KEYS = ['client-skeleton-1', 'client-skeleton-2']
  * Режим меняет только блок контактов; услуга, салон, дата и время общие.
  */
 type ClientMode = 'registered' | 'guest'
+
+/** Почему явно выбранное время не вернулось после смены услуги. */
+type ServiceChangeNotice = {
+  targetStartAt: string
+  serviceName: string
+  durationMinutes: number
+}
 
 type BarberBookingDialogProps = {
   /** Профиль из сессии: чужой профиль сервер не примет. */
@@ -201,6 +211,10 @@ function BarberBookingForm({
     initialDate !== undefined && isSalonDate(initialDate) ? initialDate : ''
   )
   const [slotStartAt, setSlotStartAt] = useState<string | null>(null)
+  // Явный выбор барбера, а не предвыбор из ленты: только он переживает смену услуги.
+  const [pendingStartAt, setPendingStartAt] = useState<string | null>(null)
+  const [changeNotice, setChangeNotice] =
+    useState<ServiceChangeNotice | null>(null)
   const [note, setNote] = useState('')
   const [failure, setFailure] = useState<string | null>(null)
   const [idempotencyKey, setIdempotencyKey] = useState(() =>
@@ -233,30 +247,77 @@ function BarberBookingForm({
     service !== null &&
     isDateValid
 
-  const slots = useBarberSlots({
-    barberProfileId,
-    date: canLoadSlots ? dateValue : '',
-    hairServiceId: service?.hairServiceId ?? null,
-    salonId: salon?.salonId ?? '',
-    own: true,
-  })
+  // Смена услуги — единственный случай, когда явный выбор переживает запрос слотов.
+  // Предвыбор из ленты (`preferredStartAt`) сюда не попадает и пересчитывается сам.
+  const handleSlotsReady = useCallback(
+    (data: BarberSlots) => {
+      if (pendingStartAt === null) {
+        return
+      }
+
+      setPendingStartAt(null)
+
+      if (data.barberServiceId === null) {
+        setChangeNotice(null)
+        return
+      }
+
+      const target = Date.parse(pendingStartAt)
+      const found =
+        data.slots.find((item) => Date.parse(item.startAt) === target) ?? null
+
+      if (found !== null) {
+        setSlotStartAt(found.startAt)
+        setChangeNotice(null)
+        return
+      }
+
+      setSlotStartAt(null)
+      setChangeNotice({
+        targetStartAt: pendingStartAt,
+        serviceName: service?.name ?? t('Услуга'),
+        durationMinutes: data.durationMinutes,
+      })
+    },
+    [pendingStartAt, service, t]
+  )
+
+  const slots = useBarberSlots(
+    {
+      barberProfileId,
+      date: canLoadSlots ? dateValue : '',
+      hairServiceId: service?.hairServiceId ?? null,
+      salonId: salon?.salonId ?? '',
+      own: true,
+    },
+    handleSlotsReady
+  )
 
   /**
    * Предвыбор слота из ленты дня — производное значение, а не эффект.
    *
    * Пока барбер не нажал радиокнопку, выбран «ближайший к желаемому» слот; ручной
-   * выбор всегда сильнее. Смена услуги, салона или даты сбрасывает выбор, и предвыбор
-   * пересчитывается на новой сетке.
+   * выбор всегда сильнее. Смена салона или даты сбрасывает выбор; смена услуги
+   * сохраняет явный выбор, а предвыбор пересчитывается на новой сетке.
    */
   const preferredSlot =
     preferredStartAt === undefined
       ? null
       : pickPreferredSlot(slots.slots?.slots ?? [], preferredStartAt)
-  const effectiveSlotStartAt = slotStartAt ?? preferredSlot?.startAt ?? null
+  // Пока показываем подсказку о смене услуги, предвыбор молчит: иначе на новой
+  // сетке оказалось бы выбрано время, которого барбер не подтверждал.
+  const effectiveSlotStartAt =
+    slotStartAt ??
+    (changeNotice === null ? preferredSlot?.startAt ?? null : null)
 
   const selectedSlot =
     slots.slots?.slots.find((item) => item.startAt === effectiveSlotStartAt) ??
     null
+
+  const nearestChangeSlot =
+    changeNotice !== null && slots.slots !== null
+      ? findNearestSlot(slots.slots.slots, changeNotice.targetStartAt)
+      : null
 
   const guestFirstNameValue = guestFirstName.trim()
   const guestLastNameValue = guestLastName.trim()
@@ -282,10 +343,14 @@ function BarberBookingForm({
   /**
    * Любая смена параметров после ошибки начинает новую попытку: старый ключ
    * идемпотентности вернул бы уже созданную бронь с прежними полями.
+   *
+   * `pendingStartAt` здесь не стирается: его выставляет только `handleServiceChange`,
+   * а дата и салон очищают его сами до вызова этого helper.
    */
   function resetAttempt() {
     setFailure(null)
     setSlotStartAt(null)
+    setChangeNotice(null)
     setIdempotencyKey(crypto.randomUUID())
   }
 
@@ -330,6 +395,8 @@ function BarberBookingForm({
 
   function handleServiceChange(value: string) {
     setServiceId(value)
+    // Только явный выбор барбера: предвыбор из ленты пересчитается сам.
+    setPendingStartAt(value === '' ? null : slotStartAt)
     resetAttempt()
   }
 
@@ -343,16 +410,20 @@ function BarberBookingForm({
         ? current
         : nextToday
     )
+    // Другое место — другая сетка: старый выбор не восстанавливаем.
+    setPendingStartAt(null)
     resetAttempt()
   }
 
   function handleDateChange(value: string) {
     setDate(value)
+    setPendingStartAt(null)
     resetAttempt()
   }
 
   function handleSelectSlot(slot: BarberSlot) {
     setSlotStartAt(slot.startAt)
+    setChangeNotice(null)
     setFailure(null)
   }
 
@@ -561,6 +632,20 @@ function BarberBookingForm({
                     name="barber-booking-slot"
                   />
                 )}
+
+                {slots.status === 'ready' &&
+                  slots.slots !== null &&
+                  changeNotice !== null &&
+                  nearestChangeSlot !== null && (
+                    <BarberSlotChangeNotice
+                      targetStartAt={changeNotice.targetStartAt}
+                      serviceName={changeNotice.serviceName}
+                      durationMinutes={changeNotice.durationMinutes}
+                      timeZoneId={slots.slots.timeZoneId}
+                      nearest={nearestChangeSlot}
+                      onPick={handleSelectSlot}
+                    />
+                  )}
 
                 {slots.status === 'error' && (
                   <div

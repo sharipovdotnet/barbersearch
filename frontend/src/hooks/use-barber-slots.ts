@@ -73,11 +73,21 @@ function initialState(key: string): SlotsState {
  * `404`/`400` и `409 booking.reschedule.status` другие: это не «салон исчез», а
  * «перенести уже нельзя».
  */
-export function useBarberSlots(params: BarberSlotsParams): BarberSlotsController {
+export function useBarberSlots(
+  params: BarberSlotsParams,
+  onReady?: (slots: BarberSlots) => void
+): BarberSlotsController {
   const key = slotsKey(params)
   const [state, setState] = useState<SlotsState>(() => initialState(key))
   const [attempts, setAttempts] = useState({ key, count: 0 })
   const versionRef = useRef(0)
+  // Свежий колбэк без зависимости эффекта: ответ сети не должен перезапускаться
+  // из-за смены идентичности обработчика.
+  const onReadyRef = useRef(onReady)
+
+  useEffect(() => {
+    onReadyRef.current = onReady
+  }, [onReady])
 
   const attempt = attempts.key === key ? attempts.count : 0
   // Смена параметров ещё до эффекта: иначе на долю кадра видны слоты прошлой даты.
@@ -112,6 +122,7 @@ export function useBarberSlots(params: BarberSlotsParams): BarberSlotsController
         }
 
         setState({ key, slots, status: 'ready', error: null })
+        onReadyRef.current?.(slots)
       })
       .catch((cause: unknown) => {
         if (versionRef.current !== version || controller.signal.aborted) {

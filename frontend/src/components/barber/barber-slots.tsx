@@ -1,11 +1,12 @@
 import { TriangleAlert } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 
 import {
   BarberBooking,
   type BookingSlotSnapshot,
 } from '@/components/barber/barber-booking'
 import { BarberSectionHeading } from '@/components/barber/barber-section'
+import { BarberSlotChangeNotice } from '@/components/barber/barber-slot-change-notice'
 import { BarberSlotOptions } from '@/components/barber/barber-slot-options'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
@@ -20,12 +21,13 @@ import type {
 } from '@/lib/catalog'
 import {
   addDays,
+  findNearestSlot,
   isSalonDate,
   todayInTimeZone,
   type BarberSlot,
   type BarberSlots as BarberSlotsData,
 } from '@/lib/barber-slots'
-import { formatSalonDate } from '@/lib/format'
+import { formatSalonDate, formatTime } from '@/lib/format'
 import { PLACE_KIND_LABELS } from '@/lib/place-kind'
 import { tp, t, useI18n } from '@/i18n'
 
@@ -41,6 +43,20 @@ const SKELETON_KEYS = Array.from(
 type SlotSelection = {
   slot: BarberSlot
   snapshot: BookingSlotSnapshot
+}
+
+/** Старт, выбранный до смены услуги: восстановить или подсказать ближайший. */
+type PendingStart = {
+  startAt: string
+  /** Тело уже отправлено: панель не восстанавливаем, выбор просто сбрасывается. */
+  isBookingPending: boolean
+}
+
+/** Почему прежний старт не вернулся: показываем рядом со слотами. */
+type ServiceChangeNotice = {
+  targetStartAt: string
+  serviceName: string
+  durationMinutes: number
 }
 
 /** «5 слотов», «1 слот», «2 слота» — объявление для `aria-live`. */
@@ -126,22 +142,79 @@ function BarberSlotsSection({
   const [date, setDate] = useState(today)
   const isDateValid = isSalonDate(date) && date >= today && date <= maxDate
   const [selection, setSelection] = useState<SlotSelection | null>(null)
+  const [pendingStart, setPendingStart] = useState<PendingStart | null>(null)
+  const [changeNotice, setChangeNotice] =
+    useState<ServiceChangeNotice | null>(null)
+  const [restoredStartAt, setRestoredStartAt] = useState<string | null>(null)
+  const bookingPendingRef = useRef(false)
   const focusSlotsRef = useRef(false)
   const slotsRegionRef = useRef<HTMLDivElement>(null)
-
-  const { slots, status, error, retry, reload } = useBarberSlots({
-    barberProfileId: profile.id,
-    // Невалидную дату не отправляем: сервер ждёт `DateOnly` и ответит framework-400.
-    date: isDateValid ? date : '',
-    hairServiceId,
-    salonId: salon.salonId,
-  })
 
   const selectedService =
     hairServiceId === null
       ? null
       : (services.find((service) => service.hairServiceId === hairServiceId) ??
         null)
+
+  // Смена услуги — единственный случай, когда выбор переживает перезапрос слотов.
+  // Старт сравниваем как инстант: строка `startAt` у сервера может быть в другом
+  // смещении. Панель восстанавливаем только с новым `barberServiceId` в снимке,
+  // иначе `POST` ушёл бы со старой услугой. Отправленную бронь не трогаем.
+  const handleSlotsReady = (next: BarberSlotsData) => {
+    if (pendingStart === null) {
+      return
+    }
+
+    setPendingStart(null)
+
+    if (next.barberServiceId === null || pendingStart.isBookingPending) {
+      setChangeNotice(null)
+      return
+    }
+
+    const target = Date.parse(pendingStart.startAt)
+    const found =
+      next.slots.find((slot) => Date.parse(slot.startAt) === target) ?? null
+
+    if (found !== null) {
+      setSelection({
+        slot: found,
+        snapshot: {
+          date: next.date,
+          timeZoneId: next.timeZoneId,
+          salonId: next.salonId,
+          barberServiceId: next.barberServiceId,
+        },
+      })
+      setChangeNotice(null)
+      setRestoredStartAt(found.startAt)
+      return
+    }
+
+    setSelection(null)
+    setRestoredStartAt(null)
+    setChangeNotice({
+      targetStartAt: pendingStart.startAt,
+      serviceName: selectedService?.name ?? t('Услуга'),
+      durationMinutes: next.durationMinutes,
+    })
+  }
+
+  const { slots, status, error, retry, reload } = useBarberSlots(
+    {
+      barberProfileId: profile.id,
+      // Невалидную дату не отправляем: сервер ждёт `DateOnly` и ответит framework-400.
+      date: isDateValid ? date : '',
+      hairServiceId,
+      salonId: salon.salonId,
+    },
+    handleSlotsReady
+  )
+
+  // Флаг в ref, а не в state: он нужен обработчику смены услуги, а не рендеру.
+  const handleBookingPendingChange = useCallback((isPending: boolean) => {
+    bookingPendingRef.current = isPending
+  }, [])
 
   const isSelectable =
     hairServiceId !== null && slots !== null && slots.barberServiceId !== null
@@ -175,6 +248,10 @@ function BarberSlotsSection({
 
     setSalonId(nextSalonId)
     setSelection(null)
+    // Время относится к конкретному месту: ничего не восстанавливаем и не подсказываем.
+    setPendingStart(null)
+    setChangeNotice(null)
+    setRestoredStartAt(null)
     // В другом поясе выбранная дата могла оказаться в прошлом — берём сегодня.
     setDate((current) =>
       isSalonDate(current) && current >= nextToday ? current : nextToday
@@ -184,11 +261,30 @@ function BarberSlotsSection({
   function handleDateChange(nextDate: string) {
     setDate(nextDate)
     setSelection(null)
+    // Другой день — другая сетка: прежний выбор не подсказка, а шум.
+    setPendingStart(null)
+    setChangeNotice(null)
+    setRestoredStartAt(null)
   }
 
   function handleServiceChange(nextServiceId: string) {
-    setHairServiceId(nextServiceId === '' ? null : nextServiceId)
+    const nextId = nextServiceId === '' ? null : nextServiceId
+    const previousSelection = selection
+
+    setHairServiceId(nextId)
     setSelection(null)
+    setChangeNotice(null)
+    setRestoredStartAt(null)
+
+    if (previousSelection === null || nextId === null) {
+      setPendingStart(null)
+      return
+    }
+
+    setPendingStart({
+      startAt: previousSelection.slot.startAt,
+      isBookingPending: bookingPendingRef.current,
+    })
   }
 
   function handleSelect(slot: BarberSlot) {
@@ -196,6 +292,8 @@ function BarberSlotsSection({
       return
     }
 
+    setChangeNotice(null)
+    setRestoredStartAt(null)
     setSelection({
       slot,
       snapshot: {
@@ -210,9 +308,16 @@ function BarberSlotsSection({
   // «Выбрать другое время» и «Записаться ещё раз»: закрыть панель и обновить список.
   function handleClear() {
     setSelection(null)
+    setChangeNotice(null)
+    setRestoredStartAt(null)
     focusSlotsRef.current = true
     reload()
   }
+
+  const nearestChangeSlot =
+    changeNotice !== null && slots !== null
+      ? findNearestSlot(slots.slots, changeNotice.targetStartAt)
+      : null
 
   return (
     <section aria-labelledby="barber-slots-heading">
@@ -295,6 +400,14 @@ function BarberSlotsSection({
             {liveMessage}
           </p>
 
+          {restoredStartAt !== null && slots !== null && (
+            <p role="status" aria-live="polite" className="sr-only">
+              {t('Выбранное время {time} сохранено.', {
+                time: formatTime(restoredStartAt, slots.timeZoneId),
+              })}
+            </p>
+          )}
+
           {isDateValid ? (
             <div className="space-y-3">
               <p className="text-sm font-medium">{formatSalonDate(date)}</p>
@@ -322,6 +435,20 @@ function BarberSlotsSection({
                 )}
               </div>
 
+              {status === 'ready' &&
+                slots !== null &&
+                changeNotice !== null &&
+                nearestChangeSlot !== null && (
+                  <BarberSlotChangeNotice
+                    targetStartAt={changeNotice.targetStartAt}
+                    serviceName={changeNotice.serviceName}
+                    durationMinutes={changeNotice.durationMinutes}
+                    timeZoneId={slots.timeZoneId}
+                    nearest={nearestChangeSlot}
+                    onPick={handleSelect}
+                  />
+                )}
+
               {status === 'ready' && slots !== null && !isSelectable && (
                 <p className="text-sm text-muted-foreground">
                   {t('Выберите услугу, чтобы записаться.')}
@@ -339,6 +466,7 @@ function BarberSlotsSection({
                   onBooked={reload}
                   onConflict={reload}
                   onClear={handleClear}
+                  onPendingChange={handleBookingPendingChange}
                 />
               )}
             </div>
