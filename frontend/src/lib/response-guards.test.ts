@@ -703,6 +703,31 @@ describe('photos в карточке барбера и админской кар
   })
 })
 
+describe('bufferMinutes в карточке барбера', () => {
+  it('принимает 0 и 60: 0 — значение, а не отсутствие перерыва', () => {
+    expect(isBarberProfile({ ...testBarberProfile, bufferMinutes: 0 })).toBe(
+      true
+    )
+    expect(isBarberProfile({ ...testBarberProfile, bufferMinutes: 60 })).toBe(
+      true
+    )
+  })
+
+  it('отвергает 61, дробное и отсутствующее поле', () => {
+    expect(isBarberProfile({ ...testBarberProfile, bufferMinutes: 61 })).toBe(
+      false
+    )
+    expect(isBarberProfile({ ...testBarberProfile, bufferMinutes: 2.5 })).toBe(
+      false
+    )
+
+    const { bufferMinutes, ...withoutBuffer } = testBarberProfile
+
+    expect(bufferMinutes).toBe(10)
+    expect(isBarberProfile(withoutBuffer)).toBe(false)
+  })
+})
+
 describe('isCreatedResource', () => {
   it('принимает непустой id и лишние поля', () => {
     expect(isCreatedResource({ id: 'photo-1' })).toBe(true)

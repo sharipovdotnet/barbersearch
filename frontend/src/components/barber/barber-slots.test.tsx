@@ -44,6 +44,7 @@ const PROFILE: BarberProfile = {
   goodies: [],
   additionalServices: [],
   latePolicy: '',
+  bufferMinutes: 0,
   isActive: true,
   isVerified: true,
   services: [],

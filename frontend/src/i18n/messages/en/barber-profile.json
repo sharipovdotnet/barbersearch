@@ -6,6 +6,9 @@
   "Карточка": "Card",
   "Обновляем профиль…": "Refreshing the profile…",
   "Профиль сохранён.": "Profile saved.",
+  "Перерыв между клиентами, мин": "Break between clients, min",
+  "Не показывается клиенту; сдвигает следующее свободное время": "Not shown to clients; shifts the next available time",
+  "Перерыв — от 0 до 60 минут.": "The break must be between 0 and 60 minutes.",
 
   "Не удалось загрузить каталог услуг.": "Could not load the services catalogue.",
   "Услуга снова в прайсе.": "Service is back on the price list.",

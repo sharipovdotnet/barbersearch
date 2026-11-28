@@ -20,6 +20,8 @@ import { isCreatedId } from '@/lib/response-guards'
 export const BARBER_PROFILE_DISPLAY_NAME_MAX = 120
 export const BARBER_PROFILE_EXPERIENCE_MIN = 1
 export const BARBER_PROFILE_EXPERIENCE_MAX = 70
+export const BARBER_PROFILE_BUFFER_MIN = 0
+export const BARBER_PROFILE_BUFFER_MAX = 60
 export const BARBER_PROFILE_BIO_MAX = 2000
 export const BARBER_PROFILE_LATE_POLICY_MAX = 500
 
@@ -54,6 +56,7 @@ export async function createBarberProfile(
 export type BarberProfileField =
   | 'displayName'
   | 'yearsOfExperience'
+  | 'bufferMinutes'
   | 'grade'
   | 'languages'
   | 'paymentMethods'
@@ -92,6 +95,11 @@ const FIELD_ERRORS: readonly {
     code: 'barberProfile.yearsOfExperience',
     field: 'yearsOfExperience',
     message: 'Опыт — от 1 до 70 лет.',
+  },
+  {
+    code: 'barberProfile.bufferMinutes.range',
+    field: 'bufferMinutes',
+    message: 'Перерыв — от 0 до 60 минут.',
   },
   {
     code: 'barberProfile.grade.unknown',
