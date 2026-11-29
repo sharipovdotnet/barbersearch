@@ -8,6 +8,7 @@ import {
   createGuestBookings,
   createUpcomingBooking,
   fetchAdminAuditRows,
+  salonNoon,
   type GuestBooking,
 } from '../fixtures/api'
 import { expectNoBlockingViolations } from '../fixtures/axe'
@@ -294,8 +295,8 @@ test.describe('кабинет барбера: лента дня', () => {
 /** Гость, чью цену правит барбер: имя уникально для прогона. */
 const PRICE_LAST_NAME = `Цена ${RUN_TOKEN}`
 
-/** Через два часа после прогона: чужие сцены этот интервал не занимают. */
-const pricedAt = new Date(now.getTime() + 2 * 60 * 60_000)
+/** Полдень следующего дня по салону: расписание 09:00–18:00 Europe/Moscow. */
+const pricedAt = salonNoon(1)
 
 /**
  * Отдельный админский контекст.

@@ -16,12 +16,44 @@ import { expect, type Page, type TestInfo } from '@playwright/test'
  */
 const BLOCKING_IMPACTS = new Set(['critical', 'serious'])
 
+/**
+ * Доводит анимации до конечного состояния до сканирования.
+ *
+ * axe читает вычисленные стили в момент `analyze()`. Диалог и подложка появляются
+ * с CSS-переходом, и на промежуточном кадре цвет текста ещё не финальный: один и
+ * тот же прогон видел контраст 4.34 (`#787878` на `#fdfdfd`), следующий — 3.42
+ * (`#888888` на `#fbfbfb`). Это не дефект контраста, а замер посреди перехода,
+ * поэтому переходы гасятся явно: `reducedMotion: 'reduce'` в конфиге работает,
+ * только если приложение само объявляет `@media (prefers-reduced-motion)`.
+ * Два кадра нужны, чтобы новые стили применились и попали в расчёт.
+ */
+async function settleStyles(page: Page): Promise<void> {
+  await page.addStyleTag({
+    content:
+      '*, *::before, *::after {' +
+      ' transition: none !important;' +
+      ' animation-duration: 0.001s !important;' +
+      ' animation-delay: 0s !important;' +
+      ' animation-iteration-count: 1 !important;' +
+      ' }',
+  })
+
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve) => {
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+      })
+  )
+}
+
 export async function expectNoBlockingViolations(
   page: Page,
   screen: string,
   testInfo: TestInfo,
   scope?: string
 ): Promise<void> {
+  await settleStyles(page)
+
   const builder = new AxeBuilder({ page })
 
   if (scope !== undefined) {

@@ -334,6 +334,32 @@ const GUEST_SHIFT_MINUTES = 30
 const GUEST_MAX_ATTEMPTS = 4
 
 /**
+ * Пояс салонов из `seed.sql` — `Europe/Moscow`. Перехода на летнее время нет
+ * с 2014 года, поэтому сдвиг можно считать константой.
+ */
+const SALON_UTC_OFFSET_MINUTES = 3 * 60
+
+/**
+ * Полдень по времени салона через `daysAhead` дней: всегда внутри сетки слотов.
+ *
+ * `POST /api/barber/bookings` после «pack slots» проверяет расписание и отвечает
+ * `409 booking.create.startAt.outsideSchedule` для времени вне 09:00–18:00
+ * Europe/Moscow. Поэтому «сейчас + N часов» нельзя брать как есть: вечером
+ * такой слот выходит за закрытие, и фикстура падает не из-за проверяемого
+ * поведения. Полдень попадает в расписание при любом часе прогона.
+ */
+export function salonNoon(daysAhead = 1): Date {
+  const salonNow = new Date(Date.now() + SALON_UTC_OFFSET_MINUTES * 60_000)
+  const midnightUtc = Date.UTC(
+    salonNow.getUTCFullYear(),
+    salonNow.getUTCMonth(),
+    salonNow.getUTCDate()
+  )
+  // 12:00 по салону = 09:00Z: 12:00 − UTC+3.
+  return new Date(midnightUtc + (daysAhead * 24 + 9) * 60 * 60_000)
+}
+
+/**
  * Создаёт гостевые записи через кабинет барбера.
  *
  * `POST /api/barber/bookings` проверяет только окно начала (`BOOKING_START_TOLERANCE_MINUTES`),
