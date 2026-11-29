@@ -90,9 +90,14 @@ jobs:
         working-directory: frontend
         run: npm ci
 
-      # dotnet-ef берётся из локального манифеста backend/.config/dotnet-tools.json —
-      # того же, что использует backend-ci. Глобальная установка больше не нужна:
-      # при наличии манифеста dotnet ef запускается только после `dotnet tool restore`.
+      # dotnet-ef нужен для миграций; версия совпадает с локальной (AGENT.md §5).
+      - name: Install dotnet-ef
+        run: dotnet tool install --global dotnet-ef --version 10.0.10
+
+      # backend/.config/dotnet-tools.json (тот же манифест, что в backend-ci) имеет
+      # приоритет над глобальным тулом. Без restore `dotnet ef` в backend/ ниже
+      # завершился бы с «Run "dotnet tool restore"». Глобальная установка остаётся:
+      # она держит окружение job'а таким же, как до появления манифеста.
       - name: Restore backend tools
         working-directory: backend
         run: dotnet tool restore
