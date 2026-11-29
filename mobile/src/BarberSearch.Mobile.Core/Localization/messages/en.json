@@ -1036,5 +1036,18 @@
   "Это чужой салон — править его может только владелец.": "This is someone else's salon — only the owner can edit it.",
   "Запись изменили одновременно. Обновите список.": "The record was changed at the same time. Refresh the list.",
   "Неизвестный тип места. Обновите страницу и попробуйте ещё раз.": "Unknown place type. Refresh the page and try again.",
-  "Слишком много действий подряд. Подождите минуту.": "Too many actions in a row. Wait a minute."
+  "Слишком много действий подряд. Подождите минуту.": "Too many actions in a row. Wait a minute.",
+  "Избранное": "Favourites",
+  "В избранное": "Add to favourites",
+  "В избранном": "In favourites",
+  "Добавить в избранное": "Add to favourites",
+  "Убрать из избранного": "Remove from favourites",
+  "Не удалось изменить избранное.": "Could not update favourites.",
+  "Не удалось загрузить избранное": "Could not load favourites",
+  "Не удалось загрузить избранное.": "Could not load favourites.",
+  "Загружаем избранное…": "Loading favourites…",
+  "Пока нет избранных мастеров.": "No favourite barbers yet.",
+  "Добавляйте мастеров в избранное с их карточки.": "Add barbers to favourites from their profile.",
+  "Войдите, чтобы увидеть избранное": "Sign in to see your favourites",
+  "Избранное хранится в аккаунте и доступно после входа.": "Favourites are stored in your account and available after signing in."
 }

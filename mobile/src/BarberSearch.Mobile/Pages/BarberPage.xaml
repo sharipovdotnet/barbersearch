@@ -20,7 +20,7 @@
                     Padding="16"
                     Stroke="{AppThemeBinding Light={StaticResource Border}, Dark={StaticResource BorderDark}}"
                     StrokeShape="RoundRectangle 10">
-                    <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
+                    <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
                         <Border
                             WidthRequest="64"
                             HeightRequest="64"
@@ -73,8 +73,76 @@
                                 Text="{Binding PlaceText}"
                                 TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
                         </VerticalStackLayout>
+
+                        <!--
+                            Сердечко избранного — одна кнопка 44×44 в правом верхнем углу шапки.
+                            Состояние отражает список избранного: выбранное — подложка
+                            PrimarySoft, рамка Primary и другая подпись для диктора. Своё
+                            «сердечко» появляется только у чужого профиля и только при входе;
+                            пока читается состояние, вместо иконки индикатор.
+                        -->
+                        <Grid
+                            Grid.Column="2"
+                            IsVisible="{Binding Favorite.IsAvailable}"
+                            VerticalOptions="Start">
+                            <Border
+                                Padding="0"
+                                BackgroundColor="Transparent"
+                                HeightRequest="44"
+                                SemanticProperties.Description="{Binding Favorite.AccessibilityLabel}"
+                                Stroke="Transparent"
+                                StrokeShape="RoundRectangle 10"
+                                StrokeThickness="0"
+                                WidthRequest="44">
+                                <Border.GestureRecognizers>
+                                    <TapGestureRecognizer Command="{Binding Favorite.ToggleCommand}" />
+                                </Border.GestureRecognizers>
+                                <Border.Triggers>
+                                    <DataTrigger
+                                        Binding="{Binding Favorite.IsFavorite}"
+                                        TargetType="Border"
+                                        Value="True">
+                                        <Setter
+                                            Property="BackgroundColor"
+                                            Value="{AppThemeBinding Light={StaticResource PrimarySoft}, Dark={StaticResource PrimarySoftDark}}" />
+                                        <Setter
+                                            Property="Stroke"
+                                            Value="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource PrimaryDark}}" />
+                                        <Setter Property="StrokeThickness" Value="1" />
+                                    </DataTrigger>
+                                </Border.Triggers>
+                                <Grid>
+                                    <Image
+                                        HeightRequest="20"
+                                        IsVisible="{Binding Favorite.IsNotBusy}"
+                                        Source="{AppThemeBinding Light=heart_light.png, Dark=heart_dark.png}"
+                                        WidthRequest="20" />
+                                    <ActivityIndicator
+                                        HeightRequest="18"
+                                        IsRunning="{Binding Favorite.IsBusy}"
+                                        IsVisible="{Binding Favorite.IsBusy}"
+                                        WidthRequest="18" />
+                                </Grid>
+                            </Border>
+                        </Grid>
                     </Grid>
                 </Border>
+
+                <!-- Причина сбоя записи в избранное: сама карточка остаётся на экране. -->
+                <Label
+                    Margin="0,0,0,12"
+                    LineBreakMode="WordWrap"
+                    Text="{Binding Favorite.ErrorText}"
+                    TextColor="{AppThemeBinding Light={StaticResource Destructive}, Dark={StaticResource DestructiveDark}}">
+                    <Label.Triggers>
+                        <DataTrigger
+                            Binding="{Binding Favorite.HasError}"
+                            TargetType="Label"
+                            Value="False">
+                            <Setter Property="IsVisible" Value="False" />
+                        </DataTrigger>
+                    </Label.Triggers>
+                </Label>
 
                 <!-- Работы: квадратные плитки в две колонки; пустое портфолио секции не создаёт. -->
                 <Border

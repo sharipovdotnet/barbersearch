@@ -213,6 +213,15 @@ public sealed partial class ProfileViewModel : ObservableObject
     public event EventHandler? ReviewsRequested;
 
     /// <summary>
+    /// Нажато «Избранное»: страница открывает сохранённых мастеров.
+    /// </summary>
+    /// <remarks>
+    /// Событие, а не навигация: Core не знает о Shell. Экран живёт поверх стека «Профиля»,
+    /// поэтому возврат оставляет хаб на месте — так же, как у «Моих отзывов».
+    /// </remarks>
+    public event EventHandler? FavoritesRequested;
+
+    /// <summary>
     /// Нажата «Безопасность» (в том числе предупреждение о неподтверждённом email).
     /// </summary>
     public event EventHandler? SecurityRequested;
@@ -930,6 +939,12 @@ public sealed partial class ProfileViewModel : ObservableObject
     /// </summary>
     [RelayCommand]
     private void Reviews() => ReviewsRequested?.Invoke(this, EventArgs.Empty);
+
+    /// <summary>
+    /// Просит страницу открыть «Избранное».
+    /// </summary>
+    [RelayCommand]
+    private void Favorites() => FavoritesRequested?.Invoke(this, EventArgs.Empty);
 
     /// <summary>
     /// Просит страницу открыть «Безопасность».

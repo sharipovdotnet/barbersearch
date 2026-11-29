@@ -1383,24 +1383,47 @@ in Core owns both base addresses.
   the switch that leaves only the new chip open, the static chip without a description that changes
   nothing, the reload that resets the choice, and the empty list that still hides the section.
 
+- **Favourites are an account list plus one toggle on the barber card.** The web has no
+  favourites surface at all, so this slice is mobile-only by necessity (the §8.3 deviation is
+  recorded here): the account hub gains a secondary button «Избранное», which pushes
+  `FavoritesPage` over the profile stack exactly like «Мои отзывы», and the barber card's header
+  gains a 44 pt heart tile. The list reads `GET api/users/me/favorites` on the first appearance —
+  no pagination, the server returns every row newest first — silently re-reads it on the return
+  from a card, refreshes on pull, and shows loading, empty, error and signed-out states. A row is
+  the account-hub anatomy: initials, name, grade, rating, place, and a muted «Не в каталоге» /
+  «На проверке» badge when the public card would answer `404`; the whole row opens the master.
+  The heart reads its state from that same list, is hidden on one's own profile and without a
+  session, shows an indicator while it reads or writes, and calls
+  `POST|DELETE api/users/{userId}/favorites/{barberProfileId}` on the bearer client.
+  `409 user.addFavorite.duplicate` and `404 user.removeFavorite.notFound` count as success, so
+  the first tap also repairs a state read that failed. The mark is lucide `heart` in the same
+  light/dark pair as the other icons; no colour, font or radius enters the app. The list has no
+  unfavourite action of its own — removal stays on the card, where the state is visible — and
+  the search result rows carry no heart: they bind straight to `BarberSearchItemResponse`, and a
+  per-row toggle would restructure that list for one mark.
+  Tests add 47 cases (1853 total): the client, the list states and its auto-retry, the toggle's
+  add/remove, the idempotent `409`/`404`, the self-profile and signed-out hiding, its busy state,
+  and the card wiring.
+
 ## 6. What the backend still lacks
 
-The mobile MVP is blocked by two backend changes (`backend/`) that do not exist yet:
+The mobile MVP is blocked by one backend change (`backend/`) that does not exist yet:
 
 1. **Geo points for the map.** `Salon` has coordinates and the public search now ranks by the
    distance to the nearest one, but there is still no public endpoint of points within a radius or
    bbox for the map screen, and the search response exposes the distance rather than the
    coordinates. Needed: a points endpoint (and coordinates in the public projection) before the
    «Карта» tab can draw anything.
-2. **Reading favourites.** `POST`/`DELETE /api/users/{id}/favorites/{barberProfileId}` exist, but
-   there is no `GET` for the list.
 
 Push reminders are **no longer** in this list: the backend has device/token tables, the FCM
 transport and the worker (`backend/AGENT.md` §20), and the app registers the device, shows the
 reminder and the booking events (creation, confirmation, cancellation and reschedule), and routes a
 tap on any of them to «Записи». A per-booking deep link is still impossible — there is no
 `GET api/bookings/{id}` — but the list already contains the visit, so the slice does not need it.
-Until the two items above land, the "Map" and "Favourites" screens have nothing to build on.
+**Reading favourites is no longer blocked either:** `GET api/users/me/favorites` returns the whole
+list (newest first, an empty array when there is none), the phone reads it for the «Избранное»
+account screen and for the heart on the barber card, and the writes it already had complete the
+slice. Only the map item above is still open.
 
 ## 7. Working rules
 

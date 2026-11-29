@@ -54,6 +54,7 @@ public partial class ProfilePage : ContentPage
 
         _viewModel.EditProfileRequested += OnEditProfileRequested;
         _viewModel.ReviewsRequested += OnReviewsRequested;
+        _viewModel.FavoritesRequested += OnFavoritesRequested;
         _viewModel.SecurityRequested += OnSecurityRequested;
         _viewModel.RegisterRequested += OnRegisterRequested;
         _viewModel.ForgotPasswordRequested += OnForgotPasswordRequested;
@@ -156,6 +157,21 @@ public partial class ProfilePage : ContentPage
         _viewModel.StopAutoRetry();
 
         await Shell.Current.GoToAsync(SecurityPage.Route);
+    }
+
+    /// <summary>
+    /// Открывает список избранных мастеров.
+    /// </summary>
+    /// <remarks>
+    /// Экран живёт поверх стека «Профиля», как «Мои отзывы»: возврат оставляет вкладку и
+    /// загруженный профиль на месте. Цикл хаба останавливается до перехода — push-навигация
+    /// Shell может не вызвать <see cref="OnDisappearing"/>.
+    /// </remarks>
+    private async void OnFavoritesRequested(object? sender, EventArgs e)
+    {
+        _viewModel.StopAutoRetry();
+
+        await Shell.Current.GoToAsync(FavoritesPage.Route);
     }
 
     /// <summary>
