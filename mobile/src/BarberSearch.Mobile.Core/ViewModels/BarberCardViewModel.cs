@@ -5,7 +5,9 @@ using BarberSearch.Contracts.BarberProfiles.GetBarberSlots;
 using BarberSearch.Contracts.Bookings.CreateBooking;
 using BarberSearch.Contracts.Common;
 using BarberSearch.Mobile.Core.Api;
+using BarberSearch.Mobile.Core.Api.Account;
 using BarberSearch.Mobile.Core.Api.Bookings;
+using BarberSearch.Mobile.Core.Api.Favorites;
 using BarberSearch.Mobile.Core.Auth;
 using BarberSearch.Mobile.Core.Formatting;
 using BarberSearch.Mobile.Core.Localization;
@@ -49,6 +51,11 @@ namespace BarberSearch.Mobile.Core.ViewModels;
 /// страницы разные запросы, поэтому ошибившаяся страница повторяется секцией, а не карточкой.
 /// Цикл отзывов армит и снимает та же пара <see cref="StartAutoRetry"/>/<see cref="StopAutoRetry"/>:
 /// сигнал видимости у карточки один, и другого жизненного цикла у секции нет.
+/// </para>
+/// <para>
+/// Избранное — тоже секция (<see cref="Favorite"/>): своё состояние, своя занятость и своя
+/// причина сбоя. Карточка передаёт ей профиль после загрузки и повторяет чтение только при
+/// смене входа, поэтому возврат на экран не делает лишнего запроса ради вида одной кнопки.
 /// </para>
 /// </remarks>
 public sealed partial class BarberCardViewModel : ObservableObject
@@ -155,6 +162,8 @@ public sealed partial class BarberCardViewModel : ObservableObject
     /// <param name="bookingsApi">Создание брони через клиент с Bearer.</param>
     /// <param name="session">Сессия — источник правды о входе.</param>
     /// <param name="timeProvider">Текущий момент: «сегодня» в поясе салона проверяется тестом.</param>
+    /// <param name="accountApi">Текущий пользователь: идентификатор и свой профиль мастера.</param>
+    /// <param name="favoritesApi">Избранное: состояние кнопки и две записи.</param>
     /// <param name="autoRetry">
     /// Цикл автоповтора профиля и слотов; <c>null</c> — собственный цикл с обычным расписанием.
     /// Параметр необязательный, чтобы существующие позиционные вызовы (DI и тесты) не менялись.
@@ -170,6 +179,8 @@ public sealed partial class BarberCardViewModel : ObservableObject
         IBookingsApi bookingsApi,
         TokenSession session,
         TimeProvider timeProvider,
+        IAccountApi accountApi,
+        IFavoritesApi favoritesApi,
         AutoRetryLoop? autoRetry = null,
         AutoRetryLoop? reviewsAutoRetry = null)
     {
@@ -178,6 +189,8 @@ public sealed partial class BarberCardViewModel : ObservableObject
         ArgumentNullException.ThrowIfNull(bookingsApi);
         ArgumentNullException.ThrowIfNull(session);
         ArgumentNullException.ThrowIfNull(timeProvider);
+        ArgumentNullException.ThrowIfNull(accountApi);
+        ArgumentNullException.ThrowIfNull(favoritesApi);
 
         _api = api;
         _apiOptions = apiOptions;
@@ -189,6 +202,10 @@ public sealed partial class BarberCardViewModel : ObservableObject
         _autoRetry.StateChanged += OnAutoRetryStateChanged;
 
         Reviews = new BarberReviewsSection(api, reviewsAutoRetry);
+
+        // Кнопка избранного — отдельная секция: у неё свои занятость, причина сбоя и
+        // идемпотентность, и карточке не нужно знать про эти состояния больше, чем «она есть».
+        Favorite = new BarberFavoriteToggle(favoritesApi, accountApi, session);
     }
 
     /// <summary>
@@ -410,6 +427,16 @@ public sealed partial class BarberCardViewModel : ObservableObject
     /// Секция отзывов: своя пагинация, свои ошибки и «Повторить».
     /// </summary>
     public BarberReviewsSection Reviews { get; }
+
+    /// <summary>
+    /// Переключатель «в избранном» в шапке карточки.
+    /// </summary>
+    /// <remarks>
+    /// Секция, как и <see cref="Reviews"/>: страница биндится к <c>Favorite</c>, а карточка
+    /// только передаёт ей профиль и признак входа. Свой профиль кнопка прячет сама — по
+    /// ответу <c>GET api/auth/me</c>, а не по данным публичной карточки.
+    /// </remarks>
+    public BarberFavoriteToggle Favorite { get; }
 
     /// <summary>
     /// Есть ли загруженная карточка.
@@ -780,12 +807,25 @@ public sealed partial class BarberCardViewModel : ObservableObject
         {
             IsNotFound = true;
             IsLoading = false;
+            Favorite.ApplySignedOutState();
 
             return;
         }
 
         if (_loadedProfileId == barberId)
         {
+            // Возврат на экран: профиль и слоты не перечитываются, а вот вход мог измениться.
+            // Состояние избранного читается только на переходе «вышел → вошёл» (и наоборот):
+            // у секции уже есть ответ, и второй запрос на каждое появление не нужен.
+            if (!IsAuthenticated)
+            {
+                Favorite.ApplySignedOutState();
+            }
+            else if (!Favorite.IsAuthenticated)
+            {
+                await Favorite.InitializeAsync(barberId.Value, cancellationToken);
+            }
+
             return;
         }
 
@@ -1298,6 +1338,10 @@ public sealed partial class BarberCardViewModel : ObservableObject
             // Карточка уже видна: индикатор относится к профилю, а не к сетке слотов.
             IsLoading = false;
 
+            // Избранное читается параллельно слотам и отзывам: ошибка этой секции не влияет
+            // ни на карточку, ни на запись, а ответ нужен только для вида кнопки в шапке.
+            var favoriteTask = Favorite.InitializeAsync(profile.Id, cancellationToken);
+
             // Отзывы идут параллельно слотам и не задерживают показ карточки: ошибка секции
             // не должна ломать ни профиль, ни запись.
             var reviewsTask = Reviews.InitializeAsync(
@@ -1309,6 +1353,8 @@ public sealed partial class BarberCardViewModel : ObservableObject
 
             slotsKind = await LoadSlotsAsync(cancellationToken, silent);
             reviewsKind = await reviewsTask;
+
+            await favoriteTask;
         }
         catch (Exception exception)
         {

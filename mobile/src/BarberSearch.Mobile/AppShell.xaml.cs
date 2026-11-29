@@ -144,6 +144,12 @@ public partial class AppShell : Shell
 			EditReviewPage.Route,
 			new PageRouteFactory<EditReviewPage>(services));
 
+		// Избранное открывается кнопкой из «Профиля» и живёт поверх его стека: возврат
+		// оставляет хаб с его сессией на месте, а строка списка ведёт в карточку мастера.
+		Routing.RegisterRoute(
+			FavoritesPage.Route,
+			new PageRouteFactory<FavoritesPage>(services));
+
 		// Админка открывается строкой из «Профиля» и живёт поверх его стека: возврат оставляет
 		// вкладку на месте. Хаб — корень раздела, разделы открываются с него и возвращаются
 		// на него же, поэтому перечитанная сводка и есть обновление после действия.

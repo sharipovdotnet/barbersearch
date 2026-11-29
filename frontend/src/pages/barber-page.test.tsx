@@ -2,6 +2,7 @@ import { render, screen } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
 import { describe, expect, it } from 'vitest'
 
+import { SessionProvider } from '@/components/session-provider'
 import { BarberPage } from '@/pages/barber-page'
 import { testBarberProfile } from '@/test/msw/handlers'
 import { server } from '@/test/msw/server'
@@ -19,7 +20,11 @@ describe('BarberPage: порядок секций', () => {
       )
     )
 
-    render(<BarberPage id={testBarberProfile.id} />)
+    render(
+      <SessionProvider>
+        <BarberPage id={testBarberProfile.id} />
+      </SessionProvider>
+    )
 
     // Ждём готовый профиль: до ответа секций ещё нет.
     expect(

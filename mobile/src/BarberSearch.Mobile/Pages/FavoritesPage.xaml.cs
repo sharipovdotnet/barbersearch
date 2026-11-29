@@ -1,0 +1,141 @@
+using BarberSearch.Mobile.Core.Auth;
+using BarberSearch.Mobile.Core.ViewModels;
+
+namespace BarberSearch.Mobile.Pages;
+
+/// <summary>
+/// Экран «Избранное»: сохранённые мастера и переход в их карточки.
+/// </summary>
+/// <remarks>
+/// <para>
+/// Страница открывается кнопкой из «Профиля» и живёт один визит: список принадлежит
+/// аккаунту, поэтому после выхода он сразу заменяется карточкой входа, а не переходом на
+/// вкладку — человек не теряет место, где был.
+/// </para>
+/// <para>
+/// Подписка на singleton-сессию снимается при уходе со страницы: Shell пересобирается при
+/// смене языка, и старая страница не должна держать сессию. Автоповтор чтения живёт в
+/// области видимости, как на остальных экранах.
+/// </para>
+/// </remarks>
+public partial class FavoritesPage : ContentPage
+{
+    /// <summary>
+    /// Маршрут экрана в Shell.
+    /// </summary>
+    public const string Route = "favorites";
+
+    private readonly FavoritesViewModel _viewModel;
+    private readonly TokenSession _session;
+
+    /// <summary>
+    /// Область «страница видна»: из неё растёт автоповтор, пока экран на виду.
+    /// </summary>
+    private IDisposable? _visibility;
+
+    private bool _isNavigating;
+
+    /// <summary>
+    /// Создаёт экран избранного.
+    /// </summary>
+    /// <param name="viewModel">Состояние экрана.</param>
+    /// <param name="session">Сессия, чьё завершение возвращает карточку входа.</param>
+    public FavoritesPage(FavoritesViewModel viewModel, TokenSession session)
+    {
+        ArgumentNullException.ThrowIfNull(viewModel);
+        ArgumentNullException.ThrowIfNull(session);
+
+        InitializeComponent();
+
+        _viewModel = viewModel;
+        _session = session;
+
+        BindingContext = viewModel;
+    }
+
+    /// <summary>
+    /// Читает список при появлении, подписывается на завершение сессии и сообщает о видимости.
+    /// </summary>
+    /// <remarks>
+    /// Область видимости создаётся до первой загрузки: сбой, пришедший из неё, уже может
+    /// запустить автоповтор. Она же слушает уход приложения в фон — <c>OnDisappearing</c>
+    /// там не вызывается.
+    /// </remarks>
+    protected override async void OnAppearing()
+    {
+        base.OnAppearing();
+
+        _session.SessionEnded -= OnSessionEnded;
+        _session.SessionEnded += OnSessionEnded;
+
+        _visibility?.Dispose();
+        _visibility = PageVisibility.Watch(
+            this,
+            _viewModel.StartAutoRetry,
+            _viewModel.StopAutoRetry);
+
+        // Первый визит читает список, возврат с карточки обновляет его молча: мастер,
+        // убранный там из избранного, не должен оставаться строкой в списке.
+        await _viewModel.AppearAsync();
+    }
+
+    /// <summary>
+    /// Останавливает автоповтор и снимает подписку, пока страница не на экране.
+    /// </summary>
+    protected override void OnDisappearing()
+    {
+        _visibility?.Dispose();
+        _visibility = null;
+
+        _session.SessionEnded -= OnSessionEnded;
+
+        base.OnDisappearing();
+    }
+
+    /// <summary>
+    /// Открывает карточку мастера по строке списка.
+    /// </summary>
+    /// <remarks>
+    /// Повторное нажатие во время перехода игнорируется: двойной тап по строке не должен
+    /// положить вторую карточку на стек.
+    /// </remarks>
+    /// <param name="sender">Жест тапа.</param>
+    /// <param name="e">Параметр жеста — строка избранного.</param>
+    private async void OnBarberTapped(object? sender, TappedEventArgs e)
+    {
+        if (e.Parameter is not FavoriteBarberItem item || _isNavigating)
+        {
+            return;
+        }
+
+        _isNavigating = true;
+
+        try
+        {
+            await Shell.Current.GoToAsync(
+                string.Concat(BarberPage.Route, "?id=", item.BarberProfileId.ToString("D")));
+        }
+        finally
+        {
+            _isNavigating = false;
+        }
+    }
+
+    /// <summary>
+    /// Уводит на вкладку «Профиль» из карточки входа.
+    /// </summary>
+    private async void OnSignInClicked(object? sender, EventArgs e)
+    {
+        await Shell.Current.GoToAsync("//profile");
+    }
+
+    /// <summary>
+    /// Возвращает карточку входа, когда сессия завершилась без участия экрана.
+    /// </summary>
+    /// <remarks>
+    /// Переход на UI-поток — работа страницы: событие приходит с сетевого потока, а Core
+    /// про диспетчер MAUI не знает.
+    /// </remarks>
+    private void OnSessionEnded(object? sender, EventArgs e) =>
+        Dispatcher.Dispatch(() => _viewModel.ApplySignedOutState());
+}

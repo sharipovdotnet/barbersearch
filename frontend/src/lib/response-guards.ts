@@ -91,6 +91,10 @@ import type {
   BarberProfileSpecialization,
   WorkingSchedule,
 } from '@/lib/catalog'
+import type {
+  FavoriteBarber,
+  FavoritesResponse,
+} from '@/lib/favorites'
 import type { HairServiceOption } from '@/lib/hair-services'
 import type { MyReview, UpdateMyReviewResult } from '@/lib/my-reviews'
 import type { MyProfile } from '@/lib/my-profile'
@@ -501,6 +505,41 @@ export function isBarberSearchItem(value: unknown): value is BarberSearchItem {
 }
 
 export const isBarberSearchPage = isPageOf(isBarberSearchItem)
+
+/**
+ * Строка избранного барбера (`GET /api/users/me/favorites`).
+ *
+ * Это снимок карточки для компактного списка: имени, рейтинга и места хватает,
+ * чтобы открыть профиль. `avatarUrl` уже замаскирован сервером (скрытый или
+ * неодобренный кадр приходит как `null`), `grade` и `primaryPlaceKind` — те же
+ * union'ы, что у поиска, поэтому новое значение снова становится ошибкой экрана,
+ * а не сломанной строкой. `addedAt` не разбирается: порядок задаёт сервер.
+ */
+function isFavoriteBarber(value: unknown): value is FavoriteBarber {
+  return (
+    isRecord(value) &&
+    isNonEmptyString(value.barberProfileId) &&
+    isString(value.displayName) &&
+    isNullableString(value.avatarUrl) &&
+    isBarberGrade(value.grade) &&
+    isNullable(isNumber)(value.rating) &&
+    isNumber(value.reviewsCount) &&
+    isBoolean(value.isVerified) &&
+    isBoolean(value.isActive) &&
+    isNullableString(value.primarySalonName) &&
+    isNullableString(value.city) &&
+    isNullable(isPlaceKind)(value.primaryPlaceKind) &&
+    isString(value.addedAt)
+  )
+}
+
+/** `{ items: [...] }`: пустой массив — честный ответ «в избранном ничего нет». */
+export function isFavoriteBarbersResponse(
+  value: unknown
+): value is FavoritesResponse {
+  return isRecord(value) && isArrayOf(isFavoriteBarber)(value.items)
+}
+
 
 /**
  * Подсказки фильтра «дополнительные услуги»: массив непустых строк.

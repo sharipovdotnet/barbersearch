@@ -470,6 +470,12 @@
                     TextColor="{AppThemeBinding Light={StaticResource SecondaryForeground}, Dark={StaticResource SecondaryForegroundDark}}" />
                 <Button
                     BackgroundColor="{AppThemeBinding Light={StaticResource Secondary}, Dark={StaticResource SecondaryDark}}"
+                    Command="{Binding FavoritesCommand}"
+                    FontSize="16"
+                    Text="{loc:Translate Key='Избранное'}"
+                    TextColor="{AppThemeBinding Light={StaticResource SecondaryForeground}, Dark={StaticResource SecondaryForegroundDark}}" />
+                <Button
+                    BackgroundColor="{AppThemeBinding Light={StaticResource Secondary}, Dark={StaticResource SecondaryDark}}"
                     Command="{Binding SecurityCommand}"
                     FontSize="16"
                     Text="{loc:Translate Key='Безопасность'}"

@@ -496,12 +496,13 @@ public sealed class BarberProfileRepository : RepositoryBase<BarberProfile>, IBa
 
         // Название и город основного салона — второй запрос на уже урезанный набор id.
         // Так основной запрос остаётся простым EXISTS-запросом без JOIN коллекций.
+        // Публичность салона — общий предикат SalonVisibility, чтобы избранное не завело
+        // собственную чуть другую версию.
         var salons = await (
             from link in Context.BarberSalons.AsNoTracking()
-            join salon in Context.Salons.AsNoTracking() on link.SalonId equals salon.Id
+            join salon in SalonVisibility.WherePublic(Context.Salons.AsNoTracking())
+                on link.SalonId equals salon.Id
             where profileIds.Contains(link.BarberProfileId)
-                  && salon.IsActive
-                  && salon.ModerationStatus == SalonModerationStatus.Active
             orderby link.IsPrimary descending, link.Id
             select new
             {
@@ -893,11 +894,12 @@ public sealed class BarberProfileRepository : RepositoryBase<BarberProfile>, IBa
     /// Строит второй запрос поиска: аватары владельцев страницы по уже урезанному набору id.
     /// </summary>
     /// <remarks>
-    /// Тернарник маски попадает в SQL (<c>CASE WHEN is_avatar_blocked OR
-    /// avatar_moderation_status &lt;&gt; 2 THEN NULL ELSE avatar_url END</c>), а не вычисляется
-    /// в памяти: заблокированный или неодобренный кадр не выпадает из выдачи, но его
-    /// <c>AvatarUrl</c> приходит <c>null</c>, и карточка показывает инициалы. Фильтра
-    /// <c>WHERE …</c> здесь нет сознательно — иначе сломались бы счётчики и keyset-выдача.
+    /// Тернарник маски — то же правило, что в <see cref="AvatarVisibility.IsPublic"/>, но здесь
+    /// он проецируется парой «владелец — аватар»: фильтровать и соединять спроецированную
+    /// запись EF Core не умеет, поэтому наборный запрос держит маску у себя. Заблокированный
+    /// или неодобренный кадр не выпадает из выдачи, но его <c>AvatarUrl</c> приходит <c>null</c>.
+    /// Фильтра <c>WHERE …</c> по видимости здесь нет сознательно — иначе сломались бы счётчики
+    /// и keyset-выдача.
     /// </remarks>
     /// <param name="context">Контекст базы.</param>
     /// <param name="userIds">Идентификаторы владельцев страницы.</param>
@@ -1971,15 +1973,15 @@ public sealed class BarberProfileRepository : RepositoryBase<BarberProfile>, IBa
     }
 
     /// <summary>
-    /// Строит узкое чтение аватара владельца карточки: маска по флагу блокировки и статусу
-    /// проверки в SQL.
+    /// Строит узкое чтение аватара владельца карточки: только публичный кадр.
     /// </summary>
     /// <remarks>
-    /// Один <c>SELECT CASE WHEN is_avatar_blocked OR avatar_moderation_status &lt;&gt; 2
-    /// THEN NULL ELSE avatar_url END</c> по первичному ключу <c>users_pkey</c>, без join'а.
-    /// Тернарник обязан остаться в проекции: если материализовать пару значений и маскировать
-    /// в памяти, EF перестанет видеть <c>CASE</c> и транслировать маску в SQL. Вынесено
-    /// в <c>internal static</c>, чтобы unit-тест проверил трансляцию через <c>ToQueryString()</c>.
+    /// Один <c>SELECT avatar_url FROM users WHERE id = @id AND NOT is_avatar_blocked
+    /// AND avatar_moderation_status = 2</c> по первичному ключу <c>users_pkey</c>, без join'а.
+    /// Скрытый или неодобренный кадр не даёт строки, поэтому <c>SingleOrDefaultAsync</c>
+    /// возвращает <c>null</c> — тот же результат, что у прежней <c>CASE</c>-маски, но правило
+    /// живёт в одном месте (<see cref="AvatarVisibility.IsPublic"/>). Вынесено в
+    /// <c>internal static</c>, чтобы unit-тест проверил трансляцию через <c>ToQueryString()</c>.
     /// </remarks>
     /// <param name="context">Контекст базы.</param>
     /// <param name="userId">Владелец профиля.</param>
@@ -1989,14 +1991,9 @@ public sealed class BarberProfileRepository : RepositoryBase<BarberProfile>, IBa
     {
         ArgumentNullException.ThrowIfNull(context);
 
-        return context.Users
-            .AsNoTracking()
-            .Where(user => user.Id == userId)
-            .Select(user =>
-                user.IsAvatarBlocked
-                    || user.AvatarModerationStatus != PhotoModerationStatus.Approved
-                    ? null
-                    : user.AvatarUrl);
+        return AvatarVisibility
+            .WherePublic(context.Users.AsNoTracking().Where(user => user.Id == userId))
+            .Select(user => user.AvatarUrl);
     }
 
     /// <summary>

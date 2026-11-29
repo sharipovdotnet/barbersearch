@@ -1,5 +1,6 @@
 import { BadgeCheck, MapPin, Star } from 'lucide-react'
 
+import { FavoriteButton } from '@/components/barber/favorite-button'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent } from '@/components/ui/card'
@@ -88,6 +89,8 @@ export function BarberHero({ profile }: { profile: BarberProfile }) {
             <span className="min-w-0 break-words">{location}</span>
           </p>
         </div>
+
+        <FavoriteButton profile={profile} />
       </CardContent>
     </Card>
   )

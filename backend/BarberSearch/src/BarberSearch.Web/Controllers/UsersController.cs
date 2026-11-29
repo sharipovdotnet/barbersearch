@@ -5,6 +5,7 @@ using BarberSearch.Application.Users.ChangeUserRole;
 using BarberSearch.Application.Users.CreateUser;
 using BarberSearch.Application.Users.DeactivateUser;
 using BarberSearch.Application.Users.DeleteUserAvatar;
+using BarberSearch.Application.Users.GetMyFavorites;
 using BarberSearch.Application.Users.GetMyProfile;
 using BarberSearch.Application.Users.LinkUserBarberProfile;
 using BarberSearch.Application.Users.MarkUserEmailAsVerified;
@@ -17,6 +18,7 @@ using BarberSearch.Application.Users.UploadUserAvatar;
 using BarberSearch.Contracts.Common;
 using BarberSearch.Contracts.Users.ChangeUserRole;
 using BarberSearch.Contracts.Users.CreateUser;
+using BarberSearch.Contracts.Users.Favorites;
 using BarberSearch.Contracts.Users.Me;
 using BarberSearch.Contracts.Users.UpdateUserProfile;
 using BarberSearch.Domain;
@@ -114,6 +116,25 @@ public class UsersController : ApiController
         [FromServices] IQueryHandler<MyProfileResponse, GetMyProfileQuery> handler,
         CancellationToken cancellationToken)
         => ToActionResult(await handler.Handle(new GetMyProfileQuery(), cancellationToken));
+
+    /// <summary>
+    /// Избранные барберы текущего пользователя.
+    /// </summary>
+    /// <remarks>
+    /// Self-only: идентификатор берётся из claim'а <c>sub</c>, маршрут не принимает чужой id,
+    /// поэтому прочитать чужое избранное нечем. Ответ — <see cref="MyFavoritesResponse"/>
+    /// со списком, отсортированным по времени добавления по убыванию; пустой массив, если
+    /// избранного нет. Выключенные профили остаются в списке, скрытый аватар приходит
+    /// <c>null</c>. Анонимный запрос — <c>401</c>.
+    /// </remarks>
+    /// <param name="handler">Обработчик запроса.</param>
+    /// <param name="cancellationToken">Токен отмены.</param>
+    [Authorize]
+    [HttpGet("me/favorites")]
+    public async Task<ActionResult<MyFavoritesResponse>> GetMyFavorites(
+        [FromServices] IQueryHandler<MyFavoritesResponse, GetMyFavoritesQuery> handler,
+        CancellationToken cancellationToken)
+        => ToActionResult(await handler.Handle(new GetMyFavoritesQuery(), cancellationToken));
 
     /// <summary>
     /// Обновляет профиль пользователя. Свой — сам пользователь, чужой — только администратор.

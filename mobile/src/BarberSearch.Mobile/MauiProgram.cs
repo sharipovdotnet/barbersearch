@@ -8,6 +8,7 @@ using BarberSearch.Mobile.Core.Api.Auth;
 using BarberSearch.Mobile.Core.Api.Barber;
 using BarberSearch.Mobile.Core.Api.BarberRequests;
 using BarberSearch.Mobile.Core.Api.Bookings;
+using BarberSearch.Mobile.Core.Api.Favorites;
 using BarberSearch.Mobile.Core.Api.Push;
 using BarberSearch.Mobile.Core.Api.Reviews;
 using BarberSearch.Mobile.Core.Api.Salons;
@@ -171,6 +172,11 @@ public static class MauiProgram
         builder.Services.AddHttpClient<IAccountAvatarApi, AccountApi>(ConfigureHttpClient)
             .AddHttpMessageHandler<AuthenticatedHttpHandler>();
 
+        // Избранное — чтение и две записи с Bearer: список принадлежит владельцу токена,
+        // а antiforgery-фильтр пропускает такой запрос без X-CSRF-TOKEN.
+        builder.Services.AddHttpClient<IFavoritesApi, FavoritesApi>(ConfigureHttpClient)
+            .AddHttpMessageHandler<AuthenticatedHttpHandler>();
+
         // Бронь — второе чтение/запись с Bearer; публичные карточка и слоты остаются анонимными.
         builder.Services.AddHttpClient<IBookingsApi, BookingsApi>(ConfigureHttpClient)
             .AddHttpMessageHandler<AuthenticatedHttpHandler>();
@@ -282,6 +288,10 @@ public static class MauiProgram
         builder.Services.AddTransient<MyReviewsViewModel>();
         builder.Services.AddTransient<EditReviewViewModel>();
 
+        // Избранное открывается из «Профиля» и живёт один визит: список перечитывается
+        // свайпом, а состояние прошлого пользователя хранить нечего.
+        builder.Services.AddTransient<FavoritesViewModel>();
+
         // Хаб администрирования — один визит: сводка перечитывается при каждом появлении,
         // а состояние прошлого захода хранить нечего.
         builder.Services.AddTransient<AdminHubViewModel>();
@@ -350,6 +360,7 @@ public static class MauiProgram
         builder.Services.AddTransient<SecurityPage>();
         builder.Services.AddTransient<MyReviewsPage>();
         builder.Services.AddTransient<EditReviewPage>();
+        builder.Services.AddTransient<FavoritesPage>();
         builder.Services.AddTransient<RegisterPage>();
         builder.Services.AddTransient<ForgotPasswordPage>();
         builder.Services.AddTransient<AdminHubPage>();

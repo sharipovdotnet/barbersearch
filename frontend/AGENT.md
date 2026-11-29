@@ -15,8 +15,9 @@
 > numeric rating, salon-local date, text; ten per page with «Назад»/«Дальше», opaque `nextCursor`),
 > while review
 > creation stays in the personal cabinet and editing/author-facing status are absent. The
-> personal cabinet now serves **every role** (`/account`, `/account/profile`, `/account/security`,
-> `/account/reviews`) with one shell, its own bookings/reviews and a link to the role's work area;
+> personal cabinet now serves **every role** (`/account`, `/account/favorites`, `/account/reviews`,
+> `/account/profile`, `/account/security`) with one shell, its own bookings/reviews and a link to
+> the role's work area;
 > all eight admin sections (summary, reviews, barbers, users, barber requests, catalogue,
 > bookings, journal)
 > and the barber cabinet are implemented: a barber sees the bookings of their own profile at
@@ -241,19 +242,22 @@ frontend/                              ← workspace root, NOT the git root
     │   │   ├── barber-request-list.tsx    request rows and the shared pager
     │   │   ├── barber-request-detail.tsx  applicant answers, dates, approve/reject actions
     │   │   └── barber-request-action-dialog.tsx  alertdialogs: session warning, required reason
-    │   ├── account/                   ← customer cabinet: bookings, own reviews, gates, dialogs
+    │   ├── account/                   ← customer cabinet: bookings, favourites, own reviews, gates, dialogs
     │   │   ├── my-reviews-list.tsx     author list: states, pagination, live region
     │   │   ├── my-review-row.tsx       rating, status, barber link, visit context, actions
     │   │   ├── edit-review-dialog.tsx  rating and text form for one review
     │   │   ├── delete-review-dialog.tsx alertdialog with a destructive confirm
     │   │   ├── review-status-badge.tsx «Опубликован» / «На модерации»
-    │   │   └── barber-request-card.tsx  «Стать барбером»: status or CTA, own loading/error
+    │   │   ├── barber-request-card.tsx  «Стать барбером»: status or CTA, own loading/error
+    │   │   ├── favorites-screen.tsx     /account/favorites: grid, removal with announcement and focus restore, empty state
+    │   │   └── favorite-barber-card.tsx one favourite: profile link, avatar/rating/place, optional remove button
     │   ├── barber/                    ← public /barbers/{id}; the page only composes them
     │   │   ├── barber-slots.tsx        date/service/place controls (services grouped by specialization), slot radios, empty state, booking panel host
     │   │   ├── barber-slot-options.tsx shared slot chips/radios for the profile and the cabinet
     │   │   ├── barber-booking.tsx      summary, sign-in gate, note, submit, confirmation, errors
     │   │   ├── barber-booking-dialog.tsx  «Записать клиента»: client search, service, salon, date, slots
     │   │   ├── barber-hero.tsx         initials, name, grade, «Проверен», rating, salon
+    │   │   ├── favorite-button.tsx     heart «В избранное»/«В избранном»: aria-pressed, guest sign-in
     │   │   ├── barber-about.tsx        bio, languages, certificates, achievements, goodies
     │   │   ├── barber-services.tsx     price list with category, specialization and duration, sorted by category → specialization → name, no booking
     │   │   ├── barber-reviews.tsx      published reviews, summary, stars, cursor pagination
@@ -311,6 +315,7 @@ frontend/                              ← workspace root, NOT the git root
     │   ├── use-admin-review.ts        ← one review by URL, when absent from the page
     │   ├── use-auto-refresh.ts        ← 30-second quiet polling or return-only (`poll: false`)
     │   ├── use-element-width.ts       ← measured column width (admin bookings: table vs cards)
+    │   ├── use-favorites.ts           ← one module-level favorites store: fetch once, ids + list, toggle, 401
     │   ├── use-barber-search.ts       ← landing search: filters, cursor, abort, retry
     │   ├── use-barber-bookings.ts     ← barber cabinet: scope, cursor, five local mutations, 401
     │   ├── use-barber-booking-options.ts  ← own services and salons for the manual-booking form
@@ -328,6 +333,7 @@ frontend/                              ← workspace root, NOT the git root
     │   └── use-session.ts             ← SessionContext + useSession()
     ├── pages/
     │   ├── account-page.tsx           ← customer cabinet
+    │   ├── account-favorites-page.tsx ← /account/favorites: gates, shell, favourites screen
     │   ├── account-reviews-page.tsx   ← /account/reviews: gates, own reviews, dialogs
     │   ├── admin-page.tsx             ← /admin route, gates, shell
     │   ├── barber-cabinet-page.tsx    ← /barber: gates, title, booking list, client-booking dialog
@@ -343,7 +349,7 @@ frontend/                              ← workspace root, NOT the git root
     │   ├── confirm-email-change-page.tsx ← /confirm-email-change: email-change token read once and stripped, five states
     │   └── verify-email-page.tsx      ← /verify-email: one confirmation, four states, claim refresh
     ├── lib/
-        ├── account-path.ts            ← /account and /account/reviews path helpers
+        ├── account-path.ts            ← /account paths and AccountSection: bookings · favourites · reviews · profile · security
         ├── additional-services.ts     ← GET /barbers/additional-services: search-field suggestions
         ├── admin-path.ts              ← /admin path parsing/building, AdminTab
         ├── admin-barber-requests.ts    ← admin request queue: DTOs, reads, approve/reject, errors
@@ -379,6 +385,7 @@ frontend/                              ← workspace root, NOT the git root
         ├── email-change-path.ts       ← /confirm-email-change path helper
         ├── email-verification.ts       ← request/confirm email verification and code→copy mapping
         ├── errors.ts                  ← ProblemDetails → Russian copy
+        ├── favorites.ts               ← favorites DTO/guard, read, idempotent add/remove, code→copy
         ├── format.ts                  ← dates, money, rating, waiting time
         ├── legal.ts                   ← /privacy path, operator details, cookie registry
         ├── my-reviews.ts              ← own review DTO, reads/updates/deletes
@@ -840,8 +847,8 @@ successful `signIn` clears `terminal`.
 6. **Loading and unavailable UI** — while `status === 'loading'`, `HeaderAuth` renders a
    `Skeleton` instead of «Войти» or the profile, so the header never flashes the wrong state.
    `unavailable` is its own branch (`SessionRetryButton` in the header, `SessionUnavailable` on
-   `/account`, `/account/reviews`, `/barber`, `/admin` and `/register`, a compact retry block in
-   the booking panel); it never renders «Войти» and never mounts data.
+   `/account`, `/account/favorites`, `/account/reviews`, `/barber`, `/admin` and `/register`, a
+   compact retry block in the booking panel); it never renders «Войти» and never mounts data.
 
 Conscious asymmetry: without the hint the bootstrap does **not** try to restore the session even
 though the refresh cookie may still be alive. A reload after 8 idle hours without «Запомнить
@@ -882,7 +889,7 @@ current path, `useLocation()` additionally returns the query string, and `naviga
 replaces history and notifies subscribers. Links stay real `<a href>`s, so middle-click and
 open-in-new-tab work.
 
-Sixteen top-level areas:
+Top-level areas:
 
 | Path | Page | Notes |
 |---|---|---|
@@ -890,6 +897,7 @@ Sixteen top-level areas:
 | `/barbers/{id}` | `BarberPage` | public profile; a non-GUID id renders not-found without a request; `404` from the API is not a redirect |
 | `/become-a-barber` | `BecomeABarberPage` | request for the barber role: marketing copy for an anonymous visitor, form or status for a `Customer`, links for a `Barber`/`Admin`; lazy chunk `become-a-barber-page` |
 | `/account` | `AccountPage` | customer cabinet; role gates for barber/admin |
+| `/account/favorites` | `AccountFavoritesPage` | «Избранное»: a two-column grid with removal, announcement and focus restore, and an empty state with a search CTA; lazy chunk `account-favorites-page` |
 | `/account/reviews` | `AccountReviewsPage` | author's own reviews: both statuses, edit and delete; lazy chunk `account-reviews-page` |
 | `/barber` | `BarberCabinetPage` | barber cabinet: own profile's bookings, confirm/complete/no-show/cancel (a required reason)/note; lazy chunk `barber-cabinet-page` |
 | `/barber/onboarding` | `BarberOnboardingPage` | creates the profile of a `Barber` who has none (the missing-profile gate links here); lazy chunk `barber-onboarding-page` |
@@ -924,11 +932,11 @@ status of the card it builds (`pending` is omitted, the queue is the default). T
 «Скрытые»/«Все» filter is the only state that moved into the URL — the search (name or email)
 stays in React state, like the email search of the bookings and audit screens.
 
-Route code is split. `AdminPage`, `AccountPage`, `AccountReviewsPage`, `BarberPage`,
-`BarberCabinetPage`, `BarberProfilePage`, `BarberSchedulePage`, `BarberSalonsPage`,
-`BarberOnboardingPage`, `BecomeABarberPage`, `RegisterPage`, `VerifyEmailPage` and `PrivacyPage`
-are `React.lazy` imports in `App.tsx`,
-behind one `Suspense` with a skeleton fallback (`role="status"`, «Загрузка страницы»); the
+Route code is split. `AdminPage`, `AccountPage`, `AccountFavoritesPage`, `AccountReviewsPage`,
+`BarberPage`, `BarberCabinetPage`, `BarberProfilePage`, `BarberSchedulePage`,
+`BarberSalonsPage`, `BarberOnboardingPage`, `BecomeABarberPage`, `RegisterPage`,
+`VerifyEmailPage` and `PrivacyPage` are `React.lazy` imports in `App.tsx`, behind one
+`Suspense` with a skeleton fallback (`role="status"`, «Загрузка страницы»); the
 landing ships only the shell and itself. The cookie notice is rendered once, in `App.tsx` above
 `<main>`, so it survives navigation and also appears on `/admin`, where the footer is hidden.
 It is a `<section>` in normal flow, not a fixed strip and not an `<aside>`: a fixed bar covers
@@ -958,6 +966,13 @@ unknown `/account/*` still falls back to the landing. The list mounts in a child
 after the session and role checks, so an anonymous visitor sees the gate and no `mine` request.
 Status is a badge rather than a filter: the API has no status parameter, and client-side
 filtering would break keyset pagination.
+
+`/account/favorites` follows the same rule: a separate address with its own title, grid and
+removal, linkable and openable in a new tab. The bookings page deliberately has no favourites
+block: the list lives only under its own section.
+`isAccountFavoritesPath` is checked **before** `pathname === '/account'` in `App.tsx`, and the
+screen mounts only after `AccountAccess`, so an anonymous visitor gets the gate and no
+favourites request.
 
 `/barber` is its own address: the customer cabinet and the barber cabinet show different
 entities (a client's visits vs. a barber's incoming bookings), and the header points a
@@ -1006,12 +1021,12 @@ elsewhere), not as an error. The `BarberProfileMissingGate` on `/barber` and `/b
 links here instead of telling the barber to ask an administrator.
 
 `/register` is a flow, not a section: it has no header navigation item and is reached from the
-login dialog, from the `SignInGate` actions on `/account`, `/account/reviews` and `/barber`, and
-from a direct address. `isRegisterPath` matches exactly `/register`, so unknown `/register/*`
-falls back to the landing like any other unknown path; `App.tsx` checks it before
-`matchBarberPath`. The page mounts the form only for an anonymous visitor: a signed-in user gets
-the «Вы уже вошли» gate with a role-appropriate button and no data request, and the form itself
-is the only caller of `POST /api/auth/register`.
+login dialog, from the `SignInGate` actions on `/account`, `/account/favorites`,
+`/account/reviews` and `/barber`, and from a direct address. `isRegisterPath` matches exactly
+`/register`, so unknown `/register/*` falls back to the landing like any other unknown path;
+`App.tsx` checks it before `matchBarberPath`. The page mounts the form only for an anonymous
+visitor: a signed-in user gets the «Вы уже вошли» gate with a role-appropriate button and no
+data request, and the form itself is the only caller of `POST /api/auth/register`.
 
 `/verify-email` is the anonymous landing of the confirmation link. `isVerifyEmailPath` matches
 exactly that address, so unknown `/verify-email/*` falls back to the landing, and `App.tsx`
@@ -1990,7 +2005,7 @@ contrast on screens outside the axe matrix.
 | `barber-salon-picker-dialog-*.js` — shared salon picker | 6.59 kB | 2.68 kB |
 | `verify-email-page-*.js` — lazy `/verify-email` with the four states and the session-claim refresh | 5.14 kB | 1.95 kB |
 | `forgot-password-page-*.js` — lazy `/forgot-password` with the form, the generic sent card and the local resend cooldown | 5.14 kB | 2.13 kB |
-| `account-shell-*.js` — cabinet shell shared by the four account screens | 4.72 kB | 1.96 kB |
+| `account-shell-*.js` — cabinet shell shared by the five account screens | 4.72 kB | 1.96 kB |
 | `account-gates-*.js` — sign-in/role gates shared by the account screens | 4.36 kB | 1.52 kB |
 | `image-prep-*.js` — shared client preparation of portfolio photos and avatars (decode, canvas, JPEG 0.85/0.7) | 4.12 kB | 1.73 kB |
 | `use-barber-slots-*.js` — shared slot hook | 3.63 kB | 1.69 kB |
@@ -2184,8 +2199,9 @@ dependency and no `ui/**` change.
    (lazy-loading the catalog or splitting it per area), not part of this slice. Role-gated and
    secondary screens belong behind a lazy boundary instead of widening the budget.
 3. **Lazy-load below-the-fold and route-level code** (`React.lazy` + `Suspense`). `/admin/**`,
-   `/account`, `/account/reviews` and `/barbers/{id}` are split; do not statically import either
-   from the shell, and do not preload the booking flow on the landing page.
+   `/account`, `/account/favorites`, `/account/reviews` and `/barbers/{id}` are split; do not
+   statically import either from the shell, and do not preload the booking flow on the landing
+   page.
 4. **Icons:** import named icons from `lucide-react` (tree-shaken). Never
    `import * as icons`. Do not add an icon library alongside it.
 5. **Fonts:** Fontsource ships unicode-range subsets; the browser downloads only the subsets it
@@ -2233,10 +2249,11 @@ dependency and no `ui/**` change.
 | Cookie sign-in | ✅ CSRF → login → `/auth/me` (one retry on a stale token); session context; header states; «Запомнить меня» sets the restore hint; after sign-in the role opens its own section (`Barber` → `/barber`, `Admin` → `/admin`, `Customer` → `/account`), while an explicit `redirectTo` and the booking panel's `null` are honored |
 | Sign-out | ✅ CSRF → logout (one retry on a stale token); local state and the hint cleared in `finally` |
 | Session bootstrap | ✅ `/auth/me` on mount; loading skeleton; `401` → anonymous; with the «Запомнить меня» hint one silent refresh restores the session; a network/`5xx` failure or a `transient` refresh → `unavailable`, never anonymous |
-| Session unavailable / retry | ✅ fourth status; `SessionUnavailable` card on `/account`, `/account/reviews`, `/barber`, `/admin`, `/register`, a compact retry block in the booking panel and `SessionRetryButton` in the header; `retrySession` is single-flight (StrictMode and a double click give one request), `200` → authenticated, `401` → anonymous, another failure → `unavailable` again |
+| Session unavailable / retry | ✅ fourth status; `SessionUnavailable` card on `/account`, `/account/favorites`, `/account/reviews`, `/barber`, `/admin`, `/register`, a compact retry block in the booking panel and `SessionRetryButton` in the header; `retrySession` is single-flight (StrictMode and a double click give one request), `200` → authenticated, `401` → anonymous, another failure → `unavailable` again |
 | Silent session refresh | ✅ one transparent retry after `401` (single-flight per tab + `navigator.locks`), `auth.csrf.invalid` retried once, `terminal` → anonymous, `transient` (`429`/`0`/`5xx`) keeps the session; `RememberMe` governs restoration after a browser restart |
 | Login validation & errors | ✅ client validation + code-based Russian error mapping |
-| Personal cabinet | ✅ `/account` for **every role** (customer, barber, admin): one shell with the identity block and the rail «Записи · Отзывы · Профиль · Безопасность» (a 2×2 labelled grid below `lg`), a role link to `/barber` or `/admin`, and no `RoleGate`. `GET api/users/me` is a self-only read (`[Authorize]`, id from the `sub` claim) with first/last name, phone, avatar URL, role, both verification flags and `lastLoginAt`; it feeds the header and the shell through the single `ProfileProvider` context (one `GET` per authenticated page load, no second profile cache). `/account` keeps the two server lists from `GET /api/bookings?scope=upcoming\|past` (twenty rows, shared pager, lazy history, cancellation, review dialog); «Предстоящие» перечитываются сами раз в 30 секунд (`useAutoRefresh` + `refreshPage`), поэтому подтверждение и отмена от барбера приходят баннером без перезагрузки, а «История» по-прежнему грузится при открытии вкладки; a cancelled visit in «История» shows the barber's `cancellationReason` (or «Причина отмены не указана» for a customer cancellation / a pre-#44 row); an empty «Предстоящие» is one invitation card, not the old hero/empty-list duplicate. `/account/profile` starts with the «Аватар» card (96 px preview, «Загрузить фото»/«Изменить фото»/«Удалить», an `alertdialog` that returns focus to the upload button, `role="status"`/`role="alert"`; `setAvatar` updates the profile cache without a second `GET`, and `invalidateBarberProfile` clears the public card) and edits first name, last name and phone through `PUT api/users/{id}/profile` with CSRF (email read-only, `avatarUrl` sent back unchanged, dirty-only save, server codes mapped to fields, `role="status"` on success). `/account/security` reuses `ChangePasswordDialog`, adds sign-out and last-login, and turns the email-verification block into a working card: a confirmed address shows a green status and the address, an unconfirmed one a yellow status and «Отправить письмо ещё раз» with a local 60-second countdown, an `aria-live` notice and the truthful `409`/`429` copy; after `204` the profile is re-read through `AccountProfileContext.reload()`, and `?verification=sent` shows «Письмо отправлено на …» and is removed from the address at once. No active-device list is invented. The shell's «Email не подтверждён» line is a link to that section. `/account/reviews` is unchanged apart from living in the shell |
+| Personal cabinet | ✅ `/account` for **every role** (customer, barber, admin): one shell with the identity block and the rail «Записи · Избранное · Отзывы · Профиль · Безопасность» (five sections; a single-column rail at `lg`, a two-column labelled grid below it with the last tile spanning both columns), a role link to `/barber` or `/admin`, and no `RoleGate`. `GET api/users/me` is a self-only read (`[Authorize]`, id from the `sub` claim) with first/last name, phone, avatar URL, role, both verification flags and `lastLoginAt`; it feeds the header and the shell through the single `ProfileProvider` context (one `GET` per authenticated page load, no second profile cache). `/account` keeps the two server lists from `GET /api/bookings?scope=upcoming\|past` (twenty rows, shared pager, lazy history, cancellation, review dialog); «Предстоящие» перечитываются сами раз в 30 секунд (`useAutoRefresh` + `refreshPage`), поэтому подтверждение и отмена от барбера приходят баннером без перезагрузки, а «История» по-прежнему грузится при открытии вкладки; a cancelled visit in «История» shows the barber's `cancellationReason` (or «Причина отмены не указана» for a customer cancellation / a pre-#44 row); an empty «Предстоящие» is one invitation card, not the old hero/empty-list duplicate. `/account/profile` starts with the «Аватар» card (96 px preview, «Загрузить фото»/«Изменить фото»/«Удалить», an `alertdialog` that returns focus to the upload button, `role="status"`/`role="alert"`; `setAvatar` updates the profile cache without a second `GET`, and `invalidateBarberProfile` clears the public card) and edits first name, last name and phone through `PUT api/users/{id}/profile` with CSRF (email read-only, `avatarUrl` sent back unchanged, dirty-only save, server codes mapped to fields, `role="status"` on success). `/account/security` reuses `ChangePasswordDialog`, adds sign-out and last-login, and turns the email-verification block into a working card: a confirmed address shows a green status and the address, an unconfirmed one a yellow status and «Отправить письмо ещё раз» with a local 60-second countdown, an `aria-live` notice and the truthful `409`/`429` copy; after `204` the profile is re-read through `AccountProfileContext.reload()`, and `?verification=sent` shows «Письмо отправлено на …» and is removed from the address at once. No active-device list is invented. The shell's «Email не подтверждён» line is a link to that section. `/account/reviews` is unchanged apart from living in the shell |
+| Favorite barbers | ✅ (2026-11-30) `/account/favorites` is the second cabinet section and the full list: a two-column grid at `sm` of cards that link to `/barbers/{id}`, each with a remove button (accessible name «Убрать {name} из избранного») that deletes through the same store, announces «{name} удалён из избранного.» in `role="status"` and returns focus to the next or previous remove button (or to the empty-state heading when the list empties); the empty state is «Пока никого нет» with a «Найти мастера» CTA to the landing search. There is no favourites block on `/account`: the list lives only under its own section, so the bookings page stays about visits. The list and the heart on `/barbers/{id}` share one module-level store: `GET /api/users/me/favorites` once per session, `POST`/`DELETE` with CSRF, `409 duplicate` and `404 notFound` treated as success, `401` as sign-in-required; a guest click opens `LoginDialog` and completes the pending add after sign-in, and inactive profiles are hidden |
 | Barber cabinet | ✅ `/barber`: gates (anonymous, customer, admin, unlinked profile), three tabs on one `tablist` — «Сегодня» (default), «Ближайшие», «История» — from `GET /api/barber/bookings`, confirm/complete/no-show/cancel/note with CSRF, local row updates, shared cursor pager (twenty rows, cached pages, «Назад» without a request), loading/empty/error/next-page-error states, empty-page policy after an action. Next to the row's sum a pencil icon button (44 px on mobile) opens the shared `components/booking-price-dialog.tsx` for `Pending`/`Confirmed`/`Completed`; the controller's `reprice(id, price)` patches the row locally after `204` (no re-GET) and the screen announces «Цена визита обновлена.», while the 30-second poll pauses while the dialog is open. The fourth cabinet section is `/barber/profile` (see «Barber profile»), linked by the same `BarberCabinetNav` whose four labels become a 2×2 grid below `sm`. «Сегодня» is derived, not a third request: `useBarberDay` merges the **first pages** of the two existing controllers (`scope=upcoming` + `scope=past`, both mounted once on the page) filtered by the browser-local date, and shows the day top to bottom with the free windows between visits (≥ 20 minutes, no working hours — that needs a per-salon schedule), the header «3 записи · 2 окна», the next client («Следующий клиент через 40 минут» / «в 18:30» / «Идёт визит до 15:30»), «Показаны первые 20 записей дня.» when the day truncates, and «Не удалось обновить часть записей.» with «Повторить» when one scope fails. A window is a card («свободно 45 мин» + «Занять…» with the time in the accessible name) that opens the same «Записать клиента» dialog with `initialDate`/`preferredStartAt`; the nearest slot is pre-selected once a service is chosen, and manual choice always wins. Terminal actions route to the controller that owns the row and reload the other list, so a completed visit moves from «Ближайшие» to «История» without a manual refresh. Switching tabs therefore makes **no** request and keeps each list's page and cache; entering «Сегодня» only calls `goFirst()` on both controllers (a pure state change), because the day is built from the first documents and a page left open in a neighbouring tab must not hide the beginning of the day. «Ближайшие» перечитываются сами раз в 30 секунд, пока вкладка видима, а на «Сегодня» тик перечитывает оба списка и объявляет новый день диффом по объединению (строка, уехавшая из «Ближайших» в «Историю», не объявляется ни новой, ни исчезнувшей): новая запись появляется с баннером «Новая запись: …», отменённая клиентом — «Запись отменена: …»; в шапке списка стоят «Обновлено в …» и «Обновить». Cancellation opens an `alertdialog` with a **required** «Причина отмены» textarea (500 characters, client-side guard + server `booking.cancel.reasonRequired`/`reasonTooLong`), and a cancelled row in «История» shows the reason. The «Записать клиента» dialog switches between a **registered** client (`GET /api/barber/clients`, 300 ms debounce, 3+ characters) and a **new person without an account** (name required, last name optional, phone required; no email, no account created), loads the barber's own active services/salons (`GET /api/barber/booking-options`), picks a salon-local date and free slot (`GET /api/barber/slots`, no public-visibility requirement), and sends `POST /api/barber/bookings` with CSRF and an idempotency key; the booking is created **`Confirmed`** and the day reloads (or the screen returns from «История» to «Сегодня»). `409` overlap and `400` start-window/`404` service-or-salon reload the slots, `404 booking.create.customerNotFound` explains that the user is gone; the dialog cannot be closed while the request is pending |
 | Barber onboarding | ✅ `/barber/onboarding`: the missing-profile gate on `/barber`, `/barber/schedule` and `/barber/salons` links here instead of «обратитесь к администратору». One form for every field of `BarberProfileCreateRequest` (name 1..120, experience 1..70, grade — one of the ten assigned grades, at least one language, payment methods and four one-per-line lists optional, bio 2000, late policy 500), Russian client and server errors, a retry for `429`/network/`5xx`, one `POST /api/barber-profiles` with CSRF, then `refreshSession()` → `retrySession()` and the «Добавьте место приёма» step (`SalonPickerDialog` with the id from the `201`; «Пропустить» → `/barber`, so the step never blocks the cabinet); `409 alreadyExists` ends in the cabinet without an error, a `terminal` refresh shows «Профиль создан, войдите снова», a `transient` one «Повторить» (refresh only). Gates: anonymous, non-`Barber`, an existing profile (redirect from the form stage only). Axe is covered inside `barber-onboarding-mutations.spec.ts` at 1280 and 320 |
 | Barber schedule | ✅ `/barber/schedule`: the same gates, a salon selector, the seven-day template with one bulk `PUT` per salon, date exceptions (`PUT`/`DELETE` by date), profile-wide time offs (`POST`/`DELETE`), native date/time inputs, dirty-only save, per-card and page-level Russian errors, `role="status"` announcements and a re-read after every write. Time is salon-local; time offs are converted to UTC for the API. A write that would leave active `Pending`/`Confirmed` visits outside the new hours (or inside a new time off) answers `409 barberSchedule.conflict` with the affected visits; the card opens an `alertdialog` «Записи вне новых часов» / «Записи в нерабочем периоде» (time in the visit's salon zone, customer, service, status, 20 rows + «и ещё N»), and «Всё равно сохранить» repeats the same `PUT`/`POST` with `?force=true`, while «Отмена» keeps the entered values. Recurring dates are checked over a 60-day horizon, an explicit exception date — at any depth; `DELETE` is never checked. `barberSchedule.lockTimeout` maps to «Расписание не сохранено: попробуйте ещё раз.», and a `409` whose `conflicts` body cannot be read to «…записи изменились, обновите страницу.». Axe is covered by `barber-schedule.spec.ts` and `barber-schedule-conflicts-mutations.spec.ts` |
@@ -2265,7 +2282,7 @@ dependency and no `ui/**` change.
 | Barber search / card / slots | ✅ search is wired (`GET /api/barbers`, filters by city, date, language, specialization, service and an additional-service substring, keyset, loading/empty/error/load-more); the specialisation and service selects come from the public catalogues (hidden when empty, Russian retry when they fail), the service select is narrowed to the services of the chosen specialization (an incompatible service resets to «Любая услуга»), and the additional-service input gets `<datalist>` suggestions best-effort; the result card and the hero show the place with its type (`Барбершоп на Ленина · Екатеринбург · Барбершоп`), while `Home`/`Mobile` read «На дому в <город>» / «Выезд по городу» and a barber without a place keeps «Салон не указан»; `/barbers/{id}` shows the public card (hero with the owner's `AvatarImage` and initials fallback, about including additional services, services with category, specialization, price and duration (sorted category → specialization → name), specializations, places with their type and a «Не в каталоге» badge for `Home`/`Mobile`, the weekly schedule, payment, late policy, 404/error/retry) plus the «Свободное время» section (salon-local date, service and place controls, the place select reads «Название · Тип»; slots as information chips or native radios once a service is chosen; working-day/empty/loading/error/404/409 states); a profile without a place renders the section with the explanation «Барбер пока не указал место приёма. Онлайн-запись появится, когда место будет добавлено.» and makes no `/slots` request. The public card also has the «Работы» gallery between the hero and the slots grid: `photos.length === 0` renders no section at all, otherwise a 2/3/4-column grid (`grid-cols-2 sm:grid-cols-3 lg:grid-cols-4`) of `aspect-square object-cover` images, the first `loading="eager" fetchPriority="high"`, the rest `lazy` with `decoding="async"`, meaningful `alt` from the caption or «Работа барбера <имя>, фото N», and a button named «Открыть фото: …». A click opens the Base UI `Dialog` lightbox with the full image (`object-contain`, `max-h-[75vh]`), caption, «2 из 5» counter, «Назад»/«Дальше» disabled at the edges, ArrowLeft/ArrowRight on the content and Escape from the dialog; focus returns to the triggering button (Base UI). A failed image becomes a muted `role="img"` placeholder with the same `alt` instead of disappearing. The gallery is a read-only client-side view of `photos`; hidden and blocked photos never arrive in the public response. |
 | Booking flow | ✅ in-card panel on `/barbers/{id}`: summary, `LoginDialog` with `redirectTo={null}`, comment with a 500-character UI limit, `POST /api/bookings` with CSRF and a per-panel UUID idempotency key, `201` confirmation with the `Pending` badge, `409` overlap/lockTimeout, `400` start window, `401`, `404`, `429` and network/`5xx` states; slots are reloaded after a write. The barber side lives at `/barber` (see «Barber cabinet») |
 | Reviews | ✅ public published list on `/barbers/{id}` (`GET /api/reviews`, ten per page with the shared `ListPager`: «Назад»/«Дальше» replace the visible page instead of growing it, opaque `nextCursor`, visited pages cached in memory, summary from `rating`/`reviewsCount`, skeleton/empty/first-page error/next-page error that keeps the cards, no names, avatars, `userId` or `bookingId` in the DOM); ✅ creation in the personal cabinet on a completed booking (`isPublished = false` until moderation); ✅ author list at `/account/reviews` (`GET /api/reviews/mine`, both statuses, «Опубликован» / «На модерации», visit context, edit and delete with CSRF, the same shared pager); editing the **text** of a published review returns it to moderation — the row flips to «На модерации» from the `PUT` response, while a rating-only edit applies immediately and the dialog says which one will happen |
-| Routing | ✅ hand-rolled History API over `/`, `/barbers/{id}`, `/become-a-barber`, `/account`, `/account/profile`, `/account/security`, `/account/reviews`, `/barber`, `/barber/onboarding`, `/barber/schedule`, `/barber/salons`, `/barber/profile`, `/barber/import`, `/barber/notifications`, `/forgot-password`, `/reset-password`, `/register`, `/verify-email`, `/confirm-email-change`, `/privacy`, `/admin/**` (summary, statistics, reviews, photos, barbers, users, barber requests, catalogue, bookings, audit); `AdminPage`, `AccountPage`, `AccountProfilePage`, `AccountSecurityPage`, `AccountReviewsPage`, `BarberPage`, `BarberCabinetPage`, `BarberOnboardingPage`, `BarberSchedulePage`, `BarberSalonsPage`, `BarberProfilePage`, `BarberImportPage`, `BarberNotificationsPage`, `BecomeABarberPage`, `ForgotPasswordPage`, `ResetPasswordPage`, `ConfirmEmailChangePage`, `RegisterPage`, `VerifyEmailPage` and `PrivacyPage` are lazy chunks behind `Suspense` |
+| Routing | ✅ hand-rolled History API over `/`, `/barbers/{id}`, `/become-a-barber`, `/account`, `/account/favorites`, `/account/profile`, `/account/security`, `/account/reviews`, `/barber`, `/barber/onboarding`, `/barber/schedule`, `/barber/salons`, `/barber/profile`, `/barber/import`, `/barber/notifications`, `/forgot-password`, `/reset-password`, `/register`, `/verify-email`, `/confirm-email-change`, `/privacy`, `/admin/**` (summary, statistics, reviews, photos, barbers, users, barber requests, catalogue, bookings, audit); `AdminPage`, `AccountPage`, `AccountFavoritesPage`, `AccountProfilePage`, `AccountSecurityPage`, `AccountReviewsPage`, `BarberPage`, `BarberCabinetPage`, `BarberOnboardingPage`, `BarberSchedulePage`, `BarberSalonsPage`, `BarberProfilePage`, `BarberImportPage`, `BarberNotificationsPage`, `BecomeABarberPage`, `ForgotPasswordPage`, `ResetPasswordPage`, `ConfirmEmailChangePage`, `RegisterPage`, `VerifyEmailPage` and `PrivacyPage` are lazy chunks behind `Suspense` |
 | Design system | ✅ tokens + 13 shadcn/Base UI components; ❌ no dark toggle |
 | Accessibility | ✅ axe gate over every screen and role at 1280 and 320 (`critical`/`serious` block, `moderate`/`minor` are report annotations), zero known blocking findings, no allow-list; pager and queue names contain their visible text, header loading has a status; contrast of `destructive`/`warning` tokens tuned for their tinted badges; Lighthouse — ❌ |
 | Responsive layout | ✅ 320/375/1280 asserted by the E2E suite (no horizontal scroll, 44×44 pager buttons) |
@@ -3553,7 +3570,8 @@ edition without creating a user, plus an injected outdated-edition `400`).
 
 **Completed 2026-11-02:** personal cabinet for all roles — `/account` stopped being a customer-only
 screen: the shared `AccountShell` renders the identity block (initials, name, email, role, unverified
-email), the «Записи · Отзывы · Профиль · Безопасность» rail (2×2 labelled grid below `lg`) and a
+email), the «Записи · Избранное · Отзывы · Профиль · Безопасность» rail (five sections; a
+two-column labelled grid below `lg`, the last tile spanning both columns) and a
 role link to `/barber` or `/admin`; `RoleGate` was removed from `/account` and `/account/reviews`, and
 the header shows «Мой кабинет» for every authenticated user. Two new lazy screens: `/account/profile`
 (editable first name, last name and phone; email read-only with its verification status; dirty-only

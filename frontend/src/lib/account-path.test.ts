@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest'
 
 import {
+  ACCOUNT_FAVORITES_PATH,
   ACCOUNT_PATH,
   ACCOUNT_PROFILE_PATH,
   ACCOUNT_REVIEWS_PATH,
   ACCOUNT_SECURITY_PATH,
   accountSection,
+  isAccountFavoritesPath,
   isAccountPath,
   isAccountProfilePath,
   isAccountReviewsPath,
@@ -13,7 +15,7 @@ import {
 } from '@/lib/account-path'
 
 /**
- * Разделы кабинета: один префикс `/account`, четыре точных адреса.
+ * Разделы кабинета: один префикс `/account`, пять точных адресов.
  *
  * Неизвестный вложенный путь не должен открывать кабинет: иначе `/account/foo`
  * показывал бы записи под чужим заголовком.
@@ -21,6 +23,7 @@ import {
 describe('accountSection', () => {
   it.each([
     [ACCOUNT_PATH, 'bookings'],
+    [ACCOUNT_FAVORITES_PATH, 'favorites'],
     [ACCOUNT_REVIEWS_PATH, 'reviews'],
     [ACCOUNT_PROFILE_PATH, 'profile'],
     [ACCOUNT_SECURITY_PATH, 'security'],
@@ -36,9 +39,10 @@ describe('accountSection', () => {
 })
 
 describe('предикаты кабинета', () => {
-  it('все четыре раздела считаются кабинетом', () => {
+  it('все пять разделов считаются кабинетом', () => {
     for (const path of [
       ACCOUNT_PATH,
+      ACCOUNT_FAVORITES_PATH,
       ACCOUNT_REVIEWS_PATH,
       ACCOUNT_PROFILE_PATH,
       ACCOUNT_SECURITY_PATH,
@@ -47,9 +51,18 @@ describe('предикаты кабинета', () => {
     }
   })
 
+  it('точечный предикат избранного срабатывает только на своём адресе', () => {
+    expect(isAccountFavoritesPath(ACCOUNT_FAVORITES_PATH)).toBe(true)
+    expect(isAccountFavoritesPath(ACCOUNT_PATH)).toBe(false)
+    expect(isAccountFavoritesPath(ACCOUNT_REVIEWS_PATH)).toBe(false)
+  })
+
   it('точечные предикаты не пересекаются', () => {
+    expect(isAccountFavoritesPath(ACCOUNT_FAVORITES_PATH)).toBe(true)
+    expect(isAccountFavoritesPath(ACCOUNT_PROFILE_PATH)).toBe(false)
+
     expect(isAccountReviewsPath(ACCOUNT_REVIEWS_PATH)).toBe(true)
-    expect(isAccountReviewsPath(ACCOUNT_PROFILE_PATH)).toBe(false)
+    expect(isAccountReviewsPath(ACCOUNT_FAVORITES_PATH)).toBe(false)
 
     expect(isAccountProfilePath(ACCOUNT_PROFILE_PATH)).toBe(true)
     expect(isAccountProfilePath(ACCOUNT_SECURITY_PATH)).toBe(false)

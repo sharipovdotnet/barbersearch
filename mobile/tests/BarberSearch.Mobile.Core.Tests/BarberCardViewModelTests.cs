@@ -1,5 +1,6 @@
 using System.Net;
 using BarberSearch.Contracts.Addresses.SuggestCities;
+using BarberSearch.Contracts.Auth.Me;
 using BarberSearch.Contracts.BarberProfiles.GetBarberProfile;
 using BarberSearch.Contracts.BarberProfiles.GetBarberSlots;
 using BarberSearch.Contracts.BarberProfiles.SearchBarbers;
@@ -9,12 +10,16 @@ using BarberSearch.Contracts.Common;
 using BarberSearch.Contracts.HairServices.GetHairServices;
 using BarberSearch.Contracts.Reviews.GetReviews;
 using BarberSearch.Contracts.Specializations.GetSpecializations;
+using BarberSearch.Contracts.Users.Favorites;
+using BarberSearch.Contracts.Users.Me;
 using BarberSearch.Domain.BarberProfiles.Enums;
 using BarberSearch.Domain.Common;
 using BarberSearch.Domain.HairServices;
 using BarberSearch.Domain.Salons;
 using BarberSearch.Mobile.Core.Api;
+using BarberSearch.Mobile.Core.Api.Account;
 using BarberSearch.Mobile.Core.Api.Bookings;
+using BarberSearch.Mobile.Core.Api.Favorites;
 using BarberSearch.Mobile.Core.Auth;
 using BarberSearch.Mobile.Core.ViewModels;
 
@@ -51,6 +56,11 @@ public sealed class BarberCardViewModelTests
     /// по этой строке видно, чей пояс взяли для даты отзыва.
     /// </summary>
     private static readonly DateTimeOffset ReviewInstant = new(2026, 11, 14, 22, 30, 0, TimeSpan.Zero);
+
+    /// <summary>
+    /// Момент добавления в избранное: тестам важен только факт строки списка.
+    /// </summary>
+    private static readonly DateTimeOffset FavoriteInstant = new(2026, 11, 14, 21, 0, 0, TimeSpan.Zero);
 
     private const string NetworkText = "Нет связи с сервером. Проверьте подключение и повторите попытку.";
     private const string SlotsHintText = "Выберите услугу, чтобы записаться.";
@@ -109,6 +119,70 @@ public sealed class BarberCardViewModelTests
 
         Assert.Equal(1, harness.Api.ProfileCalls);
         Assert.Single(harness.Api.SlotsCalls);
+    }
+
+    [Fact]
+    public async Task InitializeAsync_ProfileInFavorites_ShowsSelectedHeart()
+    {
+        using var harness = new Harness();
+        harness.Favorites.List = () => Task.FromResult(
+            new MyFavoritesResponse([FavoriteOf()]));
+
+        await harness.ViewModel.InitializeAsync(ProfileId);
+
+        Assert.True(harness.ViewModel.Favorite.IsAvailable);
+        Assert.True(harness.ViewModel.Favorite.IsFavorite);
+        Assert.False(harness.ViewModel.Favorite.IsBusy);
+        Assert.Equal("В избранном", harness.ViewModel.Favorite.ActionText);
+        Assert.Equal("Убрать из избранного", harness.ViewModel.Favorite.AccessibilityLabel);
+    }
+
+    [Fact]
+    public async Task InitializeAsync_OwnBarberProfile_HidesHeartWithoutFavoritesRead()
+    {
+        using var harness = new Harness();
+        harness.Account.Me = () => Task.FromResult(new MeResponse(
+            Guid.CreateVersion7(),
+            "barber@example.com",
+            "Barber",
+            ProfileId,
+            true));
+
+        await harness.ViewModel.InitializeAsync(ProfileId);
+
+        Assert.False(harness.ViewModel.Favorite.IsAvailable);
+        Assert.False(harness.ViewModel.Favorite.IsFavorite);
+        Assert.Equal(0, harness.Favorites.ListCalls);
+    }
+
+    [Fact]
+    public async Task ToggleFavorite_FromProfileCard_AddsAndMarksSelected()
+    {
+        using var harness = new Harness();
+
+        await harness.ViewModel.InitializeAsync(ProfileId);
+        await harness.ViewModel.Favorite.ToggleCommand.ExecuteAsync(null);
+
+        var call = Assert.Single(harness.Favorites.AddCalls);
+        Assert.Equal(ProfileId, call.BarberProfileId);
+        Assert.Empty(harness.Favorites.RemoveCalls);
+        Assert.True(harness.ViewModel.Favorite.IsFavorite);
+    }
+
+    [Fact]
+    public async Task ToggleFavorite_FromProfileCard_RemovesAndClearsSelected()
+    {
+        using var harness = new Harness();
+        harness.Favorites.List = () => Task.FromResult(
+            new MyFavoritesResponse([FavoriteOf()]));
+
+        await harness.ViewModel.InitializeAsync(ProfileId);
+        await harness.ViewModel.Favorite.ToggleCommand.ExecuteAsync(null);
+
+        var call = Assert.Single(harness.Favorites.RemoveCalls);
+        Assert.Equal(ProfileId, call.BarberProfileId);
+        Assert.Empty(harness.Favorites.AddCalls);
+        Assert.False(harness.ViewModel.Favorite.IsFavorite);
     }
 
     [Fact]
@@ -2120,6 +2194,26 @@ public sealed class BarberCardViewModelTests
     private static BarberSearchApiException ApiError(HttpStatusCode statusCode, params string[] codes) =>
         new(statusCode, "Request failed.", codes, new Dictionary<string, string[]>());
 
+    /// <summary>
+    /// Строка избранного для профиля карточки: кнопка должна узнать себя в списке.
+    /// </summary>
+    private static FavoriteBarberResponse FavoriteOf(
+        Guid? barberProfileId = null,
+        bool isActive = true) =>
+        new(
+            barberProfileId ?? ProfileId,
+            "Тимур Мастеров",
+            null,
+            Grade.SeniorBarber,
+            4.8m,
+            12,
+            true,
+            isActive,
+            "E2E Studio",
+            "Москва",
+            PlaceKind.Salon,
+            FavoriteInstant);
+
     private static BarberProfileResponse ProfileResponse(
         IReadOnlyList<BarberProfileServiceResponse>? services = null,
         IReadOnlyList<BarberProfileSalonResponse>? salons = null,
@@ -2487,6 +2581,91 @@ public sealed class BarberCardViewModelTests
     private sealed record ReviewsRequest(Guid BarberProfileId, string? Cursor, int? PageSize);
 
     /// <summary>
+    /// Подменённый аккаунт: <c>/me</c> для кнопки избранного, остальное карточке не нужно.
+    /// </summary>
+    private sealed class FakeAccountApi : IAccountApi
+    {
+        public Func<Task<MeResponse>> Me { get; set; } = () => Task.FromResult(
+            new MeResponse(Guid.CreateVersion7(), "client@example.com", "Customer", null, true));
+
+        public Task<MeResponse> GetMeAsync(CancellationToken cancellationToken = default) => Me();
+
+        public Task<MyProfileResponse> GetMyProfileAsync(CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException("Карточка не читает профиль аккаунта.");
+
+        public Task UpdateProfileAsync(
+            Guid userId,
+            string firstName,
+            string lastName,
+            string? phoneNumber,
+            string? avatarUrl,
+            CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException("Карточка не правит профиль аккаунта.");
+
+        public Task ChangePasswordAsync(
+            string currentPassword,
+            string newPassword,
+            CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException("Карточка не меняет пароль.");
+
+        public Task RequestEmailChangeAsync(
+            string newEmail,
+            string currentPassword,
+            CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException("Карточка не меняет email.");
+
+        public Task RequestEmailVerificationAsync(CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException("Карточка не подтверждает email.");
+    }
+
+    /// <summary>
+    /// Подменённое избранное: пустой список по умолчанию, записи запоминаются.
+    /// </summary>
+    private sealed class FakeFavoritesApi : IFavoritesApi
+    {
+        public Func<Task<MyFavoritesResponse>> List { get; set; } =
+            () => Task.FromResult(new MyFavoritesResponse([]));
+
+        public Func<Guid, Guid, Task> Add { get; set; } = (_, _) => Task.CompletedTask;
+
+        public Func<Guid, Guid, Task> Remove { get; set; } = (_, _) => Task.CompletedTask;
+
+        public List<(Guid UserId, Guid BarberProfileId)> AddCalls { get; } = [];
+
+        public List<(Guid UserId, Guid BarberProfileId)> RemoveCalls { get; } = [];
+
+        public int ListCalls { get; private set; }
+
+        public Task<MyFavoritesResponse> GetFavoritesAsync(
+            CancellationToken cancellationToken = default)
+        {
+            ListCalls++;
+
+            return List();
+        }
+
+        public Task AddFavoriteAsync(
+            Guid userId,
+            Guid barberProfileId,
+            CancellationToken cancellationToken = default)
+        {
+            AddCalls.Add((userId, barberProfileId));
+
+            return Add(userId, barberProfileId);
+        }
+
+        public Task RemoveFavoriteAsync(
+            Guid userId,
+            Guid barberProfileId,
+            CancellationToken cancellationToken = default)
+        {
+            RemoveCalls.Add((userId, barberProfileId));
+
+            return Remove(userId, barberProfileId);
+        }
+    }
+
+    /// <summary>
     /// Подменённое хранилище пары.
     /// </summary>
     private sealed class FakeTokenStore : ITokenStore
@@ -2533,6 +2712,8 @@ public sealed class BarberCardViewModelTests
                 Bookings,
                 Session,
                 new FixedTimeProvider(Now),
+                Account,
+                Favorites,
                 autoRetry,
                 reviewsAutoRetry);
         }
@@ -2540,6 +2721,10 @@ public sealed class BarberCardViewModelTests
         public FakeBarberApi Api { get; } = new();
 
         public FakeBookingsApi Bookings { get; } = new();
+
+        public FakeAccountApi Account { get; } = new();
+
+        public FakeFavoritesApi Favorites { get; } = new();
 
         public FakeTokenStore Store { get; } = new();
 

@@ -6,8 +6,10 @@ using BarberSearch.Contracts.Admin;
 using BarberSearch.Contracts.BarberClients;
 using BarberSearch.Contracts.Common;
 using BarberSearch.Contracts.Users.Admin;
+using BarberSearch.Contracts.Users.Favorites;
 using BarberSearch.Contracts.Users.Me;
 using BarberSearch.Domain.Common;
+using BarberSearch.Domain.Salons;
 using BarberSearch.Domain.Users;
 using BarberSearch.Domain.Users.ValueObjects;
 using BarberSearch.Infrastructure.Postgresql.Audit;
@@ -483,6 +485,70 @@ public sealed class UserRepository : RepositoryBase<User>, IUserRepository
         }
 
         return profile;
+    }
+
+    /// <summary>
+    /// Одно чтение избранного: соединение избранного, профиля, аватара владельца и основного
+    /// салона, без загрузки агрегата и без <c>Include</c>.
+    /// </summary>
+    /// <remarks>
+    /// Порядок задаёт база: <c>favorite_barbers.created_at DESC</c>, затем <c>id DESC</c> —
+    /// второй ключ делает порядок детерминированным на одинаковой метке. Аватар берётся левым
+    /// соединением с публичными владельцами (<see cref="AvatarVisibility.WherePublic"/>):
+    /// скрытый или неодобренный кадр не даёт строки, поэтому поле приходит <c>null</c>, а сам
+    /// барбер остаётся в списке. Публичность салона — <see cref="SalonVisibility.WherePublic"/>:
+    /// это те же правила, что в публичном поиске, а не их вторая версия. Основная связь
+    /// единственная (частичное exclusion-ограничение <c>ex_barber_salons_primary_per_profile</c>),
+    /// поэтому LEFT JOIN не размножает строки; выключенный профиль остаётся в списке.
+    /// </remarks>
+    /// <param name="context">Контекст базы.</param>
+    /// <param name="userId">Владелец избранного.</param>
+    internal static IQueryable<FavoriteBarberResponse> BuildMyFavoritesQuery(
+        ApplicationDbContext context,
+        Guid userId)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+
+        return
+            from favorite in context.FavoriteBarbers.AsNoTracking()
+            join profile in context.BarberProfiles.AsNoTracking()
+                on favorite.BarberProfileId equals profile.Id
+            join publicOwner in AvatarVisibility.WherePublic(context.Users.AsNoTracking())
+                on profile.UserId equals publicOwner.Id into publicOwners
+            from publicOwner in publicOwners.DefaultIfEmpty()
+            join link in context.BarberSalons.AsNoTracking()
+                on profile.Id equals link.BarberProfileId into links
+            from link in links
+                .Where(candidate => candidate.IsPrimary)
+                .DefaultIfEmpty()
+            join salon in SalonVisibility.WherePublic(context.Salons.AsNoTracking())
+                on link.SalonId equals salon.Id into salons
+            from salon in salons.DefaultIfEmpty()
+            where favorite.UserId == userId
+            orderby favorite.CreatedAt descending, favorite.Id descending
+            select new FavoriteBarberResponse(
+                favorite.BarberProfileId,
+                profile.DisplayName.Value,
+                publicOwner == null ? null : publicOwner.AvatarUrl,
+                profile.Grade,
+                profile.Rating,
+                profile.ReviewsCount,
+                profile.IsVerified,
+                profile.IsActive,
+                salon == null ? null : salon.Name,
+                salon == null ? null : salon.City,
+                salon == null ? (PlaceKind?)null : salon.Kind,
+                favorite.CreatedAt);
+    }
+
+    public async Task<Result<IReadOnlyList<FavoriteBarberResponse>, Failure>> GetMyFavoritesAsync(
+        Guid userId,
+        CancellationToken cancellationToken = default)
+    {
+        var rows = await BuildMyFavoritesQuery(Context, userId)
+            .ToListAsync(cancellationToken);
+
+        return rows;
     }
 
     public async Task<Result<int, Failure>> CountActiveAdminsAsync(

@@ -99,3 +99,35 @@ describe('AccountPage: только свои записи', () => {
     }
   })
 })
+
+describe('AccountPage: без блока избранного', () => {
+  it('не рисует «Избранные» и не запрашивает список', async () => {
+    const favoriteReads: string[] = []
+
+    server.use(
+      http.get('/api/users/me', () => HttpResponse.json(profile)),
+      http.get('/api/bookings', () =>
+        HttpResponse.json({ items: [], nextCursor: null })
+      ),
+      http.get('/api/users/me/favorites', ({ request }) => {
+        favoriteReads.push(request.url)
+
+        return HttpResponse.json({ items: [] })
+      })
+    )
+
+    render(
+      <SessionContext.Provider value={session}>
+        <ProfileProvider>
+          <AccountPage />
+        </ProfileProvider>
+      </SessionContext.Provider>
+    )
+
+    await screen.findByRole('tab', { name: 'История' })
+
+    // Избранное живёт только на своём экране: страница записей про визиты.
+    expect(screen.queryByText(/Избранные/)).not.toBeInTheDocument()
+    expect(favoriteReads).toHaveLength(0)
+  })
+})

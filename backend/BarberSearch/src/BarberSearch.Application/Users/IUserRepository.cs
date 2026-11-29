@@ -3,6 +3,7 @@ using BarberSearch.Application.Users.Admin;
 using BarberSearch.Contracts.Admin;
 using BarberSearch.Contracts.BarberClients;
 using BarberSearch.Contracts.Users.Admin;
+using BarberSearch.Contracts.Users.Favorites;
 using BarberSearch.Contracts.Users.Me;
 using BarberSearch.Domain.Users;
 using CSharpFunctionalExtensions;
@@ -205,6 +206,22 @@ public interface IUserRepository
     /// <param name="cancellationToken">Токен отмены.</param>
     Task<Result<MyProfileResponse, Failure>> GetMyProfileAsync(
         Guid id,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Избранные барберы пользователя, свежие сверху.
+    /// </summary>
+    /// <remarks>
+    /// Одно чтение без отслеживания: <c>favorite_barbers</c> соединяются с профилем, аватаром
+    /// владельца и основным салоном. Агрегат <see cref="User"/> не загружается и
+    /// <c>Include(FavoriteBarbers)</c> не используется; аватар маскируется тем же правилом,
+    /// что в публичном поиске и карточке, а профиль не фильтруется по активности — решает
+    /// клиент. Пустой список — успех, а не ошибка: избранного может не быть.
+    /// </remarks>
+    /// <param name="userId">Идентификатор пользователя из claim'а <c>sub</c>.</param>
+    /// <param name="cancellationToken">Токен отмены.</param>
+    Task<Result<IReadOnlyList<FavoriteBarberResponse>, Failure>> GetMyFavoritesAsync(
+        Guid userId,
         CancellationToken cancellationToken = default);
 
     /// <summary>
