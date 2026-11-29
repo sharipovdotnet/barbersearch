@@ -242,5 +242,8 @@
   "Переносим…": "Rescheduling…",
   "Визит перенесён на {when}.": "The visit has been moved to {when}.",
   "Барбер перенёс запись на {when}.": "The barber moved the booking to {when}.",
-  "Барбер изменил цену визита {when}: {from} → {to}.": "The barber changed the visit price for {when}: {from} → {to}."
+  "Барбер изменил цену визита {when}: {from} → {to}.": "The barber changed the visit price for {when}: {from} → {to}.",
+  "Избранные": "Favorites",
+  "Загружаем избранное…": "Loading favorites…",
+  "Не удалось загрузить избранное.": "Could not load favorites."
 }

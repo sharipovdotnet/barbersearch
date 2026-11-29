@@ -239,6 +239,8 @@ function LoginDialog({
   className,
   redirectTo,
   onSignedIn,
+  open,
+  onOpenChange,
 }: {
   /** Содержимое кнопки-триггера; по умолчанию — «Войти» с иконкой. */
   trigger?: ReactNode
@@ -253,20 +255,43 @@ function LoginDialog({
   redirectTo?: string | null
   /** Дополнительное действие после успешного входа, например повторный запрос данных. */
   onSignedIn?: () => void
+  /**
+   * Управляемое открытие: страница может открыть вход из своего действия, а не
+   * только кликом по кнопке диалога. Пара `open`/`onOpenChange` необязательна.
+   */
+  open?: boolean
+  onOpenChange?: (open: boolean) => void
 }) {
   const { t } = useI18n()
-  const [isOpen, setIsOpen] = useState(false)
+  const [uncontrolledOpen, setUncontrolledOpen] = useState(false)
+  const isOpen = open ?? uncontrolledOpen
+
+  // `trigger === null` — диалог без кнопки: его открывает вызывающий код
+  // (сердце на карточке барбера), поэтому лишний фокус-элемент не рендерится.
+  const hasTrigger = trigger !== null
+
+  function handleOpenChange(next: boolean) {
+    if (open === undefined) {
+      setUncontrolledOpen(next)
+    }
+
+    onOpenChange?.(next)
+  }
 
   return (
-    <Dialog open={isOpen} onOpenChange={setIsOpen}>
-      <DialogTrigger render={<Button variant={variant} size={size} className={className} />}>
-        {trigger ?? (
-          <>
-            <LogIn data-icon="inline-start" aria-hidden />
-            {t('Войти')}
-          </>
-        )}
-      </DialogTrigger>
+    <Dialog open={isOpen} onOpenChange={handleOpenChange}>
+      {hasTrigger && (
+        <DialogTrigger
+          render={<Button variant={variant} size={size} className={className} />}
+        >
+          {trigger ?? (
+            <>
+              <LogIn data-icon="inline-start" aria-hidden />
+              {t('Войти')}
+            </>
+          )}
+        </DialogTrigger>
+      )}
       <DialogContent>
         <DialogHeader>
           <DialogTitle>{t('Вход в BarberSearch')}</DialogTitle>
@@ -278,7 +303,7 @@ function LoginDialog({
         </DialogHeader>
         <LoginForm
           onSuccess={(signedInUser) => {
-            setIsOpen(false)
+            handleOpenChange(false)
             // После входа пользователь возвращается туда, откуда открыл диалог.
             // `null` — выбора слота на странице барбера: уходить с неё нельзя.
             const destination = signInDestination(
@@ -293,12 +318,12 @@ function LoginDialog({
           }}
           onForgotPassword={() => {
             // Как и регистрация: диалог закрывается, чтобы не висеть поверх новой страницы.
-            setIsOpen(false)
+            handleOpenChange(false)
             navigate(FORGOT_PASSWORD_PATH)
           }}
           onRegister={() => {
             // Диалог живёт в шапке и без закрытия остался бы поверх `/register`.
-            setIsOpen(false)
+            handleOpenChange(false)
             navigate(REGISTER_PATH)
           }}
         />

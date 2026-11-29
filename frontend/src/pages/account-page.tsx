@@ -11,6 +11,7 @@ import { BarberRequestCard } from '@/components/account/barber-request-card'
 import { BookingList, type BookingsTab } from '@/components/account/booking-list'
 import { buildBookingView, type BookingView } from '@/components/account/booking-view'
 import { CancelBookingDialog } from '@/components/account/cancel-booking-dialog'
+import { FavoriteBarbers } from '@/components/account/favorite-barbers'
 import { NextBookingCard } from '@/components/account/next-booking-card'
 import { ReviewDialog } from '@/components/account/review-dialog'
 import { RescheduleBookingDialog } from '@/components/reschedule-booking-dialog'
@@ -255,6 +256,10 @@ function BookingsCabinet({ role, userId }: { role: string; userId: string }) {
         </div>
       ) : (
         <div className="space-y-6">
+          {/* Личный список идёт выше записей: это быстрый возврат к мастеру,
+              а не ещё одна серверная вкладка кабинета. */}
+          <FavoriteBarbers userId={userId} />
+
           {isHeroLoading && <Skeleton className="h-64 rounded-xl" />}
 
           {upcoming.status === 'error' && (

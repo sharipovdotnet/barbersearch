@@ -2,12 +2,22 @@ import { render, screen, waitFor } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 
 import { BarberHero } from '@/components/barber/barber-hero'
+import { SessionProvider } from '@/components/session-provider'
 import type { BarberProfile } from '@/lib/catalog'
 import { testBarberProfile } from '@/test/msw/handlers'
 import { stubImageLoading } from '@/test/image'
 
 function profileWith(avatarUrl: string | null): BarberProfile {
   return { ...testBarberProfile, avatarUrl }
+}
+
+/** Шапка содержит сердце избранного, а оно читает сессию. */
+function renderHero(profile: BarberProfile) {
+  return render(
+    <SessionProvider>
+      <BarberHero profile={profile} />
+    </SessionProvider>
+  )
 }
 
 describe('BarberHero: аватар', () => {
@@ -17,9 +27,7 @@ describe('BarberHero: аватар', () => {
 
     stubImageLoading()
 
-    const { container } = render(
-      <BarberHero profile={profileWith(avatarUrl)} />
-    )
+    const { container } = renderHero(profileWith(avatarUrl))
 
     await waitFor(() => {
       expect(
@@ -32,7 +40,7 @@ describe('BarberHero: аватар', () => {
   })
 
   it('без аватара показывает инициалы и не рендерит изображение', () => {
-    render(<BarberHero profile={profileWith(null)} />)
+    renderHero(profileWith(null))
 
     expect(screen.getByText('ИП')).toBeInTheDocument()
     expect(document.querySelector('[data-slot="avatar-image"]')).toBeNull()

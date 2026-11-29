@@ -216,6 +216,9 @@ export const handlers = [
   http.get('/api/barber-requests/mine', () =>
     HttpResponse.json({ request: null })
   ),
+  // Избранное — личный список на каждую авторизованную загрузку. По умолчанию
+  // пусто; строки, ошибки и 401 собираются в тестах через `server.use`.
+  http.get('/api/users/me/favorites', () => HttpResponse.json({ items: [] })),
   // Колокольчик уведомлений живёт в заголовке кабинета, поэтому его счётчик
   // запрашивается на каждой странице кабинета. По умолчанию — непрочитанных нет.
   http.get('/api/barber/notifications/unread-count', () =>

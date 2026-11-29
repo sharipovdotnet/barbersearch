@@ -151,5 +151,9 @@
   "Назад — фото {number} из {total}": "Back — photo {number} of {total}",
   "Дальше — фото {number} из {total}": "Next — photo {number} of {total}",
   "Фото барбера": "Barber photo",
-  "Просмотр работ барбера": "Viewing the barber's work"
+  "Просмотр работ барбера": "Viewing the barber's work",
+  "В избранное": "Add to favorites",
+  "В избранном": "In favorites",
+  "Не удалось обновить избранное.": "Could not update favorites.",
+  "Собственный профиль нельзя добавить в избранное.": "You can't add your own profile to favorites."
 }
