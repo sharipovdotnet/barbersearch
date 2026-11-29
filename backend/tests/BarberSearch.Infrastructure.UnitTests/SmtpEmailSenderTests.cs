@@ -57,12 +57,23 @@ public class SmtpEmailSenderTests
     public async Task SendAsync_WhenServerAccepts_SendsHtmlAndTextParts()
     {
         await using var server = FakeSmtpServer.Start();
-        var sender = CreateSender(ConfiguredOptions(server.Port));
+        // 15 s, not 2: the timeout is not what this test verifies, and on a loaded CI runner
+        // the first SMTP exchange (JIT of SmtpClient plus scheduling) can exceed a couple of
+        // seconds, which used to fail the test for the wrong reason.
+        var sender = CreateSender(ConfiguredOptions(server.Port, timeoutSeconds: 15));
 
         var result = await sender.SendAsync(CreateMessage(), CancellationToken.None);
-        var data = await server.DataAsync.WaitAsync(TimeSpan.FromSeconds(10));
 
-        Assert.True(result.IsSuccess);
+        // Assert the transport result before waiting for the body: a timeout on DataAsync
+        // would otherwise hide the actual SMTP failure and its status code.
+        Assert.True(
+            result.IsSuccess,
+            result.IsSuccess
+                ? string.Empty
+                : string.Join("; ", result.Error.Errors.Select(error => error.Code)));
+
+        var data = await server.DataAsync.WaitAsync(TimeSpan.FromSeconds(15));
+
         Assert.Contains("Subject:", data, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("text/plain", data, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("text/html", data, StringComparison.OrdinalIgnoreCase);
@@ -79,7 +90,7 @@ public class SmtpEmailSenderTests
             "<p>Здравствуйте!</p>",
             "Здравствуйте!");
 
-    private static EmailOptions ConfiguredOptions(int port)
+    private static EmailOptions ConfiguredOptions(int port, int timeoutSeconds = 2)
         => new()
         {
             Enabled = true,
@@ -87,7 +98,7 @@ public class SmtpEmailSenderTests
             Port = port,
             UseTls = false,
             FromAddress = FromAddress,
-            TimeoutSeconds = 2
+            TimeoutSeconds = timeoutSeconds
         };
 
     /// <summary>

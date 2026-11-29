@@ -6,3 +6,13 @@
 
 # Serilog files (BarberSearch.Web/logs at startup, see Logging:File:Path).
 logs/
+
+# Production deployment artifacts (deploy/.env.production.example is tracked on purpose:
+# it is the template, and it holds only placeholders).
+deploy/.env.production
+# Rotation snapshots and temporary copies of the production env also contain secrets
+# (DEPLOY.md §8 copies the file before rotating a key).
+deploy/.env.production.*
+!deploy/.env.production.example
+deploy/backups/
+deploy/*.local
