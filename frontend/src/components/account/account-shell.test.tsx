@@ -1,10 +1,11 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
 import { describe, expect, it } from 'vitest'
 
 import { AccountShell } from '@/components/account/account-shell'
 import { ProfileProvider } from '@/components/profile-provider'
 import { SessionContext, type SessionContextValue } from '@/hooks/use-session'
+import type { AccountSection } from '@/lib/account-path'
 import type { SessionUser } from '@/lib/auth'
 import type { MyProfile } from '@/lib/my-profile'
 import type { PhotoModerationStatus } from '@/lib/photo-moderation'
@@ -37,7 +38,7 @@ function profile(
   }
 }
 
-function renderShell(value: MyProfile) {
+function renderShell(value: MyProfile, section: AccountSection = 'security') {
   const user: SessionUser = {
     id: value.id,
     email: value.email,
@@ -58,7 +59,7 @@ function renderShell(value: MyProfile) {
       <ProfileProvider>
         <AccountShell
           user={user}
-          section="security"
+          section={section}
           title="Безопасность"
           description="Пароль и вход"
         >
@@ -196,5 +197,43 @@ describe('AccountShell: неподтверждённый email', () => {
 
     expect(document.querySelector('aside [data-slot="avatar-image"]')).toBeNull()
     expect(screen.getByText('МК')).toBeInTheDocument()
+  })
+})
+
+describe('AccountShell: навигация кабинета', () => {
+  it('показывает пять разделов по порядку и подсвечивает «Избранное»', async () => {
+    const value = profile('88888888-8888-4888-8888-888888888888', true)
+
+    server.use(http.get('/api/users/me', () => HttpResponse.json(value)))
+
+    renderShell(value, 'favorites')
+
+    expect(await screen.findByText('Мария Кузнецова')).toBeInTheDocument()
+
+    const nav = screen.getByRole('navigation', { name: 'Разделы кабинета' })
+    const links = within(nav).getAllByRole('link')
+
+    expect(links.map((link) => link.textContent)).toStrictEqual([
+      'Записи',
+      'Избранное',
+      'Отзывы',
+      'Профиль',
+      'Безопасность',
+    ])
+    expect(links.map((link) => link.getAttribute('href'))).toStrictEqual([
+      '/account',
+      '/account/favorites',
+      '/account/reviews',
+      '/account/profile',
+      '/account/security',
+    ])
+
+    expect(links[1]).toHaveAttribute('aria-current', 'page')
+
+    for (const [index, link] of links.entries()) {
+      if (index !== 1) {
+        expect(link).not.toHaveAttribute('aria-current')
+      }
+    }
   })
 })

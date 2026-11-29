@@ -6,6 +6,7 @@ import { SiteFooter } from '@/components/site-footer'
 import { SiteHeader } from '@/components/site-header'
 import { Skeleton } from '@/components/ui/skeleton'
 import {
+  isAccountFavoritesPath,
   isAccountProfilePath,
   isAccountReviewsPath,
   isAccountSecurityPath,
@@ -45,6 +46,12 @@ const AdminPage = lazy(() =>
 const AccountPage = lazy(() =>
   import('@/pages/account-page').then((module) => ({
     default: module.AccountPage,
+  })),
+)
+
+const AccountFavoritesPage = lazy(() =>
+  import('@/pages/account-favorites-page').then((module) => ({
+    default: module.AccountFavoritesPage,
   })),
 )
 
@@ -181,6 +188,7 @@ function App() {
   const isBecomeABarber = isBecomeABarberPath(pathname)
   const barberId = matchBarberPath(pathname)
   const isAdmin = isAdminPath(pathname)
+  const isAccountFavorites = isAccountFavoritesPath(pathname)
   const isAccountReviews = isAccountReviewsPath(pathname)
   const isAccountProfile = isAccountProfilePath(pathname)
   const isAccountSecurity = isAccountSecurityPath(pathname)
@@ -227,11 +235,13 @@ function App() {
                                     ? 'reset-password'
                                     : isConfirmEmailChange
                                       ? 'confirm-email-change'
-                                      : pathname === '/account'
-                                        ? 'account'
-                                        : barberId !== null
-                                          ? `barber:${barberId}`
-                                          : 'home'
+                                      : isAccountFavorites
+                                        ? 'account-favorites'
+                                        : pathname === '/account'
+                                          ? 'account'
+                                          : barberId !== null
+                                            ? `barber:${barberId}`
+                                            : 'home'
 
   useEffect(() => {
     // Смена верхнеуровневой страницы начинается сверху; выбор отзыва в админке
@@ -278,6 +288,8 @@ function App() {
               <AdminPage />
             ) : isAccountReviews ? (
               <AccountReviewsPage />
+            ) : isAccountFavorites ? (
+              <AccountFavoritesPage />
             ) : isAccountProfile ? (
               <AccountProfilePage />
             ) : isAccountSecurity ? (

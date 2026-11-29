@@ -245,5 +245,18 @@
   "Барбер изменил цену визита {when}: {from} → {to}.": "The barber changed the visit price for {when}: {from} → {to}.",
   "Избранные": "Favorites",
   "Загружаем избранное…": "Loading favorites…",
-  "Не удалось загрузить избранное.": "Could not load favorites."
+  "Не удалось загрузить избранное.": "Could not load favorites.",
+  "Избранное — BarberSearch": "Favorites — BarberSearch",
+  "Войдите, чтобы увидеть избранное": "Sign in to see your favorites",
+  "Здесь мастера, которых вы отметили сердцем: откройте карточку, чтобы записаться. Вход по email и паролю.": "Barbers you marked with a heart are collected here: open a card to book. Sign in with your email and password.",
+  "Избранное": "Favorites",
+  "Мастера, к которым хочется вернуться. Откройте карточку, чтобы записаться.": "Barbers you want to come back to. Open a card to book.",
+  "Убрать {name} из избранного": "Remove {name} from favorites",
+  "Пока никого нет": "Nobody here yet",
+  "Добавляйте мастеров в избранное сердцем на их карточке — они появятся здесь.": "Add barbers to your favorites with the heart on their card — they will appear here.",
+  "Найти мастера": "Find a barber",
+  "Все избранные": "All favorites",
+  "Избранное недоступно": "Favorites unavailable",
+  "Войдите снова, чтобы увидеть избранное: cookie-сессия закончилась, пока страница была открыта.": "Sign in again to see your favorites: the cookie session ended while the page was open.",
+  "{name} удалён из избранного.": "{name} removed from favorites."
 }

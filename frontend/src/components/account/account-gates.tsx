@@ -165,6 +165,11 @@ export function AccountSkeleton() {
             <Skeleton className="h-14 rounded-lg lg:h-9" aria-hidden />
             <Skeleton className="h-14 rounded-lg lg:h-9" aria-hidden />
             <Skeleton className="h-14 rounded-lg lg:h-9" aria-hidden />
+            {/* Пятая плитка повторяет широкую последнюю ячейку рейла. */}
+            <Skeleton
+              className="col-span-2 h-14 rounded-lg lg:col-span-1 lg:h-9"
+              aria-hidden
+            />
           </div>
         </div>
         <div className="space-y-5">
@@ -187,9 +192,12 @@ export function AccountSkeleton() {
 export function BookingsErrorState({
   message,
   onRetry,
+  title,
 }: {
   message: string
   onRetry: () => void
+  /** Заголовок блока; по умолчанию про записи, другие экраны передают свой. */
+  title?: string
 }) {
   const { t } = useI18n()
 
@@ -199,7 +207,9 @@ export function BookingsErrorState({
         <TriangleAlert className="size-4 text-destructive" aria-hidden />
       </div>
       <div className="space-y-1">
-        <p className="font-medium">{t('Не удалось загрузить записи')}</p>
+        <p className="font-medium">
+          {title ?? t('Не удалось загрузить записи')}
+        </p>
         <p role="alert" className="mx-auto max-w-sm text-sm text-muted-foreground">
           {message}
         </p>

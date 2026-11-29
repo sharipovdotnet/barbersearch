@@ -4,20 +4,29 @@
  * Отдельный модуль, потому что роутер самодельный: шапке и страницам нужен один
  * источник истины о том, что считается кабинетом, а не сравнение строк в JSX.
  * Кабинет один для всех ролей, поэтому разделы отличаются только адресом.
+ * Разделов пять: записи, избранное, отзывы, профиль и безопасность.
  */
 
 export const ACCOUNT_PATH = '/account'
+export const ACCOUNT_FAVORITES_PATH = '/account/favorites'
 export const ACCOUNT_REVIEWS_PATH = '/account/reviews'
 export const ACCOUNT_PROFILE_PATH = '/account/profile'
 export const ACCOUNT_SECURITY_PATH = '/account/security'
 
-export type AccountSection = 'bookings' | 'reviews' | 'profile' | 'security'
+export type AccountSection =
+  | 'bookings'
+  | 'favorites'
+  | 'reviews'
+  | 'profile'
+  | 'security'
 
 /** Раздел кабинета по адресу; `null` — это не кабинет. */
 export function accountSection(pathname: string): AccountSection | null {
   switch (pathname) {
     case ACCOUNT_PATH:
       return 'bookings'
+    case ACCOUNT_FAVORITES_PATH:
+      return 'favorites'
     case ACCOUNT_REVIEWS_PATH:
       return 'reviews'
     case ACCOUNT_PROFILE_PATH:
@@ -29,9 +38,14 @@ export function accountSection(pathname: string): AccountSection | null {
   }
 }
 
-/** Любой экран кабинета: записи, отзывы, профиль или безопасность. */
+/** Любой экран кабинета: записи, избранное, отзывы, профиль или безопасность. */
 export function isAccountPath(pathname: string): boolean {
   return accountSection(pathname) !== null
+}
+
+/** Избранное; проверяется до `/account`. */
+export function isAccountFavoritesPath(pathname: string): boolean {
+  return pathname === ACCOUNT_FAVORITES_PATH
 }
 
 /** Отдельный экран отзывов; проверяется до `/account`. */
