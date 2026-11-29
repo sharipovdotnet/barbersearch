@@ -359,6 +359,31 @@ export function salonNoon(daysAhead = 1): Date {
   return new Date(midnightUtc + (daysAhead * 24 + 9) * 60 * 60_000)
 }
 
+const SALON_OPEN_MINUTES = 9 * 60
+const SALON_CLOSE_MINUTES = 18 * 60
+
+/** Минуты от полуночи по времени салона: часы и минуты без даты. */
+function salonMinuteOfDay(date: Date): number {
+  const salon = new Date(date.getTime() + SALON_UTC_OFFSET_MINUTES * 60_000)
+  return salon.getUTCHours() * 60 + salon.getUTCMinutes()
+}
+
+/**
+ * Помещается ли визит длительностью `durationMinutes` в окно салона 09:00–18:00.
+ *
+ * Нужен сценам «сегодня»: после вечернего закрытия создать сегодняшнюю запись
+ * нельзя ни в прошлом, ни в будущем — тест обязан пропуститься, а не падать на
+ * законном `409 outsideSchedule`.
+ */
+export function fitsSalonSchedule(date: Date, durationMinutes = 30): boolean {
+  const start = salonMinuteOfDay(date)
+
+  return (
+    start >= SALON_OPEN_MINUTES &&
+    start + durationMinutes <= SALON_CLOSE_MINUTES
+  )
+}
+
 /**
  * Создаёт гостевые записи через кабинет барбера.
  *
