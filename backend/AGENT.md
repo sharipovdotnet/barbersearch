@@ -1054,7 +1054,7 @@ The rules below were pushed to the application layer because the aggregate canno
 | Infrastructure | ✅ 27 конфигураций, 22 репозитория, `IUnitOfWork`, 27 таблиц; 5 FK `NOT VALID`, `ex_bookings_no_overlap`, `ex_barber_salons_primary_per_profile`, `citext`/`ux_specializations_name`, `xmin` у 16 сущностей, `audit_log` (R-34) с allowlist из девяти типов — `User`, `BarberProfile`, `PortfolioPhoto` (`portfolio_photo`), `BarberService` (`barber_service`), `Review`, `Salon`, `HairService`, `Specialization`, `Booking` (у брони `Status`/`BarberNote`/`CancellationReason`/`StartAt`/`EndAt`/`Price`, создание не пишется; у фото портфолио — профиль, `url`, подпись, порядок, публикация, блокировка и `moderationStatus`, создание пишется, до десяти кадров на профиль; у `User` — `Email` (скалярное свойство с конвертером `Email.Value ↔ string`, а не owned-тип: иначе EF теряет снимок старого адреса при замене инстанса, D4) и `AvatarUrl`/`AvatarModerationStatus` вместе с прежним `IsAvatarBlocked`; у салона пишутся `ModerationStatus`, а также `Kind`/`IsListed` — они задаются при создании и попадают в `values` строки `salon.created`, но не `OwnerUserId`/`RejectionReason`; у профиля — `Bio`/`LatePolicy` (#96; `displayName` не пишется: owned-тип, EF теряет снимок старого значения при замене инстанса), у прайса — профиль, услуга каталога, цена, длительность и `isActive`, создание пишется); `barber_requests` в allowlist **не входит** (смена роли уже пишется как `user.updated`, а город/«о себе» — PII); `bookings.*` без FK сознательно; `email_outbox` (§19) без FK и без аудита; `push_device_tokens` и `push_notifications` — обе с FK на `users` `ON DELETE CASCADE`, без аудита (§20) |
 | Web | ✅ 34 контроллера / 165 endpoint (151 доменных + 14 auth); `ApiController` + `FailureProblemDetails`; cookie + JWT, security stamp, политики, rate limiting (§17); сжатие и таймаут 30 с (R-14); `RefreshTokenCleanupService` (R-50), `EmailVerificationTokenCleanupService`, `PasswordResetTokenCleanupService`, `ReminderDispatchService` (воркер напоминаний барберу), `EmailDispatchService` (воркер outbox, §19) и `PushDispatchService` (воркер push, §20); Serilog — единственный провайдер логирования, консоль + файл `logs/barbersearch-.log` (§18) |
 | Swagger / health | ✅ `AddOpenApi` + `UseSwaggerUI`; `/health/live`, `/health/ready` |
-| Ops | ✅ `Dockerfile`, `docker-compose.yml`, CI (`.github/workflows/backend-ci.yml`), `Directory.Build.props`, `global.json`, `.editorconfig`; выкат не выполнялся (`DEPLOY.md`) |
+| Ops | ✅ `Dockerfile`/`Dockerfile.migrations`, `docker-compose.yml`, `Directory.Build.props`, `global.json`, `.editorconfig`, CI (`.github/workflows/backend-ci.yml`: build, tests, migrations model check, образы `barbersearch-api`/`barbersearch-migrations` в GHCR + efbundle на main), deploy workflow (`.github/workflows/deploy.yml` — Environment с approval, `deploy/release.sh`); фактический выкат — отдельный шаг оператора (`DEPLOY.md`) |
 
 **Миграции (37):** `InitialCreate`, `AddRefreshTokens`, `AddSecurityStamp`,
 `AddReadIndexes`, `AddSearchKeysetIndex`, `AddCrossAggregateForeignKeys`, `NormalizeUserEmail`,
@@ -1514,11 +1514,16 @@ Suggested order:
    Auth (§17) is implemented: cookie + JWT, регистрация/вход/выход, `POST api/auth/refresh`
    с ротацией и `POST api/auth/change-password`; проверка владения ресурсом — в обработчиках
    Application.
-7. **Operations:** Dockerfile, docker-compose (Postgres), health checks, CI.
+7. **Operations:** Dockerfile, docker-compose (Postgres), health checks, CI/CD.
    **Partly done:** `docker-compose.yml` in the repo root brings up PostgreSQL 18 with a named
    volume, a `pg_isready` healthcheck, an explicit UTF-8 locale and a `POSTGRES_PORT` override;
    `/health/live` and `/health/ready` are implemented (2026-10-21, §15.8, `DEPLOY.md`);
-   still missing: a Dockerfile for the API, CI, and observability.
+   `Dockerfile` and `Dockerfile.migrations` build the API and the EF Core bundle, and CI
+   (`.github/workflows/backend-ci.yml`) builds, tests, checks the migration model and pushes
+   both GHCR images plus the `migrations-bundle` artifact on main. `deploy.yml` waits for a
+   GitHub Environment approval and runs `deploy/release.sh`. Still separate: the actual rollout
+   is an operator step through that workflow (owner creates the Environment, secrets and the
+   one-time GHCR login), and observability (OTel/Sentry) remains a later slice.
 
 **Barber cabinet (2026-10-30, issue-22).** Серверная половина кабинета барбера готова:
 `GET api/barber/bookings` отдаёт записи профиля из claim'а в двух скоупах, а

@@ -3,8 +3,10 @@
 Этот документ — эксплуатационный runbook: как поднять production на чистом VPS, как его
 обновлять, бэкапить, ротировать секреты и что делать, когда что-то сломалось. Он написан
 под **один** сервер: один экземпляр API, одна база, Caddy как единственная точка входа.
-Горизонтального масштабирования, оркестратора и CI/CD здесь нет — это отдельные срезы
-(§11).
+Горизонтального масштабирования и оркестратора здесь нет — это отдельные срезы (§11).
+Выкат автоматизирован не полностью: CI собирает образы `api` и `migrations`, а отдельный
+workflow запускает релиз после подтверждения (§6a). CI/CD управляет только этими двумя
+образами; база, Caddy, SPA, администратор и справочники — по-прежнему шаги оператора.
 
 Документ описывает только backend-контур. Код приложения он не меняет: всё, что нужно
 приложению, приходит переменными окружения, а всё, что нужно серверу, — файлами из
@@ -14,14 +16,20 @@
 
 | Файл | Роль |
 |---|---|
-| [deploy/compose.prod.yml](deploy/compose.prod.yml) | production compose: `api`, `db`, `caddy` |
+| [deploy/compose.prod.yml](deploy/compose.prod.yml) | production compose: `api`, `db`, `caddy` + one-shot `migrate` (профиль `tools`) |
 | [deploy/.env.production.example](deploy/.env.production.example) | шаблон всех переменных; копируется в `deploy/.env.production` |
 | [deploy/Caddyfile](deploy/Caddyfile) | TLS, SPA, reverse proxy, security-заголовки |
 | [deploy/postgresql.conf](deploy/postgresql.conf) | тюнинг PostgreSQL 18 под 8 GB |
-| [deploy/backup.sh](deploy/backup.sh) | ежедневный дамп в S3 |
+| [deploy/backup.sh](deploy/backup.sh) | ежедневный дамп в S3; его же запускает `release.sh` перед выкатом |
+| [deploy/release.sh](deploy/release.sh) | выкат и откат на VPS: `backup → migrate → api → verify` |
+| [deploy/verify.sh](deploy/verify.sh) | read-only проверки после выката: health, HSTS, заголовки, 401 |
 | [deploy/bootstrap-admin.sql](deploy/bootstrap-admin.sql) | повышение первого пользователя до администратора |
 | [deploy/smoke.ps1](deploy/smoke.ps1) | 105 проверок живого хоста; Windows, для разработки и CI |
 | [Dockerfile](Dockerfile) | образ API, контекст сборки — `backend/` |
+| [Dockerfile.migrations](Dockerfile.migrations) | образ миграций: self-contained `efbundle` на `runtime-deps`, user 1654 |
+| [.config/dotnet-tools.json](.config/dotnet-tools.json) | локальный `dotnet-ef` (10.0.10); `dotnet tool restore` в CI |
+| [.github/workflows/backend-ci.yml](../.github/workflows/backend-ci.yml) | CI: сборка, тесты, проверка модели миграций, образы в GHCR, efbundle |
+| [.github/workflows/deploy.yml](../.github/workflows/deploy.yml) | выкат по подтверждению: Environment, SSH, `deploy/release.sh` |
 | [docker-compose.yml](docker-compose.yml) | dev-стенд (db + mailpit + minio); в production не используется |
 | [AGENT.md](AGENT.md) | правила и справочник по коду |
 | [appsettings.json](BarberSearch/src/BarberSearch.Web/appsettings.json) | значения по умолчанию, которые переопределяет `.env.production` |
@@ -30,8 +38,15 @@
 
 - домен-заглушка — `barbersearch.example`, почта администратора — `admin@barbersearch.example`,
   ACME-аккаунт Let's Encrypt — та же почта. Реальных доменов и секретов в документе нет;
-- git-корень на сервере — `/opt/barbersearch`, backend — `/opt/barbersearch/backend`;
-  все команды выполняются из `/opt/barbersearch/backend`;
+- ручной layout: git-корень на сервере — `/opt/barbersearch`, backend —
+  `/opt/barbersearch/backend`; команды выполняются из `/opt/barbersearch/backend`;
+- CI/CD layout (§6a): репозиторий на VPS не клонируется — workflow синхронизирует
+  `backend/deploy/` в `/srv/barbersearch/deploy`, а compose запускается из `/srv/barbersearch`.
+  Пути внутри `deploy/compose.prod.yml` относительны (`./Caddyfile`, `./postgresql.conf`), а
+  bind mount'ы абсолютны (`/srv/barbersearch/...`), поэтому оба layout'а работают с одними и
+  теми же данными и секретами; различается только каталог запуска и место `.env.production`;
+- команда, приведённая из `/opt/barbersearch/backend`, в CI/CD layout выполняется из
+  `/srv/barbersearch`: относительные пути `deploy/...` совпадают;
 - значения в угловых скобках (`<...>`) — то, что владелец подставляет сам (§4);
 - в §5 заводится переменная `COMPOSE`, дальше она используется для краткости. Полная форма
   (`docker compose -f deploy/compose.prod.yml --env-file deploy/.env.production ...`) показана
@@ -86,6 +101,7 @@ NVMe важен не «для скорости вообще»: `deploy/postgresq
 | `api` | `barbersearch-api` | нет (только внутри сети, 8080) | bind `/srv/barbersearch/data-protection`, bind `/srv/barbersearch/secrets` (ro) |
 | `db` | `barbersearch-db` | нет | `barbersearch-prod-pgdata` |
 | `caddy` | `barbersearch-caddy` | `80:80`, `443:443` | `barbersearch-prod-caddy-data`, `barbersearch-prod-caddy-config`, bind `/srv/barbersearch/web` (ro) |
+| `migrate` | имя генерирует compose (`run --rm`) | нет | нет; one-shot в профиле `tools`, UID 1654 |
 
 Сеть — `barbersearch-prod`, подсеть `172.28.0.0/16`, зафиксирована намеренно: приложение
 доверяет forwarded-заголовкам ровно от этой сети (`ForwardedHeaders__KnownNetworks__0`).
@@ -108,8 +124,9 @@ docker compose -f deploy/compose.prod.yml --env-file deploy/.env.production \
   письма уходят через внешний SMTP, фото — в S3;
 - файлового хранилища фото: `Storage__Provider=Local` в бою означал бы фото на диске
   контейнера и потерю при `docker compose up --force-recreate`;
-- применения миграций на старте: приложение **не** вызывает `Database.Migrate()`,
-  миграции накатываются вручную (§5, §6);
+- применения миграций на старте: приложение **не** вызывает `Database.Migrate()`, миграции
+  накатывает отдельный one-shot контейнер `migrate` (образ с `efbundle`) в составе релиза
+  (§6a.6) или вручную (§5, §6);
 - edge rate limiting: лимиты живут в памяти приложения (auth 10/мин на IP, чтение 120/мин
   на IP, запись 30/мин на пользователя, подсказки адреса 60/мин на пользователя). Caddy
   ничего не ограничивает.
@@ -183,6 +200,11 @@ sudo -u deploy git clone <git-url> /opt/barbersearch
 односерверного контура. `deploy` нужен, чтобы не работать в root-шелле и чтобы владельцем
 checkout'а был обычный пользователь.
 
+Checkout выше — **ручной** layout. CI/CD-путь (§6a) репозиторий на VPS не клонирует: workflow
+синхронизирует только `backend/deploy/` в `/srv/barbersearch/deploy` (rsync от того же
+пользователя), а `release.sh` запускается по SSH от него же. Поэтому пользователь `deploy` и
+членство в группе `docker` нужны в обоих случаях, а исходники — только для ручного пути.
+
 Проверка:
 
 ```bash
@@ -196,18 +218,22 @@ ls -la /opt/barbersearch/backend/deploy
 от root, — и API (UID 1654) не сможет писать.
 
 ```bash
+sudo install -d -o deploy -g deploy -m 755 /srv/barbersearch
+sudo install -d -o deploy -g deploy -m 755 /srv/barbersearch/deploy
 sudo install -d -o 1654 -g 1654 -m 700 /srv/barbersearch/data-protection
 sudo install -d -o deploy -g deploy -m 755 /srv/barbersearch/web
-sudo install -d -o root  -g root  -m 755 /srv/barbersearch/backups
+sudo install -d -o deploy -g deploy -m 755 /srv/barbersearch/backups
 sudo install -d -o root  -g root  -m 755 /srv/barbersearch/secrets
 ls -ld /srv/barbersearch /srv/barbersearch/*
 ```
 
 | Каталог | Владелец | Права | Почему так |
 |---|---|---|---|
+| `/srv/barbersearch` | `deploy:deploy` | `755` | корень релиза: `release.sh` пишет сюда `deploy.log`, `.deploy.lock`, `.release.current`/`.release.previous`, а `rsync` создаёт `deploy/`. Root-owned каталог сломал бы и rsync, и релиз (`deploy root ... is not writable by ...`) |
+| `/srv/barbersearch/deploy` | `deploy:deploy` | `755` | compose, `Caddyfile`, `postgresql.conf`, `backup.sh`, `verify.sh`, `release.sh`; сюда же workflow кладёт обновления. `.env.production` живёт здесь и в git-ignore |
 | `/srv/barbersearch/data-protection` | `1654:1654` | `700` | API пишет key ring от UID 1654. **Named volume здесь не годится**: Docker создаст его root-owned, write-probe на старте не пройдёт, и контейнер уйдёт в restart loop |
 | `/srv/barbersearch/web` | `deploy:deploy` | `755` | SPA читает Caddy (в контейнере — root), пишет `rsync` от `deploy`. Файлы внутри — `644` |
-| `/srv/barbersearch/backups` | `root:root` | `755` | пишет `backup.sh` из cron от root; сами дампы — `600` |
+| `/srv/barbersearch/backups` | `deploy:deploy` | `755` | сюда пишет `backup.sh`: дамп, `.backup.lock` и локальный retention. Cron может идти от root, но `release.sh` вызывает тот же скрипт от `deploy`, поэтому root-owned каталог сломал бы обязательный бэкап перед каждым релизом. Сами дампы — `600` |
 | `/srv/barbersearch/secrets` | `root:root` | `755` | монтируется в API как `/run/secrets:ro`. Каталог root-owned — нормально, но **права должны позволять чтение** UID 1654: файл FCM — `644`. При `700` API файл не прочитает и тихо останется без push |
 
 `/srv/barbersearch/secrets` — только для файлов-секретов (FCM service account, при
@@ -407,7 +433,8 @@ docker compose -f deploy/compose.prod.yml --env-file deploy/.env.production conf
 
 | Переменная | Обяз. | Пример | Если неверно |
 |---|---|---|---|
-| `API_IMAGE` | да | `barbersearch-api:2026-11-29` | без значения `:?`-guard останавливает compose; тег, которого нет локально, даёт `image not found`; повторная сборка под тем же тегом не пересоздаст контейнер — тегируйте датой/коммитом |
+| `API_IMAGE` | да | `ghcr.io/sharipovdotnet/barbersearch-api:sha-<sha>` | без значения `:?`-guard останавливает compose; тег, которого нет локально, даёт `image not found`; повторная сборка под тем же тегом не пересоздаст контейнер — деплой идёт по `sha`-тегу (§6a.3) |
+| `MIGRATIONS_IMAGE` | да | `ghcr.io/sharipovdotnet/barbersearch-migrations:sha-<sha>` | образ one-shot `migrate` (профиль `tools`); compose интерполирует весь файл, поэтому переменная нужна и api-only командам, а без значения `:?`-guard останавливает любой запуск (§6a.6) |
 | `DOMAIN` | да | `barbersearch.example` | адрес сайта в Caddy и имя в сертификате; ошибка — сертификат на чужое имя и 404/ошибка TLS; должен совпадать с `AllowedHosts` |
 | `ACME_EMAIL` | да | `admin@barbersearch.example` | аккаунт Let's Encrypt; письма об истечении и отзыве уходят сюда. Пусто — compose не стартует |
 | `POSTGRES_USER` | да (default `barbersearch`) | `barbersearch` | применяется только при initdb; расхождение с реальной ролью ломает API (ошибка аутентификации) и `pg_dump` в бэкапе (роль не найдена) |
@@ -586,7 +613,8 @@ Caddy не выпустит сертификат.
 Проверьте, что каталоги из §2.4 на месте и с правильными правами:
 
 ```bash
-ls -ld /srv/barbersearch/data-protection /srv/barbersearch/web /srv/barbersearch/backups /srv/barbersearch/secrets
+ls -ld /srv/barbersearch /srv/barbersearch/deploy /srv/barbersearch/data-protection \
+  /srv/barbersearch/web /srv/barbersearch/backups /srv/barbersearch/secrets
 ```
 
 Если `data-protection` создан не 1654:1654/700 — исправьте **до** первого `up`:
@@ -604,9 +632,16 @@ cp -n deploy/.env.production.example deploy/.env.production
 chmod 600 deploy/.env.production
 ```
 
+В CI/CD layout (§6a) каталог запуска другой, но относительный путь тот же:
+`/srv/barbersearch/deploy/.env.production`. Копируйте шаблон из синхронизированного
+`/srv/barbersearch/deploy/.env.production.example`; rsync этот файл не перезаписывает и не
+удаляет (исключение `.env.production*`).
+
 Заполните (подробности и примеры — §4):
 
-1. `API_IMAGE` — тег образа, который соберёте на шаге 4;
+1. `API_IMAGE` и `MIGRATIONS_IMAGE` — immutable `sha`-теги образов из GHCR (§6a.3); для
+   ручной сборки — тег, который соберёте на шаге 4. Обе переменные обязательны: compose
+   интерполирует весь файл, даже сервисы выключенного профиля `tools` (§6a.6);
 2. `DOMAIN` и `ACME_EMAIL`;
 3. `POSTGRES_PASSWORD` **и** тот же пароль внутри `ConnectionStrings__Postgres`;
 4. `Auth__SigningKey` (`openssl rand -base64 48`);
@@ -636,7 +671,25 @@ restore/publish не соберётся (в `.editorconfig` лежат severity 
 `TreatWarningsAsErrors`). Корень репозитория как контекст тоже сработал бы, но отправил бы
 в демон ещё и `frontend/`, `mobile/`, `load/`.
 
-Вариант A — собрать на VPS (первый выкат, если на машине есть запас RAM):
+**Основной путь — готовый образ из GHCR.** На main workflow `backend-ci` собирает
+`ghcr.io/sharipovdotnet/barbersearch-api:sha-<full sha>` (§6a.3), и тот же тег приезжает на
+сервер в составе релиза: его тянет `deploy/release.sh` (§6a.5, §6a.6). Собирать образ на VPS
+не нужно — достаточно один раз войти в GHCR (§6a.4):
+
+```bash
+docker pull ghcr.io/sharipovdotnet/barbersearch-api:sha-<full sha>
+docker images | grep barbersearch-api
+```
+
+`API_IMAGE=ghcr.io/sharipovdotnet/barbersearch-api:sha-<full sha>` и такой же `MIGRATIONS_IMAGE`
+вписываются в `deploy/.env.production` (шаг 3). CI/CD-путь управляет только этими двумя
+образами: `db` и `caddy` поднимаются вручную (шаги 5 и 8), SPA — шаг 7.
+
+Ниже — два ручных варианта на случай, когда registry недоступен или pipeline ещё не настроен.
+Оба дают локальный тег, который тоже можно прописать в `API_IMAGE`.
+
+Вариант A — собрать на VPS. Работает только в ручном layout: в CI/CD layout в
+`/srv/barbersearch` нет исходников, и контекст `..` у compose указывает в пустой каталог.
 
 ```bash
 cd /opt/barbersearch/backend
@@ -654,8 +707,8 @@ docker compose -f deploy/compose.prod.yml --env-file deploy/.env.production buil
 docker images | grep barbersearch-api
 ```
 
-Вариант B — собрать на сборочной машине и привезти образ. На сборочной машине (из
-`backend/`):
+Вариант B — собрать на сборочной машине и привезти образ (если registry недоступен). На
+сборочной машине (из `backend/`):
 
 ```bash
 docker build -t barbersearch-api:2026-11-29 -f Dockerfile .
@@ -670,12 +723,15 @@ gunzip -c /tmp/barbersearch-api-2026-11-29.tar.gz | docker load
 docker images | grep barbersearch-api
 ```
 
-и `API_IMAGE=barbersearch-api:2026-11-29` в `deploy/.env.production`. Вариант B предпочтителен
-для регулярных выкатов: на VPS не нужен ни SDK, ни NuGet, сборка воспроизводима, а сервер не
-тратит RAM рядом с базой. Реестр (push/pull) — та же идея, но требует логина на сервере;
-пока его нет, `docker save | ssh docker load` достаточно.
+и `API_IMAGE=barbersearch-api:2026-11-29` в `deploy/.env.production`. Вариант B не требует на
+VPS ни SDK, ни NuGet, но тег не immutable: один и тот же `2026-11-29` можно перезаписать.
+Поэтому для регулярных выкатов основной путь — образ из GHCR с `sha`-тегом, а A/B — запасной.
 
 ### Шаг 5. База и миграции
+
+База поднимается вручную и всегда **до** первого релиза: ни CI, ни `release.sh` не создают
+`db` — они лишь дожидаются её healthy. Это один из двух шагов bootstrap, которые остаются за
+оператором (второй — Caddy, шаг 8).
 
 Поднимите только базу:
 
@@ -701,9 +757,32 @@ docker compose -f deploy/compose.prod.yml --env-file deploy/.env.production exec
   -c 'CREATE EXTENSION IF NOT EXISTS pg_stat_statements;'
 ```
 
-**Миграции приложение на старте не применяет.** Их генерируют на машине с .NET SDK 10 в
-идемпотентный скрипт, везут на сервер и применяют вручную. Design-time host выполняет
-стартовую валидацию конфигурации, поэтому переменные ниже обязательны даже для генерации.
+**Миграции приложение на старте не применяет.** В автоматизированном пути их применяет
+отдельный one-shot образ `migrate` (self-contained `efbundle`, §6a.3), и запускает его
+`deploy/release.sh` после обязательного бэкапа и до пересоздания API (§6a.6).
+
+Основной путь — образ из GHCR. Если первый выкат идёт через CI/CD (§6a.5), к этому моменту
+база уже поднята (команды выше), а Caddy уже даёт TLS (шаг 8, поднятый с `--no-deps`) — иначе
+`verify.sh` в релизе не пройдёт. Руками (ручной layout, без `release.sh`) тот же шаг
+выглядит так:
+
+```bash
+cd /opt/barbersearch/backend        # CI/CD layout: cd /srv/barbersearch
+docker compose -f deploy/compose.prod.yml --env-file deploy/.env.production \
+  --profile tools pull migrate
+docker compose -f deploy/compose.prod.yml --env-file deploy/.env.production \
+  --profile tools run --rm migrate
+```
+
+`MIGRATIONS_IMAGE` должен указывать на нужный `sha`-тег. Он нужен даже api-only командам:
+compose интерполирует весь файл, включая сервисы выключенного профиля (проверено на v2.40.3) —
+это поведение interpolation, а не ошибка. Повторный запуск bundle — no-op: применённые
+миграции записаны в `__EFMigrationsHistory`, поэтому прерванный релиз можно просто повторить.
+
+**Запасной путь — идемпотентный SQL-скрипт** (если образ миграций недоступен; например,
+когда используют артефакт `migrations-bundle` из CI, §6a.3). Скрипт генерируют на машине с
+.NET SDK 10, везут на сервер и применяют вручную. Design-time host выполняет стартовую
+валидацию конфигурации, поэтому переменные ниже обязательны даже для генерации.
 
 На сборочной машине (Windows PowerShell):
 
@@ -739,6 +818,9 @@ dotnet ef migrations script --idempotent \
 scp deploy/generated/migrations.sql deploy@barbersearch.example:/opt/barbersearch/backend/deploy/generated/migrations.sql
 ```
 
+В CI/CD layout каталог назначения — `/srv/barbersearch/deploy/generated/migrations.sql`
+(`generated/` исключён из rsync, поэтому файл там переживает синхронизацию).
+
 ```bash
 cd /opt/barbersearch/backend
 docker compose -f deploy/compose.prod.yml --env-file deploy/.env.production exec -T db \
@@ -759,10 +841,10 @@ docker compose -f deploy/compose.prod.yml --env-file deploy/.env.production exec
 Последний `MigrationId` должен совпадать с самой новой миграцией в репозитории (на момент
 написания — `20261128214954_AddBarberProfileBuffer`).
 
-Если скрипт собрать невозможно, остаётся `dotnet ef database update` из контейнера
-`mcr.microsoft.com/dotnet/sdk:10.0`, подключённого к сети `barbersearch-prod`: ему нужны те
-же переменные, и он применяет миграции без артефакта, который можно посмотреть глазами.
-Поэтому основной путь — скрипт, а `database update` — аварийный.
+Если ни образ `migrate`, ни скрипт недоступны, остаётся `dotnet ef database update` из
+контейнера `mcr.microsoft.com/dotnet/sdk:10.0`, подключённого к сети `barbersearch-prod`: ему
+нужны те же переменные, и он применяет миграции без артефакта, который можно посмотреть
+глазами. Поэтому основной путь — образ (или скрипт), а `database update` — аварийный.
 
 ### Шаг 6. API и readiness
 
@@ -820,6 +902,12 @@ ls -la /srv/barbersearch/web | head
 ```
 
 ### Шаг 8. Caddy и TLS
+
+Caddy — тоже bootstrap-шаг оператора: pipeline его не пересоздаёт (`up -d --no-deps api`), а
+без него `verify.sh` не пройдёт (TLS, заголовки, redirect). Поэтому первый выкат через CI/CD
+делают после того, как Caddy уже получил сертификат; чтобы при этом не поднять API из
+`API_IMAGE`, прописанного в `.env.production`, до релиза, Caddy стартуют с `--no-deps`
+(§6a.5).
 
 ```bash
 cd /opt/barbersearch/backend
@@ -952,7 +1040,11 @@ $COMPOSE logs --tail 20 api
 (несколько секунд) разрыв, в который Caddy отвечает 502. In-flight запросы дописываются:
 `stop_grace_period: 45s` больше `Deployment__ShutdownTimeoutSeconds=30`.
 
-Порядок: **бэкап → release notes и миграции → миграции → новый образ → `up -d` → smoke**.
+**Нормальный путь — merge в main и подтверждённый deploy workflow (§6a.6):** он сам делает
+backup → migrate → pull api → `up -d --no-deps api` → `verify.sh` и записывает
+`.release.current`. Шаги ниже — тот же порядок руками, если pipeline недоступен, нужен
+нестандартный шаг или отлаживается сам релиз. Порядок: **бэкап → release notes и миграции →
+миграции → новый образ → `up -d` → smoke**.
 
 ### Шаг 1. Бэкап
 
@@ -973,8 +1065,18 @@ sudo tail -n 5 /var/log/barbersearch-backup.log
 
 ### Шаг 3. Миграции
 
-Сгенерируйте новый `migrations.sql` (§5, шаг 5) — скрипт идемпотентен и применит только
-недостающие миграции:
+В pipeline миграции накатывает образ `migrate` (§6a.6). Руками — тем же образом:
+
+```bash
+cd /opt/barbersearch/backend        # CI/CD layout: cd /srv/barbersearch
+docker compose -f deploy/compose.prod.yml --env-file deploy/.env.production \
+  --profile tools pull migrate
+docker compose -f deploy/compose.prod.yml --env-file deploy/.env.production \
+  --profile tools run --rm migrate
+```
+
+`MIGRATIONS_IMAGE` должен указывать на `sha`-тег нужного коммита. Запасной путь — идемпотентный
+`migrations.sql` (§5, шаг 5): он применит только недостающие миграции:
 
 ```bash
 cd /opt/barbersearch/backend
@@ -987,34 +1089,42 @@ docker compose -f deploy/compose.prod.yml --env-file deploy/.env.production exec
 
 ### Шаг 4. Новый образ
 
-Соберите (или привезите) образ с новым уникальным тегом:
+**Основной путь — образ из GHCR.** Возьмите `sha`-тег коммита, который прошёл CI:
+
+```
+API_IMAGE=ghcr.io/sharipovdotnet/barbersearch-api:sha-<full sha>
+```
+
+и впишите его в `deploy/.env.production` (в CI/CD layout это
+`/srv/barbersearch/deploy/.env.production`). `release.sh` сам этот файл не переписывает —
+актуальный тег после релиза лежит в `/srv/barbersearch/.release.current`. Держите `API_IMAGE`
+в env-файле в ногу с `.release.current`: иначе обычный `up -d api` вернёт старый образ, хотя
+релиз уже уехал.
+
+Собрать (или привезти) образ вручную — запасной путь:
 
 ```bash
 cd /opt/barbersearch/backend
-# вариант A: сборка на VPS
+# вариант A: сборка на VPS (только ручной layout)
 docker compose -f deploy/compose.prod.yml --env-file deploy/.env.production build api
 # вариант B: привезённый образ
 gunzip -c /tmp/barbersearch-api-2026-12-05.tar.gz | docker load
-```
-
-Впишите новый тег в `deploy/.env.production`:
-
-```
-API_IMAGE=barbersearch-api:2026-12-05
 ```
 
 и пересоздайте только API:
 
 ```bash
 cd /opt/barbersearch/backend
-docker compose -f deploy/compose.prod.yml --env-file deploy/.env.production up -d api
+docker compose -f deploy/compose.prod.yml --env-file deploy/.env.production up -d --no-deps api
 docker compose -f deploy/compose.prod.yml --env-file deploy/.env.production ps
 docker compose -f deploy/compose.prod.yml --env-file deploy/.env.production logs --tail 50 api
 ```
 
-`up -d` пересоздаёт контейнер, если изменился тег образа или конфигурация. `docker compose
-restart api` **не** перечитывает `env_file` — для изменённых переменных используйте
-`up -d --force-recreate api`.
+`--no-deps` не даёт задеть `db` и `caddy` — именно так поднимает API `release.sh`. Если
+запустить `up -d api` без него, остановленные зависимости поднимутся, но существующие
+контейнеры пересозданы не будут. `up -d` пересоздаёт контейнер, если изменился тег образа
+или конфигурация. `docker compose restart api` **не** перечитывает `env_file` — для
+изменённых переменных используйте `up -d --force-recreate api`.
 
 ### Шаг 5. Smoke
 
@@ -1032,13 +1142,32 @@ curl -fsS -o /dev/null -w 'api %{http_code}\n' "https://$DOMAIN/api/specializati
 
 ### Откат образа
 
-Пока предыдущий тег не удалён с сервера, откат — это вернуть `API_IMAGE` на него:
+Нормальный откат — это `.release.current`/`.release.previous`, а не ручная правка env-файла:
+
+1. из Actions: `deploy` → Run workflow, `image_tag` = прежний `sha`-тег, `skip_migrations` =
+   `true` (§6a.7);
+2. на VPS: `bash /srv/barbersearch/deploy/release.sh --rollback` — берёт `.release.previous`,
+   поднимает API без миграций и без бэкапа, проверяет его `verify.sh` и меняет файлы местами.
+
+Посмотреть записи:
+
+```bash
+cat /srv/barbersearch/.release.current /srv/barbersearch/.release.previous
+```
+
+Ручной откат (если недоступны оба пути) требует обновить и env-файл, и `.release.*`, иначе
+следующий `up -d` или `--rollback` возьмёт не тот тег:
 
 ```bash
 cd /opt/barbersearch/backend
 docker images | grep barbersearch-api
-# правим API_IMAGE в deploy/.env.production на предыдущий тег
-docker compose -f deploy/compose.prod.yml --env-file deploy/.env.production up -d api
+# 1. API_IMAGE в deploy/.env.production = прежний тег
+docker compose -f deploy/compose.prod.yml --env-file deploy/.env.production up -d --no-deps api
+# 2. поменять местами .release.current/.release.previous (CI/CD layout)
+cd /srv/barbersearch
+test -s .release.previous || { echo '.release.previous is empty: rollback impossible'; exit 1; }
+current="$(cat .release.current)"; previous="$(cat .release.previous)"
+printf '%s\n' "$previous" > .release.current && printf '%s\n' "$current" > .release.previous
 ```
 
 Откат образа **не** откатывает схему. Если миграция была аддитивной, старый образ работает
@@ -1054,7 +1183,7 @@ docker compose -f deploy/compose.prod.yml --env-file deploy/.env.production up -
 Два допустимых пути:
 
 1. **Forward-fix** — написать новую миграцию, которая исправляет схему или данные, и
-   выкатить её обычным порядком (§6). Это путь по умолчанию: он сохраняет данные,
+   выкатить её обычным порядком (§6a.6). Это путь по умолчанию: он сохраняет данные,
    появившиеся после обновления.
 2. **Восстановление из бэкапа в новую базу** — если данные испорчены и forward-fix не
    спасает. Процедура в §7 (restore в `barbersearch_restore` + переключение), после этого
@@ -1064,7 +1193,414 @@ docker compose -f deploy/compose.prod.yml --env-file deploy/.env.production up -
 
 ---
 
+## 6a. CI/CD и релизы
+
+Автоматизирован только выкат двух образов: `api` и one-shot `migrate`. Всё остальное —
+сервер (§2), TLS (§3), секреты (§4), bootstrap базы (§5, шаг 5), Caddy (§5, шаг 8), SPA
+(§5, шаг 7), администратор (§5, шаг 9) и справочники (§5, шаг 10) — по-прежнему делает
+оператор. Pipeline не заменяет runbook, а сокращает его до «подтвердить и проверить».
+
+Два layout'а на сервере:
+
+| Layout | `deploy/` | Команды compose | Для чего |
+|---|---|---|---|
+| Ручной (срез 1) | `/opt/barbersearch/backend/deploy` | из `/opt/barbersearch/backend` | §5–§6: полный runbook, сборка образа на месте |
+| CI/CD | `/srv/barbersearch/deploy` (rsync из workflow) | из `/srv/barbersearch` | эта секция: `release.sh` и `verify.sh` |
+
+Пути внутри `deploy/compose.prod.yml` относительны (`./Caddyfile`, `./postgresql.conf`), а
+bind mount'ы абсолютны (`/srv/barbersearch/...`), поэтому оба layout'а смотрят на одни и те
+же данные, секреты и тома. Env-файл в обоих случаях — `deploy/.env.production`: в CI/CD-пути
+это `/srv/barbersearch/deploy/.env.production`, git-ignored, и rsync его не удаляет и не
+перезаписывает (`--exclude '.env.production*'`).
+
+В CI/CD-пути репозитория на VPS нет: там лежит только `deploy/`. Поэтому `docker compose
+build api` в `/srv/barbersearch` работать не будет — контекст `..` указывает в каталог без
+исходников. Сборка — только в CI (GHCR) или вручную по §5, шаг 4, вариант B.
+
+### 6a.1 Схема пайплайна: PR и main
+
+```
+PR (paths: backend/**)
+   └─▶ backend-ci: restore → tool restore → build → migrations model check
+                   → unit ×3 → integration (Testcontainers)
+       образы не собираются, в GHCR ничего не пишется
+
+push в main (paths: backend/**)
+   └─▶ backend-ci (те же шаги)
+         ├─▶ images (matrix api/migrations): linux/amd64
+         │     ghcr.io/sharipovdotnet/barbersearch-api:sha-<full sha>       (+ :latest)
+         │     ghcr.io/sharipovdotnet/barbersearch-migrations:sha-<full sha> (+ :latest)
+         └─▶ migrations-bundle: artifacts/efbundle (retention 14 дней)
+
+backend-ci completed (success, main, не PR)
+   └─▶ deploy.yml (workflow_run)
+         environment: production (required reviewers) ── approval
+         concurrency: deploy-production, cancel-in-progress: false
+         ssh: StrictHostKeyChecking=yes, pinned known_hosts, BatchMode
+         rsync -az --delete deploy/ ──▶ /srv/barbersearch/deploy/
+         API_IMAGE=... MIGRATIONS_IMAGE=... SKIP_MIGRATIONS=... \
+           bash /srv/barbersearch/deploy/release.sh
+             1. deploy/backup.sh        (обязателен; ошибка — релиз не начался)
+             2. pull + run migrate      (если SKIP_MIGRATIONS=0)
+             3. pull api
+             4. up -d --no-deps api     (db и caddy не трогаются)
+             5. deploy/verify.sh https://$DOMAIN
+             6. .release.current/.release.previous
+                 └─ verify упал → rollback api на .release.previous → verify → exit 1
+                    (миграции не откатываются)
+```
+
+Что на PR: сборка, три unit-проекта, integration на Testcontainers и `migrations model
+check`. Последний блокирующий: `dotnet ef migrations has-pending-model-changes` сравнивает
+модель EF Core со снапшотом последней миграции и не ходит в БД; расхождение — красный PR,
+merge запрещён, выкатывать нечего. Образы на PR не собираются и в GHCR не пишутся.
+
+Что на main: те же проверки плюс `images` (два образа) и `migrations-bundle` (efbundle).
+`images` и `migrations-bundle` запускаются только для `push`/`workflow_dispatch` на
+`refs/heads/main` — не для PR. Deploy запускается по `workflow_run` **после успешного**
+backend-ci; если CI упал, deploy не стартует вообще, чинится перезапуском CI (§6a.9).
+
+`migrations-bundle` — запасной путь: готовый self-contained `efbundle` для linux-x64 на
+случай, когда образ `migrations` из GHCR недоступен. Применяется он так же — с реальной
+строкой подключения в `ConnectionStrings__Postgres` (образ делает то же самое).
+
+`deploy.yml` должен существовать в ветке по умолчанию: `workflow_run` срабатывает только на
+workflow, зарегистрированный в default branch. Пока файла нет в main, автодеплой не
+запустится, хотя `backend-ci` зелёный.
+
+### 6a.2 GitHub Environment, секреты и переменные
+
+Выкат идёт через Environment (по умолчанию `production`) с required reviewers: job
+останавливается в состоянии «Waiting for approval» и не трогает VPS до подтверждения.
+Секреты живут на уровне Environment, не репозитория — так их видит только job с этим
+environment.
+
+| Имя | Вид | Где | Назначение | Обязательно |
+|---|---|---|---|---|
+| `production` | Environment | Settings → Environments | ручное подтверждение; имя подставляется в job | да |
+| `VPS_HOST` | secret | Environment | адрес VPS для `ssh`/`rsync` | да |
+| `VPS_PORT` | secret | Environment | SSH-порт; пусто — 22 | нет |
+| `VPS_USER` | secret | Environment | пользователь, от которого идут `ssh`, `rsync` и `release.sh` | да |
+| `VPS_SSH_KEY` | secret | Environment | приватный OpenSSH-ключ **без пароля** | да |
+| `VPS_KNOWN_HOSTS` | secret | Environment | pinning host key: вывод `ssh-keyscan` для этого хоста (все алгоритмы) | да |
+| `DOMAIN` | variable (`vars`) | Environment | хост для `environment.url` (`https://$DOMAIN`) | да |
+| `GHCR_READ_TOKEN` | secret | Environment | не используется этим workflow (pull идёт под one-time login, §6a.4) | нет |
+| `SMOKE_EMAIL`, `SMOKE_PASSWORD` | secret | Environment | не используются: `verify.sh` не логинится | нет |
+
+Правила, которые workflow соблюдает сам:
+
+- job выполняется только для `github.repository == 'sharipovdotnet/barbersearch'`; для
+  `workflow_run` — только `conclusion == success`, ветка `main` и не прогон по PR;
+- `permissions: contents: read`; `packages: write` есть только у job `images`, и только через
+  `GITHUB_TOKEN` — долгоживущий PAT в CI не нужен;
+- приватный ключ пишется в `~/.ssh/id_ed25519` с `umask 077` и `chmod 600`, проверяется
+  `ssh-keygen -y -P ''` (зашифрованный ключ уронил бы job вместо зависания на пароле);
+- `StrictHostKeyChecking=yes`, `IdentitiesOnly=yes`, `BatchMode=yes`, `ConnectTimeout=15` и
+  `UserKnownHostsFile` — сторонних SSH-экшенов нет, только `ssh`/`rsync` из `run:`;
+- `VPS_KNOWN_HOSTS` должен соответствовать `VPS_PORT`: при нестандартном порте запись имеет
+  вид `[host]:port`.
+
+`VPS_KNOWN_HOSTS` снимается на доверенной машине и сверяется с отпечатком, который показывает
+сервер:
+
+```bash
+ssh-keyscan -p 22 <vps-host> 2>/dev/null         # вывод целиком — в секрет VPS_KNOWN_HOSTS
+ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub  # на VPS: отпечаток для сверки
+```
+
+Environment создаётся в Settings → Environments → New environment; там же включаются Required
+reviewers. Секреты и переменные удобно заводить через `gh` (выполняется на машине
+оператора, не на VPS):
+
+```bash
+gh secret set VPS_HOST --env production
+gh secret set VPS_USER --env production
+gh secret set VPS_SSH_KEY --env production < ~/.ssh/barbersearch_deploy
+gh secret set VPS_KNOWN_HOSTS --env production < known_hosts
+gh variable set DOMAIN --env production --body barbersearch.example
+```
+
+`gh secret set` читает значение из stdin или запрашивает его — в историю шелла секрет не
+попадает.
+
+### 6a.3 Образы и правило immutable-тегов
+
+| Образ | Dockerfile | Содержимое | Теги |
+|---|---|---|---|
+| `ghcr.io/sharipovdotnet/barbersearch-api` | `Dockerfile` | ASP.NET Core 10 runtime + published app, UID 1654, порт 8080 | `sha-<full sha>`, `latest` |
+| `ghcr.io/sharipovdotnet/barbersearch-migrations` | `Dockerfile.migrations` | self-contained `efbundle` на `runtime-deps:10.0`, `USER 1654:1654`, `ENTRYPOINT ["./efbundle"]` | `sha-<full sha>`, `latest` |
+
+Правила:
+
+- **деплой — только по `sha`-тегу**, полный 40-символьный `github.sha`. `latest` существует
+  для удобного ручного `docker pull` и никогда не подставляется в `release.sh`;
+- `sha`-тег однозначно указывает на коммит: пересборка того же коммита перезаписывает тот же
+  тег тем же содержимым (при неизменных входах), а не создаёт новый. Поэтому «какой образ
+  сейчас на проде» читается из `.release.current`, а не из `latest`;
+- образы собираются только на main: PR-прогон не публикует ничего, и «образ из PR» не может
+  попасть на прод;
+- платформа — `linux/amd64` (архитектура VPS); multi-arch нет;
+- образы собираются в CI с кэшем GHA; локальная сборка на VPS — запасной путь (§5, шаг 4);
+- `migrations-bundle` (артефакт Actions, retention 14 дней) — запасной путь миграций, не
+  замена образу: у него нет тега и он живёт только 14 дней.
+
+Тег образа выбирается в `deploy.yml` из `image_tag` (ручной запуск), иначе
+`sha-<head_sha>` для `workflow_run`, иначе `sha-<github.sha>`; перед подстановкой в
+SSH-команду он проверяется regex `^[a-z0-9][a-z0-9._-]{0,127}$` — защита от инъекции.
+
+### 6a.4 One-time GHCR login на VPS
+
+VPS тянет образы из GHCR сам, поэтому **один раз** на нём нужен `docker login` пользователем,
+который запускает compose (тот же, что в `VPS_USER`). Workflow PAT на VPS не передаёт:
+
+```bash
+ssh deploy@<vps-host>
+read -rs GHCR_PAT && printf '%s' "$GHCR_PAT" | docker login ghcr.io -u <github-user> --password-stdin
+```
+
+`read -rs` не печатает ввод и не оставляет PAT в истории шелла. PAT — classic с единственным
+scope `read:packages` (fine-grained — read на пакеты), срок задаётся при выпуске; заведите
+напоминание на ротацию до истечения. PAT не хранится в репозитории, `.env.production` или
+`deploy.log`.
+
+Логин сохраняется в `~/.docker/config.json` пользователя:
+
+```bash
+stat -c '%a %U %n' ~/.docker/config.json    # 600 deploy
+docker pull ghcr.io/sharipovdotnet/barbersearch-api:sha-<full sha>
+```
+
+Файл содержит base64 от `user:PAT` — это секрет; не копируйте его в репозиторий и не
+бэкапьте в общий бакет. При ротации: выпустить новый PAT, повторить `docker login` (он
+перезапишет запись), старый PAT отозвать. Если pull отвечает `401 Unauthorized`, логин
+отсутствует или PAT истёк — `release.sh` пишет это в `deploy.log` подсказкой; лечится
+повторным `docker login`, а не перевыпуском образов.
+
+### 6a.5 Первый выкат через workflow
+
+Порядок важен: CI/CD выкатывает `api`/`migrate`, но не создаёт базу и не настраивает Caddy.
+
+Каталог `/srv/barbersearch/deploy` появляется первым rsync'ом workflow. Для bootstrap'а
+`db`/Caddy до первого релиза его можно скопировать вручную (команда в конце подраздела) или
+поднять стек из ручного checkout'а (§2.3): у обоих layout'ов один project name
+(`barbersearch`) и явные имена контейнеров/томов, поэтому это один и тот же стек, а не два.
+
+К моменту первого релиза должно быть готово:
+
+1. сервер, пользователь, каталоги и права — §2.1–§2.5, включая writable
+   `/srv/barbersearch` (§2.4): `release.sh` пишет туда лог, lock и `.release.*`;
+2. DNS и TLS — §3.1–§3.3: без сертификата `verify.sh` завалит HSTS и redirect;
+3. `deploy/.env.production` — §5, шаг 3, в `/srv/barbersearch/deploy/.env.production`;
+4. GHCR login на VPS — §6a.4;
+5. Environment `production`, секреты и `DOMAIN` — §6a.2;
+6. база поднята — §5, шаг 5 (`up -d db`, расширение, проверка);
+7. Caddy поднят — §5, шаг 8, но с `--no-deps`, чтобы не стартовать API из `API_IMAGE`
+   раньше миграций:
+
+   ```bash
+   cd /srv/barbersearch
+   docker compose -f deploy/compose.prod.yml --env-file deploy/.env.production \
+     up -d --no-deps caddy
+   docker compose -f deploy/compose.prod.yml --env-file deploy/.env.production logs -f caddy
+   ```
+
+   Дождитесь `certificate obtained successfully`. Сайт до релиза отвечает 502 — это
+   ожидаемо: API ещё не поднят.
+
+Дальше — релиз. После merge в main `backend-ci` собирает образы, а deploy по `workflow_run`
+встаёт в «Waiting for approval»: Approve запускает rsync и `release.sh`. Ручной запуск
+(`workflow_dispatch`) нужен для повтора, конкретного `image_tag` или staging: Actions →
+deploy → Run workflow → environment `production`, `image_tag` = `sha`-тег уже собранного
+коммита (`git rev-parse HEAD`), `skip_migrations` = `false`, Approve.
+
+Что произойдёт на VPS: rsync `deploy/`, затем `release.sh` — бэкап (пустая база тоже
+дампом), `migrate` (все миграции с нуля), `pull api`, `up -d --no-deps api`,
+`verify.sh` (health, TLS, HSTS, redirect, 401, заголовки; SPA-проверки — предупреждением,
+если `/srv/barbersearch/web/index.html` ещё нет) и запись `.release.current`.
+
+Важная оговорка первого выката: `.release.previous` ещё не существует, поэтому при провале
+`verify.sh` автоматический откат невозможен — `release.sh` честно скажет об этом и выйдет с
+кодом 1. Именно поэтому Caddy и TLS должны быть готовы заранее; если проверка упала,
+смотрите `deploy.log` и строки `verify`, чините и запускайте релиз снова (миграции
+идемпотентны).
+
+Если GitHub Environment/секреты ещё не настроены, тот же релиз выполняется руками — это
+штатный fallback, а не «костыль» (команды — на сборочной машине, из корня репозитория):
+
+```bash
+cd <repo-root>
+rsync -az --delete --exclude 'generated' --exclude '.env.production*' \
+  --exclude 'backups' --exclude '*.local' \
+  -e 'ssh -o StrictHostKeyChecking=yes' \
+  backend/deploy/ deploy@<vps-host>:/srv/barbersearch/deploy/
+ssh deploy@<vps-host> \
+  "API_IMAGE=ghcr.io/sharipovdotnet/barbersearch-api:sha-<full sha> \
+   MIGRATIONS_IMAGE=ghcr.io/sharipovdotnet/barbersearch-migrations:sha-<full sha> \
+   SKIP_MIGRATIONS=0 bash /srv/barbersearch/deploy/release.sh"
+```
+
+`bash <file>` — намеренно: executable bit не гарантирован в каждом checkout'е, а скрипт
+работает и без него. После успешного релиза — §5, шаги 7, 9, 10, 11 (SPA, администратор,
+справочники, финальные проверки).
+
+### 6a.6 Обновление
+
+Обычный релиз — это merge в main, дождаться зелёного backend-ci и подтвердить Environment:
+
+1. PR проходит проверки (§6a.1), merge в main;
+2. backend-ci собирает `images` и `migrations-bundle`;
+3. deploy стартует по `workflow_run` и ждёт approval;
+4. Approve → rsync `deploy/` → `release.sh`:
+
+   ```
+   1/6 backup        deploy/backup.sh; ошибка — релиз не начался
+   2/6 migrate       pull + run --rm migrate (если SKIP_MIGRATIONS=0)
+   3/6 pull api      образ по sha-тегу
+   4/6 up -d --no-deps api
+   5/6 verify        deploy/verify.sh https://$DOMAIN
+   6/6 release       .release.current, предыдущий — .release.previous
+   ```
+
+`release.sh` пишет всё в `/srv/barbersearch/deploy.log` и в stdout workflow. Секретов в логе
+нет: печатаются шаги, образы и теги.
+
+`deploy/verify.sh` — read-only проверки от лица анонимного посетителя (GET, без кредов и
+cookie): `/health/live` и `/health/ready` → 200 с ретраями до 60 с, `Strict-Transport-Security`
+с `max-age`, `http://$DOMAIN/` → 308 на HTTPS, `/openapi/v1.json` → не 200, `/api/users/me`
+без токена → 401, `X-Frame-Options: DENY`, `Referrer-Policy`, отсутствие `Server`. Отдельно
+`/swagger`: Caddy не проксирует его в API, и при выложенной SPA history-фолбэк отдаёт
+`index.html` с кодом 200 — это не Swagger UI, поэтому скрипт смотрит тело ответа и явно
+пишет, что 200 — SPA-фолбэк, а не утечка документации. Если
+`/srv/barbersearch/web/index.html` ещё нет, SPA-проверки пропускаются с предупреждением, а не
+падают. При любой ошибке код возврата ≠ 0, а последняя строка перечисляет упавшие проверки.
+Логин, cookie и сценарии записи не проверяются — для них нужны креды; это покрывает
+`deploy/smoke.ps1` в dev/CI.
+
+Простой и деградация: `api` пересоздаётся (`up -d --no-deps api`) — это несколько секунд 502
+от Caddy; in-flight запросы дописываются (`stop_grace_period: 45s` > drain 30 s). `db` и
+`caddy` не пересоздаются: релиз не включает их в `up`. Миграции идут, пока старый API ещё
+обслуживает трафик, поэтому держите их аддитивными (expand/contract): новая колонка nullable
+и индекс совместимы со старым образом, переименование/`NOT NULL` без default — нет. Долгая
+миграция с блокировкой таблицы — единственный случай, когда нужно окно: предупредите
+пользователей и выкатывайте в тихое время, деплой сам окно не создаёт.
+
+Операционные заметки:
+
+- compose интерполирует **весь** файл, даже сервисы выключенного профиля `tools` (проверено
+  на v2.40.3). Поэтому `MIGRATIONS_IMAGE` должен быть определён в `deploy/.env.production` и
+  для api-only команд; забытая переменная — не баг compose, а его поведение. `release.sh`
+  передаёт `API_IMAGE`/`MIGRATIONS_IMAGE` через окружение (оно приоритетнее `--env-file`), а
+  при `SKIP_MIGRATIONS=1` подставляет placeholder, чтобы интерполяция не падала;
+- `deploy/.env.production` релиз не меняет (это операторский файл секретов). Актуальный
+  образ — в `.release.current`; если держите `API_IMAGE` в env-файле, обновляйте его сами,
+  иначе ручной `up -d` вернёт предыдущий образ (§6, «Откат образа»);
+- `SKIP_MIGRATIONS=1` — только для отката или когда схема уже накатана вручную; в обычном
+  релизе он означает «не применять миграции», а не «применить позже».
+
+### 6a.7 Откат
+
+Два пути, оба проверяют результат тем же `verify.sh`:
+
+1. **Workflow** — Actions → deploy → Run workflow: environment `production`, `image_tag` =
+   `sha`-тег прежнего коммита, `skip_migrations` = `true`. Это обычный релиз без шага
+   `migrate`; бэкап всё равно делается, `.release.current`/`.release.previous`
+   перезаписываются.
+2. **На VPS** — `bash /srv/barbersearch/deploy/release.sh --rollback`: берёт
+   `.release.previous`, поднимает API с `SKIP_MIGRATIONS=1`, **без** бэкапа, проверяет и
+   меняет `.release.current`/`.release.previous` местами. Если `.release.previous` нет
+   (первый выкат) — exit 1 и подсказка.
+
+Почему не «просто вернуть тег в env-файле»: `verify.sh` не будет выполнен, а `.release.*`
+разъедется с реальностью — следующий откат возьмёт не тот образ.
+
+Автоматический откат при провале verify: `release.sh` поднимает `.release.previous` (тот
+образ, что работал до этой попытки), снова гоняет `verify.sh` и выходит с кодом 1.
+`.release.previous` записывается после бэкапа и до изменения стека — поэтому «откатить»
+означает «образ, который был на проде перед этой попыткой».
+
+**Миграции автоматически не откатываются.** Они forward-only: база остаётся на схеме
+неудавшегося релиза. Если предыдущий образ с ней совместим (аддитивная миграция) — откат
+API достаточен. Если нет — единственный путь назад — restore из бэкапа, снятого в шаге 1
+этого же запуска (§7), и выкат тега, соответствующего восстановленной схеме. `release.sh`
+печатает это предупреждение в лог.
+
+Коды возврата `release.sh`: `0` — успех; `1` — ошибка (backup/миграция/verify/откат);
+`75` — уже идёт другой релиз (`flock`); `2` — ошибка аргументов. Lock-файл
+`/srv/barbersearch/.deploy.lock` снимает ядро при выходе процесса — удалять его руками не
+нужно и не безопасно.
+
+### 6a.8 Staging
+
+`workflow_dispatch` принимает `environment: production|staging`; job берёт имя environment
+из input, поэтому `staging` — это отдельный Environment с **теми же именами** секретов и
+переменных (`VPS_HOST`, `VPS_PORT`, `VPS_USER`, `VPS_SSH_KEY`, `VPS_KNOWN_HOSTS`, `DOMAIN`).
+Concurrency у него своя — `deploy-staging`, production-релиз он не блокирует.
+
+Как добавить:
+
+1. Settings → Environments → New environment → `staging`;
+2. завести те же секреты/переменные, но указывающие на stage-хост и его домен;
+3. при необходимости — свои required reviewers (для stage их можно не включать);
+4. запускать: Actions → deploy → Run workflow → environment `staging`.
+
+Ограничение честное: workflow жёстко использует пути `/srv/barbersearch/...` (rsync и вызов
+`release.sh`), поэтому stage-хост должен быть **отдельной машиной** с той же раскладкой §2 и
+§5. Направить `staging` на тот же VPS нельзя: те же имена контейнеров, тома и
+`.env.production` — это не второй стенд, а гонка двух релизов за один стек.
+
+Если отдельного stage-хоста нет (типичный случай на этом этапе), **проверка идёт только на
+production после выката**: approval → релиз → `verify.sh` и `deploy.log`. Предварительной
+среды, где можно «посмотреть до прода», в контуре нет; это ограничение, а не настройка.
+
+### 6a.9 Сбои: что делать
+
+| Симптом | Что произошло | Действие |
+|---|---|---|
+| `images` job упал (или backend-ci красный на main) | deploy не запускался: `workflow_run` ждёт `conclusion == success` | починить причину, re-run failed jobs в backend-ci; после успеха deploy запустится сам. Пока образа нет, ручной `image_tag` даст ошибку pull |
+| `docker compose pull` → `401 Unauthorized` | на VPS нет логина GHCR или PAT истёк | `docker login` заново (§6a.4). Если упал pull `migrate` — ничего не применено; если pull `api` — миграции могли уже накатиться, предыдущий контейнер жив |
+| `verify.sh` упал | API не отвечает, заголовки/TLS/401 не сошлись | автоматический откат API на `.release.previous`, повторный verify, exit 1; смотреть `tail -n 100 /srv/barbersearch/deploy.log` (workflow печатает его сам). Если откат тоже не удался — ручной `--rollback` или dispatch со старым тегом |
+| миграция упала | `run --rm migrate` вернул ненулевой код; API не трогали | схема в состоянии «часть применена»; чинить forward-fix (новая миграция) или restore из бэкапа (§7). Не редактировать применённую миграцию |
+| `release.sh` → exit 75 | другой релиз держит `flock` | подождать: следующий запуск после завершения; lock снимается сам |
+| deploy не стартовал после зелёного CI | `deploy.yml` нет в default branch, или CI-прогон был по PR | merge `deploy.yml` в main; PR-прогоны деплой не запускают |
+| ssh: `Host key verification failed` | `VPS_KNOWN_HOSTS` устарел (переустановка/смена ключа хоста) | снять `ssh-keyscan` заново, сверить отпечаток, обновить секрет |
+| verify: «SPA checks skipped» | нет `/srv/barbersearch/web/index.html` | не ошибка: фронтенд — отдельный срез (§5, шаг 7) |
+
+Порядок разбора любого неудачного релиза: `deploy.log` (workflow печатает хвост при
+`failure()`), `.release.current`/`.release.previous`, `docker compose ps`, затем §10 по
+симптому.
+
+### 6a.10 Ограничения
+
+- **Один VPS, без blue-green.** Откат — пересоздание API на прежнем теге; канареечного
+  выката, второй среды и переключения трафика нет.
+- **Короткий простой** на `up -d --no-deps api`: несколько секунд 502, пока Caddy не увидит
+  новый контейнер. Для пользователя это refresh.
+- **Миграции forward-only.** Автоматического отката схемы нет; ломающая миграция = restore
+  из бэкапа (§6a.7, §7).
+- **`verify.sh` — анонимные проверки.** Логин, cookie и сценарии записи им не покрыты
+  (они в `deploy/smoke.ps1` для dev/CI); после релиза полезно пройти §5, шаг 11 руками.
+- **GHCR login ручной.** Истёкший PAT останавливает релизы до повторного `docker login`;
+  workflow токен на VPS не передаёт — это осознанно.
+- **Только `linux/amd64`, только main.** PR не собирает образы; multi-arch и релизных
+  semver-тегов нет.
+- **Staging-хоста нет** по умолчанию — проверка идёт на production после выката (§6a.8).
+- **Frontend, OTel, Sentry, k8s** — следующие срезы; SPA выкладывается вручную (§5, шаг 7),
+  наблюдаемость остаётся на `deploy.log`, `docker logs` и `verify.sh`.
+- **Rate limiter в памяти** привязан к одному процессу — соответствует одному экземпляру
+  API; при масштабировании потребуется общий store.
+- **Секреты и `.env.production` вне pipeline**: workflow их не читает и не пишет; ротация —
+  §8, хранение — §7.
+
+---
+
 ## 7. Бэкапы и восстановление
+
+Команды раздела приведены для ручного layout (`/opt/barbersearch/backend`). В CI/CD layout те
+же compose и `.env.production` лежат в `/srv/barbersearch/deploy`, поэтому вместо
+`cd /opt/barbersearch/backend` выполняется `cd /srv/barbersearch` — относительные пути
+`deploy/...` не меняются. Путь к `deploy/` в `/etc/barbersearch/backup.env` должен указывать на
+реальный каталог: `release.sh` (§6a.6) вызывает этот же `backup.sh`, а значения из
+`backup.env` перекрывают автоопределение.
 
 ### Цели
 
@@ -1098,7 +1634,9 @@ docker compose -f deploy/compose.prod.yml --env-file deploy/.env.production up -
 ### Установка
 
 ```bash
-sudo install -m 0755 /opt/barbersearch/backend/deploy/backup.sh /usr/local/bin/barbersearch-backup
+# свой layout: /opt/barbersearch/backend или /srv/barbersearch
+DEPLOY_SRC=/srv/barbersearch/deploy
+sudo install -m 0755 "$DEPLOY_SRC/backup.sh" /usr/local/bin/barbersearch-backup
 sudo install -d -m 0755 /etc/barbersearch
 sudo install -m 0600 /dev/null /etc/barbersearch/backup.env
 ```
@@ -1109,14 +1647,24 @@ sudo install -m 0600 /dev/null /etc/barbersearch/backup.env
 BACKUP_REMOTE=s3:barbersearch-backups/postgres
 RCLONE_CONFIG=/etc/rclone/rclone.conf
 BACKUP_DIR=/srv/barbersearch/backups
-COMPOSE_FILE=/opt/barbersearch/backend/deploy/compose.prod.yml
-ENV_FILE=/opt/barbersearch/backend/deploy/.env.production
+COMPOSE_FILE=/srv/barbersearch/deploy/compose.prod.yml
+ENV_FILE=/srv/barbersearch/deploy/.env.production
 ```
 
 `COMPOSE_FILE` и `ENV_FILE` в примере заданы явно, но обязательны не всегда: установленный
 скрипт ищет compose-файл сначала рядом с собой, затем в `/opt/barbersearch/backend/deploy`.
 Если каталог репозитория другой (или бэкап-скрипт лежит вне `deploy/`), задайте оба пути —
 иначе cron упадёт с `compose file not readable`.
+
+Для ручного layout те же две строки указывают на `/opt/barbersearch/backend/deploy/...`.
+Ошибка здесь ломает не только cron: `release.sh` вызывает этот же `backup.sh` и делает бэкап
+**до** любого изменения стека, поэтому неверный `COMPOSE_FILE` остановит каждый релиз с
+`compose file not readable`.
+
+Каталог `/srv/barbersearch/backups` принадлежит `deploy` (§2.4): обязательный бэкап перед
+релизом идёт от `deploy`, а не от root. Cron при этом может запускаться от root — тогда дампы
+создаются root-owned, и прочитать их при restore можно только под `sudo` (дампы, созданные
+релизом, принадлежат `deploy`). `chmod 600` на дампы ставит сам `backup.sh`.
 
 Конфигурация rclone — `/etc/rclone/rclone.conf` (root, `0600`), remote `[s3]`:
 
@@ -1240,7 +1788,7 @@ curl -fsS "https://$DOMAIN/api/specializations" | head -c 200; echo
 ```
 
 Плюс вход в SPA и один сценарий записи. Если база восстановлена на старую версию схемы —
-выкатите соответствующий тег образа (§6).
+выкатите соответствующий тег образа (§6a.7).
 
 5. Уборка: `DROP DATABASE barbersearch_old_...` — только после успешной проверки и только
 вручную.
@@ -1430,6 +1978,9 @@ docker compose -f deploy/compose.prod.yml --env-file deploy/.env.production up -
 Полноценного мониторинга в этом контуре нет: OpenTelemetry не подключён, метрик и трейсов
 приложение не отдаёт. Всё, что ниже, — либо внешняя проверка, либо `docker logs` и SQL. Это
 ограничение, а не «временная настройка» (§11).
+
+Релизы сюда не относятся: образы, подтверждение выката и вход в GHCR — §6a. Если `release.sh`
+в подсказке про `401` ссылается на `DEPLOY.md §9`, имеется в виду именно вход в GHCR (§6a.4).
 
 ### Что проверять
 
@@ -1630,7 +2181,8 @@ curl -sS -o /dev/null -w 'live=%{http_code}\n' "https://$DOMAIN/health/live"
 curl -sS -o /dev/null -w 'ready=%{http_code}\n' "https://$DOMAIN/health/ready"
 ```
 
-Дальше — по симптомам.
+Дальше — по симптомам. Сбои самого выката (упавший `images`, GHCR `401`, провал `verify`,
+упавшая миграция, занятый `flock`) разобраны в §6a.9; здесь — состояние стека после них.
 
 ### БД недоступна (readiness 503)
 
@@ -1859,9 +2411,12 @@ http://[::]:8080`), причина другая: OOM (`oom=true` → смотр�
 5. **OpenTelemetry не подключён.** Нет трейсов, метрик, p95 по срезам и алертов по
    задержкам; мониторинг — внешняя проверка health, `docker logs` и SQL (§9). Пороги в §9 —
    отправная точка, а не настроенный алертинг.
-6. **Нет CI/CD.** Образ собирается и мигрируется вручную по этому runbook; CI проверяет
-   сборку и тесты, но не публикует образ и не накатывает миграции. Отсюда требования к
-   дисциплине: уникальный тег, бэкап до обновления, `ON_ERROR_STOP=1`.
+6. **CI/CD покрывает не всё.** Pipeline (§6a) собирает и публикует образы `api` и
+   `migrations`, накатывает миграции и выкатывает API после подтверждения, но не управляет
+   `db`, Caddy, SPA, расписанием бэкапов и секретами. Миграции forward-only и автоматически
+   не откатываются; blue-green и канареечного выката нет — короткий простой на пересоздании
+   API остаётся; staging-хоста по умолчанию нет, поэтому проверка идёт на production после
+   выката.
 7. **SMTP только STARTTLS.** Порт 465 (implicit TLS) не поддерживается `System.Net.Mail`;
    провайдер, требующий 465, потребует MailKit — отдельный срез. Без настроенной почты
    подтверждение email и сброс пароля отвечают 409.
@@ -1894,4 +2449,4 @@ http://[::]:8080`), причина другая: OOM (`oom=true` → смотр�
 | `DEPLOY.md` §3 (прокси и forwarded headers) | доверие только сети `172.28.0.0/16`, сохранение исходного `Host`, лимиты по реальному IP | §1 (сеть и топология), §4.2–4.4 (переменные, `AllowedHosts`), §9 (429 и p95) |
 | `DEPLOY.md` §4 (CORS) | same-origin по умолчанию, cross-origin как необязательный вариант | §4.4 (CORS и cookie), §3 (TLS и один origin) |
 | `DEPLOY.md` §6 (ротация) | `PreviousSigningKeys`, окно ожидания, удаление старого ключа | §8.1 (JWT), §8.2–8.4 (БД, сертификат, S3) |
-| `DEPLOY.md` §9 (образ) | контекст сборки `backend/`, UID 1654, переменные окружения образа | §5 (шаг 4), §6 (обновление и откат) |
+| `DEPLOY.md` §9 (образ) | контекст сборки `backend/`, UID 1654, переменные окружения образа | §5 (шаг 4), §6 (обновление и откат), §6a.3–6a.5 (образы из GHCR, login, первый выкат) |
