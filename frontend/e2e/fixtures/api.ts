@@ -578,6 +578,7 @@ export async function createUpcomingBooking(
     // Контекст уже аутентифицирован storageState клиента, поэтому токен привязан к его
     // личности: анонимный токен получил бы 400 на первой же попытке.
     const token = await csrfToken(context)
+    let lastFailure = ''
 
     for (let dayOffset = 22; dayOffset < 30; dayOffset += 1) {
       const start = new Date()
@@ -605,12 +606,18 @@ export async function createUpcomingBooking(
         return
       }
 
+      // Тело ответа объясняет отказ (`outsideSchedule`, `notASlot`): без него
+      // упавшая фикстура сообщает только «не удалось», и причину ищут по базе.
+      lastFailure = `${start.toISOString()}: ${response.status()} ${await response.text()}`
+
       expect([400, 409], `POST /api/bookings: ${response.status()}`).toContain(
         response.status()
       )
     }
 
-    throw new Error('не удалось восстановить предстоящую запись для кабинета барбера')
+    throw new Error(
+      `не удалось восстановить предстоящую запись для кабинета барбера (${lastFailure})`
+    )
   } finally {
     await context.dispose()
   }

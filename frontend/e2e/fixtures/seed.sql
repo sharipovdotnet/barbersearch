@@ -663,6 +663,30 @@ ON CONFLICT (id) DO UPDATE SET
     is_day_off = EXCLUDED.is_day_off,
     updated_at = now();
 
+-- Барбер «Барбер Номер 1» (B2, профиль ...0002) получает посеянные визиты, и
+-- `account-bookings-mutations` восстанавливает один из них через публичный API.
+-- Публичная запись после «pack slots» обязана совпасть со слотом сетки, а сетка
+-- без расписания пуста: барбер с визитами, но без графика, был бы невосстановим
+-- (409 booking.create.startAt.outsideSchedule). Поэтому у него те же 09:00–18:00:
+-- фикстура попадает на 12:00 МСК и получает 201, а не 409.
+INSERT INTO working_schedules
+    (id, barber_salon_id, day_of_week, start_time, end_time, is_day_off, created_at, updated_at)
+SELECT
+    md5('e2e-customer-barber-working-schedule:' || d)::uuid,
+    '9e200000-0000-4000-8000-000000000002'::uuid,
+    d,
+    '09:00'::time,
+    '18:00'::time,
+    false,
+    now(),
+    now()
+FROM generate_series(0, 6) AS d
+ON CONFLICT (id) DO UPDATE SET
+    start_time = EXCLUDED.start_time,
+    end_time = EXCLUDED.end_time,
+    is_day_off = EXCLUDED.is_day_off,
+    updated_at = now();
+
 -- 4.2 Изолированный профиль `/barber/profile` (#83).
 --
 -- Подтверждён и активен: публичная карточка `/barbers/{id}` доступна, поэтому
