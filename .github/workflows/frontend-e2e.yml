@@ -90,9 +90,12 @@ jobs:
         working-directory: frontend
         run: npm ci
 
-      # dotnet-ef нужен для миграций; версия совпадает с локальной (AGENT.md §5).
-      - name: Install dotnet-ef
-        run: dotnet tool install --global dotnet-ef --version 10.0.10
+      # dotnet-ef берётся из локального манифеста backend/.config/dotnet-tools.json —
+      # того же, что использует backend-ci. Глобальная установка больше не нужна:
+      # при наличии манифеста dotnet ef запускается только после `dotnet tool restore`.
+      - name: Restore backend tools
+        working-directory: backend
+        run: dotnet tool restore
 
       # psql не ставится из apt: зеркала Ubuntu на раннере могут быть недоступны, и
       # job падал до первого теста. Образ postgres:18 уже поднят как сервис-контейнер,
