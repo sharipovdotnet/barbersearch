@@ -94,6 +94,14 @@ jobs:
       - name: Install dotnet-ef
         run: dotnet tool install --global dotnet-ef --version 10.0.10
 
+      # backend/.config/dotnet-tools.json (тот же манифест, что в backend-ci) имеет
+      # приоритет над глобальным тулом. Без restore `dotnet ef` в backend/ ниже
+      # завершился бы с «Run "dotnet tool restore"». Глобальная установка остаётся:
+      # она держит окружение job'а таким же, как до появления манифеста.
+      - name: Restore backend tools
+        working-directory: backend
+        run: dotnet tool restore
+
       # psql не ставится из apt: зеркала Ubuntu на раннере могут быть недоступны, и
       # job падал до первого теста. Образ postgres:18 уже поднят как сервис-контейнер,
       # поэтому seed выполняется его клиентом; --network host даёт доступ к порту 5432.

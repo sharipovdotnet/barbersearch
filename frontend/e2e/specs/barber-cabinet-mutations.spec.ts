@@ -8,6 +8,8 @@ import {
   createGuestBookings,
   createUpcomingBooking,
   fetchAdminAuditRows,
+  fitsSalonSchedule,
+  salonNoon,
   type GuestBooking,
 } from '../fixtures/api'
 import { expectNoBlockingViolations } from '../fixtures/axe'
@@ -130,30 +132,33 @@ function localDateKey(date: Date): string {
   return `${date.getFullYear()}-${month}-${day}`
 }
 
-function nextLocalDayStart(date: Date): Date {
-  const next = new Date(date)
-  next.setHours(24, 0, 0, 0)
-
-  return next
-}
-
 const now = new Date()
 // Допуск создания записи — пять минут: визит уже идёт, но `end_at` ещё впереди.
 // Второй визит — через час: окно (26 минут) видно, а до полуночи остаётся запас.
 const startedAt = new Date(now.getTime() - 4 * 60_000)
 const laterAt = new Date(now.getTime() + 60 * 60_000)
-const tomorrowAt = new Date(nextLocalDayStart(now).getTime() + 10 * 60 * 60_000)
+// Завтрашняя запись — полдень по салону: расписание 09:00–18:00 Europe/Moscow,
+// поэтому сдвиг «+10 часов от местной полуночи» не годится вне пояса салона.
+const tomorrowAt = salonNoon(1)
 
+// «Сегодня» в ленте живёт по календарю браузера (D8), но создать запись можно
+// только внутри окна салона: поздно вечером сегодняшних слотов уже нет, и сцена
+// честно пропускается, а не падает на законном `409 outsideSchedule`.
 const fitsToday =
   localDateKey(startedAt) === localDateKey(now) &&
-  localDateKey(laterAt) === localDateKey(now)
+  localDateKey(laterAt) === localDateKey(now) &&
+  fitsSalonSchedule(startedAt) &&
+  fitsSalonSchedule(laterAt)
 
 test.describe('кабинет барбера: лента дня', () => {
   test('две записи сегодня, окно, завершение и запись в окно', async ({
     page,
     playwright,
   }) => {
-    test.skip(!fitsToday, 'до полуночи не хватает места на два визита сегодня')
+    test.skip(
+      !fitsToday,
+      'сегодня уже нет места в окне салона на два визита'
+    )
 
     // Фикстуры через API плюс axe на широкой странице — штатных тридцати секунд мало.
     test.slow()
@@ -294,8 +299,8 @@ test.describe('кабинет барбера: лента дня', () => {
 /** Гость, чью цену правит барбер: имя уникально для прогона. */
 const PRICE_LAST_NAME = `Цена ${RUN_TOKEN}`
 
-/** Через два часа после прогона: чужие сцены этот интервал не занимают. */
-const pricedAt = new Date(now.getTime() + 2 * 60 * 60_000)
+/** Полдень следующего дня по салону: расписание 09:00–18:00 Europe/Moscow. */
+const pricedAt = salonNoon(1)
 
 /**
  * Отдельный админский контекст.

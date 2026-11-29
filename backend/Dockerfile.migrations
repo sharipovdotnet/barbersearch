@@ -1,0 +1,62 @@
+# syntax=docker/dockerfile:1
+#
+# Образ для применения миграций EF Core на проде. Контекст сборки — каталог backend/:
+#   docker build -t barbersearch-migrations:local -f Dockerfile.migrations .
+#
+# Первая стадия повторяет Dockerfile API: те же global.json/Directory.Build.props/
+# .editorconfig и тот же набор csproj, иначе bundle собирается с другими настройками
+# (TreatWarningsAsErrors, анализаторы) и с другим деревом зависимостей.
+# Вместо publish здесь создаётся self-contained bundle для linux-x64: он несёт
+# с собой рантайм и умеет только одно — применить миграции.
+#
+# Строка подключения на этапе сборки нужна design-time фабрике
+# (ApplicationDbContextFactory читает ConnectionStrings__Postgres), но она заведомо
+# недоступна и не является секретом: bundle получает реальную строку при запуске.
+
+FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
+WORKDIR /src
+
+# Общие настройки сборки, версия SDK и манифест локальных инструментов (dotnet-ef).
+COPY global.json Directory.Build.props .editorconfig ./
+COPY .config/dotnet-tools.json .config/
+RUN dotnet tool restore
+
+# Сначала только csproj: слой restore переиспользуется, пока не изменились зависимости.
+COPY BarberSearch/src/BarberSearch.Web/BarberSearch.Web.csproj BarberSearch/src/BarberSearch.Web/
+COPY BarberSearch/src/BarberSearch.Application/BarberSearch.Application.csproj BarberSearch/src/BarberSearch.Application/
+COPY BarberSearch/src/BarberSearch.Infrastructure.Postgresql/BarberSearch.Infrastructure.Postgresql.csproj BarberSearch/src/BarberSearch.Infrastructure.Postgresql/
+COPY BarberSearch/src/BarberSearch.Infrastructure.Email/BarberSearch.Infrastructure.Email.csproj BarberSearch/src/BarberSearch.Infrastructure.Email/
+COPY BarberSearch/src/BarberSearch.Infrastructure.Telegram/BarberSearch.Infrastructure.Telegram.csproj BarberSearch/src/BarberSearch.Infrastructure.Telegram/
+COPY BarberSearch/src/BarberSearch.Infrastructure.Push/BarberSearch.Infrastructure.Push.csproj BarberSearch/src/BarberSearch.Infrastructure.Push/
+COPY BarberSearch/src/BarberSearch.Infrastructure.Geocoding/BarberSearch.Infrastructure.Geocoding.csproj BarberSearch/src/BarberSearch.Infrastructure.Geocoding/
+COPY BarberSearch/src/BarberSearch.Infrastructure.Storage/BarberSearch.Infrastructure.Storage.csproj BarberSearch/src/BarberSearch.Infrastructure.Storage/
+COPY BarberSearch/src/BarberSearch.Domain/BarberSearch.Domain.csproj BarberSearch/src/BarberSearch.Domain/
+COPY BarberSearch/src/BarberSearch.Contracts/BarberSearch.Contracts.csproj BarberSearch/src/BarberSearch.Contracts/
+COPY BarberSearch/src/Shared/Shared.csproj BarberSearch/src/Shared/
+RUN dotnet restore BarberSearch/src/BarberSearch.Web/BarberSearch.Web.csproj
+
+# Исходники вместе с миграциями: bundle собирается из того же кода, что и API.
+COPY BarberSearch/src/ BarberSearch/src/
+
+# Заведомо нерабочая, но синтаксически валидная строка подключения для design-time
+# фабрики. В рантайм-образ она не попадает: ENV объявлен только в стадии build.
+ENV ConnectionStrings__Postgres="Host=127.0.0.1;Port=5432;Database=barbersearch;Username=postgres;Password=postgres"
+
+# Self-contained bundle: один исполняемый файл под linux-x64 со встроенным рантаймом.
+RUN dotnet ef migrations bundle \
+        --project BarberSearch/src/BarberSearch.Infrastructure.Postgresql \
+        --startup-project BarberSearch/src/BarberSearch.Web \
+        --configuration Release \
+        -r linux-x64 --self-contained \
+        -o /out/efbundle --force
+
+# Рантайм-стадия: только bundle и системные библиотеки (runtime-deps), без SDK,
+# исходников и NuGet-кэша. Пользователь 1654:1654 — тот же непривилегированный uid,
+# под которым сервис migrate запускается в deploy/compose.prod.yml.
+FROM mcr.microsoft.com/dotnet/runtime-deps:10.0 AS runtime
+WORKDIR /app
+
+COPY --from=build --chown=1654:1654 /out/efbundle .
+USER 1654:1654
+
+ENTRYPOINT ["./efbundle"]

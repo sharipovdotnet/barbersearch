@@ -6,6 +6,7 @@ import {
   cancelGuestBookings,
   createGuestBookings,
   fetchAdminAuditRows,
+  salonNoon,
 } from '../fixtures/api'
 import { AdminBookingsPage } from '../pages/admin-bookings-page'
 
@@ -156,7 +157,9 @@ test.describe('админка: брони, действия', () => {
 
     const adminBookings = new AdminBookingsPage(page)
     const lastRunToken = String(Date.now() % 100_000)
-    const startAt = new Date(Date.now() + 26 * 60 * 60_000)
+    // Полдень по салону: расписание 09:00–18:00 Europe/Moscow, поэтому «+26 часов»
+    // вечером попадало за закрытие и API отвечал 409 outsideSchedule.
+    const startAt = salonNoon(1)
     let createdId: string | null = null
 
     try {

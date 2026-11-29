@@ -55,8 +55,26 @@ jobs:
       - name: Restore
         run: dotnet restore BarberSearch/BarberSearch.sln
 
+      # Локальные инструменты из backend/.config/dotnet-tools.json (dotnet-ef).
+      # Без этого шага dotnet ef ниже запустил бы случайную глобальную версию.
+      - name: Restore local tools
+        run: dotnet tool restore
+
       - name: Build (Release)
         run: dotnet build BarberSearch/BarberSearch.sln -c Release --no-restore --nologo
+
+      # Модель EF Core должна совпадать с последней миграцией: иначе на проде после
+      # выката окажется схема, которой нет в коде. Шаг не ходит в БД — design-time
+      # фабрика только читает строку подключения, а has-pending-model-changes сравнивает
+      # модель со снапшотом. Поэтому адрес заведомо недоступный, но синтаксически валидный.
+      - name: Migrations model check
+        env:
+          ConnectionStrings__Postgres: 'Host=127.0.0.1;Port=5432;Database=barbersearch;Username=postgres;Password=postgres'
+        run: >
+          dotnet ef migrations has-pending-model-changes
+          --project BarberSearch/src/BarberSearch.Infrastructure.Postgresql
+          --startup-project BarberSearch/src/BarberSearch.Web
+          --configuration Release --no-build
 
       # Unit-тесты не требуют БД и Docker.
       - name: Unit tests — Domain
@@ -81,3 +99,114 @@ jobs:
         run: >
           dotnet test tests/BarberSearch.IntegrationTests
           -c Release --no-build --no-restore --nologo --verbosity quiet
+
+  # Два образа на main: API и миграции. В PR образы не нужны, а push в GHCR
+  # требует packages: write, поэтому job ограничен main.
+  # Теги: sha-<full sha> — immutable, по нему деплоит release.sh; latest — только
+  # для удобства ручного pull, деплой на него не опирается.
+  images:
+    name: Build and push ${{ matrix.name }} image
+    needs: build-and-test
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: api
+            dockerfile: Dockerfile
+          - name: migrations
+            dockerfile: Dockerfile.migrations
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # Контекст — backend/: Dockerfile API и Dockerfile.migrations лежат там.
+      # Кэш GHA отдельный на каждый образ (scope), иначе слои api и migrations
+      # вытесняли бы друг друга.
+      - name: Build and push
+        uses: docker/build-push-action@v6
+        with:
+          context: backend
+          file: backend/${{ matrix.dockerfile }}
+          platforms: linux/amd64
+          push: true
+          tags: |
+            ghcr.io/sharipovdotnet/barbersearch-${{ matrix.name }}:sha-${{ github.sha }}
+            ghcr.io/sharipovdotnet/barbersearch-${{ matrix.name }}:latest
+          cache-from: type=gha,scope=${{ matrix.name }}
+          cache-to: type=gha,scope=${{ matrix.name }},mode=max
+          labels: |
+            org.opencontainers.image.source=https://github.com/sharipovdotnet/barbersearch
+
+  # Запасной путь выката миграций: готовый self-contained efbundle как артефакт,
+  # если на VPS почему-то нельзя тянуть образ migrations из GHCR. Накатывается
+  # тем же способом, что и образ, — строкой подключения из окружения.
+  migrations-bundle:
+    name: Build migrations bundle
+    needs: build-and-test
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: backend
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+          cache: true
+          cache-dependency-path: |
+            backend/**/*.csproj
+            backend/global.json
+
+      - name: Restore
+        run: dotnet restore BarberSearch/BarberSearch.sln
+
+      - name: Restore local tools
+        run: dotnet tool restore
+
+      # Design-time фабрике нужна строка подключения уже на этапе сборки bundle,
+      # поэтому задаём ту же заведомо недоступную, что и в проверке модели.
+      - name: Build migrations bundle
+        env:
+          ConnectionStrings__Postgres: 'Host=127.0.0.1;Port=5432;Database=barbersearch;Username=postgres;Password=postgres'
+        run: >
+          dotnet ef migrations bundle
+          --project BarberSearch/src/BarberSearch.Infrastructure.Postgresql
+          --startup-project BarberSearch/src/BarberSearch.Web
+          --configuration Release
+          -r linux-x64 --self-contained
+          -o artifacts/efbundle --force
+
+      - name: Upload migrations bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: migrations-bundle
+          # Путь от корня репозитория: defaults.run.working-directory на upload-artifact не влияет.
+          path: backend/artifacts/efbundle
+          retention-days: 14
