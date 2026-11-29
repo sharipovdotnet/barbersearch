@@ -1,14 +1,18 @@
 # Production compose for a single VPS (backends/AGENT.md §15.8, runbook — backend/DEPLOY.md).
 #
 # This file is standalone: it does not extend docker-compose.yml, and the dev services
-# (mailpit, minio) are deliberately absent. Only three containers run:
+# (mailpit, minio) are deliberately absent. Three long-running containers:
 #   caddy — the only one with public ports (80/443), TLS and the SPA
 #   api   — ASP.NET Core API on 8080, reachable only inside the compose network
 #   db    — PostgreSQL 18, reachable only inside the compose network
+# plus one one-shot job that only runs on demand (profile "tools"):
+#   migrate — EF Core bundle, applies pending migrations, exits; see the service below
 #
 # Usage (from the checkout root on the VPS, backend/):
 #   docker compose -f deploy/compose.prod.yml --env-file deploy/.env.production up -d
 #   docker compose -f deploy/compose.prod.yml --env-file deploy/.env.production ps
+#   docker compose -f deploy/compose.prod.yml --env-file deploy/.env.production \
+#     --profile tools run --rm migrate
 #
 # Interpolation (${API_IMAGE}, ${DOMAIN}, ${ACME_EMAIL}, ${POSTGRES_*}) is read from
 # deploy/.env.production via --env-file; the same file is injected into the api container
@@ -137,6 +141,44 @@ services:
       - caddy_config:/config
     depends_on:
       - api
+    logging: *default-logging
+
+  # One-shot migration job (deploy/release.sh step 2). It applies the EF Core bundle baked
+  # into ghcr.io/sharipovdotnet/barbersearch-migrations and exits; it is never part of
+  # `up -d`, because profiles: ["tools"] removes it from the default project:
+  #   docker compose -f deploy/compose.prod.yml --env-file deploy/.env.production \
+  #     --profile tools run --rm migrate
+  # Re-running it is a no-op (the bundle records applied migrations in
+  # "__EFMigrationsHistory"), so an interrupted release can simply be repeated.
+  # Migrations are forward-only: release.sh never downgrades them.
+  migrate:
+    # No default on purpose: a release must pass the immutable sha-<sha> tag explicitly, so
+    # a typo or a forgotten variable stops here instead of running an arbitrary :latest.
+    image: ${MIGRATIONS_IMAGE:?MIGRATIONS_IMAGE is required, e.g. ghcr.io/sharipovdotnet/barbersearch-migrations:sha-<sha>}
+    profiles: ["tools"]
+    # Same file as api: the bundle reads ConnectionStrings__Postgres from there. Marked
+    # optional for the same reason as api — `docker compose --profile tools config` must
+    # render this service on a clean checkout, where deploy/.env.production (git-ignored)
+    # does not exist yet. A real `run --rm migrate` always has the file; without it the
+    # bundle has no connection string and fails loudly.
+    env_file:
+      - path: .env.production
+        required: false
+    depends_on:
+      db:
+        condition: service_healthy
+    # One-shot: a failed migration must stay failed and surface the exit code to
+    # release.sh; restarting it in a loop would only hide the error and hammer the database.
+    restart: "no"
+    # Same non-root identity as the API image (Dockerfile.migrations sets USER 1654:1654).
+    # Repeated here so an image built without USER still cannot write as root.
+    user: "1654:1654"
+    mem_limit: 512m
+    # Join the project's default network (barbersearch-prod, see `networks` below) so the
+    # job reaches db by service name. The key is `networks`, not a singular `network`:
+    # compose rejects a service-level `network` key.
+    networks:
+      - default
     logging: *default-logging
 
 volumes:
