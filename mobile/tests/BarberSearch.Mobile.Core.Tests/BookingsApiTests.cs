@@ -42,7 +42,6 @@ public sealed class BookingsApiTests
             BarberServiceId,
             SalonId,
             StartAt,
-            EndAt,
             "0123456789abcdef0123456789abcdef",
             CustomerNote: null);
 
@@ -68,7 +67,6 @@ public sealed class BookingsApiTests
         Assert.Equal(StartAt, parsed.StartAt);
         Assert.Equal(StartAt.UtcDateTime, parsed.StartAt.UtcDateTime);
         Assert.Equal(StartAt.Offset, parsed.StartAt.Offset);
-        Assert.Equal(EndAt, parsed.EndAt);
         Assert.Null(parsed.CustomerNote);
     }
 
@@ -98,7 +96,6 @@ public sealed class BookingsApiTests
             BarberServiceId,
             SalonId,
             StartAt,
-            EndAt,
             "key",
             "Покороче сзади"));
 
@@ -421,7 +418,6 @@ public sealed class BookingsApiTests
         BarberServiceId,
         SalonId,
         StartAt,
-        EndAt,
         "0123456789abcdef0123456789abcdef",
         CustomerNote: null);
 

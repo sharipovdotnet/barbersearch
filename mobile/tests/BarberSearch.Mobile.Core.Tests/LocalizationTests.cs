@@ -81,6 +81,27 @@ public sealed class LocalizationTests
             Loc.T("Сервер не справился. Повторите попытку."));
     }
 
+    [Fact]
+    public void ServiceChangeAndBufferTexts_English_UseWebWording()
+    {
+        using var _ = UseLocale(Locale.En);
+
+        Assert.Equal("Choose 14:30", Loc.T("Выбрать {0}", "14:30"));
+        Assert.Equal("Break between clients, min", Loc.T("Перерыв между клиентами, мин"));
+        Assert.Equal(
+            "Not shown to clients; shifts the next available time",
+            Loc.T("Не показывается клиенту; сдвигает следующее свободное время"));
+        Assert.Equal("The break must be between 0 and 60 minutes.", Loc.T("Перерыв — от 0 до 60 минут."));
+        Assert.Equal(
+            "14:00 doesn’t fit “Стрижка” (60 min). The nearest free time is 14:30.",
+            Loc.T(
+                "Время {0} не подходит для услуги „{1}“ ({2} мин). Ближайшее свободное — {3}.",
+                "14:00",
+                "Стрижка",
+                60,
+                "14:30"));
+    }
+
     [Theory]
     [InlineData(1, "1 review")]
     [InlineData(2, "2 reviews")]

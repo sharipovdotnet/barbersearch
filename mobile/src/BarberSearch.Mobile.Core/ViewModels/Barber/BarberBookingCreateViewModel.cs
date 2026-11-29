@@ -207,8 +207,10 @@ public sealed partial class BarberBookingCreateViewModel : ObservableObject
     private bool _isApplyingOptions;
     private bool _isApplyingDate;
     private bool _preferredApplied;
+    private bool _isPreferredSlotSelected;
     private bool _clientsLoaded;
     private DateTimeOffset? _preferredStartAt;
+    private DateTimeOffset? _pendingStartAt;
     private TimeZoneInfo? _timeZone;
     private CancellationTokenSource? _clientsRequest;
     private CancellationTokenSource? _slotsRequest;
@@ -405,6 +407,12 @@ public sealed partial class BarberBookingCreateViewModel : ObservableObject
     /// </summary>
     [ObservableProperty]
     private BarberSlotOption? _selectedSlot;
+
+    /// <summary>
+    /// Подсказка после смены услуги; <c>null</c>, когда прежний старт вернулся или его не было.
+    /// </summary>
+    [ObservableProperty]
+    private BarberSlotChangeNotice? _serviceChangeNotice;
 
     /// <summary>
     /// Комментарий к визиту; пустой уходит как <c>null</c>.
@@ -679,6 +687,31 @@ public sealed partial class BarberBookingCreateViewModel : ObservableObject
             : string.Empty;
 
     /// <summary>
+    /// Показывать подсказку после смены услуги.
+    /// </summary>
+    public bool HasServiceChangeNotice => ServiceChangeNotice is not null;
+
+    /// <summary>
+    /// Текст подсказки: «Время 14:00 не подходит для услуги „Стрижка“ (60 мин). Ближайшее
+    /// свободное — 14:30.».
+    /// </summary>
+    public string ServiceChangeNoticeText => ServiceChangeNotice is { } notice
+        ? Loc.T(
+            "Время {0} не подходит для услуги „{1}“ ({2} мин). Ближайшее свободное — {3}.",
+            notice.TargetTimeText,
+            notice.ServiceName,
+            notice.DurationMinutes,
+            notice.NearestTimeText)
+        : string.Empty;
+
+    /// <summary>
+    /// Подпись действия подсказки: «Выбрать 14:30».
+    /// </summary>
+    public string ServiceChangeActionText => ServiceChangeNotice is { } notice
+        ? Loc.T("Выбрать {0}", notice.NearestTimeText)
+        : string.Empty;
+
+    /// <summary>
     /// Счётчик комментария: «0 / 500».
     /// </summary>
     public string NoteCounterText => Loc.T("{0} / {1}", Note.Length, MaxNoteLength);
@@ -878,11 +911,37 @@ public sealed partial class BarberBookingCreateViewModel : ObservableObject
             return;
         }
 
+        ChooseSlot(slot);
+    }
+
+    /// <summary>
+    /// Выбирает ближайший слот из подсказки после смены услуги — обычным путём выбора.
+    /// </summary>
+    [RelayCommand]
+    private void SelectNearestSlot()
+    {
+        if (IsSubmitting || ServiceChangeNotice is not { } notice)
+        {
+            return;
+        }
+
+        ChooseSlot(notice.Nearest);
+    }
+
+    /// <summary>
+    /// Отмечает слот выбранным и снимает подсказку: ручной выбор всегда сильнее.
+    /// </summary>
+    /// <param name="slot">Слот новой сетки.</param>
+    private void ChooseSlot(BarberSlotOption slot)
+    {
         foreach (var option in Slots)
         {
             option.IsSelected = ReferenceEquals(option, slot);
         }
 
+        // Явный выбор, а не предвыбор из ленты: теперь он переживёт смену услуги.
+        _isPreferredSlotSelected = false;
+        ServiceChangeNotice = null;
         SelectedSlot = slot;
     }
 
@@ -973,7 +1032,6 @@ public sealed partial class BarberBookingCreateViewModel : ObservableObject
                 service.BarberServiceId,
                 salon.SalonId,
                 slot.StartAt,
-                slot.EndAt,
                 _idempotencyKey,
                 string.IsNullOrWhiteSpace(Note) ? null : Note.Trim());
 
@@ -1453,12 +1511,21 @@ public sealed partial class BarberBookingCreateViewModel : ObservableObject
     }
 
     /// <summary>
-    /// Собирает строки сетки и применяет предвыбор из ленты дня.
+    /// Собирает строки сетки, восстанавливает явно выбранный старт и применяет предвыбор.
     /// </summary>
     /// <remarks>
-    /// Предвыбор действует один раз — на первой сетке: он пришёл из окна между визитами и
-    /// ничего не отправляет. Ручной выбор всегда сильнее, а повторное чтение после конфликта
-    /// не должно возвращать чужое время.
+    /// <para>
+    /// Предвыбор из ленты действует один раз — на первой сетке: он пришёл из окна между
+    /// визитами и ничего не отправляет. Ручной выбор всегда сильнее, а повторное чтение после
+    /// конфликта не должно возвращать чужое время.
+    /// </para>
+    /// <para>
+    /// После смены услуги явный старт ищется в новой сетке по абсолютному инстанту. Нашёлся —
+    /// выбор восстанавливается, и бронь уйдёт с новой услугой: запрос собирается из текущих
+    /// <see cref="SelectedService"/> и <see cref="SelectedSlot"/>, отдельного устаревшего снимка
+    /// у формы нет. Не нашёлся — выбор остаётся снятым, а вместо молчания показывается
+    /// <see cref="ServiceChangeNotice"/> с ближайшим свободным стартом.
+    /// </para>
     /// </remarks>
     /// <param name="response">Ответ сетки слотов.</param>
     private void ApplySlots(BarberSlotsResponse response)
@@ -1467,6 +1534,7 @@ public sealed partial class BarberBookingCreateViewModel : ObservableObject
 
         Slots.Clear();
         SelectedSlot = null;
+        _isPreferredSlotSelected = false;
 
         foreach (var slot in response.Slots)
         {
@@ -1482,12 +1550,17 @@ public sealed partial class BarberBookingCreateViewModel : ObservableObject
             {
                 option.IsSelected = true;
                 SelectedSlot = option;
+                _isPreferredSlotSelected = true;
             }
 
             Slots.Add(option);
         }
 
         _preferredApplied = true;
+
+        RestorePendingStart(zone, response);
+        RefreshServiceChangeNotice(zone, response);
+
         IsWorkingDay = response.IsWorkingDay;
         IsDayLoaded = true;
         SlotsError = null;
@@ -1495,6 +1568,97 @@ public sealed partial class BarberBookingCreateViewModel : ObservableObject
         _retrySlotsDate = null;
 
         NotifySlotsState();
+    }
+
+    /// <summary>
+    /// Восстанавливает явно выбранный до смены услуги старт или показывает подсказку.
+    /// </summary>
+    /// <remarks>
+    /// Pending очищается в обоих случаях: он живёт ровно один ответ сетки. Сравнение — по
+    /// абсолютным инстантам, а не по строкам: сервер может прислать другой offset. Подсказка
+    /// не появляется, если новая сетка пуста — выбирать в ней нечего.
+    /// </remarks>
+    /// <param name="zone">Пояс салона из ответа или последний известный.</param>
+    /// <param name="response">Ответ сетки слотов.</param>
+    private void RestorePendingStart(TimeZoneInfo? zone, BarberSlotsResponse response)
+    {
+        var pendingStart = _pendingStartAt;
+
+        _pendingStartAt = null;
+
+        if (pendingStart is not { } target
+            || response.BarberServiceId is null
+            || SelectedService is not { } service)
+        {
+            return;
+        }
+
+        foreach (var option in Slots)
+        {
+            if (option.StartAt == target)
+            {
+                ChooseSlot(option);
+
+                return;
+            }
+        }
+
+        if (BarberSlotNearest.Find(Slots, target) is not { } nearest)
+        {
+            return;
+        }
+
+        ServiceChangeNotice = new BarberSlotChangeNotice(
+            target,
+            SalonClock.FormatTime(target, zone),
+            service.Name,
+            response.DurationMinutes,
+            nearest,
+            SalonClock.FormatTime(nearest.StartAt, zone));
+    }
+
+    /// <summary>
+    /// Пересчитывает ближайший слот подсказки после нового ответа сетки.
+    /// </summary>
+    /// <remarks>
+    /// Повторное чтение (автоповтор, «Повторить», снятый конфликт) строит новые
+    /// <see cref="BarberSlotOption"/>: ближайший слот прежнего ответа к текущей сетке уже не
+    /// относится, и кнопка выбрала бы время, которого на экране нет. Цель хранится инстантом,
+    /// поэтому подсказка пересобирается без повторного запроса.
+    /// </remarks>
+    /// <param name="zone">Пояс салона из ответа или последний известный.</param>
+    /// <param name="response">Ответ сетки слотов.</param>
+    private void RefreshServiceChangeNotice(TimeZoneInfo? zone, BarberSlotsResponse response)
+    {
+        if (ServiceChangeNotice is not { } notice)
+        {
+            return;
+        }
+
+        if (BarberSlotNearest.Find(Slots, notice.TargetStartAt) is not { } nearest)
+        {
+            ServiceChangeNotice = null;
+
+            return;
+        }
+
+        var nearestTimeText = SalonClock.FormatTime(nearest.StartAt, zone);
+
+        // Подсказку только что собрал RestorePendingStart: второй set дал бы скринридеру
+        // двойное объявление одного и того же события.
+        if (ReferenceEquals(notice.Nearest, nearest)
+            && notice.DurationMinutes == response.DurationMinutes
+            && string.Equals(notice.NearestTimeText, nearestTimeText, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        ServiceChangeNotice = notice with
+        {
+            DurationMinutes = response.DurationMinutes,
+            Nearest = nearest,
+            NearestTimeText = nearestTimeText,
+        };
     }
 
     /// <summary>
@@ -2026,6 +2190,11 @@ public sealed partial class BarberBookingCreateViewModel : ObservableObject
     /// <summary>
     /// Услуга изменилась: сетка строится заново от её длительности.
     /// </summary>
+    /// <remarks>
+    /// Явно выбранный старт запоминается в pending и после ответа ищется в новой сетке.
+    /// Предвыбор из ленты (<c>preferredStartAt</c>) явным выбором не считается: он не
+    /// восстанавливается и не порождает подсказку — это чужое время, а не решение мастера.
+    /// </remarks>
     /// <param name="value">Новая услуга либо <c>null</c>.</param>
     partial void OnSelectedServiceChanged(BarberServiceItem? value)
     {
@@ -2034,6 +2203,11 @@ public sealed partial class BarberBookingCreateViewModel : ObservableObject
             return;
         }
 
+        _pendingStartAt = value is not null && SelectedSlot is { } previous && !_isPreferredSlotSelected
+            ? previous.StartAt
+            : null;
+
+        ServiceChangeNotice = null;
         OnAttemptInputChanged();
         SelectedSlot = null;
         _slotsOperation = ReloadSlotsAsync();
@@ -2043,6 +2217,9 @@ public sealed partial class BarberBookingCreateViewModel : ObservableObject
     /// <summary>
     /// Салон изменился: пересчитываются пояс, окно дат и сетка.
     /// </summary>
+    /// <remarks>
+    /// Другое место — другая сетка: прежний старт не восстанавливается и подсказку не рождает.
+    /// </remarks>
     /// <param name="value">Новый салон либо <c>null</c>.</param>
     partial void OnSelectedSalonChanged(BarberSalonOption? value)
     {
@@ -2051,6 +2228,8 @@ public sealed partial class BarberBookingCreateViewModel : ObservableObject
             return;
         }
 
+        _pendingStartAt = null;
+        ServiceChangeNotice = null;
         ApplySalonWindow();
         OnAttemptInputChanged();
         _slotsOperation = ReloadSlotsAsync();
@@ -2060,6 +2239,9 @@ public sealed partial class BarberBookingCreateViewModel : ObservableObject
     /// <summary>
     /// Дата изменилась: сетка читается заново, выбор времени сбрасывается.
     /// </summary>
+    /// <remarks>
+    /// Другой день — другая сетка: прежний старт не восстанавливается и подсказку не рождает.
+    /// </remarks>
     /// <param name="value">Новая дата.</param>
     partial void OnSelectedDateChanged(DateTime value)
     {
@@ -2084,6 +2266,8 @@ public sealed partial class BarberBookingCreateViewModel : ObservableObject
             }
         }
 
+        _pendingStartAt = null;
+        ServiceChangeNotice = null;
         OnAttemptInputChanged();
         SelectedSlot = null;
         _slotsOperation = ReloadSlotsAsync();
@@ -2146,6 +2330,17 @@ public sealed partial class BarberBookingCreateViewModel : ObservableObject
     /// </summary>
     /// <param name="value">Текст причины.</param>
     partial void OnSlotsErrorChanged(string? value) => NotifySlotsState();
+
+    /// <summary>
+    /// Подсказка после смены услуги появилась или исчезла: пересчитываются её тексты.
+    /// </summary>
+    /// <param name="value">Подсказка либо <c>null</c>.</param>
+    partial void OnServiceChangeNoticeChanged(BarberSlotChangeNotice? value)
+    {
+        OnPropertyChanged(nameof(HasServiceChangeNotice));
+        OnPropertyChanged(nameof(ServiceChangeNoticeText));
+        OnPropertyChanged(nameof(ServiceChangeActionText));
+    }
 
     /// <summary>
     /// Признак рабочего дня изменился: меняется текст пустого дня.

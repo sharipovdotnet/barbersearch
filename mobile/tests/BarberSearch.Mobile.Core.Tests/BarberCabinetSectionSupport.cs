@@ -272,6 +272,7 @@ internal static class BarberCabinetData
     /// <param name="certificates">Сертификаты и обучение.</param>
     /// <param name="achievements">Достижения.</param>
     /// <param name="photos">Фотографии портфолио.</param>
+    /// <param name="bufferMinutes">Перерыв между клиентами в минутах.</param>
     /// <returns>Карточка для раздела и формы правки.</returns>
     public static BarberProfileResponse Profile(
         string displayName = "Тимур Мастеров",
@@ -291,7 +292,8 @@ internal static class BarberCabinetData
         IReadOnlyList<string>? additionalServices = null,
         IReadOnlyList<BarberProfilePhotoResponse>? photos = null,
         IReadOnlyList<string>? certificates = null,
-        IReadOnlyList<string>? achievements = null) =>
+        IReadOnlyList<string>? achievements = null,
+        int bufferMinutes = 0) =>
         new(
             BarberCabinetFixtures.BarberProfileId,
             BarberCabinetFixtures.CustomerId,
@@ -315,7 +317,8 @@ internal static class BarberCabinetData
             [BarberCabinetFixtures.Salon()],
             specializations ?? [ProfileSpecialization(BarberCabinetFixtures.ServiceSpecializationId)],
             additionalServices ?? [],
-            photos ?? []);
+            photos ?? [],
+            bufferMinutes);
 
     /// <summary>
     /// Профиль текущего пользователя с состоянием аватара.

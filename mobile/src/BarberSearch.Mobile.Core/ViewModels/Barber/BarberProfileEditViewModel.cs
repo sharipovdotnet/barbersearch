@@ -50,6 +50,11 @@ public sealed partial class BarberProfileEditViewModel : ObservableObject
     private static string SaveFailedText => Loc.T("Не удалось сохранить профиль. Попробуйте ещё раз.");
     private static string ForbiddenText => Loc.T("Нет прав на изменение профиля.");
 
+    /// <summary>
+    /// Отказ сервера по диапазону перерыва: клиентской границы здесь нет, решает сервер.
+    /// </summary>
+    private static string BufferRangeText => Loc.T("Перерыв — от 0 до 60 минут.");
+
     private readonly IBarberProfileApi _profileApi;
 
     private BarberProfileResponse? _profile;
@@ -83,6 +88,18 @@ public sealed partial class BarberProfileEditViewModel : ObservableObject
     /// </summary>
     [ObservableProperty]
     private string _experienceYears = string.Empty;
+
+    /// <summary>
+    /// Перерыв между клиентами в минутах строкой: диапазон проверяет сервер.
+    /// </summary>
+    /// <remarks>
+    /// Пустое или нечисловое поле уходит как <c>0</c>: перерыв — операционная настройка, и
+    /// «не заполнено» на экране значит «перерыва нет». Число вне 0–60 отправляется как есть:
+    /// его отвергает сервер кодом <c>barberProfile.bufferMinutes.range</c>, и ошибка встаёт
+    /// под полем, а не общей строкой формы.
+    /// </remarks>
+    [ObservableProperty]
+    private string _bufferMinutes = string.Empty;
 
     /// <summary>
     /// Короткое описание о себе.
@@ -145,6 +162,12 @@ public sealed partial class BarberProfileEditViewModel : ObservableObject
     private string? _experienceError;
 
     /// <summary>
+    /// Ошибка поля «Перерыв между клиентами, мин».
+    /// </summary>
+    [ObservableProperty]
+    private string? _bufferError;
+
+    /// <summary>
     /// Ошибка выбора языков.
     /// </summary>
     [ObservableProperty]
@@ -201,6 +224,11 @@ public sealed partial class BarberProfileEditViewModel : ObservableObject
     public bool CanSave => !IsSaving;
 
     /// <summary>
+    /// Есть ошибка поля «Перерыв между клиентами, мин».
+    /// </summary>
+    public bool HasBufferError => BufferError is not null;
+
+    /// <summary>
     /// Заполняет форму из карточки.
     /// </summary>
     /// <remarks>
@@ -216,6 +244,7 @@ public sealed partial class BarberProfileEditViewModel : ObservableObject
 
         DisplayName = profile.DisplayName;
         ExperienceYears = profile.YearsOfExperience.ToString(CultureInfo.InvariantCulture);
+        BufferMinutes = profile.BufferMinutes.ToString(CultureInfo.InvariantCulture);
         Bio = profile.Bio ?? string.Empty;
         LatePolicy = profile.LatePolicy;
         Certificates = string.Join(Environment.NewLine, profile.CertificatesAndTraining);
@@ -286,6 +315,13 @@ public sealed partial class BarberProfileEditViewModel : ObservableObject
         OnPropertyChanged(nameof(CanSave));
         SaveCommand.NotifyCanExecuteChanged();
     }
+
+    /// <summary>
+    /// Ошибка поля «Перерыв» появилась или исчезла.
+    /// </summary>
+    /// <param name="value">Текст ошибки.</param>
+    partial void OnBufferErrorChanged(string? value) =>
+        OnPropertyChanged(nameof(HasBufferError));
 
     /// <summary>
     /// Проверяет поля и раскладывает ошибки по ним.
@@ -384,8 +420,22 @@ public sealed partial class BarberProfileEditViewModel : ObservableObject
             ToLines(CommunicationFormat),
             ToLines(Goodies),
             LatePolicy.Trim(),
-            ToLines(AdditionalServices));
+            ToLines(AdditionalServices),
+            ParseBufferMinutes());
     }
+
+    /// <summary>
+    /// Перерыв из поля ввода: пусто или не число — <c>0</c>, диапазон проверяет сервер.
+    /// </summary>
+    /// <returns>Введённое число минут.</returns>
+    private int ParseBufferMinutes() =>
+        int.TryParse(
+            BufferMinutes.Trim(),
+            NumberStyles.None,
+            CultureInfo.InvariantCulture,
+            out var parsed)
+            ? parsed
+            : 0;
 
     /// <summary>
     /// Разбирает серверный отказ: коды полей важнее общей строки.
@@ -413,6 +463,10 @@ public sealed partial class BarberProfileEditViewModel : ObservableObject
                 case "barberProfile.yearsOfExperience":
                     ExperienceError = ExperienceRangeText;
                     return;
+                case "barberProfile.bufferMinutes.range":
+                    // Отказ относится к полю: общая строка формы только повторяла бы факт.
+                    BufferError = BufferRangeText;
+                    return;
                 case "barberProfile.grade.unknown":
                     FormError = Loc.T("Выберите грейд из списка.");
                     return;
@@ -439,6 +493,7 @@ public sealed partial class BarberProfileEditViewModel : ObservableObject
     {
         DisplayNameError = null;
         ExperienceError = null;
+        BufferError = null;
         LanguagesError = null;
         PaymentMethodsError = null;
         BioError = null;

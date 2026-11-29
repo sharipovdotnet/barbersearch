@@ -50,6 +50,7 @@ public sealed class BarberProfileApiTests
         Assert.Equal("Тимур Мастеров", profile.DisplayName);
         Assert.Equal(Grade.SeniorBarber, profile.Grade);
         Assert.Equal(11, profile.YearsOfExperience);
+        Assert.Equal(12, profile.BufferMinutes);
         Assert.Equal(4.8m, profile.Rating);
         Assert.False(profile.IsVerified);
         Assert.Single(profile.Services);
@@ -132,7 +133,8 @@ public sealed class BarberProfileApiTests
             [],
             [],
             "До 10 минут.",
-            []);
+            [],
+            10);
 
         await api.UpdateAsync(BarberProfileId, request);
 
@@ -148,6 +150,7 @@ public sealed class BarberProfileApiTests
         Assert.NotNull(parsed);
         Assert.Equal("Тимур Обновлённый", parsed.DisplayName);
         Assert.Equal(12, parsed.YearsOfExperience);
+        Assert.Equal(10, parsed.BufferMinutes);
     }
 
     [Fact]
@@ -653,6 +656,7 @@ public sealed class BarberProfileApiTests
           "latePolicy": "До 10 минут.",
           "isActive": true,
           "isVerified": false,
+          "bufferMinutes": 12,
           "services": [
             {
               "barberServiceId": "9e100000-0000-4000-8000-000000000004",

@@ -154,7 +154,6 @@ public sealed class BarberBookingsApiTests
             BarberServiceId,
             SalonId,
             StartAt,
-            EndAt,
             "0123456789abcdef0123456789abcdef",
             "Покороче сзади"));
 
@@ -433,7 +432,6 @@ public sealed class BarberBookingsApiTests
         BarberServiceId,
         SalonId,
         StartAt,
-        EndAt,
         "0123456789abcdef0123456789abcdef",
         CustomerNote: null);
 

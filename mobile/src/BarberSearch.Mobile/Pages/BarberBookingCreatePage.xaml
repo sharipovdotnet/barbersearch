@@ -348,6 +348,30 @@
                             </DataTemplate>
                         </BindableLayout.ItemTemplate>
                     </controls:SlotGrid>
+
+                    <!--
+                        Смена услуги: явно выбранное время не попало в новую сетку. Это
+                        отдельное состояние, а не ошибка отправки: сетка загрузилась, просто
+                        прежний старт не подходит новой длительности. Кнопка выбирает
+                        ближайший слот обычным путём, фокус никуда не переводится.
+                    -->
+                    <Border
+                        Padding="12"
+                        BackgroundColor="{AppThemeBinding Light={StaticResource Muted}, Dark={StaticResource MutedDark}}"
+                        IsVisible="{Binding HasServiceChangeNotice}"
+                        Stroke="Transparent"
+                        StrokeShape="RoundRectangle 10">
+                        <VerticalStackLayout Spacing="8">
+                            <Label
+                                LineBreakMode="WordWrap"
+                                Text="{Binding ServiceChangeNoticeText}" />
+                            <Button
+                                Command="{Binding SelectNearestSlotCommand}"
+                                HorizontalOptions="Start"
+                                MinimumHeightRequest="44"
+                                Text="{Binding ServiceChangeActionText}" />
+                        </VerticalStackLayout>
+                    </Border>
                 </VerticalStackLayout>
 
                 <!-- Комментарий к визиту: предел объявлен сервером. -->

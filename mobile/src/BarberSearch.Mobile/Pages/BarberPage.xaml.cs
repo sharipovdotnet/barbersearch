@@ -1,4 +1,5 @@
 using BarberSearch.Mobile.Core.ViewModels;
+using Microsoft.Maui.Accessibility;
 
 namespace BarberSearch.Mobile.Pages;
 
@@ -112,6 +113,13 @@ public partial class BarberPage : ContentPage, IQueryAttributable
         if (_queryApplied)
         {
             await _viewModel.InitializeAsync(_barberId);
+        }
+
+        // Возврат с экрана услуги: подсказка о времени уже на экране, объявляем её, не
+        // перехватывая фокус. Это аналог aria-live, а не диалог.
+        if (_viewModel.HasServiceChangeNotice)
+        {
+            SemanticScreenReader.Default.Announce(_viewModel.ServiceChangeNoticeText);
         }
     }
 
