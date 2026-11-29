@@ -1,0 +1,71 @@
+# Caddy for the single-VPS topology (runbook — backend/DEPLOY.md).
+#
+# Caddy is the only container with public ports. It terminates TLS with a Let's Encrypt
+# certificate, serves the SPA from /srv/barbersearch/web and proxies the API paths to the
+# api service on the compose network. DOMAIN and ACME_EMAIL come from the compose
+# environment (deploy/.env.production).
+#
+#   docker compose -f deploy/compose.prod.yml --env-file deploy/.env.production exec caddy \
+#     caddy validate --config /etc/caddy/Caddyfile
+#   docker compose -f deploy/compose.prod.yml --env-file deploy/.env.production logs caddy
+{
+	# No admin API: nobody on the host needs to reconfigure Caddy at runtime, and an open
+	# admin endpoint on localhost is still an endpoint.
+	admin off
+
+	# ACME account address. Certificate expiry notices arrive here; the address is also
+	# what Let's Encrypt uses for revocation. Keep it a mailbox someone reads.
+	email {$ACME_EMAIL}
+}
+
+# One site, one origin: the SPA and the API share this host, so cookies are first-party
+# and CORS is not configured in the application.
+{$DOMAIN} {
+	encode zstd gzip
+
+	root * /srv/barbersearch/web
+
+	# Security headers for everything Caddy serves and proxies. HSTS is deliberately NOT
+	# listed here: the application already sends Strict-Transport-Security (UseHsts in
+	# Production), and two sources of the header would only drift apart.
+	#   * X-Frame-Options DENY — the admin UI must not be framed (clickjacking).
+	#   * Referrer-Policy — do not leak booking/user URLs to third parties.
+	#   * Permissions-Policy — the SPA uses none of these device APIs.
+	#   * -Server — do not advertise the proxy.
+	header {
+		X-Frame-Options "DENY"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=()"
+		-Server
+	}
+
+	# API traffic. /health/* is proxied too: the readiness probe is checked from the host
+	# and through the edge, and it must answer 503 (not a SPA page) when the database is down.
+	@api path /api/* /health/* /openapi/*
+	handle @api {
+		# Photos are capped at 5 MiB by the domain and 6 MiB by the multipart limit in the
+		# application; 8 MiB at the edge leaves room for multipart overhead and rejects
+		# oversized uploads before they reach the API.
+		request_body {
+			max_size 8MB
+		}
+
+		reverse_proxy api:8080 {
+			transport http {
+				# Fail fast when the API container is not accepting connections (crash
+				# loop, restart) instead of holding sockets for the default 10 s.
+				dial_timeout 5s
+				# 35 s > the application's 30 s request timeout, so a request that the API
+				# answers with 504 itself is not cut off by Caddy first.
+				response_header_timeout 35s
+			}
+		}
+	}
+
+	# Everything else is the SPA: real files first, then index.html so client-side routes
+	# (/cabinet, /admin, /barbers/...) survive a refresh.
+	handle {
+		try_files {path} /index.html
+		file_server
+	}
+}

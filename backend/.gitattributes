@@ -1,0 +1,5 @@
+# Linux-targeted deployment artifacts. They are copied to the VPS, where a bash script
+# with CRLF endings fails on the shebang, and Caddy/PostgreSQL/config files are easier to
+# diff without it. Force LF in the working tree even when core.autocrlf=true on Windows.
+deploy/** text eol=lf
+DEPLOY.md text eol=lf

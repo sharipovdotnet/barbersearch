@@ -1,0 +1,160 @@
+# Production compose for a single VPS (backends/AGENT.md §15.8, runbook — backend/DEPLOY.md).
+#
+# This file is standalone: it does not extend docker-compose.yml, and the dev services
+# (mailpit, minio) are deliberately absent. Only three containers run:
+#   caddy — the only one with public ports (80/443), TLS and the SPA
+#   api   — ASP.NET Core API on 8080, reachable only inside the compose network
+#   db    — PostgreSQL 18, reachable only inside the compose network
+#
+# Usage (from the checkout root on the VPS, backend/):
+#   docker compose -f deploy/compose.prod.yml --env-file deploy/.env.production up -d
+#   docker compose -f deploy/compose.prod.yml --env-file deploy/.env.production ps
+#
+# Interpolation (${API_IMAGE}, ${DOMAIN}, ${ACME_EMAIL}, ${POSTGRES_*}) is read from
+# deploy/.env.production via --env-file; the same file is injected into the api container
+# with env_file. Do not run this file without --env-file: the :? guards below stop compose
+# instead of starting a half-configured production.
+
+name: barbersearch
+
+# Every service writes to stdout/stderr; Docker rotates the files. File logging in the API
+# is disabled in its environment (Logging__File__Enabled=false) so there is exactly one sink.
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "50m"
+    max-file: "5"
+
+services:
+  api:
+    # Built and tagged on the build machine (or pulled from a registry), then shipped as is.
+    image: ${API_IMAGE:?API_IMAGE is required, e.g. barbersearch-api:2026-11-29}
+    # Kept for the very first rollout, when the image is built on the VPS itself:
+    #   docker compose -f deploy/compose.prod.yml --env-file deploy/.env.production build api
+    # The context is backend/ (the parent directory of this file).
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    container_name: barbersearch-api
+    restart: unless-stopped
+    # Kestrel drains in-flight requests for Deployment__ShutdownTimeoutSeconds (30 s), and
+    # the orchestrator must allow more than that. Give it 45 s before SIGKILL.
+    stop_grace_period: 45s
+    mem_limit: 2g
+    env_file:
+      # Created by the operator from deploy/.env.production.example (git-ignored). Marked
+      # optional so that `docker compose config` can validate this file against the template
+      # on a clean checkout; a real run always passes --env-file with the same file, and
+      # compose refuses to start when that file is missing, while the application fails fast
+      # on any missing required setting (Auth:SigningKey, ConnectionStrings:Postgres, ...).
+      - path: .env.production
+        required: false
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      ASPNETCORE_URLS: http://+:8080
+      TZ: UTC
+      # Logs go to stdout only; Docker rotates them (x-logging above).
+      Logging__File__Enabled: "false"
+      # Caddy is the only proxy in front of the API. Trust forwarded headers from the
+      # compose network only, never from arbitrary clients.
+      ForwardedHeaders__Enabled: "true"
+      ForwardedHeaders__ForwardLimit: "1"
+      ForwardedHeaders__KnownNetworks__0: 172.28.0.0/16
+      # Data Protection key ring. This bind mount is REQUIRED: a named volume would be
+      # root-owned, and the API runs as UID 1654 (see DEPLOY.md §2).
+      DataProtection__KeysPath: /var/lib/barbersearch/data-protection
+      # FCM service account (optional channel). PushOptions reads the file lazily and
+      # treats a missing file as "no credentials", so an empty secrets directory is safe.
+      Push__ServiceAccountPath: /run/secrets/fcm-service-account.json
+    volumes:
+      - ${DATA_PROTECTION_DIR:-/srv/barbersearch/data-protection}:/var/lib/barbersearch/data-protection
+      - ${SECRETS_DIR:-/srv/barbersearch/secrets}:/run/secrets:ro
+    depends_on:
+      db:
+        condition: service_healthy
+    # No ports: the API is reachable only from caddy and db through the compose network.
+    # For an interactive debug session, publish it on loopback explicitly instead of
+    # editing this file:
+    #   docker compose -f deploy/compose.prod.yml --env-file deploy/.env.production \
+    #     run --rm --publish 127.0.0.1:8080:8080 api
+    logging: *default-logging
+
+  db:
+    # Debian (not alpine) for glibc locales: citext uniqueness compares with lower(), which
+    # depends on the database LC_CTYPE fixed at initdb time (AGENT.md §17.15, backend/AGENT.md).
+    image: postgres:18
+    container_name: barbersearch-db
+    restart: unless-stopped
+    stop_grace_period: 60s
+    mem_limit: 3500m
+    shm_size: 512mb
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-barbersearch}
+      # No default: compose fails with a clear error instead of starting a database with a
+      # well-known password. The same value must be in ConnectionStrings__Postgres.
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+      POSTGRES_DB: ${POSTGRES_DB:-barbersearch}
+      # Applies on the first initdb only; an existing cluster keeps its locale.
+      POSTGRES_INITDB_ARGS: "--encoding=UTF8 --locale=en_US.utf8"
+      TZ: UTC
+    volumes:
+      # PostgreSQL 18 keeps data in a major-version subdirectory, so the mount point is the
+      # parent directory (/var/lib/postgresql), not .../data.
+      - pgdata:/var/lib/postgresql
+      # Tuning overrides. The official image starts postgres as the `postgres` user and can
+      # read a read-only file; config_file replaces the PGDATA postgresql.conf entirely, so
+      # deploy/postgresql.conf repeats the settings the container needs (listen_addresses,
+      # port, socket directory) next to the tuning values.
+      - ./postgresql.conf:/etc/postgresql/postgresql.conf:ro
+    command: ["postgres", "-c", "config_file=/etc/postgresql/postgresql.conf"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-barbersearch} -d ${POSTGRES_DB:-barbersearch}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    # No ports: the database is never published, not even on loopback. Use
+    #   docker compose -f deploy/compose.prod.yml --env-file deploy/.env.production exec db psql ...
+    logging: *default-logging
+
+  caddy:
+    image: caddy:2-alpine
+    container_name: barbersearch-caddy
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      DOMAIN: ${DOMAIN:?DOMAIN is required, e.g. barbersearch.example}
+      ACME_EMAIL: ${ACME_EMAIL:?ACME_EMAIL is required for Let's Encrypt}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      # SPA build output. Read-only: Caddy never writes into the site root.
+      - /srv/barbersearch/web:/srv/barbersearch/web:ro
+      # Certificates and ACME account state. Losing caddy_data re-issues certificates and
+      # burns Let's Encrypt rate limits, so it is a named volume, not a tmpfs.
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - api
+    logging: *default-logging
+
+volumes:
+  pgdata:
+    # Explicit name: the default would be barbersearch_pgdata and could collide with another
+    # project created from a directory with the same name.
+    name: barbersearch-prod-pgdata
+  caddy_data:
+    name: barbersearch-prod-caddy-data
+  caddy_config:
+    name: barbersearch-prod-caddy-config
+
+networks:
+  default:
+    # Fixed subnet on purpose: ForwardedHeaders trusts exactly this network
+    # (ForwardedHeaders__KnownNetworks__0 above). Renaming or re-subnetting the network
+    # would silently make the real client IP the Caddy container address.
+    name: barbersearch-prod
+    ipam:
+      config:
+        - subnet: 172.28.0.0/16
