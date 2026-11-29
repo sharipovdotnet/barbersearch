@@ -9,9 +9,9 @@ namespace BarberSearch.Infrastructure.UnitTests;
 /// Маска скрытого администратором аватара в публичных чтениях: поиск и карточка барбера.
 /// </summary>
 /// <remarks>
-/// <c>ToQueryString()</c> не открывает соединение: проверяется, что тернарник попал в SQL
-/// (<c>CASE … WHEN … THEN NULL</c>), а не вычисляется после материализации. Иначе на большой
-/// странице поиска маска стала бы клиентской фильтрацией и изменила бы план выдачи.
+/// <c>ToQueryString()</c> не открывает соединение: проверяется, что правило видимости попал
+/// в SQL, а не вычисляется после материализации. Иначе на большой странице поиска маска стала
+/// бы клиентской фильтрацией и изменила бы план выдачи, а карточка могла бы отдать скрытый кадр.
 /// </remarks>
 public class AvatarMaskQueryTests
 {
@@ -41,7 +41,7 @@ public class AvatarMaskQueryTests
     }
 
     [Fact]
-    public void BuildCardAvatarQuery_MasksBlockedAvatarInSqlByPrimaryKey()
+    public void BuildCardAvatarQuery_SelectsOnlyPublicAvatarByPrimaryKey()
     {
         using var context = CreateContext();
 
@@ -53,8 +53,10 @@ public class AvatarMaskQueryTests
         Assert.Contains("avatar_url", sql, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("is_avatar_blocked", sql, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("avatar_moderation_status", sql, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("CASE", sql, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("<> 2", sql, StringComparison.OrdinalIgnoreCase);
+
+        // Публичный кадр — предикат AvatarVisibility: не скрыт и одобрен (Approved = 2).
+        // Скрытый кадр не даёт строки, поэтому SingleOrDefaultAsync возвращает null.
+        Assert.Contains("= 2", sql, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("id =", sql, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("JOIN", sql, StringComparison.OrdinalIgnoreCase);
     }

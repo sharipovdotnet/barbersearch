@@ -4,8 +4,8 @@
 > Code state: **15 projects**. The slice history (R-01…R-54 and later stages) lives in the
 > commit and PR history. §9.13 lists the open minor issues only; the closed history is in
 > `CODE-REVIEW.md`.
-> Tests: **725 domain + 1226 application + 464 infrastructure** unit tests, all green locally
-> (2026-11-29); the whole integration project **373 tests** is green on a local PostgreSQL 16
+> Tests: **725 domain + 1230 application + 466 infrastructure** unit tests, all green locally
+> (2026-11-30); the whole integration project **373 tests** is green on a local PostgreSQL 16
 > via `BARBERSEARCH_TEST_POSTGRES` (the VSTest testhost cannot open its parent process handle
 > in this sandbox, so `dotnet test` runs with `-p:BaseOutputPath=<temp>`, §5.2).
 > `dotnet ef migrations has-pending-model-changes` reports no pending changes.
@@ -195,7 +195,7 @@ backend/                                  ← workspace root
             ├── OpenApi/                  ← Bearer security scheme для Swagger UI
             ├── Common/                   ← ApiController (Result → HTTP) + FailureProblemDetails (ErrorType → status)
             │                               + MediaDelivery (разбор ?size, ETag/304, политика кэша)
-            ├── Controllers/              ← 34 контроллера: 33 доменных (151 endpoints) + AuthController (14 actions)
+            ├── Controllers/              ← 34 контроллера: 33 доменных (152 endpoints) + AuthController (14 actions)
             ├── Deployment/               ← StartupSettings, DataProtection, ForwardedHeaders, CORS,
             │                               rate limit, health checks + Serilog wiring (§18):
             │                               SerilogExtensions, LoggingLevels, FileLoggingSettings
@@ -576,8 +576,8 @@ dotnet exec XunitRunner.dll <absolute path to BarberSearch.Application.UnitTests
 dotnet exec XunitRunner.dll <absolute path to BarberSearch.Infrastructure.UnitTests.dll>
 ```
 
-Актуальный baseline на 2026-11-29 (срез «буфер между клиентами»): domain **725**,
-application **1226**, infrastructure **464**, integration **373** — всего **2788**, все зелёные
+Актуальный baseline на 2026-11-30 (срез «избранные барберы»): domain **725**,
+application **1230**, infrastructure **466**, integration **373** — всего **2794**, все зелёные
 на локальной PostgreSQL.
 История прогонов по срезам и
 негативные проверки живут в описании PR: отдельного `HANDOFF.md` в репозитории нет.
@@ -1048,11 +1048,11 @@ The rules below were pushed to the application layer because the aggregate canno
 |---|---|
 | Solution | ✅ 15 проектов; Debug/Release — 0 ошибок, 0 предупреждений |
 | Domain | ✅ 30 типов; бизнес-правила без исключений (§7.5); domain events открыты (§12.6) |
-| Tests | ✅ 716 domain + 1219 application + 462 infrastructure + 371 integration (2768 total); unit-проекты зелёные локально (2026-11-28), integration — локально на PostgreSQL (`BARBERSEARCH_TEST_POSTGRES`) или в CI |
+| Tests | ✅ 725 domain + 1230 application + 466 infrastructure + 373 integration (2794 total); unit-проекты зелёные локально (2026-11-30), integration — локально на PostgreSQL (`BARBERSEARCH_TEST_POSTGRES`) или в CI |
 | Application | ✅ 170 обработчиков (124 command + 46 query), 22 абстракции репозиториев, `AddApplication()`; валидация в домене, кроме `IPasswordPolicy` (R-10) |
 | Contracts | ✅ 53 request-записи; response-DTO и `PagedResponse<T>`; публичные коды — `ApiErrorCodes` (R-28) |
 | Infrastructure | ✅ 27 конфигураций, 22 репозитория, `IUnitOfWork`, 27 таблиц; 5 FK `NOT VALID`, `ex_bookings_no_overlap`, `ex_barber_salons_primary_per_profile`, `citext`/`ux_specializations_name`, `xmin` у 16 сущностей, `audit_log` (R-34) с allowlist из девяти типов — `User`, `BarberProfile`, `PortfolioPhoto` (`portfolio_photo`), `BarberService` (`barber_service`), `Review`, `Salon`, `HairService`, `Specialization`, `Booking` (у брони `Status`/`BarberNote`/`CancellationReason`/`StartAt`/`EndAt`/`Price`, создание не пишется; у фото портфолио — профиль, `url`, подпись, порядок, публикация, блокировка и `moderationStatus`, создание пишется, до десяти кадров на профиль; у `User` — `Email` (скалярное свойство с конвертером `Email.Value ↔ string`, а не owned-тип: иначе EF теряет снимок старого адреса при замене инстанса, D4) и `AvatarUrl`/`AvatarModerationStatus` вместе с прежним `IsAvatarBlocked`; у салона пишутся `ModerationStatus`, а также `Kind`/`IsListed` — они задаются при создании и попадают в `values` строки `salon.created`, но не `OwnerUserId`/`RejectionReason`; у профиля — `Bio`/`LatePolicy` (#96; `displayName` не пишется: owned-тип, EF теряет снимок старого значения при замене инстанса), у прайса — профиль, услуга каталога, цена, длительность и `isActive`, создание пишется); `barber_requests` в allowlist **не входит** (смена роли уже пишется как `user.updated`, а город/«о себе» — PII); `bookings.*` без FK сознательно; `email_outbox` (§19) без FK и без аудита; `push_device_tokens` и `push_notifications` — обе с FK на `users` `ON DELETE CASCADE`, без аудита (§20) |
-| Web | ✅ 34 контроллера / 165 endpoint (151 доменных + 14 auth); `ApiController` + `FailureProblemDetails`; cookie + JWT, security stamp, политики, rate limiting (§17); сжатие и таймаут 30 с (R-14); `RefreshTokenCleanupService` (R-50), `EmailVerificationTokenCleanupService`, `PasswordResetTokenCleanupService`, `ReminderDispatchService` (воркер напоминаний барберу), `EmailDispatchService` (воркер outbox, §19) и `PushDispatchService` (воркер push, §20); Serilog — единственный провайдер логирования, консоль + файл `logs/barbersearch-.log` (§18) |
+| Web | ✅ 34 контроллера / 166 endpoint (152 доменных + 14 auth); `ApiController` + `FailureProblemDetails`; cookie + JWT, security stamp, политики, rate limiting (§17); сжатие и таймаут 30 с (R-14); `RefreshTokenCleanupService` (R-50), `EmailVerificationTokenCleanupService`, `PasswordResetTokenCleanupService`, `ReminderDispatchService` (воркер напоминаний барберу), `EmailDispatchService` (воркер outbox, §19) и `PushDispatchService` (воркер push, §20); Serilog — единственный провайдер логирования, консоль + файл `logs/barbersearch-.log` (§18) |
 | Swagger / health | ✅ `AddOpenApi` + `UseSwaggerUI`; `/health/live`, `/health/ready` |
 | Ops | ✅ `Dockerfile`/`Dockerfile.migrations`, `docker-compose.yml`, `Directory.Build.props`, `global.json`, `.editorconfig`, CI (`.github/workflows/backend-ci.yml`: build, tests, migrations model check, образы `barbersearch-api`/`barbersearch-migrations` в GHCR + efbundle на main), deploy workflow (`.github/workflows/deploy.yml` — Environment с approval, `deploy/release.sh`); фактический выкат — отдельный шаг оператора (`DEPLOY.md`) |
 
@@ -2562,13 +2562,13 @@ Caching before measuring is how a system becomes fast and wrong at the same time
 
 ## 16. Web / API layer (added 2026-10-16)
 
-**33 domain controllers (+ `AuthController`), 165 endpoints: 151 domain + 14 auth** — one endpoint
+**33 domain controllers (+ `AuthController`), 166 endpoints: 152 domain + 14 auth** — one endpoint
 per Application operation, plus the fourteen `AuthController` actions (§17). The route always names
 the aggregate that owns the child entity:
 
 | Controller | Route prefix | Handlers |
 |---|---|---|
-| `UsersController` | `api/users` | 14 |
+| `UsersController` | `api/users` | 15 |
 | `BarberProfilesController` | `api/barber-profiles` | 26 |
 | `PortfolioPhotosController` | `api/barber-profiles/{id}/photos` | 7 (publication publish/hide, description, block/unblock, approve/reject) |
 | `PortfolioMediaController` | `api/media/portfolio` | 1 (anonymous media delivery; `?size=sm\|md\|lg` variants) |
@@ -2797,6 +2797,20 @@ Conventions:
   `PUT api/users/{id}/profile`. `GetMyProfileHandler` uses the narrow
   `IUserRepository.GetMyProfileAsync` projection (no favorites, no password, `AsNoTracking`) and
   `ICurrentUser.RequireUserId`; no migration.
+- **`GET api/users/me/favorites` (2026-11-30).** Self-only read under `[Authorize]`: the id comes
+  from `sub` (`ICurrentUser.RequireUserId`), the route has no `userId`, anonymous → `401`.
+  `200 MyFavoritesResponse { items }`, each item `barberProfileId`, `displayName`, `avatarUrl`,
+  `grade`, `rating`, `reviewsCount`, `isVerified`, `isActive`, `primarySalonName`, `city`,
+  `primaryPlaceKind`, `addedAt` — same names and string enums as `GET api/barbers`.
+  `items` is ordered `favorite_barbers.created_at DESC` (then `id DESC`), `[]` when there is none,
+  no pagination. `rating` is `null` without published reviews, `isActive = false` rows are
+  **kept**, `avatarUrl` is `null` unless the owner's avatar is public. One `AsNoTracking` join
+  projection (`IUserRepository.GetMyFavoritesAsync`) over `favorite_barbers → barber_profiles →
+  users → primary barber_salons → salons`; the avatar rule is `AvatarVisibility.IsPublic`
+  (`Approved && !IsAvatarBlocked`) and the salon rule is `SalonVisibility.WherePublic`, so a hidden
+  avatar and a non-public salon come back `null` without dropping the row. The `User` aggregate is
+  not loaded and there is no `Include(FavoriteBarbers)`. Migration: none — `favorite_barbers.created_at`
+  already exists.
 - **`POST api/bookings` (2026-10-19).** The client comes from `sub`; the request carries no price
   (the field was removed from the contract in R-33, 2026-10-24), so `Booking.Price` is always
   copied from the barber service. The service must belong to

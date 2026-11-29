@@ -6,6 +6,7 @@ using BarberSearch.Contracts.Admin;
 using BarberSearch.Contracts.BarberClients;
 using BarberSearch.Contracts.Common;
 using BarberSearch.Contracts.Users.Admin;
+using BarberSearch.Contracts.Users.Favorites;
 using BarberSearch.Contracts.Users.Me;
 using BarberSearch.Domain.Common;
 using BarberSearch.Domain.Users;
@@ -24,6 +25,7 @@ public sealed class FakeUserRepository : IUserRepository, IFakeTransactionPartic
     private readonly List<AdminAvatarPhotoResponse> _adminAvatarRows = [];
     private readonly HashSet<Guid> _existingIds = [];
     private readonly Dictionary<Guid, KnownBarberProfile> _barberProfiles = [];
+    private readonly List<(Guid UserId, FavoriteBarberResponse Row)> _favoriteRows = [];
     private Dictionary<Guid, User>? _snapshot;
 
     public IReadOnlyCollection<User> Users => _users.Values;
@@ -140,6 +142,13 @@ public sealed class FakeUserRepository : IUserRepository, IFakeTransactionPartic
     public Func<User, UnitResult<Failure>>? UpdateBehavior { get; set; }
 
     public void Add(User user) => _users[user.Id] = user;
+
+    /// <summary>
+    /// Добавляет готовую строку избранного: порядок задаёт тест, потому что настоящий
+    /// PostgreSQL-репозиторий сортирует по <c>created_at DESC</c> уже в SQL.
+    /// </summary>
+    public void AddFavoriteRow(Guid userId, FavoriteBarberResponse row)
+        => _favoriteRows.Add((userId, row));
 
     /// <summary>
     /// Добавляет строку админского списка: порядок и фильтры проверяются по ней,
@@ -533,6 +542,22 @@ public sealed class FakeUserRepository : IUserRepository, IFakeTransactionPartic
                 user.IsAvatarBlocked,
                 user.AvatarModerationStatus,
                 user.AvatarRejectionReason));
+    }
+
+    /// <summary>
+    /// Избранное в памяти: строки заданы тестом в нужном порядке, чужой список не отдаётся.
+    /// </summary>
+    public Task<Result<IReadOnlyList<FavoriteBarberResponse>, Failure>> GetMyFavoritesAsync(
+        Guid userId,
+        CancellationToken cancellationToken = default)
+    {
+        IReadOnlyList<FavoriteBarberResponse> rows = _favoriteRows
+            .Where(row => row.UserId == userId)
+            .Select(row => row.Row)
+            .ToList();
+
+        return Task.FromResult(
+            Result.Success<IReadOnlyList<FavoriteBarberResponse>, Failure>(rows));
     }
 
     public Task<Result<int, Failure>> CountActiveAdminsAsync(
