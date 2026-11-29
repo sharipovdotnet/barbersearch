@@ -56,7 +56,7 @@ describe('FavoriteBarbers: список в кабинете', () => {
     render(<FavoriteBarbers userId={USER_ID} />)
 
     expect(
-      await screen.findByRole('heading', { name: 'Избранные' })
+      await screen.findByRole('heading', { name: /Избранные/ })
     ).toBeInTheDocument()
 
     const link = screen.getByRole('link', { name: /Иван Петров/ })
@@ -96,7 +96,7 @@ describe('FavoriteBarbers: список в кабинете', () => {
 
     render(<FavoriteBarbers userId={USER_ID} />)
 
-    expect(screen.getByRole('heading', { name: 'Избранные' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: /Избранные/ })).toBeInTheDocument()
     expect(screen.getByRole('status')).toHaveTextContent('Загружаем избранное…')
 
     release()
@@ -123,7 +123,7 @@ describe('FavoriteBarbers: список в кабинете', () => {
     const alert = await screen.findByRole('alert')
 
     expect(alert).toHaveTextContent('Не удалось загрузить избранное.')
-    expect(screen.getByRole('heading', { name: 'Избранные' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: /Избранные/ })).toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: 'Повторить' }))
 
@@ -143,5 +143,28 @@ describe('FavoriteBarbers: список в кабинете', () => {
     })
 
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('десяток избранных не обрезает список: все ссылки в DOM, в заголовке счётчик', async () => {
+    const many = Array.from({ length: 10 }, (_, index) => ({
+      ...activeFavorite,
+      barberProfileId: `22222222-2222-4222-8222-${String(index).padStart(12, '0')}`,
+      displayName: `Барбер ${index + 1}`,
+    }))
+
+    server.use(
+      http.get('/api/users/me/favorites', () =>
+        HttpResponse.json({ items: many })
+      )
+    )
+
+    render(<FavoriteBarbers userId={USER_ID} />)
+
+    const heading = await screen.findByRole('heading', { name: /Избранные/ })
+
+    // Счётчик объясняет, что за краем прокрутки есть ещё мастера.
+    expect(heading).toHaveTextContent('Избранные (10)')
+    expect(screen.getAllByRole('link')).toHaveLength(10)
+    expect(screen.getAllByRole('listitem')).toHaveLength(10)
   })
 })

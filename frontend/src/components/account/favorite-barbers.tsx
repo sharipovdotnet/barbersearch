@@ -14,11 +14,16 @@ import { isPlainClick, navigate } from '@/lib/router'
 /**
  * Компактный блок «Избранные» в кабинете.
  *
- * Намеренно без страницы и без навигации: избранное — личный список на несколько
- * мастеров, а не раздел кабинета. Строка — обычная ссылка на публичную карточку,
- * поэтому работают средняя кнопка и «открыть в новой вкладке». Скрытые и удалённые
- * профили сервер отдаёт с `isActive: false` — их не рисуем, но из списка не теряем:
- * вернувшийся барбер снова появится здесь.
+ * Намеренно без страницы и без навигации: избранное — личный список мастеров, а не
+ * раздел кабинета. Строка — обычная ссылка на публичную карточку, поэтому работают
+ * средняя кнопка и «открыть в новой вкладке». Скрытые и удалённые профили сервер
+ * отдаёт с `isActive: false` — их не рисуем, но из списка не теряем: вернувшийся
+ * барбер снова появится здесь.
+ *
+ * Список — один ряд с горизонтальной прокруткой, а не сетка: высота блока не
+ * зависит от числа избранных, поэтому десяток мастеров не отодвигает записи
+ * вниз. Заголовок показывает количество, чтобы за краем прокрутки список не
+ * выглядел короче, чем он есть.
  *
  * Пустой готовый список не показывает даже заголовок: блок не должен занимать
  * место, пока избранного нет. Загрузка показывает скелетон, ошибка — тихую строку
@@ -34,7 +39,7 @@ export function FavoriteBarbers({ userId }: { userId: string }) {
 
   if (favorites.status === 'loading' || favorites.status === 'idle') {
     return (
-      <section aria-labelledby="favorite-barbers-title" className="space-y-3">
+      <section aria-labelledby="favorite-barbers-title" className="space-y-2">
         <h2
           id="favorite-barbers-title"
           className="font-heading text-base leading-snug font-medium tracking-tight"
@@ -44,9 +49,12 @@ export function FavoriteBarbers({ userId }: { userId: string }) {
         <p role="status" className="sr-only">
           {t('Загружаем избранное…')}
         </p>
-        <div className="grid gap-2 sm:grid-cols-2" aria-hidden>
-          <Skeleton className="h-16 rounded-xl" />
-          <Skeleton className="h-16 rounded-xl" />
+        <div
+          className="-mx-1 flex gap-2 overflow-hidden px-1 py-1"
+          aria-hidden
+        >
+          <Skeleton className="h-16 w-64 shrink-0 rounded-xl sm:w-72" />
+          <Skeleton className="h-16 w-64 shrink-0 rounded-xl sm:w-72" />
         </div>
       </section>
     )
@@ -87,17 +95,23 @@ export function FavoriteBarbers({ userId }: { userId: string }) {
   }
 
   return (
-    <section aria-labelledby="favorite-barbers-title" className="space-y-3">
+    <section aria-labelledby="favorite-barbers-title" className="space-y-2">
       <h2
         id="favorite-barbers-title"
         className="font-heading text-base leading-snug font-medium tracking-tight"
       >
-        {t('Избранные')}
+        {t('Избранные')}{' '}
+        <span className="font-normal text-muted-foreground tabular-nums">
+          ({active.length})
+        </span>
       </h2>
 
-      <ul className="grid gap-2 sm:grid-cols-2">
+      <ul className="-mx-1 flex snap-x snap-mandatory gap-2 overflow-x-auto overscroll-x-contain px-1 py-1 [scrollbar-width:thin]">
         {active.map((barber) => (
-          <li key={barber.barberProfileId} className="min-w-0">
+          <li
+            key={barber.barberProfileId}
+            className="w-64 shrink-0 snap-start sm:w-72"
+          >
             <FavoriteBarberLink barber={barber} />
           </li>
         ))}
