@@ -25,7 +25,19 @@ internal sealed class FakeSmtpServer : IAsyncDisposable
     {
         _listener = listener;
         Port = ((IPEndPoint)listener.LocalEndpoint).Port;
-        _loop = Task.Run(RunAsync);
+
+        // Dedicated thread, not Task.Run: xUnit runs many classes in parallel on a small CI
+        // runner, and a thread-pool callback queued behind them can delay the accept for
+        // seconds. The client (SmtpClient.Timeout) would then give up before the greeting,
+        // and the test would fail for a scheduling reason instead of the SMTP behaviour it
+        // verifies. LongRunning starts the accept loop immediately, off the shared pool.
+        _loop = Task.Factory
+            .StartNew(
+                RunAsync,
+                CancellationToken.None,
+                TaskCreationOptions.LongRunning | TaskCreationOptions.DenyChildAttach,
+                TaskScheduler.Default)
+            .Unwrap();
     }
 
     public int Port { get; }
