@@ -1,0 +1,244 @@
+name: deploy
+
+# Выкат на VPS: после успешного backend-ci на main или вручную
+# (workflow_dispatch — в том числе откат на старый image_tag).
+#
+# Почему workflow_run, а не джоба в backend-ci: подтверждение через Environment
+# с required reviewers должно останавливать только деплой, а не весь CI main.
+# backend-ci здесь находится по name, поэтому `workflows: [backend-ci]` нельзя
+# переименовать в одном файле и забыть в другом.
+#
+# Важно: этот файл должен быть в main. workflow_run срабатывает только на
+# workflow, зарегистрированный в ветке по умолчанию.
+#
+# GHCR на VPS: вход выполняется ОДИН РАЗ вручную, не этим workflow:
+#   echo "$PAT" | docker login ghcr.io -u <user> --password-stdin
+# (PAT с read:packages, ~/.docker/config.json с правами 600).
+# Workflow не передаёт токен на VPS. Если `docker compose pull` на VPS падает
+# с 401 — значит login отсутствует или PAT истёк; release.sh пишет ошибку
+# в /srv/barbersearch/deploy.log.
+# GHCR_READ_TOKEN, SMOKE_EMAIL и SMOKE_PASSWORD этому workflow не нужны:
+# pull идёт под one-time login, verify.sh не логинится. Их можно не заводить.
+on:
+  workflow_run:
+    workflows: [backend-ci]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: 'Куда выкатывать'
+        type: choice
+        options: [production, staging]
+        default: production
+      image_tag:
+        description: 'Тег образа (пусто — sha-<commit>)'
+        type: string
+        default: ''
+      skip_migrations:
+        description: 'Не накатывать миграции (только откат API)'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+# Один деплой на environment за раз. cancel-in-progress: false — начатый выкат
+# нельзя обрывать: на VPS уже может идти backup или миграция.
+# Для workflow_run inputs пуст, поэтому группа — deploy-production.
+concurrency:
+  group: deploy-${{ inputs.environment || 'production' }}
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy ${{ inputs.environment || 'production' }}
+    # Деплой только из этого репозитория. Для workflow_run — только успешный
+    # backend-ci, запущенный push'ем или вручную в main: прогон по PR
+    # (pull_request) не должен выкатывать код из PR.
+    if: >-
+      github.repository == 'sharipovdotnet/barbersearch' &&
+      (github.event_name == 'workflow_dispatch' ||
+       (github.event_name == 'workflow_run' &&
+        github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.event != 'pull_request' &&
+        github.event.workflow_run.head_branch == 'main'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment:
+      # production по умолчанию; staging — только ручным запуском.
+      # Environment должен существовать и иметь required reviewers.
+      name: ${{ inputs.environment || 'production' }}
+      # DOMAIN — Environment variable, не секрет. Для staging может быть свой.
+      url: https://${{ vars.DOMAIN }}
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      DEPLOY_ENV: ${{ inputs.environment || 'production' }}
+      DOMAIN: ${{ vars.DOMAIN }}
+      API_IMAGE_BASE: ghcr.io/sharipovdotnet/barbersearch-api
+      MIGRATIONS_IMAGE_BASE: ghcr.io/sharipovdotnet/barbersearch-migrations
+
+    steps:
+      # Деплоим ровно тот коммит, который проверил backend-ci. Для workflow_run
+      # это head_sha (push в main), для ручного запуска — sha выбранной ветки.
+      # Полный SHA — не ref, подменить его именем ветки нельзя.
+      - name: Checkout (deployed commit)
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          fetch-depth: 1
+          # Токен GitHub в git config на время SSH-выката не нужен.
+          persist-credentials: false
+
+      - name: Prepare SSH key and known_hosts
+        shell: bash
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_PORT: ${{ secrets.VPS_PORT }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          : "${VPS_HOST:?VPS_HOST secret is not set}"
+          : "${VPS_USER:?VPS_USER secret is not set}"
+          : "${VPS_SSH_KEY:?VPS_SSH_KEY secret is not set}"
+          : "${VPS_KNOWN_HOSTS:?VPS_KNOWN_HOSTS secret is not set}"
+          port="${VPS_PORT:-22}"
+          case "$port" in
+            '' | *[!0-9]*) echo "::error::VPS_PORT must be a number"; exit 1 ;;
+          esac
+
+          install -m 700 -d "$HOME/.ssh"
+          umask 077
+          # tr -d '\r': секрет могли вставить из Windows.
+          printf '%s\n' "$VPS_SSH_KEY" | tr -d '\r' > "$HOME/.ssh/id_ed25519"
+          chmod 600 "$HOME/.ssh/id_ed25519"
+          printf '%s\n' "$VPS_KNOWN_HOSTS" | tr -d '\r' > "$HOME/.ssh/known_hosts"
+          chmod 600 "$HOME/.ssh/known_hosts"
+
+          # Ключ без пароля обязателен: ssh не должен ждать ввод. Публичная
+          # часть уходит в /dev/null, сам ключ никуда не печатается.
+          if ! ssh-keygen -y -P '' -f "$HOME/.ssh/id_ed25519" >/dev/null 2>&1; then
+            echo "::error::VPS_SSH_KEY is not a valid unencrypted OpenSSH private key"
+            exit 1
+          fi
+
+          # Единая строка опций для ssh и rsync. BatchMode/ConnectTimeout не дают
+          # шагу зависнуть на запрос пароля. При VPS_PORT != 22 запись в
+          # known_hosts должна быть вида [host]:port.
+          {
+            printf 'SSH_OPTS=-i %s/.ssh/id_ed25519 -p %s -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes -o UserKnownHostsFile=%s/.ssh/known_hosts -o BatchMode=yes -o ConnectTimeout=15\n' \
+              "$HOME" "$port" "$HOME"
+            printf 'SSH_TARGET=%s@%s\n' "$VPS_USER" "$VPS_HOST"
+          } >> "$GITHUB_ENV"
+
+      - name: Resolve image tag
+        id: tag
+        shell: bash
+        env:
+          INPUT_IMAGE_TAG: ${{ inputs.image_tag }}
+          INPUT_SKIP_MIGRATIONS: ${{ inputs.skip_migrations }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -euo pipefail
+          # Диапазон [a-z] в [[ =~ ]] зависит от LC_COLLATE: в ru_RU/en_US.UTF-8
+          # он неожиданно матчит и заглавные. C-локаль делает проверку строго
+          # посимвольной и одинаковой на раннере и локально.
+          export LC_ALL=C
+          if [ -n "${INPUT_IMAGE_TAG:-}" ]; then
+            tag="$INPUT_IMAGE_TAG"
+          elif [ "$GITHUB_EVENT_NAME" = "workflow_run" ]; then
+            tag="sha-${HEAD_SHA:-$GITHUB_SHA}"
+          else
+            tag="sha-$GITHUB_SHA"
+          fi
+
+          # Защита от инъекции: тег подставляется в удалённую SSH-команду.
+          # Разрешаем только безопасный алфавит Docker-тега (без кавычек,
+          # пробелов, $, ; и т.п.) и длину до 128 символов.
+          if ! [[ "$tag" =~ ^[a-z0-9][a-z0-9._-]{0,127}$ ]]; then
+            printf '::error::Invalid image tag %q: must match ^[a-z0-9][a-z0-9._-]{0,127}$\n' "$tag"
+            exit 1
+          fi
+
+          if [ "${INPUT_SKIP_MIGRATIONS:-false}" = "true" ]; then
+            skip=1
+          else
+            skip=0
+          fi
+
+          {
+            printf 'IMAGE_TAG=%s\n' "$tag"
+            printf 'API_IMAGE=%s\n' "$API_IMAGE_BASE:$tag"
+            printf 'MIGRATIONS_IMAGE=%s\n' "$MIGRATIONS_IMAGE_BASE:$tag"
+            printf 'SKIP_MIGRATIONS=%s\n' "$skip"
+          } >> "$GITHUB_ENV"
+          printf 'tag=%s\n' "$tag" >> "$GITHUB_OUTPUT"
+          printf 'skip_migrations=%s\n' "$skip" >> "$GITHUB_OUTPUT"
+
+      - name: Show deployment plan
+        shell: bash
+        run: |
+          set -euo pipefail
+          {
+            echo "### Deploy ${DEPLOY_ENV}"
+            echo ""
+            echo "- commit: \`$(git rev-parse HEAD)\`"
+            echo "- api image: \`${API_IMAGE}\`"
+            echo "- migrations image: \`${MIGRATIONS_IMAGE}\`"
+            echo "- skip migrations: \`${SKIP_MIGRATIONS}\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # deploy/ (backend/deploy после working-directory: backend) синхронизируется
+      # на VPS. --delete убирает файлы, которых больше нет в репозитории, а
+      # исключения защищают локальное состояние VPS:
+      # .env.production (реальные секреты, в git отсутствует), его резервные
+      # копии, backups/ и generated/. Без этих exclude --delete удалил бы env.
+      - name: Sync deploy/ to VPS
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -f deploy/release.sh || {
+            echo "::error::backend/deploy/release.sh is missing; deploy slice is incomplete"
+            exit 1
+          }
+          # shellcheck disable=SC2086 # SSH_OPTS должен разбиться на аргументы
+          rsync -az --delete \
+            --exclude 'generated' \
+            --exclude '.env.production' \
+            --exclude '.env.production.*' \
+            --exclude 'backups' \
+            --exclude '*.local' \
+            -e "ssh $SSH_OPTS" \
+            deploy/ "$SSH_TARGET:/srv/barbersearch/deploy/"
+
+      # release.sh после rsync может быть без +x — вызываем через bash.
+      # Значения в одинарных кавычках: тег провалидирован, остальное — константы.
+      - name: Run release.sh on VPS
+        shell: bash
+        timeout-minutes: 25
+        run: |
+          set -euo pipefail
+          # SSH_OPTS дробится на аргументы, значения подставляются на клиенте —
+          # так и задумано (тег провалидирован).
+          # shellcheck disable=SC2086,SC2029
+          ssh $SSH_OPTS "$SSH_TARGET" \
+            "API_IMAGE='$API_IMAGE' MIGRATIONS_IMAGE='$MIGRATIONS_IMAGE' SKIP_MIGRATIONS='$SKIP_MIGRATIONS' bash /srv/barbersearch/deploy/release.sh"
+
+      # Диагностика без окружения: release.sh пишет в лог только шаги и образы,
+      # env/секреты не печатает. Если SSH не успел настроиться — просто выходим.
+      - name: Show deploy.log tail (failure)
+        if: failure()
+        shell: bash
+        continue-on-error: true
+        run: |
+          set -uo pipefail
+          if [ ! -f "$HOME/.ssh/id_ed25519" ] || [ -z "${SSH_TARGET:-}" ]; then
+            echo "SSH is not configured; nothing to tail."
+            exit 0
+          fi
+          # shellcheck disable=SC2086 # SSH_OPTS должен разбиться на аргументы
+          ssh $SSH_OPTS "$SSH_TARGET" 'tail -n 100 /srv/barbersearch/deploy.log' 2>&1 || true
