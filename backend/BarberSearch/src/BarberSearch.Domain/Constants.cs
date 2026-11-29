@@ -48,6 +48,11 @@ public static class Constants
     // barber_services, что и barberServiceId в ответе слотов.
     public const int DEFAULT_SLOT_DURATION_MINUTES = 30;
 
+    // Перерыв мастера между клиентами: он сдвигает следующий доступный старт и резервирует
+    // время после визита, но не входит в длительность визита и в Booking.EndAt.
+    public const int MIN_BUFFER_MINUTES = 0;
+    public const int MAX_BUFFER_MINUTES = 60;
+
     // Текстовые поля
     public const int MAX_TEXT_LENGTH = 2000;
 

@@ -2,6 +2,7 @@ using System.ComponentModel;
 using BarberSearch.Mobile.Core.ViewModels;
 using BarberSearch.Mobile.Core.ViewModels.Barber;
 using BarberSearch.Mobile.Theming;
+using Microsoft.Maui.Accessibility;
 
 namespace BarberSearch.Mobile.Pages;
 
@@ -152,13 +153,26 @@ public partial class BarberBookingCreatePage : ContentPage, IQueryAttributable
     }
 
     /// <summary>
-    /// Перекрашивает сегменты при смене режима.
+    /// Перекрашивает сегменты при смене режима и объявляет подсказку после смены услуги.
     /// </summary>
+    /// <remarks>
+    /// Подсказка — это живое сообщение, а не диалог: <see cref="SemanticScreenReader"/>
+    /// проговаривает его, не забирая фокус у поля услуги. Видимый текст при этом остаётся
+    /// на экране, поэтому скринридер прочитает его и при обычном обходе.
+    /// </remarks>
+    /// <param name="sender">ViewModel формы.</param>
+    /// <param name="e">Имя изменившегося свойства.</param>
     private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (e.PropertyName == nameof(BarberBookingCreateViewModel.Mode))
         {
             UpdateModeSegments();
+        }
+
+        if (e.PropertyName == nameof(BarberBookingCreateViewModel.ServiceChangeNotice)
+            && _viewModel.HasServiceChangeNotice)
+        {
+            SemanticScreenReader.Default.Announce(_viewModel.ServiceChangeNoticeText);
         }
     }
 

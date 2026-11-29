@@ -41,6 +41,12 @@ namespace BarberSearch.Contracts.BarberProfiles.GetBarberProfile;
 /// !IsBlocked</c>) и упорядочен по <c>SortOrder</c>, затем по <c>CreatedAt</c>; собственный
 /// ответ кабинета — все фотографии с обоими флагами.
 /// </param>
+/// <param name="BufferMinutes">
+/// Перерыв между клиентами в минутах: операционная настройка мастера, которая сдвигает
+/// следующий доступный старт. В длительность визита и в <c>Booking.EndAt</c> не входит,
+/// поэтому отдаётся и публичной карточкой — это не персональные данные, а параметр
+/// расчёта слотов.
+/// </param>
 public record BarberProfileResponse(
     Guid Id,
     Guid UserId,
@@ -64,4 +70,5 @@ public record BarberProfileResponse(
     IReadOnlyList<BarberProfileSalonResponse> Salons,
     IReadOnlyList<BarberProfileSpecializationResponse> Specializations,
     IReadOnlyList<string> AdditionalServices,
-    IReadOnlyList<BarberProfilePhotoResponse> Photos);
+    IReadOnlyList<BarberProfilePhotoResponse> Photos,
+    int BufferMinutes);

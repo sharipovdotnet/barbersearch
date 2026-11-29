@@ -45,6 +45,8 @@ export type BarberProfileUpdateDraft = {
   goodies: string[]
   additionalServices: string[]
   latePolicy: string
+  /** Перерыв между клиентами, мин (0–60); отсутствие поля в теле не предусмотрено. */
+  bufferMinutes: number
 }
 
 /** Карточка для правки: скрытые услуги приходят как есть, `isActive: false`. */

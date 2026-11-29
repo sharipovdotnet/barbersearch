@@ -150,6 +150,7 @@ public sealed class BarberProfileEditViewModelTests
         viewModel.ExperienceYears = " 9 ";
         viewModel.Bio = "  Новая история  ";
         viewModel.LatePolicy = "  Жду 5 минут  ";
+        viewModel.BufferMinutes = " 12 ";
         viewModel.Certificates = " Сертификат \r\n\r\n Курс ";
         viewModel.Achievements = "Победа";
         viewModel.AdditionalServices = "Отец и сын";
@@ -174,6 +175,7 @@ public sealed class BarberProfileEditViewModelTests
         Assert.Equal(9, request.YearsOfExperience);
         Assert.Equal("Новая история", request.Bio);
         Assert.Equal("Жду 5 минут", request.LatePolicy);
+        Assert.Equal(12, request.BufferMinutes);
         Assert.Equal([Language.Ru, Language.De], request.Languages);
         Assert.Equal([PaymentMethod.Card], request.PaymentMethods);
         Assert.Equal(["Сертификат", "Курс"], request.CertificatesAndTraining);
@@ -242,6 +244,81 @@ public sealed class BarberProfileEditViewModelTests
         Assert.Single(harness.Profile.UpdateRequests);
         Assert.Equal(SaveFailedText, harness.ViewModel.FormError);
         Assert.False(harness.ViewModel.IsSaving);
+    }
+
+    [Fact]
+    public void Initialize_ProfileWithBuffer_FillsField()
+    {
+        var harness = new Harness();
+
+        harness.ViewModel.Initialize(BarberCabinetData.Profile(bufferMinutes: 15));
+
+        Assert.Equal("15", harness.ViewModel.BufferMinutes);
+        Assert.Null(harness.ViewModel.BufferError);
+        Assert.False(harness.ViewModel.HasBufferError);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    [InlineData("abc")]
+    public async Task SaveAsync_EmptyOrNonNumericBuffer_SendsZero(string value)
+    {
+        var harness = new Harness();
+
+        harness.ViewModel.Initialize(BarberCabinetData.Profile());
+        harness.ViewModel.BufferMinutes = value;
+
+        await harness.ViewModel.SaveCommand.ExecuteAsync(null);
+
+        var request = Assert.Single(harness.Profile.UpdateRequests).Request;
+
+        // Пустое или нечисловое поле — «перерыва нет», а не null: контракт принимает число.
+        Assert.Equal(0, request.BufferMinutes);
+    }
+
+    [Fact]
+    public async Task SaveAsync_ZeroBuffer_SendsZero()
+    {
+        var harness = new Harness();
+
+        harness.ViewModel.Initialize(BarberCabinetData.Profile());
+
+        Assert.Equal("0", harness.ViewModel.BufferMinutes);
+
+        await harness.ViewModel.SaveCommand.ExecuteAsync(null);
+
+        var request = Assert.Single(harness.Profile.UpdateRequests).Request;
+
+        Assert.Equal(0, request.BufferMinutes);
+    }
+
+    [Fact]
+    public async Task SaveAsync_ServerBufferRange_ShowsFieldErrorWithoutSaved()
+    {
+        var harness = new Harness();
+        var saved = 0;
+
+        harness.ViewModel.Initialize(BarberCabinetData.Profile());
+        harness.ViewModel.Saved += (_, _) => saved++;
+
+        var viewModel = harness.ViewModel;
+
+        // Клиентской границы нет: 61 уходит на сервер, и отказ принадлежит полю.
+        viewModel.BufferMinutes = "61";
+
+        harness.Profile.Update = (_, _) => Task.FromException(
+            BarberCabinetApiError.Create(HttpStatusCode.BadRequest, "barberProfile.bufferMinutes.range"));
+
+        await viewModel.SaveCommand.ExecuteAsync(null);
+
+        var request = Assert.Single(harness.Profile.UpdateRequests).Request;
+
+        Assert.Equal(61, request.BufferMinutes);
+        Assert.Equal("Перерыв — от 0 до 60 минут.", viewModel.BufferError);
+        Assert.True(viewModel.HasBufferError);
+        Assert.Null(viewModel.FormError);
+        Assert.Equal(0, saved);
     }
 
     /// <summary>

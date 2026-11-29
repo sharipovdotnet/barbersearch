@@ -30,7 +30,11 @@ export type BarberSlots = {
   /** UTC-границы локального дня; для показа времени слотов не используются. */
   dayStart: string
   dayEnd: string
-  /** Шаг сетки: длительность услуги или 30 минут по умолчанию. */
+  /**
+   * Длительность визита: длительность услуги или 30 минут по умолчанию.
+   *
+   * Шаг сетки сервер считает с буфером профиля, но сам буфер в ответ не попадает.
+   */
   durationMinutes: number
   isWorkingDay: boolean
   slots: BarberSlot[]
@@ -140,6 +144,48 @@ export function addDays(date: string, days: number): string {
   }
 
   return new Date(start + days * DAY_MS).toISOString().slice(0, 10)
+}
+
+/**
+ * Ближайший старт не раньше target; если таких нет — последний; пустой список → null.
+ *
+ * Сравниваются абсолютные инстанты, а не строки: сервер может прислать `startAt`
+ * в другом смещении, и лексикографическое сравнение тогда соврёт. Битый target не
+ * должен ронять подсказку — возвращаем первый слот, как и `pickPreferredSlot`.
+ */
+export function findNearestSlot(
+  slots: readonly BarberSlot[],
+  targetIso: string
+): BarberSlot | null {
+  const first = slots[0]
+
+  if (first === undefined) {
+    return null
+  }
+
+  const target = Date.parse(targetIso)
+
+  if (Number.isNaN(target)) {
+    return first
+  }
+
+  let best: BarberSlot | null = null
+
+  for (const slot of slots) {
+    const start = Date.parse(slot.startAt)
+
+    if (start < target) {
+      continue
+    }
+
+    if (best === null || start < Date.parse(best.startAt)) {
+      best = slot
+    }
+  }
+
+  // Все старты раньше цели: сервер уже вырезал прошедшее, поэтому последний
+  // слот — самый близкий к запрошенному времени.
+  return best ?? slots[slots.length - 1] ?? null
 }
 
 /**

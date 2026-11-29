@@ -17,7 +17,8 @@ public class BarberProfileTests
         string displayName = "Ivan the Barber",
         int yearsOfExperience = 5,
         Grade grade = Grade.None,
-        List<string>? additionalServices = null)
+        List<string>? additionalServices = null,
+        int bufferMinutes = 0)
         => new(
             displayName,
             yearsOfExperience,
@@ -30,12 +31,14 @@ public class BarberProfileTests
             ["Coffee"],
             "Wait 10 minutes max",
             grade,
-            additionalServices);
+            additionalServices,
+            bufferMinutes);
 
     private static BarberProfileUpdateRequest UpdateData(
         string displayName = "Ivan the Barber",
         string? bio = "Bio",
-        List<string>? additionalServices = null)
+        List<string>? additionalServices = null,
+        int? bufferMinutes = null)
         => new(
             displayName,
             5,
@@ -47,7 +50,8 @@ public class BarberProfileTests
             ["Chatty"],
             ["Coffee"],
             "Wait 10 minutes max",
-            additionalServices ?? []);
+            additionalServices ?? [],
+            bufferMinutes);
 
     /// <summary>
     /// Домен принимает значения явными параметрами (на слой Contracts он не ссылается),
@@ -67,7 +71,8 @@ public class BarberProfileTests
             goodies: request.Goodies,
             latePolicy: request.LatePolicy,
             grade: request.Grade,
-            additionalServices: request.AdditionalServices);
+            additionalServices: request.AdditionalServices,
+            bufferMinutes: request.BufferMinutes);
 
     private static UnitResult<Failure> UpdateProfile(
         BarberProfile profile,
@@ -83,7 +88,8 @@ public class BarberProfileTests
             communicationFormat: request.CommunicationFormat,
             goodies: request.Goodies,
             latePolicy: request.LatePolicy,
-            additionalServices: request.AdditionalServices);
+            additionalServices: request.AdditionalServices,
+            bufferMinutes: request.BufferMinutes);
 
     private static BarberProfile CreateProfile()
         => CreateProfile(CreateData()).Value;
@@ -99,6 +105,72 @@ public class BarberProfileTests
         Assert.True(profile.IsActive);
         Assert.False(profile.IsVerified);
         Assert.Equal(Grade.None, profile.Grade);
+    }
+
+    [Fact]
+    public void Create_WithoutBuffer_StartsWithZeroBuffer()
+    {
+        Assert.Equal(0, CreateProfile().BufferMinutes);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(60)]
+    public void Create_WithBufferAtBounds_StoresIt(int bufferMinutes)
+    {
+        var profile = CreateProfile(CreateData(bufferMinutes: bufferMinutes)).Value;
+
+        Assert.Equal(bufferMinutes, profile.BufferMinutes);
+    }
+
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(61)]
+    public void Create_WithBufferOutOfRange_Fails(int bufferMinutes)
+    {
+        var result = CreateProfile(CreateData(bufferMinutes: bufferMinutes));
+
+        Assert.True(result.IsFailure);
+
+        var error = Assert.Single(result.Error.Errors);
+        Assert.Equal("barberProfile.bufferMinutes.range", error.Code);
+        Assert.Equal("bufferMinutes", error.InvalidField);
+    }
+
+    [Fact]
+    public void UpdateProfile_WithNullBuffer_KeepsPreviousValue()
+    {
+        var profile = CreateProfile(CreateData(bufferMinutes: 15)).Value;
+
+        var result = UpdateProfile(profile, UpdateData());
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal(15, profile.BufferMinutes);
+    }
+
+    [Fact]
+    public void UpdateProfile_WithBuffer_ChangesIt()
+    {
+        var profile = CreateProfile(CreateData(bufferMinutes: 15)).Value;
+
+        var result = UpdateProfile(profile, UpdateData(bufferMinutes: 0));
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal(0, profile.BufferMinutes);
+    }
+
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(61)]
+    public void UpdateProfile_WithBufferOutOfRange_FailsAndKeepsValue(int bufferMinutes)
+    {
+        var profile = CreateProfile(CreateData(bufferMinutes: 15)).Value;
+
+        var result = UpdateProfile(profile, UpdateData(bufferMinutes: bufferMinutes));
+
+        Assert.True(result.IsFailure);
+        Assert.Equal("barberProfile.bufferMinutes.range", result.Error.Errors[0].Code);
+        Assert.Equal(15, profile.BufferMinutes);
     }
 
     [Fact]

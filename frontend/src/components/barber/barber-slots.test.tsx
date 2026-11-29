@@ -1,10 +1,24 @@
-import { render, screen, within } from '@testing-library/react'
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react'
+import userEvent, { type UserEvent } from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { describe, expect, it } from 'vitest'
 
 import { BarberSlots } from '@/components/barber/barber-slots'
+import { SessionContext, type SessionContextValue } from '@/hooks/use-session'
+import {
+  addDays,
+  todayInTimeZone,
+  type BarberSlot,
+} from '@/lib/barber-slots'
 import type { BarberProfile, BarberProfileService } from '@/lib/catalog'
-import { recordRequests } from '@/test/msw/requests'
+import { testUser } from '@/test/msw/handlers'
+import { countRequests, recordRequests } from '@/test/msw/requests'
 import { server } from '@/test/msw/server'
 
 const PROFILE_ID = '11111111-1111-4111-8111-111111111111'
@@ -30,6 +44,7 @@ const PROFILE: BarberProfile = {
   goodies: [],
   additionalServices: [],
   latePolicy: '',
+  bufferMinutes: 0,
   isActive: true,
   isVerified: true,
   services: [],
@@ -135,8 +150,7 @@ const SERVICES: BarberProfileService[] = [
  *
  * Раньше секция молча исчезала (`return null`); теперь клиент видит объяснение,
  * а `/slots` не запрашивается вовсе — записываться некуда.
- */
-describe('BarberSlots без места приёма', () => {
+ */describe('BarberSlots без места приёма', () => {
   it('показывает объяснение и не запрашивает /slots', () => {
     const requests = recordRequests()
 
@@ -242,5 +256,182 @@ describe('BarberSlots, группировка услуг', () => {
     expect(options.map((option) => option.getAttribute('value'))).toStrictEqual(
       ['', 'hair-service-fade', 'hair-service-classic', 'hair-service-beard']
     )
+  })
+})
+
+const SESSION: SessionContextValue = {
+  status: 'authenticated',
+  user: testUser,
+  signIn: async () => testUser,
+  signOut: async () => {},
+  retrySession: () => {},
+}
+
+const SERVICE_A = SERVICES[0]
+const SERVICE_B = SERVICES[2]
+
+/** Слот 5 ноября по Екатеринбургу (UTC+5): `14` → 14:00 местного. */
+function localSlot(hours: number, minutes = 0, duration = 30): BarberSlot {
+  const start = Date.UTC(2026, 10, 5, hours - 5, minutes, 0)
+
+  return {
+    startAt: new Date(start).toISOString(),
+    endAt: new Date(start + duration * 60_000).toISOString(),
+  }
+}
+
+/**
+ * Сетка зависит от услуги: у «Стрижки» свои слоты и длительность, у «Фейда» —
+ * всегда 14:00 и 14:30. Остальные запросы (без услуги) отдают пустой день.
+ */
+function useSlotsForServices(secondSlots: BarberSlot[]) {
+  server.use(
+    http.get(`/api/barbers/${PROFILE_ID}/slots`, ({ request }) => {
+      const hairServiceId = new URL(request.url).searchParams.get(
+        'hairServiceId'
+      )
+      const service =
+        hairServiceId === SERVICE_B.hairServiceId
+          ? SERVICE_B
+          : hairServiceId === SERVICE_A.hairServiceId
+            ? SERVICE_A
+            : null
+
+      if (service === null) {
+        return HttpResponse.json({ ...SLOTS, slots: [] })
+      }
+
+      const isSecond = service === SERVICE_B
+
+      return HttpResponse.json({
+        ...SLOTS,
+        barberServiceId: service.barberServiceId,
+        hairServiceId: service.hairServiceId,
+        durationMinutes: isSecond ? 60 : 45,
+        slots: isSecond
+          ? secondSlots
+          : [localSlot(14), localSlot(14, 30)],
+      })
+    })
+  )
+}
+
+function renderSection() {
+  return render(
+    <SessionContext.Provider value={SESSION}>
+      <BarberSlots
+        profile={{
+          ...PROFILE,
+          salons: [SALON],
+          services: [SERVICE_A, SERVICE_B],
+        }}
+      />
+    </SessionContext.Provider>
+  )
+}
+
+async function openFirstSlot(): Promise<UserEvent> {
+  const user = userEvent.setup()
+
+  renderSection()
+
+  await user.selectOptions(
+    screen.getByRole('combobox', { name: 'Услуга' }),
+    SERVICE_A.hairServiceId
+  )
+  await user.click(await screen.findByRole('radio', { name: /^14:00/ }))
+  await screen.findByRole('heading', { name: 'Запись на приём' })
+
+  return user
+}
+
+describe('BarberSlots: смена услуги сохраняет выбранное время', () => {
+  it('восстанавливает 14:00 и отправляет POST с новой услугой', async () => {
+    useSlotsForServices([localSlot(14), localSlot(14, 30)])
+
+    const slotsRequests = countRequests(
+      `/api/barbers/${PROFILE_ID}/slots`
+    )
+    let body: Record<string, unknown> | null = null
+
+    server.use(
+      http.post('/api/bookings', async ({ request }) => {
+        body = (await request.json()) as Record<string, unknown>
+
+        return HttpResponse.json(
+          { id: '77777777-7777-4777-8777-777777777777' },
+          { status: 201 }
+        )
+      })
+    )
+
+    const user = await openFirstSlot()
+
+    await user.selectOptions(
+      screen.getByRole('combobox', { name: 'Услуга' }),
+      SERVICE_B.hairServiceId
+    )
+
+    expect(await screen.findByRole('radio', { name: /^14:00/ })).toBeChecked()
+    expect(
+      screen.getByRole('heading', { name: 'Запись на приём' })
+    ).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Записаться' }))
+
+    await waitFor(() => expect(body).not.toBeNull())
+    expect(body).toMatchObject({
+      barberServiceId: SERVICE_B.barberServiceId,
+      startAt: localSlot(14).startAt,
+    })
+
+    // Ответ `201` запускает перечитывание слотов: дожидаемся его, иначе запрос
+    // переживёт тест и после `resetHandlers` попадёт в следующий.
+    await waitFor(() => expect(slotsRequests()).toBeGreaterThanOrEqual(4))
+  })
+
+  it('если 14:00 пропало — подсказка и кнопка открывают ближайший слот', async () => {
+    useSlotsForServices([localSlot(14, 30), localSlot(15)])
+
+    const user = await openFirstSlot()
+
+    await user.selectOptions(
+      screen.getByRole('combobox', { name: 'Услуга' }),
+      SERVICE_B.hairServiceId
+    )
+
+    expect(
+      await screen.findByText(
+        'Время 14:00 не подходит для услуги „Стрижка“ (60 мин). Ближайшее свободное — 14:30.'
+      )
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByRole('heading', { name: 'Запись на приём' })
+    ).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Выбрать 14:30' }))
+
+    expect(
+      await screen.findByRole('heading', { name: 'Запись на приём' })
+    ).toBeInTheDocument()
+    expect(screen.getByRole('radio', { name: /^14:30/ })).toBeChecked()
+  })
+
+  it('смена даты по-прежнему сбрасывает выбор без подсказки', async () => {
+    useSlotsForServices([localSlot(14), localSlot(14, 30)])
+
+    await openFirstSlot()
+    const tomorrow = addDays(todayInTimeZone(SALON.timeZoneId), 1)
+
+    fireEvent.change(screen.getByLabelText('Дата'), {
+      target: { value: tomorrow },
+    })
+
+    expect(
+      screen.queryByRole('heading', { name: 'Запись на приём' })
+    ).not.toBeInTheDocument()
+    expect(screen.queryByText(/не подходит/)).not.toBeInTheDocument()
+
+    expect(await screen.findByRole('radio', { name: /^14:00/ })).not.toBeChecked()
   })
 })

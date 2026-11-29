@@ -148,6 +148,16 @@ function isNonNegativeInteger(value: unknown): value is number {
   )
 }
 
+/** Перерыв между клиентами: целое 0..60; `0` — допустимое значение, а не «нет поля». */
+function isBufferMinutes(value: unknown): value is number {
+  return (
+    typeof value === 'number'
+    && Number.isSafeInteger(value)
+    && value >= 0
+    && value <= 60
+  )
+}
+
 function isNullableString(value: unknown): value is string | null {
   return value === null || typeof value === 'string'
 }
@@ -742,6 +752,7 @@ export function isBarberProfile(value: unknown): value is BarberProfile {
     isArrayOf(isString)(value.goodies) &&
     isArrayOf(isString)(value.additionalServices) &&
     isString(value.latePolicy) &&
+    isBufferMinutes(value.bufferMinutes) &&
     isBoolean(value.isActive) &&
     isBoolean(value.isVerified) &&
     isArrayOf(isProfileService)(value.services) &&

@@ -28,6 +28,8 @@ import {
 } from '@/lib/barber-grade'
 import {
   BARBER_PROFILE_BIO_MAX,
+  BARBER_PROFILE_BUFFER_MAX,
+  BARBER_PROFILE_BUFFER_MIN,
   BARBER_PROFILE_DISPLAY_NAME_MAX,
   BARBER_PROFILE_EXPERIENCE_MAX,
   BARBER_PROFILE_EXPERIENCE_MIN,
@@ -70,6 +72,7 @@ import { cn } from '@/lib/utils'
 type FormValues = {
   displayName: string
   yearsOfExperience: string
+  bufferMinutes: string
   grade: BarberGrade | ''
   bio: string
   languages: Language[]
@@ -87,6 +90,7 @@ type ProfileErrors = Partial<Record<BarberProfileField, string>>
 const INITIAL_VALUES: FormValues = {
   displayName: '',
   yearsOfExperience: '',
+  bufferMinutes: '',
   grade: '',
   bio: '',
   languages: [],
@@ -117,6 +121,9 @@ const IDS = {
   yearsOfExperience: 'barber-profile-experience',
   yearsOfExperienceError: 'barber-profile-experience-error',
   yearsOfExperienceLocked: 'barber-profile-experience-locked',
+  bufferMinutes: 'barber-profile-buffer-minutes',
+  bufferMinutesError: 'barber-profile-buffer-minutes-error',
+  bufferMinutesHint: 'barber-profile-buffer-minutes-hint',
   grade: 'barber-profile-grade',
   gradeError: 'barber-profile-grade-error',
   bio: 'barber-profile-bio',
@@ -175,6 +182,7 @@ function toEditValues(profile: BarberProfile): FormValues {
   return {
     displayName: profile.displayName,
     yearsOfExperience: String(profile.yearsOfExperience),
+    bufferMinutes: String(profile.bufferMinutes),
     grade: profile.grade,
     bio: profile.bio ?? '',
     languages: profile.languages,
@@ -235,6 +243,24 @@ function parseExperience(value: string): number | null {
   const years = Number(trimmed)
 
   return Number.isInteger(years) ? years : null
+}
+
+/**
+ * Перерыв между клиентами: поле всегда отправляет число.
+ *
+ * Диапазон 0–60 проверяет сервер: клиентская проверка 61 не должна мешать
+ * показать его отказ у поля. Пустое или нечисловое значение — `0`.
+ */
+function parseBufferMinutes(value: string): number {
+  const trimmed = value.trim()
+
+  if (trimmed === '') {
+    return 0
+  }
+
+  const minutes = Number(trimmed)
+
+  return Number.isFinite(minutes) ? Math.trunc(minutes) : 0
 }
 
 function validate(
@@ -309,7 +335,8 @@ function toDraft(
 /** Тело правки: без грейда, `latePolicy` строкой (пустая — `''`). */
 function toUpdateDraft(
   values: FormValues,
-  years: number
+  years: number,
+  bufferMinutes: number
 ): BarberProfileUpdateDraft {
   return {
     displayName: values.displayName.trim(),
@@ -323,6 +350,7 @@ function toUpdateDraft(
     goodies: toLines(values.goodies),
     additionalServices: toLines(values.additionalServices),
     latePolicy: values.latePolicy.trim(),
+    bufferMinutes,
   }
 }
 
@@ -372,6 +400,7 @@ export function BarberProfileForm({
     if (
       key === 'displayName' ||
       key === 'yearsOfExperience' ||
+      key === 'bufferMinutes' ||
       key === 'grade' ||
       key === 'languages' ||
       key === 'paymentMethods'
@@ -392,6 +421,7 @@ export function BarberProfileForm({
     }
 
     const years = parseExperience(values.yearsOfExperience)
+    const bufferMinutes = parseBufferMinutes(values.bufferMinutes)
     const nextErrors = validate(values, years, showGradeSelect)
 
     setErrors(nextErrors)
@@ -413,7 +443,10 @@ export function BarberProfileForm({
 
     try {
       if (isEdit && initial) {
-        await updateBarberProfile(initial.id, toUpdateDraft(values, years))
+        await updateBarberProfile(
+          initial.id,
+          toUpdateDraft(values, years, bufferMinutes)
+        )
         // baseline обновляется без перемонтирования: фокус и введённые значения
         // остаются на месте, а кнопка снова гаснет до следующей правки.
         setBaseline(values)
@@ -539,6 +572,42 @@ export function BarberProfileForm({
               {errors.yearsOfExperience}
             </FieldError>
           </Field>
+
+          {/* Перерыв — рабочая настройка существующего профиля: при создании сервер ставит 0. */}
+          {isEdit && (
+            <Field data-invalid={Boolean(errors.bufferMinutes)}>
+              <FieldLabel htmlFor={IDS.bufferMinutes}>
+                {t('Перерыв между клиентами, мин')}
+              </FieldLabel>
+              <Input
+                id={IDS.bufferMinutes}
+                name="bufferMinutes"
+                type="number"
+                inputMode="numeric"
+                min={BARBER_PROFILE_BUFFER_MIN}
+                max={BARBER_PROFILE_BUFFER_MAX}
+                step={5}
+                value={values.bufferMinutes}
+                disabled={isPending}
+                aria-invalid={Boolean(errors.bufferMinutes)}
+                aria-describedby={describedBy(
+                  IDS.bufferMinutesHint,
+                  errors.bufferMinutes ? IDS.bufferMinutesError : undefined
+                )}
+                onChange={(event) => {
+                  setValue('bufferMinutes', event.target.value)
+                }}
+              />
+              <FieldDescription id={IDS.bufferMinutesHint}>
+                {t(
+                  'Не показывается клиенту; сдвигает следующее свободное время'
+                )}
+              </FieldDescription>
+              <FieldError id={IDS.bufferMinutesError}>
+                {errors.bufferMinutes}
+              </FieldError>
+            </Field>
+          )}
         </div>
 
         {showGradeSelect ? (

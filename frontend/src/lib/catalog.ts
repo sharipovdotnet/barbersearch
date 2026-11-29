@@ -89,6 +89,11 @@ export type BarberProfile = {
   /** Дополнительные услуги, которые барбер заполнил сам; пустой список — секции нет. */
   additionalServices: string[]
   latePolicy: string
+  /**
+   * Перерыв между клиентами в минутах (0–60): не входит в длительность визита,
+   * но сдвигает следующее свободное время.
+   */
+  bufferMinutes: number
   isActive: boolean
   isVerified: boolean
   services: BarberProfileService[]

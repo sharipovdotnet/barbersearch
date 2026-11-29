@@ -620,6 +620,206 @@ public sealed class BarberCardViewModelTests
     }
 
     [Fact]
+    public async Task SelectServiceAsync_NewGridContainsExplicitStart_RestoresSnapshotWithNewService()
+    {
+        using var harness = new Harness();
+        var secondHairServiceId = Guid.CreateVersion7();
+
+        harness.Api.Profile = _ => Task.FromResult(ProfileResponse(services:
+        [
+            Service(
+                BarberServiceId,
+                HairServiceId,
+                "Фейд",
+                2400m,
+                45,
+                isActive: true,
+                specializationName: "Стрижка",
+                specializationId: HaircutSpecializationId),
+            Service(
+                SecondHaircutBarberServiceId,
+                secondHairServiceId,
+                "Борода",
+                3000m,
+                30,
+                isActive: true,
+                category: ServiceCategory.Beard,
+                specializationName: "Борода",
+                specializationId: BeardSpecializationId),
+        ]));
+        harness.Api.Slots = (date, hairServiceId, salonId) => Task.FromResult(
+            hairServiceId == HairServiceId
+                ? Grid(date, BarberServiceId, HairServiceId, salonId ?? MoscowSalonId, 45, SlotAt(date, 14, 0, 45))
+                : Grid(date, SecondHaircutBarberServiceId, secondHairServiceId, salonId ?? MoscowSalonId, 30, SlotAt(date, 14, 0, 30)));
+
+        await harness.ViewModel.InitializeAsync(ProfileId);
+
+        var viewModel = harness.ViewModel;
+
+        await viewModel.SelectServiceAsync(viewModel.ServiceOptions[1]);
+        viewModel.SelectSlotCommand.Execute(viewModel.Slots[0]);
+
+        Assert.Contains("Фейд", viewModel.SummaryServiceText, StringComparison.Ordinal);
+
+        await viewModel.SelectServiceAsync(viewModel.ServiceOptions[2]);
+
+        // Старт 14:00 есть и в новой сетке: выбор восстановлен, снимок собран заново.
+        var restored = Assert.Single(viewModel.Slots, slot => slot.IsSelected);
+        Assert.Equal(At(14, 0), restored.StartAt);
+        Assert.False(viewModel.HasServiceChangeNotice);
+        Assert.Contains("Борода", viewModel.SummaryServiceText, StringComparison.Ordinal);
+        Assert.Equal("3\u00A0000\u00A0₽", viewModel.SummaryPriceText);
+        Assert.Contains("14:00–14:30", viewModel.SummaryDateText, StringComparison.Ordinal);
+
+        await viewModel.BookCommand.ExecuteAsync(null);
+
+        var request = Assert.Single(harness.Bookings.Requests);
+
+        // В POST уходит новая услуга и новая цена: старого снимка не осталось.
+        Assert.Equal(SecondHaircutBarberServiceId, request.BarberServiceId);
+        Assert.Equal(At(14, 0), request.StartAt);
+    }
+
+    [Fact]
+    public async Task SelectServiceAsync_NewGridLacksExplicitStart_ClearsSnapshotAndShowsNearestNotice()
+    {
+        using var harness = new Harness();
+        var secondHairServiceId = Guid.CreateVersion7();
+
+        harness.Api.Profile = _ => Task.FromResult(ProfileResponse(services:
+        [
+            Service(
+                BarberServiceId,
+                HairServiceId,
+                "Фейд",
+                2400m,
+                45,
+                isActive: true,
+                specializationName: "Стрижка",
+                specializationId: HaircutSpecializationId),
+            Service(
+                SecondHaircutBarberServiceId,
+                secondHairServiceId,
+                "Борода",
+                3000m,
+                30,
+                isActive: true,
+                category: ServiceCategory.Beard,
+                specializationName: "Борода",
+                specializationId: BeardSpecializationId),
+        ]));
+        harness.Api.Slots = (date, hairServiceId, salonId) => Task.FromResult(
+            hairServiceId == HairServiceId
+                ? Grid(date, BarberServiceId, HairServiceId, salonId ?? MoscowSalonId, 45, SlotAt(date, 14, 0, 45))
+                : Grid(
+                    date,
+                    SecondHaircutBarberServiceId,
+                    secondHairServiceId,
+                    salonId ?? MoscowSalonId,
+                    30,
+                    SlotAt(date, 14, 30, 30),
+                    SlotAt(date, 15, 30, 30)));
+
+        await harness.ViewModel.InitializeAsync(ProfileId);
+
+        var viewModel = harness.ViewModel;
+
+        await viewModel.SelectServiceAsync(viewModel.ServiceOptions[1]);
+        viewModel.SelectSlotCommand.Execute(viewModel.Slots[0]);
+
+        await viewModel.SelectServiceAsync(viewModel.ServiceOptions[2]);
+
+        Assert.DoesNotContain(viewModel.Slots, slot => slot.IsSelected);
+        Assert.False(viewModel.IsBookingPanelVisible);
+        Assert.True(viewModel.HasServiceChangeNotice);
+        Assert.Contains("14:00", viewModel.ServiceChangeNoticeText, StringComparison.Ordinal);
+        Assert.Contains("Борода", viewModel.ServiceChangeNoticeText, StringComparison.Ordinal);
+        Assert.Contains("30 мин", viewModel.ServiceChangeNoticeText, StringComparison.Ordinal);
+        Assert.Contains("14:30", viewModel.ServiceChangeNoticeText, StringComparison.Ordinal);
+        Assert.Equal("Выбрать 14:30", viewModel.ServiceChangeActionText);
+
+        viewModel.SelectNearestSlotCommand.Execute(null);
+
+        var nearest = Assert.Single(viewModel.Slots, slot => slot.IsSelected);
+        Assert.Equal(At(14, 30), nearest.StartAt);
+        Assert.False(viewModel.HasServiceChangeNotice);
+        Assert.True(viewModel.IsBookingPanelVisible);
+        Assert.Contains("14:30–15:00", viewModel.SummaryDateText, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task SelectDateOrSalonAsync_ExplicitSlot_ClearsWithoutNotice()
+    {
+        using var harness = new Harness();
+
+        harness.Api.Profile = _ => Task.FromResult(ProfileResponse(
+            salons:
+            [
+                Salon(MoscowSalonId, "E2E Studio", "Europe/Moscow", isPrimary: true),
+                Salon(LosAngelesSalonId, "LA Studio", "America/Los_Angeles", isPrimary: false),
+            ]));
+        harness.Api.Slots = (date, hairServiceId, salonId) => Task.FromResult(
+            Grid(
+                date,
+                hairServiceId is null ? null : BarberServiceId,
+                hairServiceId,
+                salonId ?? MoscowSalonId,
+                45,
+                SlotAt(date, 14, 0, 45)));
+
+        await harness.ViewModel.InitializeAsync(ProfileId);
+
+        var viewModel = harness.ViewModel;
+
+        await viewModel.SelectServiceAsync(viewModel.ServiceOptions[1]);
+        viewModel.SelectSlotCommand.Execute(viewModel.Slots[0]);
+
+        await viewModel.SelectDateAsync(new DateTime(2026, 11, 16));
+
+        Assert.DoesNotContain(viewModel.Slots, slot => slot.IsSelected);
+        Assert.False(viewModel.HasServiceChangeNotice);
+
+        viewModel.SelectSlotCommand.Execute(viewModel.Slots[0]);
+
+        await viewModel.SelectSalonAsync(viewModel.Salons[1]);
+
+        Assert.DoesNotContain(viewModel.Slots, slot => slot.IsSelected);
+        Assert.False(viewModel.HasServiceChangeNotice);
+    }
+
+    [Fact]
+    public async Task SelectServiceAsync_BecomesAnyService_DoesNotRestoreOrShowNotice()
+    {
+        using var harness = new Harness();
+
+        harness.Api.Profile = _ => Task.FromResult(ProfileResponse(services:
+        [
+            Service(
+                BarberServiceId,
+                HairServiceId,
+                "Фейд",
+                2400m,
+                45,
+                isActive: true,
+                specializationName: "Стрижка",
+                specializationId: HaircutSpecializationId),
+        ]));
+
+        await harness.ViewModel.InitializeAsync(ProfileId);
+
+        var viewModel = harness.ViewModel;
+
+        await viewModel.SelectServiceAsync(viewModel.ServiceOptions[1]);
+        viewModel.SelectSlotCommand.Execute(viewModel.Slots[0]);
+
+        // «Любая услуга» — это не смена длительности, а отсутствие услуги: сетка не бронируема.
+        await viewModel.SelectServiceAsync(viewModel.AnyServiceOption);
+
+        Assert.DoesNotContain(viewModel.Slots, slot => slot.IsSelected);
+        Assert.False(viewModel.HasServiceChangeNotice);
+    }
+
+    [Fact]
     public async Task SelectDateAsync_AfterSelection_ResetsSelectionAndLoadsNewDate()
     {
         using var harness = new Harness();
@@ -1963,7 +2163,8 @@ public sealed class BarberCardViewModelTests
             salons ?? [Salon(MoscowSalonId, "E2E Studio", "Europe/Moscow", isPrimary: true)],
             specializations ?? [],
             additionalServices ?? [],
-            photos ?? []);
+            photos ?? [],
+            0);
 
     private static BarberProfilePhotoResponse Photo(
         string url,
@@ -2087,6 +2288,51 @@ public sealed class BarberCardViewModelTests
     private static BarberSlotResponse SlotAt(DateOnly date) => new(
         new DateTimeOffset(date.ToDateTime(new TimeOnly(15, 30)), TimeSpan.Zero),
         new DateTimeOffset(date.ToDateTime(new TimeOnly(16, 15)), TimeSpan.Zero));
+
+    /// <summary>
+    /// Слот на заданное салонное время в московском смещении — для проверок смены услуги.
+    /// </summary>
+    private static BarberSlotResponse SlotAt(
+        DateOnly date,
+        int hour,
+        int minute,
+        int durationMinutes) =>
+        new(
+            new DateTimeOffset(date.ToDateTime(new TimeOnly(hour, minute)), TimeSpan.FromHours(3)),
+            new DateTimeOffset(
+                date.ToDateTime(new TimeOnly(hour, minute)).AddMinutes(durationMinutes),
+                TimeSpan.FromHours(3)));
+
+    /// <summary>
+    /// Сетка с явной длительностью услуги: по ней считается подсказка «(N мин)».
+    /// </summary>
+    private static BarberSlotsResponse Grid(
+        DateOnly date,
+        Guid? barberServiceId,
+        Guid? hairServiceId,
+        Guid salonId,
+        int durationMinutes,
+        params BarberSlotResponse[] slots) =>
+        new(
+            ProfileId,
+            salonId,
+            barberServiceId,
+            hairServiceId,
+            date,
+            TimeZoneOf(salonId),
+            new DateTimeOffset(date.ToDateTime(TimeOnly.MinValue), OffsetOf(salonId)),
+            new DateTimeOffset(date.AddDays(1).ToDateTime(TimeOnly.MinValue), OffsetOf(salonId)),
+            durationMinutes,
+            IsWorkingDay: true,
+            slots);
+
+    /// <summary>
+    /// Московский инстант фиксированного «сегодня» — для сверки абсолютных стартов.
+    /// </summary>
+    private static DateTimeOffset At(int hour, int minute) =>
+        new(
+            new DateOnly(2026, 11, 15).ToDateTime(new TimeOnly(hour, minute)),
+            TimeSpan.FromHours(3));
 
     private static string TimeZoneOf(Guid salonId) =>
         salonId == LosAngelesSalonId ? "America/Los_Angeles" : "Europe/Moscow";

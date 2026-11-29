@@ -39,6 +39,8 @@ type BarberBookingProps = {
   onConflict: () => void
   /** «Выбрать другое время» / «Записаться ещё раз»: сбросить выбор. */
   onClear: () => void
+  /** Родитель узнаёт, что тело отправлено: менять услугу под ним уже нельзя. */
+  onPendingChange?: (isPending: boolean) => void
 }
 
 /**
@@ -57,6 +59,7 @@ export function BarberBooking({
   onBooked,
   onConflict,
   onClear,
+  onPendingChange,
 }: BarberBookingProps) {
   const { t } = useI18n()
   const { status: sessionStatus } = useSession()
@@ -86,6 +89,14 @@ export function BarberBooking({
   const isUnavailable = isError && booking.failureKind === 'unavailable'
   const needsSignIn =
     sessionStatus === 'authenticated' && booking.failureKind === 'signIn'
+
+  // Родитель узнаёт о полёте до того, как сбросит панель при смене услуги.
+  // Cleanup сообщает false и на размонтирование: иначе флаг пережил бы панель.
+  useEffect(() => {
+    onPendingChange?.(isPending)
+
+    return () => onPendingChange?.(false)
+  }, [isPending, onPendingChange])
 
   useEffect(() => {
     if (!booking.createdId || bookedIdRef.current === booking.createdId) {

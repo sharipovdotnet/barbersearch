@@ -15,6 +15,8 @@ namespace BarberSearch.Contracts.BarberProfiles.CreateBarberProfile;
 /// клиент, не приславший его, получает <see cref="Grade.None"/>, как и раньше.
 /// <see cref="AdditionalServices"/> тоже необязателен: старый клиент не знает о новом поле,
 /// а пустой список и отсутствие поля означают одно и то же — «дополнительных услуг нет».
+/// <see cref="BufferMinutes"/> необязателен и по умолчанию равен нулю: перерыв между клиентами
+/// сдвигает следующий доступный старт, но не входит в длительность визита и в конец брони.
 /// </remarks>
 public record BarberProfileCreateRequest(
     string DisplayName,
@@ -28,4 +30,5 @@ public record BarberProfileCreateRequest(
     List<string>? Goodies,
     string? LatePolicy,
     Grade Grade = Grade.None,
-    List<string>? AdditionalServices = null);
+    List<string>? AdditionalServices = null,
+    int BufferMinutes = 0);

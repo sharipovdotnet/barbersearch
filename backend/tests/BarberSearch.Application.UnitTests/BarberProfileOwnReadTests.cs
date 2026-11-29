@@ -119,5 +119,6 @@ public class BarberProfileOwnReadTests
             [],
             [],
             [],
-            []);
+            [],
+            0);
 }

@@ -129,7 +129,14 @@ describe('RescheduleBookingDialog: сетка', () => {
     await waitFor(() => {
       expect(screen.getByRole('status')).toHaveTextContent('Свободно 2 слота')
     })
-    expect(screen.getByRole('radio', { name: '10:00' })).toBeInTheDocument()
+    // Чип показывает интервал визита, а старт остаётся отдельным `<time>`.
+    expect(
+      screen.getByRole('radio', { name: /10:00.*10:30/ })
+    ).toBeInTheDocument()
+    expect(screen.getByText('10:00')).toHaveAttribute(
+      'dateTime',
+      '2026-11-06T07:00:00.000Z'
+    )
   })
 
   it('нерабочий день и пустой день говорят честно', async () => {
@@ -181,7 +188,7 @@ describe('RescheduleBookingDialog: сетка', () => {
     await user.click(screen.getByRole('button', { name: 'Повторить' }))
 
     await waitFor(() => {
-      expect(screen.getByRole('radio', { name: '10:00' })).toBeInTheDocument()
+      expect(screen.getByRole('radio', { name: /^10:00/ })).toBeInTheDocument()
     })
     expect(calls).toBe(2)
   })
@@ -193,11 +200,11 @@ describe('RescheduleBookingDialog: сетка', () => {
     renderDialog()
 
     await waitFor(() => {
-      expect(screen.getByRole('radio', { name: '10:00' })).toBeInTheDocument()
+      expect(screen.getByRole('radio', { name: /^10:00/ })).toBeInTheDocument()
     })
 
     await user.click(screen.getByText('10:00'))
-    expect(screen.getByRole('radio', { name: '10:00' })).toBeChecked()
+    expect(screen.getByRole('radio', { name: /^10:00/ })).toBeChecked()
 
     fireEvent.change(screen.getByLabelText('Новая дата'), {
       target: { value: '2026-11-07' },
@@ -208,9 +215,9 @@ describe('RescheduleBookingDialog: сетка', () => {
     })
 
     await waitFor(() => {
-      expect(screen.getByRole('radio', { name: '10:00' })).toBeInTheDocument()
+      expect(screen.getByRole('radio', { name: /^10:00/ })).toBeInTheDocument()
     })
-    expect(screen.getByRole('radio', { name: '10:00' })).not.toBeChecked()
+    expect(screen.getByRole('radio', { name: /^10:00/ })).not.toBeChecked()
   })
 })
 
@@ -225,7 +232,7 @@ describe('RescheduleBookingDialog: отправка', () => {
     renderDialog({ onRescheduled, onClose })
 
     await waitFor(() => {
-      expect(screen.getByRole('radio', { name: '10:00' })).toBeInTheDocument()
+      expect(screen.getByRole('radio', { name: /^10:00/ })).toBeInTheDocument()
     })
 
     const submit = screen.getByRole('button', { name: 'Перенести визит' })
@@ -258,7 +265,7 @@ describe('RescheduleBookingDialog: отправка', () => {
     renderDialog({ onRescheduled })
 
     await waitFor(() => {
-      expect(screen.getByRole('radio', { name: '10:00' })).toBeInTheDocument()
+      expect(screen.getByRole('radio', { name: /^10:00/ })).toBeInTheDocument()
     })
 
     await user.click(screen.getByText('10:00'))
@@ -279,7 +286,7 @@ describe('RescheduleBookingDialog: отправка', () => {
         screen.getByRole('button', { name: 'Перенести визит' })
       ).toBeDisabled()
     })
-    expect(screen.getByRole('radio', { name: '10:00' })).not.toBeChecked()
+    expect(screen.getByRole('radio', { name: /^10:00/ })).not.toBeChecked()
   })
 
   it('409 status — без перезапроса слотов', async () => {
@@ -296,7 +303,7 @@ describe('RescheduleBookingDialog: отправка', () => {
     renderDialog({ onRescheduled })
 
     await waitFor(() => {
-      expect(screen.getByRole('radio', { name: '10:00' })).toBeInTheDocument()
+      expect(screen.getByRole('radio', { name: /^10:00/ })).toBeInTheDocument()
     })
 
     await user.click(screen.getByText('10:00'))

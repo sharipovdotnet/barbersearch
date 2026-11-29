@@ -49,12 +49,16 @@ const SLOT = {
 }
 
 /** Слот по UTC-часам: Москва — UTC+3, поэтому 07:00Z показывается как «10:00». */
-function slot(hours: number, minutes = 0): { startAt: string; endAt: string } {
+function slot(
+  hours: number,
+  minutes = 0,
+  duration = 30
+): { startAt: string; endAt: string } {
   const start = new Date(Date.UTC(2026, 10, 5, hours, minutes, 0))
 
   return {
     startAt: start.toISOString(),
-    endAt: new Date(start.getTime() + 30 * 60_000).toISOString(),
+    endAt: new Date(start.getTime() + duration * 60_000).toISOString(),
   }
 }
 
@@ -99,7 +103,7 @@ async function fillForm(user: UserEvent) {
     SERVICE.barberServiceId
   )
 
-  const slot = await screen.findByRole('radio', { name: '10:00' })
+  const slot = await screen.findByRole('radio', { name: /^10:00/ })
   await user.click(slot)
 }
 
@@ -204,7 +208,7 @@ describe('BarberBookingDialog', () => {
       SERVICE.barberServiceId
     )
 
-    await user.click(await screen.findByRole('radio', { name: '10:00' }))
+    await user.click(await screen.findByRole('radio', { name: /^10:00/ }))
     await user.click(screen.getByRole('button', { name: 'Записать' }))
 
     await waitFor(() =>
@@ -316,8 +320,8 @@ describe('BarberBookingDialog: предвыбор времени из окна �
       SERVICE.barberServiceId
     )
 
-    expect(await screen.findByRole('radio', { name: '10:30' })).toBeChecked()
-    expect(screen.getByRole('radio', { name: '10:00' })).not.toBeChecked()
+    expect(await screen.findByRole('radio', { name: /^10:30/ })).toBeChecked()
+    expect(screen.getByRole('radio', { name: /^10:00/ })).not.toBeChecked()
   })
 
   it('без точного совпадения берёт ближайший слот не раньше окна', async () => {
@@ -333,7 +337,7 @@ describe('BarberBookingDialog: предвыбор времени из окна �
       SERVICE.barberServiceId
     )
 
-    expect(await screen.findByRole('radio', { name: '11:00' })).toBeChecked()
+    expect(await screen.findByRole('radio', { name: /^11:00/ })).toBeChecked()
   })
 
   it('без желаемого времени ничего не выбрано', async () => {
@@ -346,9 +350,9 @@ describe('BarberBookingDialog: предвыбор времени из окна �
       SERVICE.barberServiceId
     )
 
-    await screen.findByRole('radio', { name: '10:00' })
-    expect(screen.getByRole('radio', { name: '10:00' })).not.toBeChecked()
-    expect(screen.getByRole('radio', { name: '11:00' })).not.toBeChecked()
+    await screen.findByRole('radio', { name: /^10:00/ })
+    expect(screen.getByRole('radio', { name: /^10:00/ })).not.toBeChecked()
+    expect(screen.getByRole('radio', { name: /^11:00/ })).not.toBeChecked()
   })
 
   it('смена услуги пересчитывает предвыбор на новой сетке', async () => {
@@ -383,13 +387,138 @@ describe('BarberBookingDialog: предвыбор времени из окна �
       await screen.findByRole('combobox', { name: 'Услуга' }),
       SERVICE.barberServiceId
     )
-    expect(await screen.findByRole('radio', { name: '10:30' })).toBeChecked()
+    expect(await screen.findByRole('radio', { name: /^10:30/ })).toBeChecked()
 
     await user.selectOptions(
       screen.getByRole('combobox', { name: 'Услуга' }),
       SECOND_SERVICE.barberServiceId
     )
 
-    expect(await screen.findByRole('radio', { name: '10:45' })).toBeChecked()
+    expect(await screen.findByRole('radio', { name: /^10:45/ })).toBeChecked()
+  })
+})
+
+describe('BarberBookingDialog: явный выбор при смене услуги', () => {
+  const SECOND_SERVICE = {
+    ...SERVICE,
+    barberServiceId: '88888888-8888-4888-8888-888888888888',
+    hairServiceId: '99999999-9999-4999-8999-999999999999',
+    name: 'Борода',
+    defaultDurationMinutes: 60,
+    durationMinutes: 60,
+  }
+
+  const FIRST_SLOTS = { ...SLOTS, slots: [slot(7, 0), slot(7, 30)] }
+
+  function useTwoServices(
+    secondSlots: { startAt: string; endAt: string }[]
+  ) {
+    server.use(
+      http.get('/api/barber/booking-options', () =>
+        HttpResponse.json({
+          services: [SERVICE, SECOND_SERVICE],
+          salons: [SALON],
+        })
+      ),
+      http.get('/api/barber/clients', () => HttpResponse.json([CLIENT])),
+      http.get('/api/barber/slots', ({ request }) => {
+        const hairServiceId = new URL(request.url).searchParams.get(
+          'hairServiceId'
+        )
+
+        if (hairServiceId === SECOND_SERVICE.hairServiceId) {
+          return HttpResponse.json({
+            ...SLOTS,
+            barberServiceId: SECOND_SERVICE.barberServiceId,
+            hairServiceId: SECOND_SERVICE.hairServiceId,
+            durationMinutes: 60,
+            slots: secondSlots,
+          })
+        }
+
+        return HttpResponse.json(FIRST_SLOTS)
+      })
+    )
+  }
+
+  async function openWithService(preferredStartAt?: string): Promise<UserEvent> {
+    const user = userEvent.setup()
+
+    render(
+      <BarberBookingDialog
+        barberProfileId={PROFILE_ID}
+        preferredStartAt={preferredStartAt}
+        onCreated={vi.fn()}
+      />
+    )
+
+    await user.click(screen.getByRole('button', { name: 'Записать клиента' }))
+    await screen.findByRole('dialog')
+
+    await user.selectOptions(
+      await screen.findByRole('combobox', { name: 'Услуга' }),
+      SERVICE.barberServiceId
+    )
+
+    return user
+  }
+
+  async function pickFirstSlot(): Promise<UserEvent> {
+    const user = await openWithService()
+
+    await user.click(await screen.findByRole('radio', { name: /^10:00/ }))
+
+    return user
+  }
+
+  it('сохраняет явно выбранное время, если новая сетка его содержит', async () => {
+    useTwoServices([slot(7, 0, 60), slot(7, 30, 60)])
+    const user = await pickFirstSlot()
+
+    await user.selectOptions(
+      screen.getByRole('combobox', { name: 'Услуга' }),
+      SECOND_SERVICE.barberServiceId
+    )
+
+    expect(await screen.findByRole('radio', { name: /^10:00/ })).toBeChecked()
+    expect(screen.queryByText(/не подходит/)).not.toBeInTheDocument()
+  })
+
+  it('без прежнего времени снимает выбор и подсказывает ближайшее', async () => {
+    useTwoServices([slot(7, 30, 60), slot(8, 0, 60)])
+    const user = await pickFirstSlot()
+
+    await user.selectOptions(
+      screen.getByRole('combobox', { name: 'Услуга' }),
+      SECOND_SERVICE.barberServiceId
+    )
+
+    expect(
+      await screen.findByText(
+        'Время 10:00 не подходит для услуги „Борода“ (60 мин). Ближайшее свободное — 10:30.'
+      )
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByRole('radio', { name: /^10:00/ })
+    ).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Выбрать 10:30' }))
+
+    expect(await screen.findByRole('radio', { name: /^10:30/ })).toBeChecked()
+  })
+
+  it('предвыбор из ленты не считается явным выбором и не даёт подсказку', async () => {
+    useTwoServices([slot(8, 0, 60), slot(8, 30, 60)])
+    const user = await openWithService(slot(7, 30).startAt)
+
+    expect(await screen.findByRole('radio', { name: /^10:30/ })).toBeChecked()
+
+    await user.selectOptions(
+      screen.getByRole('combobox', { name: 'Услуга' }),
+      SECOND_SERVICE.barberServiceId
+    )
+
+    expect(await screen.findByRole('radio', { name: /^11:00/ })).toBeChecked()
+    expect(screen.queryByText(/не подходит/)).not.toBeInTheDocument()
   })
 })

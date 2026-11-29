@@ -63,6 +63,27 @@ public class CreateBarberProfileTests
     }
 
     [Fact]
+    public async Task Create_StoresTheBufferFromTheRequest()
+    {
+        var user = CreateBarber();
+        var profiles = new FakeBarberProfileRepository();
+        var users = new FakeUserRepository();
+        users.Add(user);
+        var unitOfWork = new FakeUnitOfWork(profiles, users);
+        var handler = CreateHandler(profiles, users, unitOfWork, new FakeCurrentUser(user.Id));
+
+        var result = await handler.Handle(
+            new CreateBarberProfileCommand(CreateRequest(bufferMinutes: 15)),
+            CancellationToken.None);
+
+        Assert.True(result.IsSuccess);
+
+        var profile = profiles.Find(result.Value);
+        Assert.NotNull(profile);
+        Assert.Equal(15, profile!.BufferMinutes);
+    }
+
+    [Fact]
     public async Task Create_WhenUserAlreadyHasProfile_ReturnsConflictAndWritesNothing()
     {
         var existingProfileId = Guid.CreateVersion7();
@@ -213,7 +234,8 @@ public class CreateBarberProfileTests
 
     private static BarberProfileCreateRequest CreateRequest(
         string displayName = "Ivan the Barber",
-        Grade grade = Grade.None)
+        Grade grade = Grade.None,
+        int bufferMinutes = 0)
         => new(
             displayName,
             5,
@@ -225,7 +247,8 @@ public class CreateBarberProfileTests
             ["Chatty"],
             ["Coffee"],
             "Wait 10 minutes max",
-            grade);
+            grade,
+            BufferMinutes: bufferMinutes);
 
     private static User CreateBarber()
         => User.Create(

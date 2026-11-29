@@ -498,4 +498,96 @@ describe('BarberProfileForm: правка профиля', () => {
       screen.getByRole('button', { name: 'Сохранить' })
     ).toBeEnabled()
   })
+
+  it('показывает перерыв из профиля, границы и подсказку', () => {
+    renderEdit()
+
+    const input = screen.getByLabelText('Перерыв между клиентами, мин')
+
+    expect(input).toHaveValue(10)
+    expect(input).toHaveAttribute('min', '0')
+    expect(input).toHaveAttribute('max', '60')
+    expect(input).toHaveAttribute('step', '5')
+    expect(input).toHaveAttribute('inputmode', 'numeric')
+    expect(
+      screen.getByText(
+        'Не показывается клиенту; сдвигает следующее свободное время'
+      )
+    ).toBeInTheDocument()
+  })
+
+  it('сохраняет новое значение перерыва в update-запросе', async () => {
+    let body: unknown = null
+
+    server.use(
+      http.put(PROFILE_URL, async ({ request }) => {
+        body = await request.json()
+
+        return noContent()
+      })
+    )
+
+    const { onSaved } = renderEdit()
+
+    change('Перерыв между клиентами, мин', '15')
+    await userEvent.click(screen.getByRole('button', { name: 'Сохранить' }))
+
+    await waitFor(() => {
+      expect(onSaved).toHaveBeenCalledTimes(1)
+    })
+
+    expect(body).toHaveProperty('bufferMinutes', 15)
+  })
+
+  it('0 допустим и уходит в update-запросе как 0', async () => {
+    let body: unknown = null
+
+    server.use(
+      http.put(PROFILE_URL, async ({ request }) => {
+        body = await request.json()
+
+        return noContent()
+      })
+    )
+
+    renderEdit()
+
+    change('Перерыв между клиентами, мин', '0')
+    await userEvent.click(screen.getByRole('button', { name: 'Сохранить' }))
+
+    await waitFor(() => {
+      expect(body).not.toBeNull()
+    })
+
+    expect(body).toHaveProperty('bufferMinutes', 0)
+  })
+
+  it('61 отклоняется сервером, сообщение видно у поля', async () => {
+    server.use(
+      http.put(PROFILE_URL, () =>
+        HttpResponse.json(
+          problemDetails(400, {
+            errorCodes: ['barberProfile.bufferMinutes.range'],
+          }),
+          { status: 400 }
+        )
+      )
+    )
+
+    const { onSaved } = renderEdit()
+
+    change('Перерыв между клиентами, мин', '61')
+    await userEvent.click(screen.getByRole('button', { name: 'Сохранить' }))
+
+    expect(
+      await screen.findByText('Перерыв — от 0 до 60 минут.')
+    ).toBeInTheDocument()
+    expect(onSaved).not.toHaveBeenCalled()
+    expect(
+      screen.getByLabelText('Перерыв между клиентами, мин')
+    ).toHaveAttribute('aria-invalid', 'true')
+    expect(
+      screen.getByRole('button', { name: 'Сохранить' })
+    ).toBeEnabled()
+  })
 })

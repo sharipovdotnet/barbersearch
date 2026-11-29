@@ -50,6 +50,7 @@ export const testBarberProfile: BarberProfile = {
   goodies: [],
   additionalServices: ['Укладка'],
   latePolicy: 'Жду максимум 10 минут.',
+  bufferMinutes: 10,
   isActive: true,
   isVerified: false,
   services: [

@@ -333,9 +333,11 @@ public interface IBarberProfileRepository
     /// </summary>
     /// <remarks>
     /// Профиль должен быть активным и подтверждённым. Если <paramref name="salonId"/>
-    /// не задан, выбирается основной активный салон; если услуга не задана — шаг
+    /// не задан, выбирается основной активный салон; если услуга не задана — длительность
     /// <c>Constants.DEFAULT_SLOT_DURATION_MINUTES</c> (30 минут). Отсутствие профиля, салона
-    /// или услуги — <c>Error.NotFound</c>.
+    /// или услуги — <c>Error.NotFound</c>. <see cref="BarberSlotContext.BufferMinutes"/>
+    /// читается из <c>barber_profiles.buffer_minutes</c>: это перерыв между клиентами,
+    /// который входит в шаг сетки, но не в длительность визита.
     /// <paramref name="hairServiceId"/> — услуга справочника (<c>hair_services.id</c>),
     /// а не строка «услуга барбера»: длительность и <c>BarberServiceId</c> читаются
     /// из одной строки <c>barber_services</c> этой услуги (R-20).
@@ -362,11 +364,13 @@ public interface IBarberProfileRepository
     /// Публичное чтение слотов отдаёт только активный и подтверждённый профиль. Кабинет
     /// позволяет записать клиента и до публикации, поэтому здесь проверка
     /// <c>IsActive &amp;&amp; IsVerified</c> пропускается: профиль уже подтверждён claim'ом
-    /// сессии. Активность салона и услуги по-прежнему обязательна.
+    /// сессии. Активность салона и услуги по-прежнему обязательна. Буфер профиля
+    /// (<see cref="BarberSlotContext.BufferMinutes"/>) читается так же, как у публичного
+    /// чтения: кабинет и витрина считают сетку одинаково.
     /// </remarks>
     /// <param name="barberProfileId">Идентификатор собственного профиля из claim'а.</param>
     /// <param name="salonId">Салон или <c>null</c> для основного.</param>
-    /// <param name="hairServiceId">Услуга справочника или <c>null</c> для шага 30 минут.</param>
+    /// <param name="hairServiceId">Услуга справочника или <c>null</c> для длительности 30 минут.</param>
     /// <param name="date">Локальная дата салона.</param>
     /// <param name="cancellationToken">Токен отмены.</param>
     Task<Result<BarberSlotContext, Failure>> GetOwnSlotContextAsync(

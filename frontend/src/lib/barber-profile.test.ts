@@ -44,6 +44,7 @@ const DRAFT: BarberProfileUpdateDraft = {
   additionalServices: ['Укладка'],
   // Правка отправляет строку: контракт объявляет `string LatePolicy`, не `null`.
   latePolicy: '',
+  bufferMinutes: 10,
 }
 
 describe('fetchOwnBarberProfile', () => {
