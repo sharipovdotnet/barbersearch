@@ -45,6 +45,13 @@ beforeEach(() => {
   resetFavoritesStore()
 })
 
+/** Ссылки на карточки: служебная «Все избранные» ведёт не на `/barbers/`. */
+function cardLinks(): HTMLElement[] {
+  return screen
+    .getAllByRole('link')
+    .filter((link) => link.getAttribute('href')?.startsWith('/barbers/'))
+}
+
 describe('FavoriteBarbers: список в кабинете', () => {
   it('рисует только активных и ссылается на публичную карточку', async () => {
     server.use(
@@ -55,11 +62,12 @@ describe('FavoriteBarbers: список в кабинете', () => {
 
     render(<FavoriteBarbers userId={USER_ID} />)
 
-    expect(
-      await screen.findByRole('heading', { name: /Избранные/ })
-    ).toBeInTheDocument()
+    // Ждём готовый список: пока он грузится, заголовок уже есть, но без счётчика.
+    const link = await screen.findByRole('link', { name: /Иван Петров/ })
 
-    const link = screen.getByRole('link', { name: /Иван Петров/ })
+    expect(
+      screen.getByRole('heading', { name: 'Избранные (1)' })
+    ).toBeInTheDocument()
 
     expect(link).toHaveAttribute(
       'href',
@@ -145,7 +153,7 @@ describe('FavoriteBarbers: список в кабинете', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 
-  it('десяток избранных не обрезает список: все ссылки в DOM, в заголовке счётчик', async () => {
+  it('десяток избранных показывает шесть карточек и ссылку на страницу', async () => {
     const many = Array.from({ length: 10 }, (_, index) => ({
       ...activeFavorite,
       barberProfileId: `22222222-2222-4222-8222-${String(index).padStart(12, '0')}`,
@@ -160,11 +168,73 @@ describe('FavoriteBarbers: список в кабинете', () => {
 
     render(<FavoriteBarbers userId={USER_ID} />)
 
-    const heading = await screen.findByRole('heading', { name: /Избранные/ })
-
     // Счётчик объясняет, что за краем прокрутки есть ещё мастера.
-    expect(heading).toHaveTextContent('Избранные (10)')
-    expect(screen.getAllByRole('link')).toHaveLength(10)
-    expect(screen.getAllByRole('listitem')).toHaveLength(10)
+    expect(
+      await screen.findByRole('heading', { name: 'Избранные (10)' })
+    ).toBeInTheDocument()
+    expect(cardLinks()).toHaveLength(6)
+    expect(screen.getAllByRole('listitem')).toHaveLength(6)
+    expect(cardLinks().map((link) => link.getAttribute('href'))).toStrictEqual(
+      many
+        .slice(0, 6)
+        .map((barber) => `/barbers/${barber.barberProfileId}`)
+    )
+
+    expect(screen.getByRole('link', { name: 'Все избранные' })).toHaveAttribute(
+      'href',
+      '/account/favorites'
+    )
+    // Седьмой и дальше остаются только на полной странице.
+    expect(screen.queryByText('Барбер 7')).not.toBeInTheDocument()
+  })
+
+  it('ровно шесть избранных показываются без ссылки «Все избранные»', async () => {
+    const six = Array.from({ length: 6 }, (_, index) => ({
+      ...activeFavorite,
+      barberProfileId: `22222222-2222-4222-8222-${String(index).padStart(12, '0')}`,
+      displayName: `Барбер ${index + 1}`,
+    }))
+
+    server.use(
+      http.get('/api/users/me/favorites', () =>
+        HttpResponse.json({ items: six })
+      )
+    )
+
+    render(<FavoriteBarbers userId={USER_ID} />)
+
+    expect(
+      await screen.findByRole('heading', { name: 'Избранные (6)' })
+    ).toBeInTheDocument()
+    expect(cardLinks()).toHaveLength(6)
+    expect(screen.getAllByRole('listitem')).toHaveLength(6)
+    expect(
+      screen.queryByRole('link', { name: 'Все избранные' })
+    ).not.toBeInTheDocument()
+  })
+
+  it('седьмой избранный добавляет ссылку «Все избранные»', async () => {
+    const seven = Array.from({ length: 7 }, (_, index) => ({
+      ...activeFavorite,
+      barberProfileId: `22222222-2222-4222-8222-${String(index).padStart(12, '0')}`,
+      displayName: `Барбер ${index + 1}`,
+    }))
+
+    server.use(
+      http.get('/api/users/me/favorites', () =>
+        HttpResponse.json({ items: seven })
+      )
+    )
+
+    render(<FavoriteBarbers userId={USER_ID} />)
+
+    expect(
+      await screen.findByRole('heading', { name: 'Избранные (7)' })
+    ).toBeInTheDocument()
+    expect(cardLinks()).toHaveLength(6)
+    expect(screen.getByRole('link', { name: 'Все избранные' })).toHaveAttribute(
+      'href',
+      '/account/favorites'
+    )
   })
 })
