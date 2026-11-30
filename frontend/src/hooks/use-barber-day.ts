@@ -7,6 +7,7 @@ import {
   findDayGaps,
   findNextBooking,
   mergeDayBookings,
+  selectDayFeedBookings,
   type DayGap,
 } from '@/lib/barber-day'
 import {
@@ -22,7 +23,7 @@ export const PARTIAL_ERROR = 'Не удалось обновить часть з
 const DAY_FALLBACK = 'Не удалось загрузить записи.'
 
 export type BarberDayController = {
-  /** День по возрастанию. */
+  /** Видимые строки дня по возрастанию: только `Pending` и `Confirmed`. */
   items: BarberBooking[]
   gaps: DayGap[]
   nextBooking: BarberBooking | null
@@ -117,12 +118,25 @@ export function useBarberDay(
   const { items: upcomingItems, refresh: refreshUpcoming } = upcoming
   const { items: pastItems, refresh: refreshPast } = past
 
-  const items = useMemo(
+  /**
+   * «Сегодня» показывает только живые заявки (`Pending`/`Confirmed`): закрытые
+   * визиты живут в «Истории». Окна считаются по всему дню, поэтому визит, который
+   * только что завершили, оставляет после себя доступное время.
+   */
+  const today = useMemo(
     () => mergeDayBookings(upcomingItems, pastItems, now),
     [upcomingItems, pastItems, now]
   )
-  const gaps = useMemo(() => findDayGaps(items), [items])
-  const nextBooking = useMemo(() => findNextBooking(items, now), [items, now])
+  const items = useMemo(() => selectDayFeedBookings(today), [today])
+  const visibleStarts = useMemo(
+    () => new Set(items.map((booking) => booking.startAt)),
+    [items]
+  )
+  const gaps = useMemo(
+    () => findDayGaps(today).filter((gap) => visibleStarts.has(gap.endAt)),
+    [today, visibleStarts]
+  )
+  const nextBooking = useMemo(() => findNextBooking(today, now), [today, now])
 
   const hasFailed = upcoming.status === 'error' || past.status === 'error'
   const isLoading = isListLoading(upcoming) && isListLoading(past)
@@ -156,13 +170,17 @@ export function useBarberDay(
   }, [upcoming, past])
 
   /**
-   * Тихое обновление обоих списков и diff по объединённому дню.
+   * Тихое обновление обоих списков и diff по видимым строкам дня.
    *
+   * Сравниваются только живые строки: завершение визита (в том числе своё же
+   * действие) не объявляется как отмена, а чужая отмена активной записи — да.
    * `null` — оба запроса не удались: объявлять нечего.
    */
   const refresh = useCallback(async (): Promise<PageChange<BarberBooking> | null> => {
     const moment = Date.now()
-    const before = mergeDayBookings(upcoming.items, past.items, moment)
+    const before = selectDayFeedBookings(
+      mergeDayBookings(upcoming.items, past.items, moment)
+    )
 
     const [upcomingChange, pastChange] = await Promise.all([
       refreshUpcoming(),
@@ -173,12 +191,14 @@ export function useBarberDay(
       return null
     }
 
-    const after = mergeDayBookings(
-      upcomingChange === null
-        ? upcoming.items
-        : applyChange(upcoming.items, upcomingChange),
-      pastChange === null ? past.items : applyChange(past.items, pastChange),
-      moment
+    const after = selectDayFeedBookings(
+      mergeDayBookings(
+        upcomingChange === null
+          ? upcoming.items
+          : applyChange(upcoming.items, upcomingChange),
+        pastChange === null ? past.items : applyChange(past.items, pastChange),
+        moment
+      )
     )
 
     return diffPageItems(before, after, getId, statusChanged)

@@ -6,6 +6,7 @@ import {
   isSameLocalDay,
   mergeDayBookings,
   MIN_VISIBLE_GAP_MINUTES,
+  selectDayFeedBookings,
 } from '@/lib/barber-day'
 import type { BarberBooking } from '@/lib/barber-bookings'
 
@@ -128,6 +129,45 @@ describe('barber-day: слияние дня', () => {
 
     expect(day.map((item) => item.id)).toStrictEqual(['a', 'b'])
   })
+
+  it('возвращает и терминальные строки: по ним считаются окна', () => {
+    const day = mergeDayBookings(
+      [],
+      [
+        booking('done', at(9, 0), at(9, 30), 'Completed'),
+        booking('cancelled', at(11, 0), at(11, 30), 'Cancelled'),
+        booking('no-show', at(13, 0), at(13, 30), 'NoShow'),
+      ],
+      NOW
+    )
+
+    expect(day.map((item) => item.id)).toStrictEqual(['done', 'cancelled', 'no-show'])
+  })
+})
+
+describe('barber-day: видимые строки дня', () => {
+  it('оставляет только Pending и Confirmed', () => {
+    const day = [
+      booking('pending', at(9, 0), at(9, 30), 'Pending'),
+      booking('confirmed', at(10, 0), at(10, 30), 'Confirmed'),
+      booking('done', at(11, 0), at(11, 30), 'Completed'),
+      booking('cancelled', at(12, 0), at(12, 30), 'Cancelled'),
+      booking('no-show', at(13, 0), at(13, 30), 'NoShow'),
+    ]
+
+    expect(selectDayFeedBookings(day).map((item) => item.id)).toStrictEqual([
+      'pending',
+      'confirmed',
+    ])
+  })
+
+  it('не мутирует входной массив', () => {
+    const day = [booking('pending', at(9, 0), at(9, 30), 'Pending')]
+
+    selectDayFeedBookings(day)
+
+    expect(day).toHaveLength(1)
+  })
 })
 
 describe('barber-day: окна', () => {
@@ -196,12 +236,14 @@ describe('barber-day: следующая запись', () => {
     expect(findNextBooking([], NOW)).toBeNull()
   })
 
-  it('первая по началу строка с концом в будущем — следующая, статус не важен', () => {
+  it('терминальные статусы пропускаются, даже если конец в будущем', () => {
     const day = [
       booking('cancelled', at(13, 0), at(13, 30), 'Cancelled'),
+      booking('done', at(14, 0), at(14, 30), 'Completed'),
+      booking('no-show', at(15, 0), at(15, 30), 'NoShow'),
       booking('later', at(18, 0), at(18, 30), 'Confirmed'),
     ]
 
-    expect(findNextBooking(day, NOW)?.id).toBe('cancelled')
+    expect(findNextBooking(day, NOW)?.id).toBe('later')
   })
 })

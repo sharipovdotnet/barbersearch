@@ -11,6 +11,9 @@ import { stubImageLoading } from '@/test/image'
 /**
  * Лента дня: порядок строк и окон, шапка дня и состояния.
  *
+ * Компонент получает уже отфильтрованную ленту (только `Pending`/`Confirmed`):
+ * терминальные строки отбирает хук, поэтому их в фикстурах нет.
+ *
  * Время строки форматируется в поясе салона, поэтому в фикстурах пояс `UTC`, а
  * моменты — в UTC: текст не зависит от пояса машины, на которой идёт тест.
  */
@@ -110,7 +113,7 @@ describe('BarberDay: лента дня', () => {
     draw(
       controller({
         items: [
-          booking('a', utc(10), utc(10, 30), 'Completed'),
+          booking('a', utc(10), utc(10, 30), 'Confirmed'),
           booking('b', utc(11), utc(11, 30), 'Pending'),
         ],
         gaps: [gap],
@@ -130,7 +133,7 @@ describe('BarberDay: лента дня', () => {
     draw(
       controller({
         items: [
-          booking('a', utc(10), utc(10, 30), 'Completed'),
+          booking('a', utc(10), utc(10, 30), 'Pending'),
           booking('b', utc(11), utc(11, 30)),
           booking('c', utc(13), utc(13, 30)),
         ],

@@ -93,7 +93,7 @@ afterEach(() => {
 })
 
 describe('useBarberDay: день из двух списков', () => {
-  it('на монтировании делает два запроса и собирает день, окно и следующего клиента', async () => {
+  it('на монтировании собирает ленту без завершённых строк и окна по всему дню', async () => {
     const calls = serveLists({
       upcoming: [
         booking('b', at(11, 0), at(11, 30)),
@@ -108,12 +108,13 @@ describe('useBarberDay: день из двух списков', () => {
     const { result } = renderHook(() => useCabinet())
 
     await waitFor(() => {
-      expect(result.current.day.items).toHaveLength(3)
+      expect(result.current.day.items).toHaveLength(2)
     })
 
     expect(calls).toStrictEqual(['upcoming', 'past'])
+    // Завершённая строка «a» остаётся в «Истории», но окно после неё считается:
+    // его конец совпадает с началом следующей живой записи, поэтому оно видно.
     expect(result.current.day.items.map((item) => item.id)).toStrictEqual([
-      'a',
       'b',
       'c',
     ])
@@ -154,15 +155,19 @@ describe('useBarberDay: день из двух списков', () => {
     expect(result.current.day.items[0].status).toBe('Confirmed')
   })
 
-  it('завершение перечитывает второй список, чтобы строка не пропала из дня', async () => {
+  it('завершение убирает строку из ленты и перечитывает второй список', async () => {
     let completions = 0
-    const calls = serveLists({
+    const lists: Lists = {
       upcoming: [booking('row', at(10, 0), at(10, 30))],
       past: [],
-    })
+    }
+    const calls = serveLists(lists)
     server.use(
       http.post('/api/bookings/row/completion', () => {
         completions += 1
+        // Визит переехал в «Историю»: после перечитывания он не должен вернуться в ленту.
+        lists.upcoming = []
+        lists.past = [booking('row', at(10, 0), at(10, 30), 'Completed')]
         return new HttpResponse(null, { status: 204 })
       })
     )
@@ -179,8 +184,13 @@ describe('useBarberDay: день из двух списков', () => {
       await result.current.day.complete('row')
     })
 
+    await waitFor(() => {
+      expect(result.current.past.items).toHaveLength(1)
+    })
+
     expect(completions).toBe(1)
     expect(calls.slice(before)).toStrictEqual(['past'])
+    expect(result.current.day.items).toStrictEqual([])
   })
 
   it('перенос уходит в контроллер-владелец, не перечитывая второй список', async () => {
@@ -221,6 +231,81 @@ describe('useBarberDay: день из двух списков', () => {
     })
     // Визит остаётся активным: второй список не перечитывается.
     expect(calls.slice(before)).toStrictEqual([])
+  })
+
+  it('завершённые, отменённые и неявки не становятся следующим клиентом', async () => {
+    serveLists({
+      upcoming: [],
+      // Конец у всех трёх в будущем: без фильтра статуса первая же строка стала бы
+      // «следующим клиентом», хотя визита не будет.
+      past: [
+        booking('done', at(13, 0), at(14, 0), 'Completed'),
+        booking('cancelled', at(13, 30), at(14, 30), 'Cancelled'),
+        booking('no-show', at(14, 0), at(15, 0), 'NoShow'),
+      ],
+    })
+
+    const { result } = renderHook(() => useCabinet())
+
+    await waitFor(() => {
+      expect(result.current.day.status).toBe('ready')
+    })
+
+    expect(result.current.day.items).toStrictEqual([])
+    expect(result.current.day.nextBooking).toBeNull()
+  })
+
+  it('тихое обновление не объявляет скрытую терминальную строку', async () => {
+    const lists: Lists = {
+      upcoming: [booking('active', at(13, 0), at(13, 30))],
+      past: [],
+    }
+
+    serveLists(lists)
+
+    const { result } = renderHook(() => useCabinet())
+
+    await waitFor(() => {
+      expect(result.current.day.items).toHaveLength(1)
+    })
+
+    // Завершённый визит появился в «Истории»: в ленте его нет, объявлять нечего.
+    lists.past = [booking('done', at(10, 0), at(10, 30), 'Completed')]
+
+    const appeared = await act(async () => result.current.day.refresh())
+
+    expect(appeared).toStrictEqual({ added: [], removed: [], updated: [] })
+
+    // И обратно: строка ушла из «Истории», но видимая лента дня та же.
+    lists.past = []
+
+    const disappeared = await act(async () => result.current.day.refresh())
+
+    expect(disappeared).toStrictEqual({ added: [], removed: [], updated: [] })
+  })
+
+  it('чужую отмену живой записи тихое обновление объявляет удалённой', async () => {
+    const lists: Lists = {
+      upcoming: [booking('active', at(13, 0), at(13, 30), 'Confirmed')],
+      past: [],
+    }
+
+    serveLists(lists)
+
+    const { result } = renderHook(() => useCabinet())
+
+    await waitFor(() => {
+      expect(result.current.day.items).toHaveLength(1)
+    })
+
+    // Клиент отменил визит: строка ушла из «Ближайших» в «Историю».
+    lists.upcoming = []
+    lists.past = [booking('active', at(13, 0), at(13, 30), 'Cancelled')]
+
+    const change = await act(async () => result.current.day.refresh())
+
+    expect(change?.added).toStrictEqual([])
+    expect(change?.removed.map((item) => item.id)).toStrictEqual(['active'])
   })
 
   it('401 любого из двух списков — гейт входа', async () => {
