@@ -1,4 +1,10 @@
-import { render, screen, waitFor, within } from '@testing-library/react'
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { describe, expect, it } from 'vitest'
@@ -397,6 +403,113 @@ describe('SalonDialogForm: тип места', () => {
       kind: 'SoloStudio',
       isListed: true,
     })
+  })
+})
+
+const INVALID_PHONE =
+  'Похоже, в номере опечатка. Нужен российский мобильный номер, например +7 900 000-00-00.'
+
+/**
+ * Телефон в форме салона ведёт себя как в профиле и мобильном приложении:
+ * подсказка-пример, нестираемое начало `+79` и проверка российского мобильного.
+ */
+describe('SalonDialogForm: телефон', () => {
+  it('показывает пример номера и начало +79 в пустом поле', async () => {
+    const user = userEvent.setup()
+
+    renderForm('owner', 'create')
+
+    const dialog = screen.getByRole('dialog')
+    const phone = within(dialog).getByLabelText('Телефон')
+
+    expect(phone).toHaveAttribute('placeholder', '+7 900 000-00-00')
+    expect(phone).toHaveValue('')
+
+    await user.click(phone)
+    expect(phone).toHaveValue('+79')
+
+    await user.click(within(dialog).getByLabelText('Сайт'))
+    expect(phone).toHaveValue('')
+  })
+
+  it('нормализует вставленный номер и отправляет его каноническим', async () => {
+    const user = userEvent.setup()
+    const bodies = captureCreatedSalon()
+
+    renderForm('owner', 'create')
+
+    const dialog = screen.getByRole('dialog')
+
+    await fillMinimalSalonForm(user, dialog)
+
+    const phone = within(dialog).getByLabelText('Телефон')
+
+    fireEvent.change(phone, { target: { value: '8 (999) 111-22-33' } })
+    expect(phone).toHaveValue('+79991112233')
+
+    await user.click(
+      within(dialog).getByRole('button', { name: 'Отправить на проверку' })
+    )
+
+    await waitFor(() => {
+      expect(bodies).toHaveLength(1)
+    })
+
+    expect(bodies[0]).toMatchObject({ phoneNumber: '+79991112233' })
+  })
+
+  it('не отправляет неполный номер и показывает ошибку у поля', async () => {
+    const user = userEvent.setup()
+    const bodies = captureCreatedSalon()
+
+    renderForm('owner', 'create')
+
+    const dialog = screen.getByRole('dialog')
+
+    await fillMinimalSalonForm(user, dialog)
+
+    const phone = within(dialog).getByLabelText('Телефон')
+
+    await user.click(phone)
+    await user.type(phone, '123')
+
+    expect(phone).toHaveValue('+79123')
+
+    await user.click(
+      within(dialog).getByRole('button', { name: 'Отправить на проверку' })
+    )
+
+    expect(within(dialog).getByText(INVALID_PHONE)).toBeInTheDocument()
+    expect(bodies).toHaveLength(0)
+  })
+
+  it('показывает серверную ошибку телефона у поля', async () => {
+    const user = userEvent.setup()
+
+    server.use(
+      http.post(
+        '/api/salons/own',
+        () =>
+          HttpResponse.json(
+            problemDetails(400, { errorCodes: ['salon.phoneNumber'] }),
+            { status: 400 }
+          )
+      )
+    )
+
+    renderForm('owner', 'create')
+
+    const dialog = screen.getByRole('dialog')
+
+    await fillMinimalSalonForm(user, dialog)
+    fireEvent.change(within(dialog).getByLabelText('Телефон'), {
+      target: { value: '+79991112233' },
+    })
+    await user.click(
+      within(dialog).getByRole('button', { name: 'Отправить на проверку' })
+    )
+
+    expect(await within(dialog).findByText(INVALID_PHONE)).toBeInTheDocument()
   })
 })
 

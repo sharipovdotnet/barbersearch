@@ -85,6 +85,25 @@ describe('validateSalonForm', () => {
       .toMatchObject({ phoneNumber: 'Не длиннее 32 символов.' })
   })
 
+  it('требует российский мобильный, если номер начат, и пропускает только +79', () => {
+    expect(
+      validateSalonForm(validForm({ phoneNumber: '+7999123' })).phoneNumber
+    ).toBe(
+      'Похоже, в номере опечатка. Нужен российский мобильный номер, например +7 900 000-00-00.'
+    )
+    expect(
+      validateSalonForm(validForm({ phoneNumber: '+73430000000' })).phoneNumber
+    ).toBeDefined()
+    // Один префикс — пустое поле: телефон необязателен.
+    expect(
+      validateSalonForm(validForm({ phoneNumber: '+79' })).phoneNumber
+    ).toBeUndefined()
+    expect(
+      validateSalonForm(validForm({ phoneNumber: '+7 999 123-45-67' }))
+        .phoneNumber
+    ).toBeUndefined()
+  })
+
   it('не даёт скрыть салон и показать дом в каталоге', () => {
     expect(
       validateSalonForm(validForm({ kind: 'Salon', isListed: false }))
@@ -248,6 +267,12 @@ describe('тела запросов', () => {
     })
   })
 
+  it('не отправляет один префикс +79 как телефон', () => {
+    expect(
+      salonContactInput(validForm({ phoneNumber: '+79' }))
+    ).toStrictEqual({ phoneNumber: null, websiteUrl: null })
+  })
+
   it('отправляет тип места и флаг каталога, нормализуя Home/Mobile', () => {
     expect(
       salonCreateInput(
@@ -333,11 +358,11 @@ describe('describeSalonSaveError', () => {
 })
 
 describe('salonFieldErrors', () => {
-  it('показывает серверные коды у полей, включая город домена', () => {
+  it('показывает серверные коды у полей, включая город и телефон домена', () => {
     const error = new ApiError(
       400,
       problemDetails(400, {
-        errorCodes: ['salon.city', 'salon.websiteUrl'],
+        errorCodes: ['salon.city', 'salon.websiteUrl', 'salon.phoneNumber'],
       }),
       'Invalid.'
     )
@@ -345,6 +370,8 @@ describe('salonFieldErrors', () => {
     expect(salonFieldErrors(error)).toStrictEqual({
       city: 'Город не может быть пустым.',
       websiteUrl: 'Сайт должен быть адресом http(s) не длиннее 2048 символов.',
+      phoneNumber:
+        'Похоже, в номере опечатка. Нужен российский мобильный номер, например +7 900 000-00-00.',
     })
   })
 })
