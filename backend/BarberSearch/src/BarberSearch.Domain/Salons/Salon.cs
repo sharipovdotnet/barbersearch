@@ -9,6 +9,13 @@ namespace BarberSearch.Domain.Salons;
 /// Салон — агрегатный корень. Барберы салона живут в агрегате <c>BarberProfile</c>
 /// (сущность <c>BarberSalon</c>), поэтому коллекции барберов здесь нет.
 /// </summary>
+/// <remarks>
+/// У салона две независимые классификации: <see cref="Kind"/> описывает устройство места
+/// приёма (барбершоп, студия аренды кресел, кабинет, дом, выезд), а <see cref="Type"/> —
+/// торговый формат заведения (барбершоп, парикмахерская, студия колористики, салон красоты).
+/// Обе задаются при создании и не меняются; видимость в каталоге — отдельный флаг
+/// <see cref="IsListed"/>.
+/// </remarks>
 public class Salon : AggregateRoot
 {
     public string Name { get; private set; } = null!;
@@ -54,6 +61,19 @@ public class Salon : AggregateRoot
     /// остаётся обязательным: у первого это адрес приёма, у второго — зона обслуживания.
     /// </remarks>
     public PlaceKind Kind { get; private set; }
+
+    /// <summary>
+    /// Торговый формат заведения: барбершоп, парикмахерская, студия колористики или салон
+    /// красоты. Задаётся при создании и в этом срезе не меняется.
+    /// </summary>
+    /// <remarks>
+    /// Не заменяет <see cref="Kind"/> и не выводится из него: кабинет одного мастера бывает
+    /// и парикмахерской, и студией колористики, а публичный салон — и барбершопом, и салоном
+    /// красоты. Значение по умолчанию — <see cref="SalonType.Barbershop"/>: платформа выросла
+    /// из барбершопов, поэтому старый клиент, не приславший формат, создаёт барбершоп.
+    /// Неизвестное число, дошедшее до домена в обход JSON, — <c>salon.type.unknown</c>.
+    /// </remarks>
+    public SalonType Type { get; private set; }
 
     /// <summary>
     /// Показывается ли место в публичном каталоге салонов.
@@ -110,6 +130,7 @@ public class Salon : AggregateRoot
     private const string REVIEW_INVALID_STATUS_CODE = "salon.review.invalidStatus";
     private const string ACTIVATION_NOT_APPROVED_CODE = "salon.activation.notApproved";
     private const string KIND_UNKNOWN_CODE = "salon.kind.unknown";
+    private const string TYPE_UNKNOWN_CODE = "salon.type.unknown";
     private const string LISTED_KIND_CODE = "salon.isListed.kind";
 
     private Salon()
@@ -131,6 +152,7 @@ public class Salon : AggregateRoot
     /// </remarks>
     /// <param name="kind">Вид места приёма; по умолчанию обычный барбершоп.</param>
     /// <param name="isListed">Показывать ли место в каталоге; по умолчанию <c>true</c>.</param>
+    /// <param name="type">Торговый формат заведения; по умолчанию барбершоп.</param>
     public static Result<Salon, Failure> Create(
         string name,
         string address,
@@ -143,7 +165,8 @@ public class Salon : AggregateRoot
         string? phoneNumber = null,
         string? websiteUrl = null,
         PlaceKind kind = PlaceKind.Salon,
-        bool isListed = true)
+        bool isListed = true,
+        SalonType type = SalonType.Barbershop)
     {
         var salon = BuildValidated(
             name,
@@ -157,7 +180,8 @@ public class Salon : AggregateRoot
             phoneNumber,
             websiteUrl,
             kind,
-            isListed);
+            isListed,
+            type);
         if (salon.IsFailure)
         {
             return salon.Error;
@@ -186,6 +210,7 @@ public class Salon : AggregateRoot
     /// <param name="ownerUserId">Пользователь-владелец (барбер с профилем).</param>
     /// <param name="kind">Вид места приёма; по умолчанию обычный барбершоп.</param>
     /// <param name="isListed">Показывать ли место в каталоге; по умолчанию <c>true</c>.</param>
+    /// <param name="type">Торговый формат заведения; по умолчанию барбершоп.</param>
     public static Result<Salon, Failure> SubmitByOwner(
         Guid ownerUserId,
         string name,
@@ -199,7 +224,8 @@ public class Salon : AggregateRoot
         string? phoneNumber = null,
         string? websiteUrl = null,
         PlaceKind kind = PlaceKind.Salon,
-        bool isListed = true)
+        bool isListed = true,
+        SalonType type = SalonType.Barbershop)
     {
         var salon = BuildValidated(
             name,
@@ -213,7 +239,8 @@ public class Salon : AggregateRoot
             phoneNumber,
             websiteUrl,
             kind,
-            isListed);
+            isListed,
+            type);
         if (salon.IsFailure)
         {
             return salon.Error;
@@ -249,7 +276,8 @@ public class Salon : AggregateRoot
         string? phoneNumber,
         string? websiteUrl,
         PlaceKind kind,
-        bool isListed)
+        bool isListed,
+        SalonType type)
     {
         var errors = DomainErrors.Collect();
 
@@ -261,6 +289,7 @@ public class Salon : AggregateRoot
         var normalizedTimeZoneId = ValidateTimeZone(timeZoneId, errors);
         ValidateCoordinates(latitude, longitude, errors);
         ValidatePlaceKind(kind, isListed, errors);
+        ValidateType(type, errors);
 
         var websiteUrlError = UrlValidator.Validate(
             websiteUrl,
@@ -301,6 +330,7 @@ public class Salon : AggregateRoot
             PhoneNumber = parsedPhoneNumber,
             WebsiteUrl = normalizedWebsiteUrl,
             Kind = kind,
+            Type = type,
             IsListed = isListed
         };
     }
@@ -589,6 +619,26 @@ public class Salon : AggregateRoot
                 LISTED_KIND_CODE,
                 "A salon or rental studio must be listed in the catalogue.",
                 nameof(isListed)));
+        }
+    }
+
+    /// <summary>
+    /// Проверяет, что торговый формат — известное значение перечисления.
+    /// </summary>
+    /// <remarks>
+    /// Числа для перечислений в JSON запрещены (R-23), поэтому неизвестное значение может
+    /// прийти только в обход сериализатора — из внутреннего вызова. Домен отвечает
+    /// <c>salon.type.unknown</c>, а не сохраняет мусор: формат классифицирует заведение
+    /// в каталоге, и значение вне перечисления сломало бы фильтрацию и отчёты.
+    /// </remarks>
+    private static void ValidateType(SalonType type, List<Error> errors)
+    {
+        if (!Enum.IsDefined(type))
+        {
+            errors.Add(Error.Validation(
+                TYPE_UNKNOWN_CODE,
+                $"Unknown salon type value {(int)type}.",
+                nameof(type)));
         }
     }
 

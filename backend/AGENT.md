@@ -680,9 +680,10 @@ PushNotification (Entity)    — строка очереди push-уведомл
 AR = `AggregateRoot`, which derives from `Entity`.
 
 `Salon` — это место приёма, а не обязательно барбершоп: у него есть вид (`Salon.Kind`,
-`PlaceKind`) и отдельный флаг каталога (`Salon.IsListed`, §7.3/§7.4). Связь «барбер × место ×
-расписание» не меняется: `BarberSalon`, `WorkingSchedule` и `Booking.SalonId` про тип места
-не знают, а `Booking.SalonId` остаётся обязательным.
+`PlaceKind`), торговый формат (`Salon.Type`, `SalonType`) и отдельный флаг каталога
+(`Salon.IsListed`, §7.3/§7.4). Связь «барбер × место × расписание» не меняется: `BarberSalon`,
+`WorkingSchedule` и `Booking.SalonId` про вид места не знают, а `Booking.SalonId` остаётся
+обязательным.
 
 **Cross-aggregate navigation properties: zero.** A child entity carries a navigation only to
 its own aggregate root (`PortfolioPhoto.BarberProfile`, `TimeOff.BarberProfile`,
@@ -735,7 +736,7 @@ parent id themselves — so "attach someone else's child" is not expressible:
 | `User.MarkPhoneAsVerified()` | requires a phone number to be set |
 | `EmailVerificationToken` | `Create`: non-empty user id, 64-char lower-hex hash, non-default `issuedAt`/`now`, `issuedAt <= now`, `expiresAt > issuedAt`; `IsActive` is strict (`now < ExpiresAt`) and false after consume/revoke; `Consume` is idempotent for a used token, rejects a revoked one (`emailVerificationToken.consume.invalid`) and an expired one (`emailVerificationToken.consume.expired`); `Revoke` is idempotent and revokes an expired-but-live row |
 | `PasswordResetToken` | `Create`: non-empty user id, 64-char lower-hex hash, non-default `issuedAt`/`now`, `issuedAt <= now`, `expiresAt > issuedAt`; `IsActive` is strict (`now < ExpiresAt`) and false after consume/revoke; `Consume` is idempotent for a used token, rejects a revoked one (`passwordResetToken.consume.invalid`) and an expired one (`passwordResetToken.consume.expired`); `Revoke` is idempotent and revokes an expired-but-live row |
-| `Salon` | non-empty name/address/city/country; `TimeZoneId` resolves via `TimeZoneInfo` (Windows IDs are normalized to IANA, `salon.timeZoneId.unknown` otherwise); latitude `[-90, 90]`, longitude `[-180, 180]`; `WebsiteUrl` — absolute `http`/`https` URI, no `userinfo`, trimmed, ≤ 2048 (optional); `PhoneNumber` — optional Russian mobile number via the shared `PhoneNumber` value object, stored canonically as `+7XXXXXXXXXX` (`salon.phoneNumber` on an invalid value; `null`/blank clears it); `OwnerUserId` is set only by `SubmitByOwner` and never changes (no setter); `ModerationStatus` moves only `Pending → Active | Rejected` (`salon.review.invalidStatus` on a repeated decision); `RejectionReason` is trimmed and 1..500 chars only in `Rejected` (`salon.reject.reasonRequired`, `salon.reject.reasonTooLong`); `Activate` requires `ModerationStatus == Active` (`salon.activation.notApproved`); `Kind` is a defined `PlaceKind` value (`salon.kind.unknown` otherwise); `IsListed` is set only by the two factories, is always `true` for `Salon`/`RentalStudio` and may be `false` only for `SoloStudio`/`Home`/`Mobile` (`salon.isListed.kind` otherwise); `SubmitByOwner(isListed: false)` creates an `Active`/`IsActive` place with no `ReviewedAt`/`ReviewedByUserId` — an unlisted place is not moderated |
+| `Salon` | non-empty name/address/city/country; `TimeZoneId` resolves via `TimeZoneInfo` (Windows IDs are normalized to IANA, `salon.timeZoneId.unknown` otherwise); latitude `[-90, 90]`, longitude `[-180, 180]`; `WebsiteUrl` — absolute `http`/`https` URI, no `userinfo`, trimmed, ≤ 2048 (optional); `PhoneNumber` — optional Russian mobile number via the shared `PhoneNumber` value object, stored canonically as `+7XXXXXXXXXX` (`salon.phoneNumber` on an invalid value; `null`/blank clears it); `OwnerUserId` is set only by `SubmitByOwner` and never changes (no setter); `ModerationStatus` moves only `Pending → Active | Rejected` (`salon.review.invalidStatus` on a repeated decision); `RejectionReason` is trimmed and 1..500 chars only in `Rejected` (`salon.reject.reasonRequired`, `salon.reject.reasonTooLong`); `Activate` requires `ModerationStatus == Active` (`salon.activation.notApproved`); `Kind` is a defined `PlaceKind` value (`salon.kind.unknown` otherwise); `Type` is a defined `SalonType` value (`salon.type.unknown` otherwise), set only by the two factories (default `SalonType.Barbershop`) and never changed afterwards; `IsListed` is set only by the two factories, is always `true` for `Salon`/`RentalStudio` and may be `false` only for `SoloStudio`/`Home`/`Mobile` (`salon.isListed.kind` otherwise); `SubmitByOwner(isListed: false)` creates an `Active`/`IsActive` place with no `ReviewedAt`/`ReviewedByUserId` — an unlisted place is not moderated |
 | `HairService` | non-empty name, non-empty `SpecializationId` (`hairService.specializationId`), duration `1..1440`; there is no `Category` on the service — it comes from the specialization (the row of `specializations` must exist, `404 hairService.specialization.notFound`) |
 | `Specialization` | non-empty name, known `Category` (`specialization.category`; `ChangeCategory` is allowed at any time and marks the aggregate updated) |
 | `Review` | `Rating` `1..5`, text ≤ 2000 chars, `BookingId` always set |
@@ -883,14 +884,26 @@ All persisted enums have **explicit numeric values** (§10.10).
   `Active` with `IsActive = true`; `Salon.SubmitByOwner` starts `Pending` with `IsActive = false`.
   Historical rows are backfilled by the column default `2` (Active), owner `NULL`.
 - `PlaceKind`: `Salon=1, RentalStudio=2, SoloStudio=3, Home=4, Mobile=5` — вид места приёма
-  (`Salon.Kind`, column `kind smallint NOT NULL DEFAULT 1`). `Salon` — обычный барбершоп,
-  `RentalStudio` — студия, сдающая кресла, `SoloStudio` — кабинет одного мастера, `Home` —
-  приём на дому, `Mobile` — выезд к клиенту (в `Address` — зона обслуживания, `City` — база).
-  Тип задаётся только при создании, переходов нет. Скрытое место — это не отдельное значение
-  enum, а флаг `Salon.IsListed`: кабинет бывает и публичным, и скрытым. JSON принимает только
-  имена (`allowIntegerValues: false`, R-23); значение вне enum, дошедшее до домена, —
-  `400 salon.kind.unknown`. `Salon`/`RentalStudio` обязаны быть в каталоге, `Home`/`Mobile` —
-  не могут (`400 salon.isListed.kind`).
+  (`Salon.Kind`, column `kind smallint NOT NULL DEFAULT 1`). `Salon` — место со штатом мастеров,
+  формат заведения задаёт `SalonType`; `RentalStudio` — студия, сдающая кресла, `SoloStudio` —
+  кабинет одного мастера, `Home` — приём на дому, `Mobile` — выезд к клиенту (в `Address` — зона
+  обслуживания, `City` — база). Вид задаётся только при создании, переходов нет. Скрытое место —
+  это не отдельное значение enum, а флаг `Salon.IsListed`: кабинет бывает и публичным, и скрытым.
+  JSON принимает только имена (`allowIntegerValues: false`, R-23); значение вне enum, дошедшее
+  до домена, — `400 salon.kind.unknown`. `Salon`/`RentalStudio` обязаны быть в каталоге,
+  `Home`/`Mobile` — не могут (`400 salon.isListed.kind`).
+- `SalonType`: `Barbershop=1, HairdressingSalon=2, ColorStudio=3, BeautySalon=4` — торговый
+  формат заведения: барбершоп, парикмахерская, студия колористики, салон красоты, в котором
+  работают с волосами (`Salon.Type`, column `type smallint NOT NULL DEFAULT 1`; значения
+  закреплены check-ограничением `ck_salons_type`, `type IN (1, 2, 3, 4)`; миграция —
+  `20261130100746_AddSalonType`). Формат и вид места ортогональны: парикмахерская бывает
+  салоном со штатом мастеров, кабинетом одного мастера и выездом к клиенту, поэтому `PlaceKind`
+  её не задаёт. Тип задаётся только при создании (`Create`/`SubmitByOwner`, по умолчанию
+  `Barbershop`), переходов нет; исторические строки — барбершопы по default колонки, отдельного
+  backfill нет. JSON принимает только имена (`allowIntegerValues: false`, R-23); значение вне
+  enum, дошедшее до домена, — `400 salon.type.unknown`. Поле отдаётся наружу как `Type`:
+  `CreateSalonRequest.Type` необязателен, админский ответ салона и элемент публичного каталога
+  его возвращают.
 - `PushDelivery`: `Pending=0, Sent=1, Skipped=2, Failed=3` — состояние push-уведомления
   (§20); `Pending` — единственное состояние, из которого возможны переходы, повторная
   попытка не создаёт нового состояния (строка остаётся `Pending` с новым `NextAttemptAt`).

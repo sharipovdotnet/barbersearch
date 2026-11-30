@@ -212,7 +212,8 @@ public class AdminCatalogueReadHandlerTests
             RejectionReason: null,
             ReviewedAt: null,
             OwnerEmail: null,
-            UsageCount: 3));
+            UsageCount: 3,
+            Type: SalonType.ColorStudio));
         var handler = new GetAdminSalonsHandler(repository);
 
         var result = await handler.Handle(
@@ -230,6 +231,7 @@ public class AdminCatalogueReadHandlerTests
         Assert.Equal("https://nord.example/", row.WebsiteUrl);
         Assert.True(row.IsActive);
         Assert.Equal(3, row.UsageCount);
+        Assert.Equal(SalonType.ColorStudio, row.Type);
     }
 
     [Fact]

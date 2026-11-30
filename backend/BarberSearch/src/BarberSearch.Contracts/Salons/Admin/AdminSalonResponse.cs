@@ -20,6 +20,14 @@ namespace BarberSearch.Contracts.Salons.Admin;
 /// <c>kind</c> и <c>isListed</c> добавлены в #54: скрытое место активно, но в каталог
 /// не входит и модерации не требует, поэтому админская строка обязана это показывать.
 /// </para>
+/// <para>
+/// <c>type</c> — торговый формат заведения: барбершоп, парикмахерская, студия колористики
+/// или салон красоты. Это не <c>kind</c> (вид места приёма): формат отвечает на вопрос
+/// «что это за заведение», а вид места — «как устроен приём» (салон со штатом, студия
+/// аренды кресел, кабинет, дом, выезд). Классификации ортогональны, поэтому админская
+/// строка показывает обе: по адресу и контактам парикмахерская и салон красоты могут
+/// выглядеть одинаково.
+/// </para>
 /// </remarks>
 /// <param name="Id">Идентификатор салона.</param>
 /// <param name="Name">Название; задаётся при создании и не меняется.</param>
@@ -47,6 +55,10 @@ namespace BarberSearch.Contracts.Salons.Admin;
 /// <c>DISTINCT barber_profile_id</c> по <c>barber_salons</c> с условием «профиль активен
 /// и подтверждён». Выключение салона не удаляет эти связи.
 /// </param>
+/// <param name="Type">
+/// Торговый формат заведения: барбершоп, парикмахерская, студия колористики или салон
+/// красоты; не то же самое, что <paramref name="Kind"/> (вид места приёма).
+/// </param>
 public record AdminSalonResponse(
     Guid Id,
     string Name,
@@ -66,4 +78,5 @@ public record AdminSalonResponse(
     string? RejectionReason,
     DateTimeOffset? ReviewedAt,
     string? OwnerEmail,
-    int UsageCount);
+    int UsageCount,
+    SalonType Type);

@@ -41,7 +41,8 @@ public class CreateSalonHandler : ICommandHandler<Guid, CreateSalonCommand>
             request.PhoneNumber,
             request.WebsiteUrl,
             kind: request.Kind,
-            isListed: request.IsListed);
+            isListed: request.IsListed,
+            type: request.Type);
         if (salon.IsFailure)
         {
             return salon.Error;

@@ -1521,6 +1521,12 @@ namespace BarberSearch.Infrastructure.Postgresql.Migrations
                         .HasColumnType("text")
                         .HasColumnName("time_zone_id");
 
+                    b.Property<short>("Type")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("smallint")
+                        .HasDefaultValue((short)1)
+                        .HasColumnName("type");
+
                     b.Property<DateTimeOffset>("UpdatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("updated_at");
@@ -1571,6 +1577,8 @@ namespace BarberSearch.Infrastructure.Postgresql.Migrations
                             t.HasCheckConstraint("ck_salons_rejection_reason", "rejection_reason IS NULL OR char_length(rejection_reason) BETWEEN 1 AND 500");
 
                             t.HasCheckConstraint("ck_salons_time_zone_id", "char_length(btrim(time_zone_id)) > 0");
+
+                            t.HasCheckConstraint("ck_salons_type", "type IN (1, 2, 3, 4)");
                         });
                 });
 
