@@ -164,6 +164,26 @@ public sealed class AccountProfileViewModelTests
         Assert.Equal(expected, harness.ViewModel.PhoneNumber);
     }
 
+    [Theory]
+    [InlineData("9991234567")]
+    [InlineData("89991234567")]
+    [InlineData("79991234567")]
+    public async Task SaveAsync_NationalPhone_SendsCanonicalNumber(string input)
+    {
+        var harness = new Harness();
+        await harness.ViewModel.InitializeAsync();
+        harness.ViewModel.FirstName = "Анна";
+
+        // Национальная запись без плюса — 8, 7 или без кода — уже в модели получает
+        // код страны, и в PUT уходит канонический номер без разделителей.
+        harness.ViewModel.PhoneNumber = input;
+
+        await harness.ViewModel.SaveCommand.ExecuteAsync(null);
+
+        Assert.Equal("+79991234567", Assert.Single(harness.AccountApi.UpdateRequests).PhoneNumber);
+        Assert.False(harness.ViewModel.HasPhoneNumberError);
+    }
+
     [Fact]
     public async Task SaveAsync_InvalidPhone_ShowsFieldErrorWithoutRequest()
     {
