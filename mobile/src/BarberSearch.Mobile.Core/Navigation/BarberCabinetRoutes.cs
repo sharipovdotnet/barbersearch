@@ -71,4 +71,37 @@ public static class BarberCabinetRoutes
     /// кабинета, чтобы поиск и выбор не делили экран с рабочим списком раздела.
     /// </summary>
     public const string AddSalon = "barber-salon-add";
+
+    /// <summary>
+    /// Переход ведёт на сам кабинет, а не на страницу поверх него.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Нужно странице кабинета: Shell поднимает <c>Navigated</c> и для перехода, который
+    /// открыл сам кабинет. Погасить страницу на нём нельзя — её таймеры (тихое обновление
+    /// «Записей» и счётчик непрочитанных) тогда не запустятся до первого возврата с
+    /// дочернего экрана, и лента дня перестанет перечитываться сама.
+    /// </para>
+    /// <para>
+    /// Место страницы в стеке учитывается: кабинет открывается поверх «Профиля» и в
+    /// состоянии Shell выглядит как <c>//profile/barber-cabinet</c>, а дочерний экран —
+    /// как <c>//profile/barber-cabinet/barber-booking-note</c>. Поэтому сравнивается
+    /// последний сегмент, а не вся строка: один и тот же кабинет может быть открыт и
+    /// относительно («barber-cabinet»), и абсолютно.
+    /// </para>
+    /// </remarks>
+    /// <param name="location">Адрес из состояния навигации Shell; <c>null</c> — адреса нет.</param>
+    /// <returns><c>true</c>, если адрес указывает на кабинет.</returns>
+    public static bool IsCabinetLocation(string? location)
+    {
+        if (string.IsNullOrWhiteSpace(location))
+        {
+            return false;
+        }
+
+        var path = location.Trim().TrimEnd('/');
+
+        return path.Equals(Cabinet, StringComparison.Ordinal)
+            || path.EndsWith("/" + Cabinet, StringComparison.Ordinal);
+    }
 }

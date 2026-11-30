@@ -984,7 +984,12 @@ in Core owns both base addresses.
   visit to the salon. A 30-second page timer re-reads the active list silently while the section
   is active, the page is visible and no cancel/no-show prompt is open; the ViewModel refuses a
   refresh during an action and on a list where a second page was loaded, and a failed refresh
-  keeps the rows. The buttons follow the server's rules: confirm a pending row, complete or mark a
+  keeps the rows. The timer is armed by the page's own appearing and by a return from a child
+  screen, and a Shell push suspends it only when the destination is a page *over* the cabinet:
+  the push that opens the cabinet is its appearance, not a leave, and treating it as one left the
+  page invisible while it was on screen, so the day never re-read itself until a child screen was
+  opened and closed once. `BarberCabinetRoutes.IsCabinetLocation` owns that rule. The buttons
+  follow the server's rules: confirm a pending row, complete or mark a
   no-show after the start, cancel with a reason, reschedule an active visit that has not started,
   write a note and change the price everywhere except a cancelled or no-show visit. «Записать
   клиента» is offered by the day and «Ближайшие» but not by «История»: a new visit lands in
@@ -1160,7 +1165,14 @@ in Core owns both base addresses.
   (`tel:`, `geo:`/maps, the share sheet, the clipboard, `DisplayPrompt`/`DisplayAlert`). That is
   where the risk sits — a regression in a timer or a prompt will not turn a test red, only a
   phone will. The photo page's file picker and its JPEG preparation are the new members of that
-  untested platform set: `MauiPortfolioPhotoPicker` is exercised only by a real phone.
+  untested platform set: `MauiPortfolioPhotoPicker` is exercised only by a real phone. The one
+  testable piece of the bookings timer is the rule that a push is not a leave:
+  `BarberCabinetRoutes.IsCabinetLocation` adds 13 cases (1866 total) — the absolute
+  `//profile/barber-cabinet`, the bare route, a trailing slash, three child pages over the
+  cabinet, four other locations and a missing address. The timer itself stays in the untested
+  page set above, and the bug fixed here lived exactly there: the timer was armed and then
+  suspended by the cabinet's own push, so the day loaded once and never re-read itself on the
+  first visit — a regression no test could catch.
 
 - **The slot chips are one uniform grid, not the web's content-sized wrap.** The web shows only
   the start of a slot («18:30») and lets `flex-wrap` size each chip by its text, which works because
