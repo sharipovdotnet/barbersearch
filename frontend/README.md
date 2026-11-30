@@ -879,7 +879,7 @@ forced primary (`isPrimary: true`, the checkbox is checked and disabled); with e
 mutation; after `204` the screen re-reads the list, announces «Салон добавлен.» and closes the
 dialog. A `409` duplicate or `404` vanished salon keeps the dialog open with Russian copy and
 re-reads the list; `403`, `401`, `429` and a network failure have their own messages. The route
-does not change and «Настроить расписание» links to `/barber/schedule`.
+does not change: the schedule has its own cabinet section («Расписание»).
 
 - `src/pages/barber-salons-page.tsx` — gates, list, empty state, create/edit dialogs, announcements.
 - `src/components/barber/barber-salon-card.tsx` — one linked salon: status, rejection reason,
