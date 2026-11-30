@@ -159,6 +159,7 @@ describe('SearchForm, дополнительная услуга', () => {
       hairServiceId: '',
       language: '',
       additionalService: '  бород  ',
+      salonType: '',
     })
   })
 
@@ -638,5 +639,98 @@ describe('SearchForm, услуги выбранной специализации
     expect(
       within(serviceSelect).getByRole('option', { name: 'Любая услуга' })
     ).toBeInTheDocument()
+  })
+})
+
+/**
+ * Тип заведения — чипы-радиокнопки в fieldset: все варианты видны сразу,
+ * а нативный radio остаётся фокусируемым и хранит выбранное значение.
+ */
+describe('SearchForm, тип заведения', () => {
+  it('по умолчанию выбран «Любой тип», группа подписана', () => {
+    useCatalogs()
+
+    render(<SearchForm isSearching={false} onSearch={vi.fn()} />)
+
+    const group = screen.getByRole('group', { name: 'Тип заведения' })
+    const radios = within(group).getAllByRole('radio')
+
+    expect(radios).toHaveLength(5)
+    expect(within(group).getByRole('radio', { name: 'Любой тип' })).toBeChecked()
+    expect(within(group).getByRole('radio', { name: 'Барбершоп' })).not.toBeChecked()
+    expect(
+      within(group).getByRole('radio', { name: 'Салон красоты' })
+    ).not.toBeChecked()
+  })
+
+  it('выбор «Барбершоп» отправляет salonType: Barbershop', async () => {
+    useCatalogs()
+
+    const onSearch = vi.fn()
+
+    render(<SearchForm isSearching={false} onSearch={onSearch} />)
+
+    const group = screen.getByRole('group', { name: 'Тип заведения' })
+    const barbershop = within(group).getByRole('radio', { name: 'Барбершоп' })
+
+    await userEvent.click(barbershop)
+
+    expect(barbershop).toBeChecked()
+    expect(within(group).getByRole('radio', { name: 'Любой тип' })).not.toBeChecked()
+
+    await userEvent.click(screen.getByRole('button', { name: 'Найти' }))
+
+    expect(onSearch).toHaveBeenCalledTimes(1)
+    expect(onSearch).toHaveBeenCalledWith(
+      expect.objectContaining({ salonType: 'Barbershop' })
+    )
+  })
+
+  it('выбор «Салон красоты» отправляет salonType: BeautySalon', async () => {
+    useCatalogs()
+
+    const onSearch = vi.fn()
+
+    render(<SearchForm isSearching={false} onSearch={onSearch} />)
+
+    const group = screen.getByRole('group', { name: 'Тип заведения' })
+
+    await userEvent.click(
+      within(group).getByRole('radio', { name: 'Салон красоты' })
+    )
+    await userEvent.click(screen.getByRole('button', { name: 'Найти' }))
+
+    expect(onSearch).toHaveBeenCalledTimes(1)
+    expect(onSearch).toHaveBeenCalledWith(
+      expect.objectContaining({ salonType: 'BeautySalon' })
+    )
+  })
+
+  it('подсказка под чипами следует за выбранным типом', async () => {
+    useCatalogs()
+
+    render(<SearchForm isSearching={false} onSearch={vi.fn()} />)
+
+    expect(
+      screen.getByText('Формат заведения, где принимает мастер.')
+    ).toBeInTheDocument()
+
+    const group = screen.getByRole('group', { name: 'Тип заведения' })
+    const barbershop = within(group).getByRole('radio', { name: 'Барбершоп' })
+
+    // Подсказка формата — ещё и `title` чипа: полный текст доступен наведением.
+    expect(barbershop.closest('label')).toHaveAttribute(
+      'title',
+      'Стрижки и борода, мужской формат.'
+    )
+
+    await userEvent.click(barbershop)
+
+    expect(
+      screen.getByText('Стрижки и борода, мужской формат.')
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByText('Формат заведения, где принимает мастер.')
+    ).not.toBeInTheDocument()
   })
 })

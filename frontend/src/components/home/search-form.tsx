@@ -1,4 +1,14 @@
-import { ChevronDown, Loader2, Search } from 'lucide-react'
+import {
+  ChevronDown,
+  LayoutGrid,
+  Loader2,
+  Palette,
+  Scissors,
+  Search,
+  Sparkles,
+  Wind,
+  type LucideIcon,
+} from 'lucide-react'
 import { useState, type FormEvent, type ReactNode } from 'react'
 
 import { SuggestionCombobox } from '@/components/suggestion-combobox'
@@ -19,6 +29,12 @@ import {
   type Language,
 } from '@/lib/barber-profile-labels'
 import { scrollToSection } from '@/lib/router'
+import {
+  SALON_TYPE_HINTS,
+  SALON_TYPE_LABELS,
+  SALON_TYPE_ORDER,
+  type SalonType,
+} from '@/lib/salon-type'
 import { groupHairServices } from '@/lib/service-groups'
 import { groupSpecializations } from '@/lib/specialization-groups'
 import { cn } from '@/lib/utils'
@@ -33,6 +49,30 @@ type SearchFormProps = {
  * Одно значение на поле и кнопку — иначе строка фильтров «пляшет» по вертикали.
  */
 const CONTROL_HEIGHT = 'h-11 sm:h-10'
+
+/** Иконки форматов: один взгляд на чип объясняет вариант без чтения подписи. */
+const SALON_TYPE_ICONS: Record<SalonType, LucideIcon> = {
+  Barbershop: Scissors,
+  HairdressingSalon: Wind,
+  ColorStudio: Palette,
+  BeautySalon: Sparkles,
+}
+
+/**
+ * Чип-радиокнопка группы «Тип заведения».
+ *
+ * Нативный `input` остаётся в разметке и фокусируется с клавиатуры, но визуально
+ * скрыт: чип целиком — `label`, поэтому вся его площадь работает как одна кнопка.
+ * Состояния читаются из самого `input` через `has-[:checked]` и
+ * `has-[:focus-visible]`, отдельного React-состояния для наведения не нужно.
+ */
+const SALON_TYPE_CHIP_CLASSES = cn(
+  'flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full border border-input px-3 text-sm whitespace-nowrap transition-colors select-none',
+  'hover:bg-muted',
+  'has-[:checked]:border-foreground has-[:checked]:bg-foreground has-[:checked]:text-background',
+  'has-[:focus-visible]:ring-3 has-[:focus-visible]:ring-ring/50',
+  CONTROL_HEIGHT
+)
 
 /**
  * Классы нативных селектов: та же высота и рамка, что у `Input`, плюс место
@@ -97,6 +137,38 @@ function FieldLabel({
     <Label htmlFor={htmlFor} className={FIELD_LABEL_CLASSES}>
       {children}
     </Label>
+  )
+}
+
+function SalonTypeOption({
+  type,
+  checked,
+  label,
+  hint,
+  icon: Icon,
+  onSelect,
+}: {
+  type: SalonType | ''
+  checked: boolean
+  label: string
+  /** Подсказка в `title`: у «Любого типа» её нет, текст уже стоит под чипами. */
+  hint?: string
+  icon: LucideIcon
+  onSelect: (value: SalonType | '') => void
+}) {
+  return (
+    <label title={hint} className={SALON_TYPE_CHIP_CLASSES}>
+      <input
+        type="radio"
+        name="salonType"
+        value={type}
+        checked={checked}
+        className="sr-only"
+        onChange={() => onSelect(type)}
+      />
+      <Icon aria-hidden className="size-4" />
+      <span>{label}</span>
+    </label>
   )
 }
 
@@ -193,7 +265,8 @@ function SelectField(props: SelectFieldProps) {
 }
 
 /**
- * Форма поиска: город, дата, язык, специализация, услуга и дополнительная услуга.
+ * Форма поиска: город, дата, язык, специализация, услуга, дополнительная услуга
+ * и тип заведения.
  *
  * Все запросы уходят только по submit — изменение поля ничего не перезапрашивает.
  * Справочники грузятся отдельно: их ошибка не блокирует город, дату и язык.
@@ -205,16 +278,18 @@ function SelectField(props: SelectFieldProps) {
  * сбрасывается на «Любую услугу» — см. `handleSpecializationChange`.
  *
  * Раскладка — одна панель на всю ширину витрины (`max-w-5xl`, как у сетки
- * результатов). На `lg` это сетка из 12 колонок и двух ярусов:
+ * результатов). На `lg` это сетка из 12 колонок и трёх ярусов:
  * - первый — где, когда и на каком языке: город (4), дата (3), язык (2) и
  *   кнопка (3), прижатая к правому краю и стоящая на одной линии с полями;
  * - второй — что именно: специализация, услуга и доп. услуга, по 4 колонки.
  *   Услуга и доп. услуга делят строку поровну, поэтому длинное название
- *   каталога и свободный ввод не упираются в край поля.
+ *   каталога и свободный ввод не упираются в край поля;
+ * - третий — тип заведения: группа чипов на всю ширину, под ней одна строка
+ *   подсказки. Чипы переносятся по ширине и не дают панели горизонтальный скролл.
  * Кнопка — последняя в разметке: на телефоне и планшете она уходит под все
- * фильтры, а в первую строку встаёт только на `lg` (там у неё явные
- * `col-start`/`row-start`), поэтому на узком экране её не приходится искать
- * посреди панели.
+ * фильтры (включая тип заведения), а в первую строку встаёт только на `lg` (там
+ * у неё явные `col-start`/`row-start`), поэтому на узком экране её не приходится
+ * искать посреди панели.
  * Подписи видимые: значение «Любой язык» без подписи читается как выбранный
  * фильтр, а пустая дата — как незаполненное обязательное поле.
  *
@@ -238,6 +313,7 @@ export function SearchForm({ isSearching, onSearch }: SearchFormProps) {
   const [specializationId, setSpecializationId] = useState('')
   const [hairServiceId, setHairServiceId] = useState('')
   const [additionalService, setAdditionalService] = useState('')
+  const [salonType, setSalonType] = useState<SalonType | ''>('')
 
   const catalogs = useSearchCatalogs()
   const isLoading = catalogs.status === 'loading'
@@ -286,6 +362,7 @@ export function SearchForm({ isSearching, onSearch }: SearchFormProps) {
       hairServiceId,
       language,
       additionalService,
+      salonType,
     })
   }
 
@@ -432,6 +509,41 @@ export function SearchForm({ isSearching, onSearch }: SearchFormProps) {
             </datalist>
           )}
         </FieldShell>
+
+        {/* Тип заведения — третий ярус на `lg` и последний фильтр перед кнопкой
+            на узком экране. Чипы, а не нативный селект: все варианты видны сразу
+            и выбираются одним тапом. Подсказка под чипами занимает строку всегда,
+            поэтому смена типа не меняет высоту панели. */}
+        <fieldset className="min-w-0 sm:col-span-2 lg:col-span-12 lg:row-start-3">
+          <legend className={cn(FIELD_LABEL_CLASSES, 'mb-1.5')}>
+            {t('Тип заведения')}
+          </legend>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <SalonTypeOption
+              type=""
+              checked={salonType === ''}
+              label={t('Любой тип')}
+              icon={LayoutGrid}
+              onSelect={setSalonType}
+            />
+            {SALON_TYPE_ORDER.map((type) => (
+              <SalonTypeOption
+                key={type}
+                type={type}
+                checked={salonType === type}
+                label={t(SALON_TYPE_LABELS[type])}
+                hint={t(SALON_TYPE_HINTS[type])}
+                icon={SALON_TYPE_ICONS[type]}
+                onSelect={setSalonType}
+              />
+            ))}
+          </div>
+          <p className="mt-1.5 min-h-4 text-xs text-muted-foreground">
+            {salonType === ''
+              ? t('Формат заведения, где принимает мастер.')
+              : t(SALON_TYPE_HINTS[salonType])}
+          </p>
+        </fieldset>
 
         {/* Кнопка — последняя в разметке: на телефоне и планшете она стоит под
             всеми фильтрами, а на `lg` явные `col-start`/`row-start` ставят её в

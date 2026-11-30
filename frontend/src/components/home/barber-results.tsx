@@ -198,7 +198,8 @@ function BarberResultsEmpty({ filters }: { filters: BarberSearchFilters }) {
     filters.language !== '' ||
     filters.specializationId !== '' ||
     filters.hairServiceId !== '' ||
-    filters.additionalService.trim() !== ''
+    filters.additionalService.trim() !== '' ||
+    filters.salonType !== ''
 
   let title = t('Барберов пока нет')
   let text = t('Пока никто не подтверждён. Загляните позже.')
@@ -215,7 +216,7 @@ function BarberResultsEmpty({ filters }: { filters: BarberSearchFilters }) {
   } else if (hasNewFilters) {
     title = t('С такими фильтрами никого не нашли')
     text = t(
-      'Попробуйте другой язык, специализацию, услугу или дополнительную услугу.'
+      'Попробуйте другой язык, специализацию, услугу, дополнительную услугу или тип заведения.'
     )
   }
 
