@@ -1213,7 +1213,9 @@ in Core owns both base addresses.
   `barber-salon-create` over the cabinet stack rather than a web-style modal, so the back
   gesture is the cancel and no «Отмена» row is spent; the creation form reads nothing on open,
   so it arms no retry loop. The write is `POST api/salons/own` with the same body and the same
-  validation as the web's owner form; there is no postal code (the web hides it for owner create
+  validation as the web's owner form; the body names the establishment format explicitly (the
+  `Type` argument, the enum name — `"Barbershop"` by default), there is no postal code (the web
+  hides it for owner create
   too), the kind is the web's five radio cards — each with its own label and one-line hint, the
   selected card framed and tinted like `has-[:checked]` — and the time zone is the curated
   `SalonTimeZones` list because a native `Picker` has no search. Each card is a `Border` with the
@@ -1221,7 +1223,19 @@ in Core owns both base addresses.
   its own `ControlTemplate`, and the label and hint are its siblings. They are deliberately not
   `RadioButton.Content`: Android's `ContentPresenter` does not pass the option's `BindingContext`
   into that content, so the labels came out with empty text. The whole `Border` carries the tap,
-  while the radio keeps the group and the `Checked`/`Unchecked` states. The section's action
+  while the radio keeps the group and the `Checked`/`Unchecked` states. The establishment format
+  — «Тип заведения» — comes first, above the place kind: four radio cards on the same pattern
+  (`Border`, 16 pt circle-only `RadioButton`, labels as siblings, whole card tappable, own
+  `GroupName`), in the web's order `Barbershop`, `HairdressingSalon`, `ColorStudio`,
+  `BeautySalon`, with the web's labels and one-line hints, the first selected by default. The
+  format is orthogonal to the place kind and to `isListed`, so choosing it changes neither, and
+  `CreateSalonRequest.Type` is the only place it travels; it cannot be changed after creation.
+  The place-kind legend reads «Как устроен приём?» (was «Что это за место?») and «Салон»/«место
+  со штатом мастеров» replace «Барбершоп»/«обычный салон со штатом», because «Барбершоп» now
+  names the trade format; the catalog rule reads «Салон и студию нельзя скрыть из каталога.».
+  «Мои салоны» keeps showing the place kind and no format: `BarberSalonSummaryResponse` does not
+  carry `type`, and the client does not invent one. `salon.type.unknown` gets its own Russian
+  message. The section's action
   keeps the web's «Создать салон» wording; submit reads the web's «Отправить на проверку» for a
   listed place and «Создать место» for a hidden one. City and address
   suggestions are inline rows under their fields, with the same debounce and minimum lengths as
@@ -1262,8 +1276,10 @@ in Core owns both base addresses.
   visible list. The result rows keep the same solution as the create-salon kind cards: Android
   does not pass a row's binding context into `RadioButton.Content`, which rendered the layout
   type name instead of the labels, so the circle is a separate 16 pt `RadioButton` with the
-  circle-only template, the three labels are its siblings, and the row's `IsSelected` follows
-  `SelectedCatalogSalon`; the whole row is tappable. The catalog cases move to
+  circle-only template, the name, address, format and kind labels are its siblings, and the row's
+  `IsSelected` follows `SelectedCatalogSalon`; the whole row is tappable. The catalogue row also
+  shows the establishment format under the address, as the web's salon picker does, from the same
+  label dictionary as the create form's cards. The catalog cases move to
   `BarberSalonAddViewModelTests`, together with an empty-section case for
   `FirstSalonBecomesPrimary`/`PrimaryToggleText` and a radio-marker case; the suite goes from
   1665 to 1667 tests.

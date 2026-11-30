@@ -104,6 +104,7 @@ import { isPhotoModerationStatus } from '@/lib/photo-moderation'
 import type { PortfolioPhoto } from '@/lib/portfolio-photos'
 import type { Review } from '@/lib/reviews'
 import { isSalonModerationStatus } from '@/lib/salon-moderation'
+import { isSalonType } from '@/lib/salon-type'
 import type { SalonDirectoryItem } from '@/lib/salons'
 import type { SpecializationOption } from '@/lib/specializations'
 
@@ -580,7 +581,8 @@ export function isSalonDirectoryItem(
     isString(value.city) &&
     isString(value.address) &&
     isString(value.timeZoneId) &&
-    isPlaceKind(value.kind)
+    isPlaceKind(value.kind) &&
+    isSalonType(value.type)
   )
 }
 
@@ -1211,6 +1213,7 @@ export function isAdminSalonRow(value: unknown): value is AdminSalon {
     isBoolean(value.isActive) &&
     isSalonModerationStatus(value.moderationStatus) &&
     isPlaceKind(value.kind) &&
+    isSalonType(value.type) &&
     isBoolean(value.isListed) &&
     isNullableString(value.rejectionReason) &&
     isNullableString(value.reviewedAt) &&

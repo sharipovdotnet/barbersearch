@@ -64,8 +64,8 @@ public sealed class BarberSalonCreateViewModelTests
         Assert.Equal(5, viewModel.KindOptions.Count);
         Assert.Same(viewModel.KindOptions[0], viewModel.SelectedKindOption);
         Assert.Equal(PlaceKind.Salon, viewModel.SelectedKindOption.Kind);
-        Assert.Equal("Барбершоп", viewModel.SelectedKindOption.Label);
-        Assert.Equal("обычный салон со штатом", viewModel.SelectedKindOption.Hint);
+        Assert.Equal("Салон", viewModel.SelectedKindOption.Label);
+        Assert.Equal("место со штатом мастеров", viewModel.SelectedKindOption.Hint);
         Assert.True(viewModel.KindOptions[0].IsSelected);
         Assert.All(viewModel.KindOptions.Skip(1), option => Assert.False(option.IsSelected));
         Assert.True(viewModel.IsListed);
@@ -113,17 +113,80 @@ public sealed class BarberSalonCreateViewModelTests
             [PlaceKind.Salon, PlaceKind.RentalStudio, PlaceKind.SoloStudio, PlaceKind.Home, PlaceKind.Mobile],
             options.Select(option => option.Kind));
         Assert.Equal(
-            ["Барбершоп", "Студия", "Кабинет", "На дому", "Выезд"],
+            ["Салон", "Студия", "Кабинет", "На дому", "Выезд"],
             options.Select(option => option.Label));
         Assert.Equal(
             [
-                "обычный салон со штатом",
+                "место со штатом мастеров",
                 "сдаёт кресла другим барберам",
                 "принимаете только вы",
                 "адрес виден в карточке",
                 "приезжаете к клиенту",
             ],
             options.Select(option => option.Hint));
+    }
+
+    /// <summary>
+    /// Проверяет, что группа «Тип заведения» повторяет веб: четыре формата в том же порядке,
+    /// дословные подписи и подсказки, первый вариант выбран, остальные — нет.
+    /// </summary>
+    [Fact]
+    public void Constructor_TypeOptions_FollowWebOrderAndWording()
+    {
+        var viewModel = new Harness().ViewModel;
+
+        Assert.Equal(
+            [
+                SalonType.Barbershop,
+                SalonType.HairdressingSalon,
+                SalonType.ColorStudio,
+                SalonType.BeautySalon,
+            ],
+            viewModel.TypeOptions.Select(option => option.Type));
+        Assert.Equal(
+            ["Барбершоп", "Парикмахерская", "Студия колористики", "Салон красоты"],
+            viewModel.TypeOptions.Select(option => option.Label));
+        Assert.Equal(
+            [
+                "Стрижки и борода, мужской формат.",
+                "Классические стрижки, укладка и уход.",
+                "Окрашивание, блонд и тонирование.",
+                "Волосы, ногти и косметология в одном месте.",
+            ],
+            viewModel.TypeOptions.Select(option => option.Hint));
+        Assert.Same(viewModel.TypeOptions[0], viewModel.SelectedTypeOption);
+        Assert.True(viewModel.TypeOptions[0].IsSelected);
+        Assert.All(viewModel.TypeOptions.Skip(1), option => Assert.False(option.IsSelected));
+    }
+
+    /// <summary>
+    /// Проверяет, что выбор формата заведения отмечает ровно одну карточку и не трогает
+    /// вид места с флагом каталога: формат ортогонален устройству приёма и видимости.
+    /// </summary>
+    [Fact]
+    public void SelectingType_MarksExactlyOneCardWithoutTouchingKindOrListing()
+    {
+        var viewModel = new Harness().ViewModel;
+
+        SelectKind(viewModel, PlaceKind.SoloStudio);
+
+        var kind = viewModel.SelectedKindOption;
+
+        Assert.False(viewModel.IsListed);
+
+        SelectType(viewModel, SalonType.HairdressingSalon);
+
+        Assert.True(
+            viewModel.TypeOptions
+                .Single(option => option.Type == SalonType.HairdressingSalon)
+                .IsSelected);
+        Assert.Single(viewModel.TypeOptions, option => option.IsSelected);
+        Assert.All(
+            viewModel.TypeOptions.Where(option => option.Type != SalonType.HairdressingSalon),
+            option => Assert.False(option.IsSelected));
+        Assert.Same(kind, viewModel.SelectedKindOption);
+        Assert.Equal(PlaceKind.SoloStudio, viewModel.SelectedKindOption.Kind);
+        Assert.False(viewModel.IsListed);
     }
 
     [Fact]
@@ -504,6 +567,43 @@ public sealed class BarberSalonCreateViewModelTests
         Assert.True(request.IsListed);
     }
 
+    /// <summary>
+    /// Проверяет, что без выбора формата в запрос уходит серверный дефолт — «Барбершоп».
+    /// </summary>
+    [Fact]
+    public async Task SubmitAsync_DefaultType_SendsBarbershop()
+    {
+        var harness = new Harness();
+
+        harness.FillValid();
+
+        await harness.ViewModel.SubmitCommand.ExecuteAsync(null);
+
+        Assert.Equal(SalonType.Barbershop, Assert.Single(harness.Salons.Requests).Type);
+    }
+
+    /// <summary>
+    /// Проверяет, что выбранный формат уходит в запрос и не подменяет вид места и флаг каталога.
+    /// </summary>
+    [Fact]
+    public async Task SubmitAsync_ChosenType_SendsItInRequest()
+    {
+        var harness = new Harness();
+
+        SelectType(harness.ViewModel, SalonType.HairdressingSalon);
+        SelectKind(harness.ViewModel, PlaceKind.Salon);
+        harness.FillValid();
+        harness.ViewModel.IsListed = true;
+
+        await harness.ViewModel.SubmitCommand.ExecuteAsync(null);
+
+        var request = Assert.Single(harness.Salons.Requests);
+
+        Assert.Equal(SalonType.HairdressingSalon, request.Type);
+        Assert.Equal(PlaceKind.Salon, request.Kind);
+        Assert.True(request.IsListed);
+    }
+
     [Fact]
     public async Task SubmitAsync_SalonKind_ForcesListingEvenWhenFlagWasCleared()
     {
@@ -624,7 +724,7 @@ public sealed class BarberSalonCreateViewModelTests
         await harness.ViewModel.SubmitCommand.ExecuteAsync(null);
 
         Assert.Equal(
-            "Барбершоп и студию нельзя скрыть из каталога.",
+            "Салон и студию нельзя скрыть из каталога.",
             harness.ViewModel.IsListedError);
         Assert.Null(harness.ViewModel.FormError);
     }
@@ -690,6 +790,26 @@ public sealed class BarberSalonCreateViewModelTests
 
         Assert.Equal(
             "Неизвестный тип места. Обновите страницу и попробуйте ещё раз.",
+            harness.ViewModel.FormError);
+    }
+
+    /// <summary>
+    /// Проверяет, что серверный код неизвестного формата даёт русский текст обновления,
+    /// а не серверный <c>detail</c>.
+    /// </summary>
+    [Fact]
+    public async Task SubmitAsync_ServerTypeCode_ShowsRefreshMessage()
+    {
+        var harness = new Harness();
+
+        harness.FillValid();
+        harness.Salons.Create = (_, _) => Task.FromException<Guid>(
+            BarberCabinetApiError.Create(HttpStatusCode.BadRequest, "salon.type.unknown"));
+
+        await harness.ViewModel.SubmitCommand.ExecuteAsync(null);
+
+        Assert.Equal(
+            "Неизвестный формат заведения. Обновите страницу и попробуйте ещё раз.",
             harness.ViewModel.FormError);
     }
 
@@ -1062,6 +1182,12 @@ public sealed class BarberSalonCreateViewModelTests
     /// </summary>
     private static void SelectKind(BarberSalonCreateViewModel viewModel, PlaceKind kind) =>
         viewModel.SelectedKindOption = viewModel.KindOptions.Single(option => option.Kind == kind);
+
+    /// <summary>
+    /// Выбирает формат заведения так же, как это сделает карточка радио-группы.
+    /// </summary>
+    private static void SelectType(BarberSalonCreateViewModel viewModel, SalonType type) =>
+        viewModel.SelectedTypeOption = viewModel.TypeOptions.Single(option => option.Type == type);
 
     /// <summary>
     /// Собранная форма: подменённые клиенты и подсказки без паузы.

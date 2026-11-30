@@ -54,7 +54,7 @@ public sealed class BarberSalonsViewModelTests
         Assert.True(viewModel.Salons[0].HasPhoneNumber);
         Assert.True(viewModel.Salons[0].HasCoordinates);
         Assert.Equal("Часовой пояс: Europe/Moscow", viewModel.Salons[0].TimeZoneText);
-        Assert.Equal("Барбершоп", viewModel.Salons[0].KindText);
+        Assert.Equal("Салон", viewModel.Salons[0].KindText);
         Assert.Equal("Студия", viewModel.Salons[1].KindText);
     }
 

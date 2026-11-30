@@ -5,15 +5,20 @@ using CommunityToolkit.Mvvm.ComponentModel;
 namespace BarberSearch.Mobile.Core.ViewModels.Barber;
 
 /// <summary>
-/// Вариант «Что это за место?» в форме создания салона: тип, подпись и подсказка.
+/// Вариант «Как устроен приём?» в форме создания салона: тип, подпись и подсказка.
 /// </summary>
 /// <remarks>
 /// <para>
 /// Повторяет веб (<c>frontend/src/lib/place-kind.ts</c>): те же пять типов в том же порядке,
-/// те же подписи «Барбершоп», «Студия», «Кабинет», «На дому», «Выезд» и те же короткие
+/// те же подписи «Салон», «Студия», «Кабинет», «На дому», «Выезд» и те же короткие
 /// подсказки. Подписи берутся через <see cref="Loc.T(string)"/> при создании варианта и не
 /// кэшируются в статических полях: при смене языка приложение пересобирает Shell и создаёт
 /// ViewModel заново, поэтому замороженная строка пережила бы переключение.
+/// </para>
+/// <para>
+/// «Барбершоп» здесь больше не подпись места: это торговый формат заведения
+/// (<see cref="BarberSalonTypeOption"/>), поэтому место со штатом мастеров называется
+/// «Салон».
 /// </para>
 /// <para>
 /// Тип задаётся только при создании — в домене нет смены вида места, — поэтому набор
@@ -39,7 +44,7 @@ public sealed partial class BarberSalonKindOption : ObservableObject
     public PlaceKind Kind { get; }
 
     /// <summary>
-    /// Подпись варианта: «Барбершоп», «Студия», «Кабинет», «На дому», «Выезд».
+    /// Подпись варианта: «Салон», «Студия», «Кабинет», «На дому», «Выезд».
     /// </summary>
     public string Label { get; }
 
@@ -49,7 +54,7 @@ public sealed partial class BarberSalonKindOption : ObservableObject
     public string Hint { get; }
 
     /// <summary>
-    /// Выбран ли этот вариант в радио-группе «Что это за место?».
+    /// Выбран ли этот вариант в радио-группе «Как устроен приём?».
     /// </summary>
     /// <remarks>
     /// Пять вариантов рисуются <c>BindableLayout</c>, поэтому подсветка выбранной карточки
@@ -61,7 +66,7 @@ public sealed partial class BarberSalonKindOption : ObservableObject
     private bool _isSelected;
 
     /// <summary>
-    /// Типы места в порядке радио-группы: от общего барбершопа к частному выезду.
+    /// Типы места в порядке радио-группы: от общего салона к частному выезду.
     /// </summary>
     /// <returns>
     /// Пять вариантов; массив создаётся на каждый вызов, чтобы подписи соответствовали
@@ -80,12 +85,12 @@ public sealed partial class BarberSalonKindOption : ObservableObject
     /// Значение «Показывать в каталоге» по умолчанию для нового места.
     /// </summary>
     /// <remarks>
-    /// Барбершоп и студия аренды кресел без каталога не имеют смысла — домен это запрещает;
+    /// Салон и студия аренды кресел без каталога не имеют смысла — домен это запрещает;
     /// кабинет по умолчанию скрыт, потому что кабинет чаще личный; дом и выезд скрыты всегда.
     /// Значение повторяет веб (<c>defaultIsListed</c>).
     /// </remarks>
     /// <param name="kind">Вид места приёма.</param>
-    /// <returns><c>true</c> только для барбершопа и студии аренды кресел.</returns>
+    /// <returns><c>true</c> только для салона и студии аренды кресел.</returns>
     public static bool DefaultIsListed(PlaceKind kind) =>
         kind is PlaceKind.Salon or PlaceKind.RentalStudio;
 
@@ -101,7 +106,7 @@ public sealed partial class BarberSalonKindOption : ObservableObject
     /// <para>
     /// Повторяет веб (<c>isListedAllowed</c>) и доменное правило
     /// <c>salon.isListed.kind</c>: домен запрещает показывать дом и выезд и прятать
-    /// барбершоп со студией.
+    /// салон со студией.
     /// </para>
     /// </remarks>
     /// <param name="kind">Вид места приёма.</param>
@@ -114,7 +119,7 @@ public sealed partial class BarberSalonKindOption : ObservableObject
     /// </summary>
     private static string LabelFor(PlaceKind kind) => Loc.T(kind switch
     {
-        PlaceKind.Salon => "Барбершоп",
+        PlaceKind.Salon => "Салон",
         PlaceKind.RentalStudio => "Студия",
         PlaceKind.SoloStudio => "Кабинет",
         PlaceKind.Home => "На дому",
@@ -127,7 +132,7 @@ public sealed partial class BarberSalonKindOption : ObservableObject
     /// </summary>
     private static string HintFor(PlaceKind kind) => Loc.T(kind switch
     {
-        PlaceKind.Salon => "обычный салон со штатом",
+        PlaceKind.Salon => "место со штатом мастеров",
         PlaceKind.RentalStudio => "сдаёт кресла другим барберам",
         PlaceKind.SoloStudio => "принимаете только вы",
         PlaceKind.Home => "адрес виден в карточке",

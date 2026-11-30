@@ -22,16 +22,17 @@ import {
 describe('place-kind', () => {
   it('переводит все пять значений на русский', () => {
     expect(PLACE_KIND_LABELS).toStrictEqual({
-      Salon: 'Барбершоп',
+      Salon: 'Салон',
       RentalStudio: 'Студия',
       SoloStudio: 'Кабинет',
       Home: 'На дому',
       Mobile: 'Выезд',
     })
     expect(PLACE_KIND_HINTS.Mobile).toBe('приезжаете к клиенту')
+    expect(PLACE_KIND_HINTS.Salon).toBe('место со штатом мастеров')
   })
 
-  it('держит порядок радио-группы от барбершопа к выезду', () => {
+  it('держит порядок радио-группы от салона к выезду', () => {
     expect(PLACE_KIND_ORDER).toStrictEqual([
       'Salon',
       'RentalStudio',
@@ -76,7 +77,7 @@ describe('place-kind', () => {
     expect(placeKindCaption('SoloStudio', 'Кабинет на Ленина', 'Москва')).toBe(
       'Кабинет на Ленина · Москва · Кабинет'
     )
-    expect(placeKindCaption('Salon', null, null)).toBe('Барбершоп')
+    expect(placeKindCaption('Salon', null, null)).toBe('Салон')
 
     // Тип сужает union: список ниже не компилируется с чужим значением.
     const kinds: PlaceKind[] = [...PLACE_KIND_ORDER]

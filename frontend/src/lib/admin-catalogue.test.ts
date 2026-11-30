@@ -318,6 +318,7 @@ describe('createSalon', () => {
     phoneNumber: '+78120000000',
     websiteUrl: null,
     kind: 'Salon' as const,
+    type: 'Barbershop' as const,
     isListed: true,
   }
 

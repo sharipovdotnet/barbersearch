@@ -7,6 +7,11 @@ import {
   isPlaceKind,
   type PlaceKind,
 } from '@/lib/place-kind'
+import {
+  DEFAULT_SALON_TYPE,
+  isSalonType,
+  type SalonType,
+} from '@/lib/salon-type'
 
 /**
  * Поля формы салона, её валидация и тела запросов.
@@ -33,6 +38,8 @@ export type SalonFormValues = {
   websiteUrl: string
   /** Тип места: влияет на подписи и на доступность каталога. */
   kind: PlaceKind
+  /** Торговый формат заведения: задаётся при создании, в правке не меняется. */
+  type: SalonType
   /** «Показывать в каталоге»; у `Home`/`Mobile` всегда `false`. */
   isListed: boolean
 }
@@ -59,6 +66,8 @@ export type SalonFormSalon = {
   websiteUrl?: string | null
   /** Тип места; `null`/отсутствие — старое место по умолчанию барбершоп. */
   kind?: PlaceKind | null
+  /** Торговый формат; `null`/отсутствие — старое место по умолчанию барбершоп. */
+  type?: SalonType | null
   /** Скрытость места; отсутствие — значение по умолчанию для типа. */
   isListed?: boolean | null
 }
@@ -83,6 +92,8 @@ export type SalonInput = SalonLocationInput &
     name: string
     /** Тип места уходит строкой — имя значения enum в API. */
     kind: PlaceKind
+    /** Торговый формат заведения — имя значения enum в API. */
+    type: SalonType
     /** Скрытое место не попадает в каталог; у `Home`/`Mobile` всегда `false`. */
     isListed: boolean
   }
@@ -131,6 +142,7 @@ export function emptySalonForm(): SalonFormValues {
     phoneNumber: '',
     websiteUrl: '',
     kind: 'Salon',
+    type: DEFAULT_SALON_TYPE,
     isListed: defaultIsListed('Salon'),
   }
 }
@@ -140,6 +152,7 @@ export function salonFormValues(
   salon: SalonFormSalon | null | undefined
 ): SalonFormValues {
   const kind = isPlaceKind(salon?.kind) ? salon.kind : 'Salon'
+  const type = isSalonType(salon?.type) ? salon.type : DEFAULT_SALON_TYPE
   // Скрытое место не может быть «показано», даже если источник пришёл с флагом.
   const isListed =
     isListedAllowed(kind) && typeof salon?.isListed === 'boolean'
@@ -158,6 +171,7 @@ export function salonFormValues(
     phoneNumber: salon?.phoneNumber ?? '',
     websiteUrl: salon?.websiteUrl ?? '',
     kind,
+    type,
     isListed,
   }
 }
@@ -234,7 +248,7 @@ export function validateSalonForm(values: SalonFormValues): SalonFormErrors {
     (values.kind === 'Salon' || values.kind === 'RentalStudio') &&
     !values.isListed
   ) {
-    errors.isListed = t('Барбершоп и студию нельзя скрыть из каталога.')
+    errors.isListed = t('Салон и студию нельзя скрыть из каталога.')
   }
 
   return errors
@@ -265,6 +279,7 @@ export function salonCreateInput(values: SalonFormValues): SalonInput {
   return {
     name: values.name.trim(),
     kind: values.kind,
+    type: values.type,
     // Домен запрещает показывать Home/Mobile в каталоге, поэтому флаг
     // нормализуется здесь, а не отправляется как есть.
     isListed: isListedAllowed(values.kind) ? values.isListed : false,
@@ -325,7 +340,7 @@ const SALON_FIELD_MESSAGES: Readonly<
   },
   isListed: {
     codes: ['salon.isListed.kind'],
-    message: 'Барбершоп и студию нельзя скрыть из каталога.',
+    message: 'Салон и студию нельзя скрыть из каталога.',
   },
 }
 
@@ -408,12 +423,18 @@ export function describeSalonSaveError(
   }
 
   if (cause.hasCode('salon.isListed.kind')) {
-    return t('Барбершоп и студию нельзя скрыть из каталога.')
+    return t('Салон и студию нельзя скрыть из каталога.')
   }
 
   if (cause.hasCode('salon.kind.unknown')) {
     return t(
       'Неизвестный тип места. Обновите страницу и попробуйте ещё раз.'
+    )
+  }
+
+  if (cause.hasCode('salon.type.unknown')) {
+    return t(
+      'Неизвестный формат заведения. Обновите страницу и попробуйте ещё раз.'
     )
   }
 

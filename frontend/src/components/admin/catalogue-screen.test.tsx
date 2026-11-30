@@ -43,6 +43,7 @@ const PENDING_SALON: AdminSalon = {
   isActive: false,
   moderationStatus: 'Pending',
   kind: 'Salon',
+  type: 'Barbershop',
   isListed: true,
   rejectionReason: null,
   reviewedAt: null,
@@ -133,6 +134,10 @@ describe('CatalogueScreen: салоны на проверке', () => {
     expect(screen.getAllByText('На проверке').length).toBeGreaterThan(0)
 
     expect(screen.getAllByText(OWNER_EMAIL).length).toBeGreaterThan(0)
+    // Формат и тип места — вторая строка под названием, обе видны в строке.
+    expect(
+      within(tableRow(PENDING_SALON.name)).getByText('Барбершоп · Салон')
+    ).toBeInTheDocument()
     expect(
       within(tableRow(PENDING_SALON.name)).getByRole('button', {
         name: 'Одобрить',

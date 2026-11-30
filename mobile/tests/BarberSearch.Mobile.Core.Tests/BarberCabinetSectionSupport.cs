@@ -476,13 +476,22 @@ internal static class BarberCabinetData
     /// <param name="name">Название.</param>
     /// <param name="city">Город.</param>
     /// <param name="kind">Вид места приёма.</param>
+    /// <param name="type">Торговый формат заведения.</param>
     /// <returns>Строка каталога.</returns>
     public static SalonDirectoryItemResponse DirectorySalon(
         Guid? id = null,
         string name = "Hairo",
         string city = "Москва",
-        PlaceKind kind = PlaceKind.Salon) =>
-        new(id ?? BarberCabinetFixtures.OtherSalonId, name, city, "Ленина, 1", BarberCabinetFixtures.Moscow, kind);
+        PlaceKind kind = PlaceKind.Salon,
+        SalonType type = SalonType.Barbershop) =>
+        new(
+            id ?? BarberCabinetFixtures.OtherSalonId,
+            name,
+            city,
+            "Ленина, 1",
+            BarberCabinetFixtures.Moscow,
+            kind,
+            type);
 
     /// <summary>
     /// Уведомление инбокса.

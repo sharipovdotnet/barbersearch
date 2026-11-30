@@ -57,7 +57,8 @@ public sealed class SalonsApiTests
             PhoneNumber: "+7 495 000-00-00",
             WebsiteUrl: "https://example.com",
             Kind: PlaceKind.RentalStudio,
-            IsListed: false));
+            IsListed: false,
+            Type: SalonType.HairdressingSalon));
 
         var parsed = JsonSerializer.Deserialize<CreateSalonRequest>(
             handler.LastBody!,
@@ -76,9 +77,15 @@ public sealed class SalonsApiTests
         Assert.Equal("https://example.com", parsed.WebsiteUrl);
         Assert.Equal(PlaceKind.RentalStudio, parsed.Kind);
         Assert.False(parsed.IsListed);
+        Assert.Equal(SalonType.HairdressingSalon, parsed.Type);
 
-        // Тип места уходит именем перечисления, а не числом: числа в JSON запрещены настройками.
+        // Тип места и торговый формат уходят именами перечислений, а не числами: числа
+        // в JSON запрещены настройками.
         Assert.Contains("\"kind\":\"RentalStudio\"", handler.LastBody, StringComparison.Ordinal);
+        Assert.Contains(
+            "\"type\":\"HairdressingSalon\"",
+            handler.LastBody,
+            StringComparison.Ordinal);
     }
 
     [Fact]
@@ -178,7 +185,8 @@ public sealed class SalonsApiTests
         PhoneNumber: null,
         WebsiteUrl: null,
         Kind: PlaceKind.Salon,
-        IsListed: true);
+        IsListed: true,
+        Type: SalonType.HairdressingSalon);
 
     /// <summary>
     /// Подменённый обработчик: отдаёт заданный ответ и запоминает метод, адрес и тело.

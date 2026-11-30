@@ -226,6 +226,7 @@ const ADMIN_SALON = {
   isActive: true,
   moderationStatus: 'Active',
   kind: 'Salon',
+  type: 'Barbershop',
   isListed: true,
   rejectionReason: null,
   reviewedAt: null,
@@ -260,6 +261,7 @@ const PICKER_ITEM = {
   address: 'ул. Ленина, 1',
   timeZoneId: 'Asia/Yekaterinburg',
   kind: 'Salon',
+  type: 'HairdressingSalon',
 }
 
 describe('kind места в guard-ах', () => {
@@ -301,6 +303,44 @@ describe('kind места в guard-ах', () => {
     expect(_adminListed).toBe(true)
     expect(isBarberSalonSummary(summaryWithoutListed)).toBe(false)
     expect(isAdminSalonRow(adminWithoutListed)).toBe(false)
+  })
+})
+
+/**
+ * `type` торгового формата обязателен в обоих контрактах с салоном: без него
+ * строка каталога показала бы «неизвестно что», а подставить барбершоп молча
+ * нельзя — формат отвечает на вопрос «что это за заведение».
+ */
+describe('type заведения в guard-ах', () => {
+  it('принимает все известные форматы', () => {
+    for (const type of [
+      'Barbershop',
+      'HairdressingSalon',
+      'ColorStudio',
+      'BeautySalon',
+    ]) {
+      expect(isAdminSalonRow({ ...ADMIN_SALON, type })).toBe(true)
+      expect(isSalonDirectoryItem({ ...PICKER_ITEM, type })).toBe(true)
+    }
+  })
+
+  it('отвергает отсутствующий type', () => {
+    const { type: adminType, ...adminWithoutType } = ADMIN_SALON
+    const { type: pickerType, ...pickerWithoutType } = PICKER_ITEM
+
+    expect(adminType).toBe('Barbershop')
+    expect(pickerType).toBe('HairdressingSalon')
+    expect(isAdminSalonRow(adminWithoutType)).toBe(false)
+    expect(isSalonDirectoryItem(pickerWithoutType)).toBe(false)
+  })
+
+  it('отвергает неизвестный и нестроковый type', () => {
+    expect(isAdminSalonRow({ ...ADMIN_SALON, type: 'Penthouse' })).toBe(false)
+    expect(isSalonDirectoryItem({ ...PICKER_ITEM, type: 'Penthouse' })).toBe(
+      false
+    )
+    expect(isAdminSalonRow({ ...ADMIN_SALON, type: 1 })).toBe(false)
+    expect(isSalonDirectoryItem({ ...PICKER_ITEM, type: 3 })).toBe(false)
   })
 })
 

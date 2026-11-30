@@ -46,7 +46,7 @@ public sealed class FavoritesViewModelTests
         Assert.Equal("ТМ", first.Initials);
         Assert.Equal("Старший мастер", first.GradeText);
         Assert.Equal("4,8 · 12 отзывов", first.RatingText);
-        Assert.Equal("E2E Studio · Москва · Барбершоп", first.PlaceText);
+        Assert.Equal("E2E Studio · Москва · Салон", first.PlaceText);
         Assert.True(first.IsVerified);
         Assert.True(first.IsActive);
         Assert.False(first.HasStatus);

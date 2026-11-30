@@ -43,7 +43,7 @@ describe('BarberSalonCard', () => {
     )
 
     expect(screen.getByText('Одобрен')).toBeInTheDocument()
-    expect(screen.getByText('Барбершоп')).toBeInTheDocument()
+    expect(screen.getByText('Салон')).toBeInTheDocument()
     expect(screen.getByText('Основной')).toBeInTheDocument()
     expect(screen.getByText(/Екатеринбург/)).toBeInTheDocument()
     expect(screen.getByText(/ул. Ленина, 1/)).toBeInTheDocument()

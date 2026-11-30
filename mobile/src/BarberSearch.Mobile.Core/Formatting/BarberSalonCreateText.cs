@@ -91,10 +91,21 @@ public static class BarberSalonCreateText
         Loc.T("Для этого типа места каталог недоступен.");
 
     /// <summary>
-    /// Клиентская ошибка видимости: барбершоп и студию нельзя спрятать.
+    /// Клиентская ошибка видимости: салон и студию нельзя спрятать.
     /// </summary>
     public static string ListingForced =>
-        Loc.T("Барбершоп и студию нельзя скрыть из каталога.");
+        Loc.T("Салон и студию нельзя скрыть из каталога.");
+
+    /// <summary>
+    /// Серверная ошибка формата: домен не знает такого значения (<c>salon.type.unknown</c>).
+    /// </summary>
+    /// <remarks>
+    /// Клиентской валидации у формата нет — значение всегда одно из четырёх, — поэтому
+    /// ошибка бывает только при рассинхроне версий, и совет «обновите» точнее серверного
+    /// <c>detail</c>.
+    /// </remarks>
+    public static string TypeUnknown => Loc.T(
+        "Неизвестный формат заведения. Обновите страницу и попробуйте ещё раз.");
 
     /// <summary>
     /// Подсказка адреса до выбора города: поле адреса недоступно.
@@ -207,6 +218,11 @@ public static class BarberSalonCreateText
             {
                 return Loc.T(
                     "Неизвестный тип места. Обновите страницу и попробуйте ещё раз.");
+            }
+
+            if (HasCode(apiException, "salon.type.unknown"))
+            {
+                return TypeUnknown;
             }
 
             return apiException.StatusCode switch

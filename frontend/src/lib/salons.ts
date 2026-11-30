@@ -1,5 +1,6 @@
 import { apiRequest } from '@/lib/api'
 import { isSalonDirectoryList } from '@/lib/response-guards'
+import type { SalonType } from '@/lib/salon-type'
 
 /**
  * Публичный каталог салонов для выбора места работы.
@@ -16,6 +17,8 @@ export type SalonDirectoryItem = {
   city: string
   address: string
   timeZoneId: string
+  /** Торговый формат заведения: строка выбора показывает его рядом с адресом. */
+  type: SalonType
 }
 
 /** Минимум символов поиска: один символ вернул бы почти весь справочник. */

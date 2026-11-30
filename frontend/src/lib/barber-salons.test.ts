@@ -103,6 +103,7 @@ describe('createOwnSalon', () => {
     phoneNumber: '+70000000055',
     websiteUrl: 'https://e2e-salon.example',
     kind: 'Salon' as const,
+    type: 'Barbershop' as const,
     isListed: true,
   }
 

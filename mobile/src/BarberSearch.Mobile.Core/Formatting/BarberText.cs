@@ -46,7 +46,7 @@ public static class BarberText
     /// </summary>
     private static readonly Dictionary<PlaceKind, string> PlaceKinds = new()
     {
-        [PlaceKind.Salon] = "Барбершоп",
+        [PlaceKind.Salon] = "Салон",
         [PlaceKind.RentalStudio] = "Студия",
         [PlaceKind.SoloStudio] = "Кабинет",
         [PlaceKind.Home] = "На дому",
@@ -62,7 +62,7 @@ public static class BarberText
         Loc.T(Grades.TryGetValue(grade, out var text) ? text : "Без грейда");
 
     /// <summary>
-    /// Короткая подпись вида места: «Барбершоп», «Кабинет», «На дому».
+    /// Короткая подпись вида места: «Салон», «Кабинет», «На дому».
     /// </summary>
     /// <param name="kind">Вид места приёма.</param>
     /// <returns>Русская подпись.</returns>

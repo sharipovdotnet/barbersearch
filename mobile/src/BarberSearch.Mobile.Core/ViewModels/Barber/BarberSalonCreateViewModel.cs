@@ -126,6 +126,10 @@ public sealed partial class BarberSalonCreateViewModel : ObservableObject
         CitySuggestions = citySuggestions;
         AddressSuggestions = addressSuggestions;
 
+        TypeOptions = BarberSalonTypeOption.CreateAll();
+        _selectedTypeOption = TypeOptions[0];
+        _selectedTypeOption.IsSelected = true;
+
         KindOptions = BarberSalonKindOption.CreateAll();
         _selectedKindOption = KindOptions[0];
         _selectedKindOption.IsSelected = true;
@@ -134,6 +138,21 @@ public sealed partial class BarberSalonCreateViewModel : ObservableObject
         TimeZones = SalonTimeZones.Build(TimeZoneInfo.Local.Id);
         _timeZoneId = TimeZones[0];
     }
+
+    /// <summary>
+    /// Четыре формата заведения в порядке радио-группы.
+    /// </summary>
+    /// <remarks>
+    /// Группа «Тип заведения» стоит в форме первой, до вида места: формат — это то, как
+    /// клиент ищет заведение, а вид места — как устроен приём.
+    /// </remarks>
+    public IReadOnlyList<BarberSalonTypeOption> TypeOptions { get; }
+
+    /// <summary>
+    /// Выбранный формат заведения; в радио-группе выбран ровно один вариант.
+    /// </summary>
+    [ObservableProperty]
+    private BarberSalonTypeOption _selectedTypeOption;
 
     /// <summary>
     /// Пять типов места в порядке радио-группы.
@@ -476,7 +495,8 @@ public sealed partial class BarberSalonCreateViewModel : ObservableObject
             PhoneNumber: OptionalPhone(PhoneNumber),
             WebsiteUrl: Optional(WebsiteUrl),
             kind,
-            isListed);
+            isListed,
+            Type: SelectedTypeOption.Type);
 
         IsSaving = true;
         FormError = null;
@@ -530,6 +550,25 @@ public sealed partial class BarberSalonCreateViewModel : ObservableObject
         OnPropertyChanged(nameof(CanToggleListing));
         OnPropertyChanged(nameof(SubmitText));
         OnPropertyChanged(nameof(IsListed));
+    }
+
+    /// <summary>
+    /// Формат заведения изменился: отмеченной остаётся одна карточка, ошибка формы снимается.
+    /// </summary>
+    /// <remarks>
+    /// Формат ортогонален виду места и видимости в каталоге, поэтому <see cref="IsListed"/>
+    /// и <see cref="SelectedKindOption"/> здесь не трогаются: мастер мог уже выбрать
+    /// «Кабинет» и решить, показывать ли место в каталоге.
+    /// </remarks>
+    /// <param name="value">Новый формат заведения.</param>
+    partial void OnSelectedTypeOptionChanged(BarberSalonTypeOption value)
+    {
+        foreach (var option in TypeOptions)
+        {
+            option.IsSelected = ReferenceEquals(option, value);
+        }
+
+        FormError = null;
     }
 
     /// <summary>

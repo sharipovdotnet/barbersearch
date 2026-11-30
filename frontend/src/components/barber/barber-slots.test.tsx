@@ -188,7 +188,7 @@ describe('BarberSlots, подпись места в селекте', () => {
 
     expect(select).toBeInTheDocument()
     expect(
-      screen.getByRole('option', { name: 'Барбершоп на Ленина · Барбершоп' })
+      screen.getByRole('option', { name: 'Барбершоп на Ленина · Салон' })
     ).toBeInTheDocument()
     expect(
       screen.getByRole('option', { name: 'Кабинет на Мира · Кабинет' })

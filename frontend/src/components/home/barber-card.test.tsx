@@ -28,11 +28,11 @@ const BARBER: BarberSearchItem = {
  * понятная фраза вместо выдуманного названия «салона».
  */
 describe('BarberCard: тип места', () => {
-  it('для барбершопа показывает название, город и тип', () => {
+  it('для салона показывает название, город и тип', () => {
     render(<BarberCard barber={BARBER} />)
 
     expect(
-      screen.getByText('Барбершоп на Ленина · Екатеринбург · Барбершоп')
+      screen.getByText('Барбершоп на Ленина · Екатеринбург · Салон')
     ).toBeInTheDocument()
   })
 

@@ -120,6 +120,39 @@ public partial class BarberSalonCreatePage : ContentPage, IQueryAttributable
     }
 
     /// <summary>
+    /// Запоминает формат заведения, выбранный радиокнопкой.
+    /// </summary>
+    /// <remarks>
+    /// Четыре варианта рисуются <c>BindableLayout</c>, поэтому у формы нет отдельной команды
+    /// выбора: <c>RadioButton</c> на Android не передаёт своему <c>Content</c> контекст
+    /// строки, и выбранный вариант пишется в ViewModel из code-behind — так же, как вид
+    /// места в соседней группе.
+    /// </remarks>
+    /// <param name="sender">Радиокнопка варианта.</param>
+    /// <param name="e">Новое состояние радиокнопки.</param>
+    private void OnTypeChecked(object? sender, CheckedChangedEventArgs e)
+    {
+        if (e.Value
+            && sender is RadioButton { BindingContext: BarberSalonTypeOption option })
+        {
+            _viewModel.SelectedTypeOption = option;
+        }
+    }
+
+    /// <summary>
+    /// Выбирает формат заведения нажатием на всю карточку, а не только на кружок.
+    /// </summary>
+    /// <param name="sender">Распознаватель нажатия карточки.</param>
+    /// <param name="e">Параметр карточки — сам вариант формата заведения.</param>
+    private void OnTypeTapped(object? sender, TappedEventArgs e)
+    {
+        if (e.Parameter is BarberSalonTypeOption option)
+        {
+            _viewModel.SelectedTypeOption = option;
+        }
+    }
+
+    /// <summary>
     /// Подставляет город из выбранной подсказки и убирает клавиатуру.
     /// </summary>
     /// <param name="sender">Распознаватель нажатия строки.</param>

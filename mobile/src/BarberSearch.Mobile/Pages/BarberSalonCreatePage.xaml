@@ -82,7 +82,80 @@
                 Text="{loc:Translate Key='Публичное место проверит администратор, и оно появится в поиске после одобрения. Скрытое место не проходит проверку и доступно для записи сразу.'}"
                 TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
 
-            <!-- Тип места: пять радио-карточек веба, у каждой подпись и подсказка. -->
+            <!--
+                Формат заведения: четыре радио-карточки веба. Стоит первым, до вида места:
+                это то, как клиент ищет заведение. Выбор не меняет вид места и каталог.
+            -->
+            <Border
+                Padding="16"
+                Stroke="{AppThemeBinding Light={StaticResource Border}, Dark={StaticResource BorderDark}}"
+                StrokeShape="RoundRectangle 10">
+                <VerticalStackLayout Spacing="12">
+                    <VerticalStackLayout Spacing="2">
+                        <Label
+                            FontFamily="GeistMedium"
+                            FontSize="14"
+                            Text="{loc:Translate Key='Тип заведения'}" />
+                        <Label
+                            FontSize="12"
+                            LineBreakMode="WordWrap"
+                            Text="{loc:Translate Key='Это то, как вас будут находить клиенты.'}"
+                            TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
+                    </VerticalStackLayout>
+
+                    <VerticalStackLayout BindableLayout.ItemsSource="{Binding TypeOptions}" Spacing="8">
+                        <BindableLayout.ItemTemplate>
+                            <DataTemplate x:DataType="vm:BarberSalonTypeOption">
+                                <Border
+                                    Padding="12"
+                                    Stroke="{AppThemeBinding Light={StaticResource Border}, Dark={StaticResource BorderDark}}"
+                                    StrokeShape="RoundRectangle 10">
+                                    <Border.GestureRecognizers>
+                                        <TapGestureRecognizer CommandParameter="{Binding .}" Tapped="OnTypeTapped" />
+                                    </Border.GestureRecognizers>
+                                    <Border.Triggers>
+                                        <DataTrigger
+                                            Binding="{Binding IsSelected}"
+                                            TargetType="Border"
+                                            Value="True">
+                                            <Setter Property="Stroke" Value="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource PrimaryDark}}" />
+                                            <Setter Property="BackgroundColor" Value="{AppThemeBinding Light={StaticResource PrimarySoft}, Dark={StaticResource PrimarySoftDark}}" />
+                                        </DataTrigger>
+                                    </Border.Triggers>
+
+                                    <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12" RowDefinitions="Auto">
+                                        <RadioButton
+                                            CheckedChanged="OnTypeChecked"
+                                            ControlTemplate="{StaticResource PlaceKindRadioTemplate}"
+                                            GroupName="salon-establishment-type"
+                                            IsChecked="{Binding IsSelected, Mode=OneWay}"
+                                            MinimumHeightRequest="16"
+                                            MinimumWidthRequest="16"
+                                            SemanticProperties.Description="{Binding Label}"
+                                            SemanticProperties.Hint="{Binding Hint}"
+                                            VerticalOptions="Start" />
+
+                                        <VerticalStackLayout Grid.Column="1" Spacing="2">
+                                            <Label
+                                                FontFamily="GeistMedium"
+                                                FontSize="14"
+                                                LineBreakMode="WordWrap"
+                                                Text="{Binding Label}" />
+                                            <Label
+                                                FontSize="12"
+                                                LineBreakMode="WordWrap"
+                                                Text="{Binding Hint}"
+                                                TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
+                                        </VerticalStackLayout>
+                                    </Grid>
+                                </Border>
+                            </DataTemplate>
+                        </BindableLayout.ItemTemplate>
+                    </VerticalStackLayout>
+                </VerticalStackLayout>
+            </Border>
+
+            <!-- Вид места: пять радио-карточек веба, у каждой подпись и подсказка. -->
             <Border
                 Padding="16"
                 Stroke="{AppThemeBinding Light={StaticResource Border}, Dark={StaticResource BorderDark}}"
@@ -91,7 +164,7 @@
                     <Label
                         FontFamily="GeistMedium"
                         FontSize="14"
-                        Text="{loc:Translate Key='Что это за место?'}" />
+                        Text="{loc:Translate Key='Как устроен приём?'}" />
 
                     <!--
                         Пять карточек — как радио-группа веба. Кружок — RadioButton без
@@ -150,7 +223,7 @@
                     </VerticalStackLayout>
 
                     <!--
-                        Каталог: у барбершопа и студии флаг включён и не снимается,
+                        Каталог: у салона и студии флаг включён и не снимается,
                         у дома и выезда всегда выключен, только кабинет даёт выбор.
                     -->
                     <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
