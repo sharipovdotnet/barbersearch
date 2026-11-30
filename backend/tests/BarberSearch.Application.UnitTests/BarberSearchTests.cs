@@ -4,6 +4,7 @@ using BarberSearch.Application.UnitTests.Fakes;
 using BarberSearch.Contracts.BarberProfiles.SearchBarbers;
 using BarberSearch.Contracts.Common;
 using BarberSearch.Domain.BarberProfiles.Enums;
+using BarberSearch.Domain.Salons;
 using Shared;
 using Xunit;
 
@@ -632,6 +633,67 @@ public class BarberSearchTests
         Assert.True(result.IsFailure);
         Assert.Equal(ErrorType.VALIDATION, result.Error.Errors[0].Type);
         Assert.Equal("barberSearch.cursor.invalid", result.Error.Errors[0].Code);
+        Assert.Null(repository.LastSearchFilter);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public async Task Search_WithBlankSalonType_DoesNotFilter(string? salonType)
+    {
+        var repository = new FakeBarberProfileRepository();
+        var handler = new SearchBarbersHandler(repository);
+
+        var result = await handler.Handle(
+            new SearchBarbersQuery(null, null, null, null, null, null, null, SalonType: salonType),
+            CancellationToken.None);
+
+        Assert.True(result.IsSuccess);
+        Assert.NotNull(repository.LastSearchFilter);
+        Assert.Null(repository.LastSearchFilter!.SalonType);
+    }
+
+    [Theory]
+    [InlineData("barbershop")]
+    [InlineData(" BARBERSHOP ")]
+    [InlineData("ColorStudio")]
+    [InlineData(" hairdressingsalon ")]
+    public async Task Search_WithSalonType_ParsesEnumIgnoringCaseAndTrims(string salonType)
+    {
+        var repository = new FakeBarberProfileRepository();
+        var handler = new SearchBarbersHandler(repository);
+
+        var result = await handler.Handle(
+            new SearchBarbersQuery(null, null, null, null, null, null, null, SalonType: salonType),
+            CancellationToken.None);
+
+        Assert.True(result.IsSuccess);
+        Assert.NotNull(repository.LastSearchFilter);
+        Assert.Equal(
+            Enum.Parse<SalonType>(salonType.Trim(), ignoreCase: true),
+            repository.LastSearchFilter!.SalonType);
+    }
+
+    [Theory]
+    [InlineData("1")]
+    [InlineData("3")]
+    [InlineData("xx")]
+    [InlineData("Barbershop,ColorStudio")]
+    public async Task Search_WithUnknownSalonType_ReturnsValidationNotServerError(string salonType)
+    {
+        var repository = new FakeBarberProfileRepository();
+        var handler = new SearchBarbersHandler(repository);
+
+        var result = await handler.Handle(
+            new SearchBarbersQuery(null, null, null, null, null, null, null, SalonType: salonType),
+            CancellationToken.None);
+
+        Assert.True(result.IsFailure);
+        Assert.Equal(ErrorType.VALIDATION, result.Error.Errors[0].Type);
+        Assert.Equal(
+            ApiErrorCodes.Common.BarberSearchSalonTypeInvalid,
+            result.Error.Errors[0].Code);
         Assert.Null(repository.LastSearchFilter);
     }
 

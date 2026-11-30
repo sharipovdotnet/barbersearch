@@ -4,18 +4,21 @@ import type { Language } from '@/lib/barber-profile-labels'
 import type { Page } from '@/lib/paging'
 import type { PlaceKind } from '@/lib/place-kind'
 import { isBarberSearchPage } from '@/lib/response-guards'
+import type { SalonType } from '@/lib/salon-type'
 
 /**
  * Публичный поиск барберов.
  *
  * `GET api/barbers` не умеет текстовый поиск и не отдаёт цены, специализации или
- * услуги: витрина фильтрует по городу, дате, языку, специализации, услуге и
- * дополнительной услуге. Город сервер сравнивает точно (`salon.City == city`),
- * поэтому клиент лишь обрезает пробелы и не меняет регистр. Справочные
- * `specializationId`, `hairServiceId` и `language` уходят только при выбранном
- * значении: пустая строка — «фильтра нет», и сервер такой параметр не получает вовсе.
- * `additionalService` — свободная подстрока: сервер сравнивает её без учёта
- * регистра с любым элементом списка дополнительных услуг барбера.
+ * услуги: витрина фильтрует по городу, дате, языку, специализации, услуге,
+ * дополнительной услуге и типу заведения. Город сервер сравнивает точно
+ * (`salon.City == city`), поэтому клиент лишь обрезает пробелы и не меняет регистр.
+ * Справочные `specializationId`, `hairServiceId`, `language` и `salonType` уходят
+ * только при выбранном значении: пустая строка — «фильтра нет», и сервер такой
+ * параметр не получает вовсе. `additionalService` — свободная подстрока: сервер
+ * сравнивает её без учёта регистра с любым элементом списка дополнительных услуг
+ * барбера. `salonType` — имя формата заведения (`Barbershop`, `BeautySalon`, …),
+ * а не подпись: подпись локализует только интерфейс.
  */
 
 export type BarberSearchFilters = {
@@ -31,6 +34,8 @@ export type BarberSearchFilters = {
   language: Language | ''
   /** Подстрока дополнительной услуги; `''` — без фильтра. */
   additionalService: string
+  /** Формат заведения; `''` — без фильтра, любой тип. */
+  salonType: SalonType | ''
 }
 
 /** Свежий объект пустых фильтров: форма и страница не делят одно состояние. */
@@ -42,6 +47,7 @@ export function emptyBarberSearchFilters(): BarberSearchFilters {
     hairServiceId: '',
     language: '',
     additionalService: '',
+    salonType: '',
   }
 }
 
@@ -60,6 +66,7 @@ export function normalizeBarberSearchFilters(
     hairServiceId: filters.hairServiceId,
     language: filters.language,
     additionalService: filters.additionalService.trim(),
+    salonType: filters.salonType,
   }
 }
 
@@ -121,6 +128,10 @@ export async function searchBarbers(
 
   if (filters.language !== '') {
     query.set('language', filters.language)
+  }
+
+  if (filters.salonType !== '') {
+    query.set('salonType', filters.salonType)
   }
 
   const additionalService = filters.additionalService.trim()

@@ -932,10 +932,18 @@ public sealed class BarberProfileRepository : RepositoryBase<BarberProfile>, IBa
     /// Предикаты публичного поиска: видимость, фильтры и keyset-курсор.
     /// </summary>
     /// <remarks>
+    /// <para>
     /// Вынесено из <see cref="SearchAsync"/>, чтобы unit-тест мог проверить трансляцию
     /// через <c>ToQueryString()</c> без базы. Подстрока дополнительной услуги обязана стать
     /// <c>EXISTS (SELECT 1 FROM unnest(additional_services) … WHERE … ILIKE …)</c>, а не
     /// клиентской фильтрацией: иначе keyset-пагинация вернула бы неполную выдачу.
+    /// </para>
+    /// <para>
+    /// Предикаты соответствуют фильтрам <see cref="BarberSearchFilter"/>: город, тип заведения
+    /// (<c>salons.type</c>), специализация, услуга, язык, дополнительная услуга, дата и курсор.
+    /// Условия публичности салона (<c>is_active</c>, <c>moderation_status</c>) общие у фильтров
+    /// города, типа заведения и даты: проверяются все салоны барбера, а не только основной.
+    /// </para>
     /// </remarks>
     /// <param name="query">Исходный запрос профилей.</param>
     /// <param name="filter">Разобранные фильтры.</param>
@@ -965,6 +973,20 @@ public sealed class BarberProfileRepository : RepositoryBase<BarberProfile>, IBa
                     && salon.IsActive
                     && salon.ModerationStatus == SalonModerationStatus.Active
                     && salon.City == city)));
+        }
+
+        if (filter.SalonType is { } salonType)
+        {
+            // Тип заведения — тоже свойство салона. EXISTS по всем связям барбера, а не
+            // только по основной: барбер, работающий в барбершопе и салоне красоты, должен
+            // находиться по обоим типам. Условия публичности салона те же, что у города.
+            query = query.Where(profile => Context.BarberSalons.Any(link =>
+                link.BarberProfileId == profile.Id
+                && Context.Salons.Any(salon =>
+                    salon.Id == link.SalonId
+                    && salon.IsActive
+                    && salon.ModerationStatus == SalonModerationStatus.Active
+                    && salon.Type == salonType)));
         }
 
         if (filter.SpecializationId is { } specializationId)

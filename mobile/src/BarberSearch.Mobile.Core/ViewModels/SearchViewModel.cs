@@ -20,9 +20,9 @@ namespace BarberSearch.Mobile.Core.ViewModels;
 /// <remarks>
 /// <para>
 /// Набор фильтров повторяет веб (<c>frontend/src/components/home/search-form.tsx</c>): город,
-/// дата, язык, специализация, услуга справочника и дополнительная услуга. Справочники
-/// специализаций и услуг грузятся из API один раз; их ошибка не блокирует город, дату и язык —
-/// как в вебе, где справочник лишь скрывает свой селект.
+/// дата, язык, специализация, услуга справочника, дополнительная услуга и тип заведения.
+/// Справочники специализаций и услуг грузятся из API один раз; их ошибка не блокирует город,
+/// дату, язык и тип заведения — как в вебе, где справочник лишь скрывает свой селект.
 /// </para>
 /// <para>
 /// ViewModel не знает про MAUI: ни про страницы, ни про <c>Dispatcher</c>. Это позволяет
@@ -90,7 +90,7 @@ public sealed partial class SearchViewModel : ObservableObject
     private static string EmptyDateTitleText => Loc.T("На выбранную дату никого не нашли");
     private static string EmptyDateText => Loc.T("Фильтр оставляет мастеров с рабочим днём в этот день недели. Попробуйте другую дату.");
     private static string EmptyFiltersTitleText => Loc.T("С такими фильтрами никого не нашли");
-    private static string EmptyFiltersText => Loc.T("Попробуйте другой язык, специализацию, услугу или дополнительную услугу.");
+    private static string EmptyFiltersText => Loc.T("Попробуйте другой язык, специализацию, услугу, дополнительную услугу или тип заведения.");
     private static string EmptyNoBarbersTitleText => Loc.T("Мастеров пока нет");
     private static string EmptyNoBarbersText => Loc.T("Пока никто не подтверждён. Загляните позже.");
     private static string LocationDeniedText => Loc.T(
@@ -291,6 +291,7 @@ public sealed partial class SearchViewModel : ObservableObject
         _catalogsAutoRetry.StateChanged += OnCatalogsAutoRetryStateChanged;
 
         FillLanguages();
+        FillSalonTypes();
         RefreshDateBounds();
         ShowCatalogPlaceholders();
     }
@@ -347,6 +348,15 @@ public sealed partial class SearchViewModel : ObservableObject
     public ObservableCollection<SearchLanguageOption> Languages { get; } = [];
 
     /// <summary>
+    /// Типы заведения для фильтра: «Любой тип» первым, дальше четыре формата в порядке веба.
+    /// </summary>
+    /// <remarks>
+    /// Список локальный, как и языки: он не приходит из API и не зависит от загрузки
+    /// справочников, поэтому поле остаётся доступным даже при ошибке каталогов.
+    /// </remarks>
+    public ObservableCollection<SearchSalonTypeOption> SalonTypeOptions { get; } = [];
+
+    /// <summary>
     /// Город поиска; пусто — сервер не фильтрует.
     /// </summary>
     [ObservableProperty]
@@ -397,6 +407,22 @@ public sealed partial class SearchViewModel : ObservableObject
     /// списка.
     /// </remarks>
     public string HairServiceFieldText => SelectedHairService?.DisplayText ?? AnyServiceText;
+
+    /// <summary>
+    /// Выбранный тип заведения; пункт «Любой тип» отправляет <c>null</c>.
+    /// </summary>
+    /// <remarks>
+    /// Фильтр не зависит от справочников: поле остаётся активным, пока каталоги грузятся или
+    /// упали, — это не селект API, а локальный список форматов витрины.
+    /// </remarks>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(SalonTypeHint))]
+    private SearchSalonTypeOption? _selectedSalonTypeOption;
+
+    /// <summary>
+    /// Подсказка выбранного формата — строка под полем «Тип заведения».
+    /// </summary>
+    public string SalonTypeHint => SelectedSalonTypeOption?.Hint ?? string.Empty;
 
     /// <summary>
     /// Ставит выбранную специализацию, пришедшую с экрана выбора.
@@ -1589,6 +1615,24 @@ public sealed partial class SearchViewModel : ObservableObject
     }
 
     /// <summary>
+    /// Заполняет список типов заведения: «Любой тип» первым, дальше четыре формата веба.
+    /// </summary>
+    /// <remarks>
+    /// Список локальный и создаётся сразу, поэтому поле не ждёт справочников и не гаснет при
+    /// их ошибке. Выбор по умолчанию — «Любой тип»: фильтра нет, параметр <c>salonType</c> не
+    /// отправляется.
+    /// </remarks>
+    private void FillSalonTypes()
+    {
+        foreach (var option in SearchSalonTypeOption.CreateAll())
+        {
+            SalonTypeOptions.Add(option);
+        }
+
+        SelectedSalonTypeOption = SalonTypeOptions[0];
+    }
+
+    /// <summary>
     /// Пересчитывает границы календаря, если сменился день устройства.
     /// </summary>
     /// <remarks>
@@ -1636,16 +1680,19 @@ public sealed partial class SearchViewModel : ObservableObject
         HairServiceId = SelectedHairService?.Id,
         Language = SelectedLanguage?.Value,
         AdditionalService = AdditionalService.Trim(),
+        SalonType = SelectedSalonTypeOption?.Type,
     };
 
     /// <summary>
-    /// Заданы ли фильтры, кроме города и даты: язык, специализация, услуга, доп. услуга.
+    /// Заданы ли фильтры, кроме города и даты: язык, специализация, услуга, доп. услуга,
+    /// тип заведения.
     /// </summary>
     private static bool HasChoiceFilters(BarberSearchFilters filters) =>
         filters.Language is not null
         || filters.SpecializationId is not null
         || filters.HairServiceId is not null
-        || !string.IsNullOrWhiteSpace(filters.AdditionalService);
+        || !string.IsNullOrWhiteSpace(filters.AdditionalService)
+        || filters.SalonType is not null;
 
     /// <summary>
     /// Сообщает об изменении списка выдачи и зависящих от него подсказок.

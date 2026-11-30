@@ -373,19 +373,27 @@ in Core owns both base addresses.
   (active-only, the hidden-row removal, the manual-tag exemption, empty ids, repeated services and
   first-appearance order), the hide/restore/add round trips in the section, and the duplicate and
   failure paths.
-- **Search filters are the web's six, with one touch adaptation.** City, date, language,
-  specialization, hair service and the additional-service substring travel in one request, only on
-  «Найти», and the catalogs for the two selects come from `GET api/specializations` and
-  `GET api/hair-services`. The date is a native `DatePicker` whose tap opens the platform calendar,
-  like the web's `<input type="date">`; `Date = null` is «Любая дата», because MAUI 10's
-  `DatePicker` accepts a nullable date and renders an empty field — so the old 32-item `Picker`
-  workaround for the optional filter is gone. The calendar is bounded below by the device's today
-  and above by the 30-day booking horizon (today + 30 days): the web does not bound the date input,
-  but a farther day has no bookable slots. A «×» button in the field clears the filter back to
-  «Любая дата», and the selected date's text is drawn by the native picker, so it follows the
+- **Search filters are the web's seven, with touch adaptations.** City, date, language,
+  specialization, hair service, the additional-service substring and the establishment type travel
+  in one request, only on «Найти», and the catalogs for the two selects come from
+  `GET api/specializations` and `GET api/hair-services`. The establishment type is a native
+  `Picker` with a 12 pt muted caption — one field like «Язык». «Любой тип» comes first, then the
+  four formats in the web's `SALON_TYPE_ORDER`; the selected format's hint sits under the field.
+  The list is local, so the field stays enabled while the catalogs load or fail. «Любой тип»
+  sends no parameter; a format sends `salonType` as the enum name (`Barbershop`), which the server
+  accepts for those four values, answers an unknown value with
+  `400 barberSearch.salonType.invalid`, and matches a barber when any of his public salons (not
+  necessarily the primary one) has that format. The date is a native `DatePicker` whose tap opens the
+  platform calendar, like the web's `<input type="date">`; `Date = null` is «Любая дата», because
+  MAUI 10's `DatePicker` accepts a nullable date and renders an empty field — so the old 32-item
+  `Picker` workaround for the optional filter is gone. The calendar is bounded below by the device's
+  today and above by the 30-day booking horizon (today + 30 days): the web does not bound the date
+  input, but a farther day has no bookable slots. A «×» button in the field clears the filter back
+  to «Любая дата», and the selected date's text is drawn by the native picker, so it follows the
   device language like the calendar itself. The additional-service field still has no `<datalist>`
-  suggestions, because there is no native equivalent and the filter itself is free text; that is
-  now the only touch adaptation and is recorded here instead of being left as a silent omission.
+  suggestions, because there is no native equivalent and the filter itself is free text; that
+  field is the remaining touch adaptation, recorded here instead of being left as a silent
+  omission.
 - **The «Услуга» filter is grouped by specialization on its own screen.** The web renders the
   catalogue as `<optgroup>`s; MAUI's `Picker` has no grouping, so the phone leaves the flat native
   select out of the search form: the field is a 44 pt `Border` showing `HairServiceFieldText`, and a

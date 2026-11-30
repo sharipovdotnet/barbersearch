@@ -52,8 +52,9 @@
             </Grid>
 
             <!--
-                Форма поиска: те же шесть фильтров, что на витрине веба, разложенные под палец.
+                Форма поиска: те же семь фильтров, что на витрине веба, разложенные под палец.
                 Справочники приходят из API, поэтому их селекты ждут загрузки и умеют «Повторить».
+                Поле «Тип заведения» — локальный список форматов: оно работает и без каталогов.
             -->
             <Border Padding="16" StrokeShape="RoundRectangle 10">
                 <VerticalStackLayout Spacing="12">
@@ -273,6 +274,28 @@
                             Placeholder="{loc:Translate Key='Например, борода'}"
                             ReturnCommand="{Binding SearchCommand}"
                             Text="{Binding AdditionalService}" />
+                    </VerticalStackLayout>
+
+                    <!--
+                        Тип заведения: одно нативное поле, как «Язык», вместо пяти чипов веба.
+                        Список локальный, поэтому Picker не привязан к IsCatalogsEnabled и остаётся
+                        доступным, пока справочники грузятся или упали. Подсказка выбранного формата
+                        живёт отдельной строкой под полем.
+                    -->
+                    <VerticalStackLayout Spacing="2">
+                        <Label
+                            FontSize="12"
+                            Text="{loc:Translate Key='Тип заведения'}"
+                            TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
+                        <Picker
+                            ItemDisplayBinding="{Binding Label, x:DataType=vm:SearchSalonTypeOption}"
+                            ItemsSource="{Binding SalonTypeOptions}"
+                            SelectedItem="{Binding SelectedSalonTypeOption, Mode=TwoWay}" />
+                        <Label
+                            FontSize="12"
+                            LineBreakMode="WordWrap"
+                            Text="{Binding SalonTypeHint}"
+                            TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
                     </VerticalStackLayout>
 
                     <!-- Ошибка справочников не блокирует город, дату и язык: эти поля работают и так. -->

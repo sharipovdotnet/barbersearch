@@ -102,9 +102,15 @@ public sealed partial class BarberSalonTypeOption : ObservableObject
     /// <summary>
     /// Подсказка формата заведения — исходная русская строка каталога.
     /// </summary>
+    /// <remarks>
+    /// Единственный источник подсказки: её переиспользует вариант фильтра поиска
+    /// <see cref="SearchSalonTypeOption"/>, поэтому второй switch с теми же строками заводить
+    /// нельзя. Неизвестное и отсутствующее значение (<c>0</c>) подсказывается как барбершоп —
+    /// серверный дефолт исторических строк, а не догадка клиента.
+    /// </remarks>
     /// <param name="type">Формат заведения.</param>
     /// <returns>Одна строка, объясняющая формат.</returns>
-    private static string HintFor(SalonType type) => Loc.T(type switch
+    public static string HintFor(SalonType type) => Loc.T(type switch
     {
         SalonType.HairdressingSalon => "Классические стрижки, укладка и уход.",
         SalonType.ColorStudio => "Окрашивание, блонд и тонирование.",

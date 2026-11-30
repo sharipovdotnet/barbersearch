@@ -1,7 +1,7 @@
 {
   "Бета": "Beta",
   "Найди барбера и запишись за минуту": "Find a barber and book in a minute",
-  "Поиск по городу, дате, языку, специализации, услуге и дополнительным услугам среди подтверждённых барберов. Без звонков и переписок.": "Search verified barbers by city, date, language, specialization, service and additional services. No calls or messages.",
+  "Поиск по городу, дате, языку, специализации, услуге, дополнительным услугам и типу заведения среди подтверждённых барберов. Без звонков и переписок.": "Search verified barbers by city, date, language, specialization, service, additional services and establishment type. No calls or messages.",
   "Найдите барбера": "Find a barber",
   "По городу и дате: подтверждённые мастера с рейтингом, стажем и салоном.": "By city and date: verified professionals with ratings, experience and a salon.",
   "Выберите время": "Choose a time",
@@ -19,6 +19,9 @@
   "Любая специализация": "Any specialization",
   "Услуга": "Service",
   "Любая услуга": "Any service",
+  "Тип заведения": "Establishment type",
+  "Любой тип": "Any type",
+  "Формат заведения, где принимает мастер.": "The kind of place where the professional works.",
   "Прочие услуги": "Other services",
   "Дополнительная услуга": "Additional service",
   "Доп. услуга: например, борода": "Additional service, e.g. beard",
@@ -37,6 +40,6 @@
   "На выбранную дату никого не нашли": "No one found for the selected date",
   "Фильтр оставляет барберов с рабочим днём в этот день недели. Попробуйте другую дату.": "The filter keeps barbers who work on that weekday. Try another date.",
   "С такими фильтрами никого не нашли": "No one found with these filters",
-  "Попробуйте другой язык, специализацию, услугу или дополнительную услугу.": "Try another language, specialization, service or additional service.",
+  "Попробуйте другой язык, специализацию, услугу, дополнительную услугу или тип заведения.": "Try another language, specialization, service, additional service or establishment type.",
   "BarberSearch — поиск барберов и запись": "BarberSearch — find barbers and book"
 }

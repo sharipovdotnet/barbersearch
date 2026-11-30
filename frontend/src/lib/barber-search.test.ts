@@ -45,6 +45,7 @@ describe('normalizeBarberSearchFilters', () => {
         hairServiceId: 'hair-service-id',
         language: 'Ru',
         additionalService: '  борода  ',
+        salonType: 'BeautySalon',
       })
     ).toStrictEqual({
       city: 'Москва',
@@ -53,6 +54,7 @@ describe('normalizeBarberSearchFilters', () => {
       hairServiceId: 'hair-service-id',
       language: 'Ru',
       additionalService: 'борода',
+      salonType: 'BeautySalon',
     })
   })
 })
@@ -84,6 +86,7 @@ describe('searchBarbers, дополнительная услуга', () => {
     expect(query.has('specializationId')).toBe(false)
     expect(query.has('hairServiceId')).toBe(false)
     expect(query.has('language')).toBe(false)
+    expect(query.has('salonType')).toBe(false)
     expect(result.items[0]?.additionalServices).toStrictEqual([
       'Бритьё головы',
       'Уход за бородой',
@@ -106,5 +109,47 @@ describe('searchBarbers, дополнительная услуга', () => {
     expect(new URL(requestUrl).searchParams.has('additionalService')).toBe(
       false
     )
+  })
+})
+
+describe('searchBarbers, тип заведения', () => {
+  it('передаёт salonType именем формата', async () => {
+    let requestUrl = ''
+
+    server.use(
+      http.get('/api/barbers', ({ request }) => {
+        requestUrl = request.url
+
+        return HttpResponse.json({ items: [ITEM], nextCursor: null })
+      })
+    )
+
+    await searchBarbers(
+      { ...emptyBarberSearchFilters(), salonType: 'Barbershop' },
+      null,
+      new AbortController().signal
+    )
+
+    expect(new URL(requestUrl).searchParams.get('salonType')).toBe('Barbershop')
+  })
+
+  it('пустой тип не попадает в запрос', async () => {
+    let requestUrl = ''
+
+    server.use(
+      http.get('/api/barbers', ({ request }) => {
+        requestUrl = request.url
+
+        return HttpResponse.json({ items: [], nextCursor: null })
+      })
+    )
+
+    await searchBarbers(
+      { ...emptyBarberSearchFilters(), salonType: '' },
+      null,
+      new AbortController().signal
+    )
+
+    expect(new URL(requestUrl).searchParams.has('salonType')).toBe(false)
   })
 })
