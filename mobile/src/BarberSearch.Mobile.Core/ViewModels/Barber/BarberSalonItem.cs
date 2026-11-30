@@ -233,21 +233,19 @@ public sealed class BarberSalonItem
     public PlaceKind Kind { get; }
 
     /// <summary>
-    /// Подпись вида места: «Барбершоп», «Студия», «Кабинет», «На дому», «Выезд».
+    /// Подпись вида места: «Салон», «Студия», «Кабинет», «На дому», «Выезд».
     /// </summary>
     public string KindText => PlaceKindText(Kind);
 
     /// <summary>
     /// Русская подпись вида места — общая для списка и каталога.
     /// </summary>
+    /// <remarks>
+    /// Единственный источник подписи — <see cref="BarberText.PlaceKindText"/>: списки
+    /// «Мои салоны» и каталог не должны разъезжаться в формулировках. Тип заведения
+    /// (<c>SalonType</c>) здесь не показывается: «Мои салоны» его не отдают.
+    /// </remarks>
     /// <param name="kind">Вид места из ответа.</param>
     /// <returns>Подпись для карточки.</returns>
-    public static string PlaceKindText(PlaceKind kind) => kind switch
-    {
-        PlaceKind.RentalStudio => Loc.T("Студия"),
-        PlaceKind.SoloStudio => Loc.T("Кабинет"),
-        PlaceKind.Home => Loc.T("На дому"),
-        PlaceKind.Mobile => Loc.T("Выезд"),
-        _ => Loc.T("Барбершоп"),
-    };
+    public static string PlaceKindText(PlaceKind kind) => BarberText.PlaceKindText(kind);
 }

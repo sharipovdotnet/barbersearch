@@ -192,6 +192,11 @@
                                             TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
                                         <Label
                                             FontSize="12"
+                                            LineBreakMode="WordWrap"
+                                            Text="{Binding TypeText}"
+                                            TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
+                                        <Label
+                                            FontSize="12"
                                             Text="{Binding KindText}"
                                             TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
                                     </VerticalStackLayout>

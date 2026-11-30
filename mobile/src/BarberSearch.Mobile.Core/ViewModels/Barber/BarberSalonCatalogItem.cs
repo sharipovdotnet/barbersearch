@@ -35,6 +35,7 @@ public sealed partial class BarberSalonCatalogItem : ObservableObject
         Address = salon.Address;
         TimeZoneId = salon.TimeZoneId;
         Kind = salon.Kind;
+        Type = salon.Type;
     }
 
     /// <summary>
@@ -89,6 +90,21 @@ public sealed partial class BarberSalonCatalogItem : ObservableObject
     /// Подпись вида места — та же, что у привязанного салона.
     /// </summary>
     public string KindText => BarberSalonItem.PlaceKindText(Kind);
+
+    /// <summary>
+    /// Торговый формат заведения из каталога.
+    /// </summary>
+    public SalonType Type { get; }
+
+    /// <summary>
+    /// Подпись формата: «Барбершоп», «Парикмахерская», «Студия колористики», «Салон красоты».
+    /// </summary>
+    /// <remarks>
+    /// Словарь подписей один — <see cref="BarberSalonTypeOption.LabelFor(SalonType)"/>,
+    /// поэтому формулировки формы и каталога не разъезжаются. Неизвестное значение
+    /// подписывается «Барбершоп»: это серверный дефолт исторических строк.
+    /// </remarks>
+    public string TypeText => BarberSalonTypeOption.LabelFor(Type);
 
     /// <summary>
     /// Строка выбрана радиокнопкой: <c>true</c> только у одного результата за раз.

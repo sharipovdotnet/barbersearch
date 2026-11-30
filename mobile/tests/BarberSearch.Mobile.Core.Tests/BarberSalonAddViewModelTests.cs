@@ -1,5 +1,6 @@
 using System.Net;
 using BarberSearch.Contracts.Salons.GetSalonDirectory;
+using BarberSearch.Domain.Salons;
 using BarberSearch.Mobile.Core.Api;
 using BarberSearch.Mobile.Core.ViewModels.Barber;
 
@@ -50,8 +51,34 @@ public sealed class BarberSalonAddViewModelTests
         Assert.False(viewModel.IsCatalogLoading);
         Assert.True(viewModel.ShowCatalogResults);
         Assert.Equal("Hairo", viewModel.Catalog[0].Name);
-        Assert.Equal("Барбершоп", viewModel.Catalog[0].KindText);
+        Assert.Equal("Салон", viewModel.Catalog[0].KindText);
         Assert.False(viewModel.CanAddSalon);
+    }
+
+    /// <summary>
+    /// Проверяет, что строка каталога показывает торговый формат из ответа API и по-прежнему
+    /// показывает вид места: это разные подписи.
+    /// </summary>
+    [Fact]
+    public async Task CatalogQuery_ItemWithType_ShowsFormatAndKeepsKindText()
+    {
+        var harness = new Harness();
+
+        harness.Search.Salons = (_, _, _) =>
+            Task.FromResult<IReadOnlyList<SalonDirectoryItemResponse>>(
+                [BarberCabinetData.DirectorySalon() with { Type = SalonType.ColorStudio }]);
+
+        var viewModel = harness.ViewModel;
+
+        viewModel.CatalogQuery = "Ha";
+
+        await viewModel.CatalogOperation;
+
+        var item = Assert.Single(viewModel.Catalog);
+
+        Assert.Equal(SalonType.ColorStudio, item.Type);
+        Assert.Equal("Студия колористики", item.TypeText);
+        Assert.Equal("Салон", item.KindText);
     }
 
     [Fact]

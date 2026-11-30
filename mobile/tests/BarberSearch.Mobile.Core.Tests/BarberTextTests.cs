@@ -1,4 +1,5 @@
 using BarberSearch.Domain.BarberProfiles.Enums;
+using BarberSearch.Domain.Salons;
 using BarberSearch.Mobile.Core.Formatting;
 
 namespace BarberSearch.Mobile.Core.Tests;
@@ -141,6 +142,21 @@ public sealed class BarberTextTests
     [Fact]
     public void Verified_Constant_ReturnsRussianCaption() =>
         Assert.Equal("Проверен", BarberText.Verified);
+
+    /// <summary>
+    /// Проверяет, что место со штатом мастеров подписано «Салон»: «Барбершоп» теперь
+    /// торговый формат заведения, а не вид места приёма.
+    /// </summary>
+    [Fact]
+    public void PlaceKindText_Salon_ReturnsSalonCaption() =>
+        Assert.Equal("Салон", BarberText.PlaceKindText(PlaceKind.Salon));
+
+    /// <summary>
+    /// Проверяет строку шапки карточки для салона: название, город и вид места через точку.
+    /// </summary>
+    [Fact]
+    public void Place_SalonKind_JoinsNameCityAndSalonCaption() =>
+        Assert.Equal("Hairo · Москва · Салон", BarberText.Place(PlaceKind.Salon, "Hairo", "Москва"));
 
     [Theory]
     [InlineData(0.0, "10 м")]
