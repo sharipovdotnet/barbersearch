@@ -48,16 +48,63 @@ public sealed class BarberBookingsViewModelTests
         Assert.False(viewModel.IsFirstLoading);
         Assert.True(viewModel.IsToday);
         Assert.True(viewModel.ShowList);
+        // Завершённая строка из истории в «Сегодня» скрыта: остаются только живые записи.
         Assert.Equal(
-            [BarberCabinetFixtures.BookingId, history.Id, second.Id],
+            [BarberCabinetFixtures.BookingId, second.Id],
             viewModel.Items.Where(item => !item.IsGap).Select(item => item.Id));
-        Assert.Equal(2, viewModel.Items.Count(item => item.IsGap));
-        Assert.Contains("3 визита", viewModel.DaySubtitleText, StringComparison.Ordinal);
-        Assert.Contains("2 окна", viewModel.DaySubtitleText, StringComparison.Ordinal);
+        Assert.Equal(1, viewModel.Items.Count(item => item.IsGap));
+        Assert.Contains("2 визита", viewModel.DaySubtitleText, StringComparison.Ordinal);
+        Assert.Contains("1 окно", viewModel.DaySubtitleText, StringComparison.Ordinal);
         Assert.NotNull(viewModel.UpdatedAt);
         Assert.Equal(
             ["upcoming", "past"],
             harness.Bookings.PageRequests.Select(request => request.Scope));
+    }
+
+    [Fact]
+    public async Task ActivateAsync_TerminalStatusesToday_AreHiddenFromDay()
+    {
+        var harness = new Harness();
+        var pending = Booking(
+            BarberCabinetFixtures.BookingId,
+            BookingStatus.Pending,
+            BarberCabinetFixtures.TodayAt(10));
+        var confirmed = Booking(
+            BarberCabinetFixtures.SecondBookingId,
+            start: BarberCabinetFixtures.TodayAt(14));
+        var completed = Booking(
+            Guid.NewGuid(),
+            BookingStatus.Completed,
+            BarberCabinetFixtures.TodayAt(9));
+        var cancelled = Booking(
+            Guid.NewGuid(),
+            BookingStatus.Cancelled,
+            BarberCabinetFixtures.TodayAt(11));
+        var noShow = Booking(
+            Guid.NewGuid(),
+            BookingStatus.NoShow,
+            BarberCabinetFixtures.TodayAt(12));
+
+        harness.Bookings.Page = (scope, _, _, _) => Task.FromResult(
+            scope == "past"
+                ? Page([completed, cancelled, noShow])
+                : Page([pending, confirmed]));
+
+        harness.ViewModel.Initialize(BarberCabinetFixtures.BarberProfileId);
+
+        await harness.ViewModel.ActivateAsync();
+
+        var viewModel = harness.ViewModel;
+
+        // Завершённая, отменённая и неявка скрыты; счётчики и сумма — по живым записям.
+        Assert.Equal(
+            [pending.Id, confirmed.Id],
+            viewModel.Items.Where(item => !item.IsGap).Select(item => item.Id));
+        Assert.Single(viewModel.Items, item => item.IsGap);
+        Assert.Contains("2 визита", viewModel.DaySubtitleText, StringComparison.Ordinal);
+        Assert.Equal(
+            BarberCabinetText.Summary(2, 4800m),
+            viewModel.TodaySummaryText);
     }
 
     [Fact]
@@ -391,7 +438,7 @@ public sealed class BarberBookingsViewModelTests
         var secondCallStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var history = Booking(
             BarberCabinetFixtures.SecondBookingId,
-            BookingStatus.Completed,
+            BookingStatus.Confirmed,
             BarberCabinetFixtures.TodayAt(9));
         var upcoming = Booking(BarberCabinetFixtures.BookingId, start: BarberCabinetFixtures.TodayAt(10));
         var harness = new Harness(BarberCabinetRetry.Gated(retryGate.Task));
@@ -448,7 +495,7 @@ public sealed class BarberBookingsViewModelTests
     }
 
     [Fact]
-    public async Task ActivateAsync_CancelledLaterToday_IsNotNextClient()
+    public async Task ActivateAsync_CancelledLaterToday_IsHiddenAndNotNextClient()
     {
         var harness = new Harness();
 
@@ -473,6 +520,10 @@ public sealed class BarberBookingsViewModelTests
 
         var next = harness.ViewModel.Items.Single(item => !item.IsGap && item.Id == confirmed.Id);
 
+        // Отменённая запись не просто не «следующая» — её нет в ленте дня.
+        Assert.DoesNotContain(
+            harness.ViewModel.Items,
+            item => !item.IsGap && item.Id == cancelled.Id);
         Assert.Equal(
             BarberCabinetText.NextClient(
                 next.StartAt,

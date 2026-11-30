@@ -49,7 +49,8 @@ public sealed record BarberGapRequest(DateOnly Date, DateTimeOffset StartAt);
 /// Кабинет повторяет веб (<c>frontend/src/pages/barber-cabinet-page.tsx</c>): «Сегодня» —
 /// не отдельный запрос, а слияние первых страниц «Ближайших» и «Истории» по календарной
 /// дате устройства, с дедупликацией по идентификатору (строка из «Ближайших» свежее),
-/// сортировкой по началу и окнами не короче двадцати минут. Поэтому переключение
+/// сортировкой по началу и окнами не короче двадцати минут. В ленту дня попадают только
+/// живые записи: завершённые, отменённые и неявки остаются в «Истории». Поэтому переключение
 /// «Сегодня → Ближайшие» не делает ни одного запроса.
 /// </para>
 /// <para>
@@ -1404,8 +1405,13 @@ public sealed partial class BarberBookingsViewModel : ObservableObject, IBarberC
     }
 
     /// <summary>
-    /// Собирает день: фильтр по дате устройства, дедупликация, сортировка и окна.
+    /// Собирает день: фильтр по дате устройства, слияние, сортировка и окна.
     /// </summary>
+    /// <remarks>
+    /// В ленту попадают только живые записи — ожидающие подтверждения и подтверждённые.
+    /// Завершённые, отменённые и неявки мастеру в «Сегодня» не нужны: они остаются в
+    /// «Истории», а в дне занимали бы место рядом с работой, которую ещё нужно сделать.
+    /// </remarks>
     private DaySnapshot BuildDaySnapshot(DateTimeOffset now)
     {
         var today = DeviceToday(now);
@@ -1428,6 +1434,7 @@ public sealed partial class BarberBookingsViewModel : ObservableObject, IBarberC
         }
 
         var ordered = byId.Values
+            .Where(booking => IsActiveStatus(booking.Status))
             .OrderBy(booking => booking.StartAt)
             .ThenBy(booking => booking.Id.ToString("D", CultureInfo.InvariantCulture), StringComparer.Ordinal)
             .ToList();
@@ -1476,11 +1483,9 @@ public sealed partial class BarberBookingsViewModel : ObservableObject, IBarberC
             booking.UpdateNow(now);
         }
 
-        // Строка дня и бейдж строки — одно правило: отменённый визит следующим клиентом
-        // не считается, даже если его время ещё не прошло.
-        var next = ordered.FirstOrDefault(
-            booking => booking.EndAt > now
-                && (booking.Status is BookingStatus.Pending or BookingStatus.Confirmed));
+        // В ленте уже только живые записи; отменённая строка следующим клиентом не
+        // считается, даже если её время ещё не прошло.
+        var next = ordered.FirstOrDefault(booking => booking.EndAt > now);
         var revenue = ordered
             .Where(booking => booking.Status != BookingStatus.Cancelled)
             .Sum(booking => booking.Price);
@@ -1544,6 +1549,16 @@ public sealed partial class BarberBookingsViewModel : ObservableObject, IBarberC
     /// </summary>
     private static DateOnly DeviceToday(DateTimeOffset now) =>
         DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(now, TimeZoneInfo.Local).DateTime);
+
+    /// <summary>
+    /// Запись ещё живая: ждёт подтверждения или уже подтверждена.
+    /// </summary>
+    /// <remarks>
+    /// Ровно эти строки мастеру нужно отработать в «Сегодня»; завершённые, отменённые
+    /// и неявки остаются в «Истории».
+    /// </remarks>
+    private static bool IsActiveStatus(BookingStatus status) =>
+        status is BookingStatus.Pending or BookingStatus.Confirmed;
 
     /// <summary>
     /// Момент попадает в заданную календарную дату устройства.
