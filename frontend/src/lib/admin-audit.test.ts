@@ -203,7 +203,7 @@ describe('formatAuditValue', () => {
   })
 
   it('грейд — русская подпись', () => {
-    expect(formatAuditValue('grade', 'SeniorBarber')).toBe('Старший барбер')
+    expect(formatAuditValue('grade', 'SeniorBarber')).toBe('Старший мастер')
   })
 
   it('статус брони — русская подпись, неизвестный — исходная строка', () => {
@@ -327,14 +327,14 @@ describe('подписи и константы контракта', () => {
     expect(ADMIN_AUDIT_ENTITY_LABELS).toStrictEqual({
       all: 'Все сущности',
       user: 'Пользователь',
-      barber_profile: 'Барбер',
+      barber_profile: 'Мастер',
       review: 'Отзыв',
       salon: 'Салон',
       hair_service: 'Услуга',
       specialization: 'Специализация',
       booking: 'Бронь',
       portfolio_photo: 'Фото портфолио',
-      barber_service: 'Услуга барбера',
+      barber_service: 'Услуга мастера',
     })
   })
 
@@ -356,7 +356,7 @@ describe('подписи и константы контракта', () => {
       status: 'Статус',
       startAt: 'Начало',
       endAt: 'Окончание',
-      barberNote: 'Заметка барбера',
+      barberNote: 'Заметка мастера',
       cancellationReason: 'Причина отмены',
       isActive: 'Активность',
       isAvatarBlocked: 'Фото скрыто администратором',

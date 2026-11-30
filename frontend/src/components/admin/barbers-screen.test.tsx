@@ -194,7 +194,7 @@ describe('BarbersScreen', () => {
       screen.queryByRole('region', { name: VERIFIED.displayName })
     ).not.toBeInTheDocument()
     expect(
-      screen.queryByText('В загруженной странице нет барберов.')
+      screen.queryByText('В загруженной странице нет мастеров.')
     ).not.toBeInTheDocument()
   })
 
@@ -302,7 +302,7 @@ describe('BarbersScreen', () => {
 
     expect(
       within(dialog).getByText(
-        'Фото исчезнет с публичной карточки. Барбер не сможет вернуть его сам.'
+        'Фото исчезнет с публичной карточки. Мастер не сможет вернуть его сам.'
       )
     ).toBeInTheDocument()
 

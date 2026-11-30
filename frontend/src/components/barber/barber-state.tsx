@@ -64,7 +64,7 @@ export function BarberProfileError({
       </div>
       <div className="space-y-1">
         <h1 className="font-heading text-lg font-semibold tracking-tight">
-          {t('Не удалось загрузить профиль барбера.')}
+          {t('Не удалось загрузить профиль мастера.')}
         </h1>
         <p className="mx-auto max-w-sm text-sm text-muted-foreground">
           {message}
@@ -90,7 +90,7 @@ export function BarberProfileNotFound() {
       </div>
       <div className="space-y-1">
         <h1 className="font-heading text-lg font-semibold tracking-tight">
-          {t('Барбер не найден')}
+          {t('Мастер не найден')}
         </h1>
         <p className="mx-auto max-w-sm text-sm text-muted-foreground">
           {t('Возможно, профиль скрыт или ссылка устарела.')}

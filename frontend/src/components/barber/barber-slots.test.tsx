@@ -160,7 +160,7 @@ const SERVICES: BarberProfileService[] = [
       screen.getByRole('heading', { level: 2, name: 'Свободное время' })
     ).toBeInTheDocument()
     expect(
-      screen.getByText(/Барбер пока не указал место приёма/)
+      screen.getByText(/Мастер пока не указал место приёма/)
     ).toBeInTheDocument()
     expect(
       screen.getByText(/Онлайн-запись появится, когда место будет добавлено/)

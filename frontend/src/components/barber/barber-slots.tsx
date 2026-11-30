@@ -66,7 +66,7 @@ function slotsCountLabel(count: number): string {
 
 function resultMessage(slots: BarberSlotsData): string {
   if (!slots.isWorkingDay) {
-    return t('В этот день барбер не работает.')
+    return t('В этот день мастер не работает.')
   }
 
   if (slots.slots.length === 0) {
@@ -101,7 +101,7 @@ export function BarberSlots({ profile }: { profile: BarberProfile }) {
           <CardContent>
             <p className="text-sm text-muted-foreground">
               {t(
-                'Барбер пока не указал место приёма. Онлайн-запись появится, когда место будет добавлено.'
+                'Мастер пока не указал место приёма. Онлайн-запись появится, когда место будет добавлено.'
               )}
             </p>
           </CardContent>

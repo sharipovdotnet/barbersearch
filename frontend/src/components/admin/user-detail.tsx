@@ -346,18 +346,18 @@ function BarberProfileBlock({ user }: { user: AdminUserDetail }) {
       className="space-y-2 border-t pt-4"
     >
       <h3 id="user-barber-profile-title" className="text-sm font-medium">
-        {t('Профиль барбера')}
+        {t('Профиль мастера')}
       </h3>
 
       {barberProfileId === null ? (
         <p className="text-sm text-muted-foreground">
-          {t('Профиль барбера не привязан: пользователь не работает как барбер.')}
+          {t('Профиль мастера не привязан: пользователь не работает как мастер.')}
         </p>
       ) : (
         <div className="rounded-lg border bg-muted/40 p-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p className="min-w-0 text-sm font-medium">
-              {profile?.displayName ?? t('Профиль барбера')}
+              {profile?.displayName ?? t('Профиль мастера')}
             </p>
             {profile && (
               <div className="flex flex-wrap items-center gap-1.5">

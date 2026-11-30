@@ -307,7 +307,7 @@ export function BookingDetail({
             </div>
           </ContextItem>
 
-          <ContextItem label={t('Барбер')}>
+          <ContextItem label={t('Мастер')}>
             <div className="flex min-w-0 items-center gap-2.5">
               <Avatar size="sm" aria-hidden>
                 {booking.barber.avatarUrl && (
@@ -366,7 +366,7 @@ export function BookingDetail({
               <Note label={t('Клиент')} text={booking.customerNote} />
             )}
             {booking.barberNote && (
-              <Note label={t('Барбер')} text={booking.barberNote} />
+              <Note label={t('Мастер')} text={booking.barberNote} />
             )}
             {booking.cancellationReason && (
               <Note
@@ -418,7 +418,7 @@ export function BookingDetail({
 
             <p className="text-xs text-muted-foreground">
               {t(
-                'Цену визита можно изменить в любом статусе, кроме отмены и неявки. Отмена и отметка неявки необратимы; заметку барбера администратор не меняет.'
+                'Цену визита можно изменить в любом статусе, кроме отмены и неявки. Отмена и отметка неявки необратимы; заметку мастера администратор не меняет.'
               )}
             </p>
           </section>
@@ -506,7 +506,7 @@ function BookingActionDialog({
           />
           <p className="text-sm text-foreground/80">
             {isCancel
-              ? t('Бронь будет отменена. Клиент и барбер увидят новый статус.')
+              ? t('Бронь будет отменена. Клиент и мастер увидят новый статус.')
               : t(
                   'Визит будет отмечен как неявка. Отменить это действие нельзя.'
                 )}
@@ -565,7 +565,7 @@ export function BookingDetailPlaceholder() {
         <p className="font-medium">{t('Выберите бронь')}</p>
         <p className="mx-auto max-w-sm text-sm text-muted-foreground">
           {t(
-            'Слева список: откройте строку, чтобы увидеть клиента, барбера и действия поддержки.'
+            'Слева список: откройте строку, чтобы увидеть клиента, мастера и действия поддержки.'
           )}
         </p>
       </div>

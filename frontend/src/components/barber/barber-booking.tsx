@@ -268,7 +268,7 @@ export function BarberBooking({
                 <BookingStatusBadge status="Pending" />
               </div>
               <p className="text-sm text-muted-foreground">
-                {t('Барбер подтвердит запись — она появится в «Моих записях».')}
+                {t('Мастер подтвердит запись — она появится в «Моих записях».')}
               </p>
               <div className="flex flex-col gap-2 sm:flex-row">
                 <a

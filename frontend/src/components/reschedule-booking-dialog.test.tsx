@@ -145,7 +145,7 @@ describe('RescheduleBookingDialog: сетка', () => {
 
     await waitFor(() => {
       expect(
-        screen.getAllByText('В этот день барбер не работает.').length
+        screen.getAllByText('В этот день мастер не работает.').length
       ).toBeGreaterThan(0)
     })
     expect(screen.queryByRole('radio')).not.toBeInTheDocument()

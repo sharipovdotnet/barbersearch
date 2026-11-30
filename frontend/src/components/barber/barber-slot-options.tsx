@@ -75,7 +75,7 @@ export function BarberSlotOptions({
   if (!slots.isWorkingDay) {
     return (
       <p className="text-sm text-muted-foreground">
-        {t('В этот день барбер не работает.')}
+        {t('В этот день мастер не работает.')}
       </p>
     )
   }

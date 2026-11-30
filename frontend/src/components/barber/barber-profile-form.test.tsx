@@ -108,7 +108,7 @@ describe('BarberProfileForm', () => {
       screen.queryByRole('option', { name: 'Без грейда' })
     ).not.toBeInTheDocument()
     expect(
-      screen.getByRole('option', { name: 'Старший барбер' })
+      screen.getByRole('option', { name: 'Старший мастер' })
     ).toBeInTheDocument()
   })
 
@@ -420,7 +420,7 @@ describe('BarberProfileForm: правка профиля', () => {
     )
 
     expect(screen.queryByLabelText('Грейд')).not.toBeInTheDocument()
-    expect(screen.getByText('Грейд: Старший барбер')).toBeInTheDocument()
+    expect(screen.getByText('Грейд: Старший мастер')).toBeInTheDocument()
     expect(
       screen.getByText('Грейд назначает администратор')
     ).toBeInTheDocument()

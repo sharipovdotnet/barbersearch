@@ -170,7 +170,7 @@ export function AvatarCard({ profile }: { profile: MyProfile }) {
           </h2>
           <CardDescription>
             {t(
-              'Фото профиля видят вы и администратор. У барбера оно показывается в открытой карточке.'
+              'Фото профиля видят вы и администратор. У мастера оно показывается в открытой карточке.'
             )}
           </CardDescription>
         </CardHeader>

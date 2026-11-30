@@ -54,7 +54,7 @@ export class AdminSummaryPage {
   }
 
   get barbersBlock(): Locator {
-    return this.region('Барберы без подтверждения')
+    return this.region('Мастера без подтверждения')
   }
 
   get salonsBlock(): Locator {
@@ -92,7 +92,7 @@ export class AdminSummaryPage {
   }
 
   get barbersLink(): Locator {
-    return this.barbersBlock.getByRole('link', { name: 'Открыть барберов' })
+    return this.barbersBlock.getByRole('link', { name: 'Открыть мастеров' })
   }
 
   get salonsLink(): Locator {

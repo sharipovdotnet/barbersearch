@@ -133,7 +133,7 @@ describe('AdminRail: счётчики очередей', () => {
     const expected: readonly [string, string][] = [
       ['Отзывы', '12'],
       ['Фото', '5'],
-      ['Барберы', '4'],
+      ['Мастера', '4'],
       ['Пользователи', '8'],
       ['Заявки', '3'],
       ['Каталог', '2'],
@@ -187,7 +187,7 @@ describe('AdminRail: счётчики очередей', () => {
     expect(
       await exactLink('Фото, на модерации: 5 (аватары: 2, портфолио: 3)')
     ).toHaveAttribute('href', '/admin/photos')
-    expect(await exactLink('Барберы, на проверке: 4')).toBeInTheDocument()
+    expect(await exactLink('Мастера, на проверке: 4')).toBeInTheDocument()
     expect(
       await exactLink('Пользователи, без подтверждения email: 8')
     ).toBeInTheDocument()

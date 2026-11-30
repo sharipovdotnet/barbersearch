@@ -91,7 +91,7 @@ export function BarberNotificationsPage() {
           <SignInGate
             title={t('Войдите, чтобы увидеть уведомления')}
             description={t(
-              'Напоминания о записях и утренний дайджест доступны барберу после входа. Вход по email и паролю.'
+              'Напоминания о записях и утренний дайджест доступны мастеру после входа. Вход по email и паролю.'
             )}
             redirectTo={BARBER_NOTIFICATIONS_PATH}
           />

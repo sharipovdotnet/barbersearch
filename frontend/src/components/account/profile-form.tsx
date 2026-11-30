@@ -190,7 +190,7 @@ export function ProfileForm({ profile }: { profile: MyProfile }) {
         <CardTitle>{t('Личные данные')}</CardTitle>
         <CardDescription>
           {t(
-            'Имя и телефон видны вам и администратору. Барбер увидит имя в записи.'
+            'Имя и телефон видны вам и администратору. Мастер увидит имя в записи.'
           )}
         </CardDescription>
       </CardHeader>

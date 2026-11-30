@@ -65,7 +65,7 @@ export function BarberOnboardingPage() {
   const [profileId, setProfileId] = useState<string | null>(null)
 
   useEffect(() => {
-    document.title = t('Профиль барбера — BarberSearch')
+    document.title = t('Профиль мастера — BarberSearch')
   }, [t, locale])
 
   const hasProfile =
@@ -162,9 +162,9 @@ export function BarberOnboardingPage() {
       {status === 'anonymous' && (
         <div className="flex min-h-[55vh] items-center justify-center py-6">
           <SignInGate
-            title={t('Войдите, чтобы создать профиль барбера')}
+            title={t('Войдите, чтобы создать профиль мастера')}
             description={t(
-              'Профиль барбера создаётся один раз для вашего аккаунта: имя в карточке, опыт и языки. Вход по email и паролю.'
+              'Профиль мастера создаётся один раз для вашего аккаунта: имя в карточке, опыт и языки. Вход по email и паролю.'
             )}
             redirectTo={BARBER_ONBOARDING_PATH}
           />
@@ -232,7 +232,7 @@ function OnboardingScreen({
         </div>
         <div>
           <h1 className="font-heading text-2xl font-semibold tracking-tight sm:text-3xl">
-            {t('Профиль барбера')}
+            {t('Профиль мастера')}
           </h1>
           <p className="mt-1 text-sm text-muted-foreground">
             {t('Заполните профиль, чтобы принимать записи.')}
@@ -262,7 +262,7 @@ function OnboardingScreen({
             <CardTitle>{t('Добавьте место приёма')}</CardTitle>
             <CardDescription>
               {t(
-                'Расписание и запись ведутся по паре «барбер — место приёма». Выберите место из каталога или пропустите шаг — кабинет откроется и без него, но расписание будет пустым.'
+                'Расписание и запись ведутся по паре «мастер — место приёма». Выберите место из каталога или пропустите шаг — кабинет откроется и без него, но расписание будет пустым.'
               )}
             </CardDescription>
           </CardHeader>
@@ -328,7 +328,7 @@ function OnboardingScreen({
             <CardTitle>{t('Профиль создан, войдите снова')}</CardTitle>
             <CardDescription>
               {t(
-                'Профиль барбера уже привязан к аккаунту, но сессия в этом браузере закончилась. Войдите — и кабинет откроется.'
+                'Профиль мастера уже привязан к аккаунту, но сессия в этом браузере закончилась. Войдите — и кабинет откроется.'
               )}
             </CardDescription>
           </CardHeader>

@@ -46,7 +46,7 @@ describe('BarberPortfolio', () => {
 
     const first = screen.getByRole('img', { name: 'Стрижка' })
     const second = screen.getByRole('img', {
-      name: 'Работа барбера Иван Петров, фото 2',
+      name: 'Работа мастера Иван Петров, фото 2',
     })
 
     expect(first).toHaveAttribute('loading', 'eager')
@@ -75,7 +75,7 @@ describe('BarberPortfolio', () => {
     ).toBeInTheDocument()
     expect(
       screen.getByRole('button', {
-        name: 'Открыть фото: Работа барбера Иван Петров, фото 2',
+        name: 'Открыть фото: Работа мастера Иван Петров, фото 2',
       })
     ).toBeInTheDocument()
   })
@@ -91,7 +91,7 @@ describe('BarberPortfolio', () => {
 
     await user.click(trigger)
 
-    const dialog = screen.getByRole('dialog', { name: 'Фото барбера' })
+    const dialog = screen.getByRole('dialog', { name: 'Фото мастера' })
 
     // Лайтбокс показывает исходник: варианты нужны сетке, а не просмотру.
     const lightboxImage = within(dialog).getByRole('img', { name: 'Стрижка' })
@@ -156,7 +156,7 @@ describe('BarberPortfolio', () => {
     expect(within(dialog).getByText('2 из 2')).toBeInTheDocument()
     expect(
       within(dialog).getByRole('img', {
-        name: 'Работа барбера Иван Петров, фото 2',
+        name: 'Работа мастера Иван Петров, фото 2',
       })
     ).toBeInTheDocument()
   })

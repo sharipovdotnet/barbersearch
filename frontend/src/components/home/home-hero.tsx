@@ -18,11 +18,11 @@ export function HomeHero({ isSearching, onSearch }: HomeHeroProps) {
         {t('Бета')}
       </Badge>
       <h1 className="max-w-2xl font-heading text-4xl font-semibold tracking-tight text-balance sm:text-5xl">
-        {t('Найди барбера и запишись за минуту')}
+        {t('Найди мастера и запишись за минуту')}
       </h1>
       <p className="mt-4 max-w-xl text-muted-foreground">
         {t(
-          'Поиск по городу, дате, языку, специализации, услуге, дополнительным услугам и типу заведения среди подтверждённых барберов. Без звонков и переписок.'
+          'Поиск по городу, дате, языку, специализации, услуге, дополнительным услугам и типу заведения среди подтверждённых мастеров. Без звонков и переписок.'
         )}
       </p>
 

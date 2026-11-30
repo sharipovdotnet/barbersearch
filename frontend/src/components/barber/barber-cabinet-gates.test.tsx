@@ -26,7 +26,7 @@ describe('BarberUnreadBell', () => {
       screen.getByText('Непрочитанных уведомлений: 3')
     ).toBeInTheDocument()
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(
-      'Кабинет барбера'
+      'Кабинет мастера'
     )
   })
 

@@ -36,7 +36,7 @@ test.describe('админка: каталог, действия', () => {
       const dialog = catalogue.actionDialog
       await expect(dialog).toBeVisible()
       await expect(dialog).toContainText(
-        `${fixtures.barbersUsingActiveCatalogueRows} барберов`
+        `${fixtures.barbersUsingActiveCatalogueRows} мастеров`
       )
       await expect(dialog).toContainText('останется в истории записей')
 

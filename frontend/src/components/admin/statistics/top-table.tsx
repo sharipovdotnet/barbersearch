@@ -64,17 +64,17 @@ export function BarberTopTable({
   const { t } = useI18n()
 
   if (rows.length === 0) {
-    return <TopEmpty title={t('Барберы')} />
+    return <TopEmpty title={t('Мастера')} />
   }
 
   return (
     <div className="space-y-2">
       <TopTableShell
-        caption={t('Топ барберов по завершённым визитам')}
+        caption={t('Топ мастеров по завершённым визитам')}
         head={
           <tr>
             <th scope="col" className="px-3 py-2 font-medium">
-              {t('Барбер')}
+              {t('Мастер')}
             </th>
             <th scope="col" className="px-3 py-2 text-right font-medium">
               {t('Визиты')}
@@ -262,7 +262,7 @@ export function CityTopTable({
               {t('Средний чек')}
             </th>
             <th scope="col" className="px-3 py-2 text-right font-medium">
-              {t('Активные барберы')}
+              {t('Активные мастера')}
             </th>
           </tr>
         }

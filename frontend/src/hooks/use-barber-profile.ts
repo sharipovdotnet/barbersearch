@@ -21,7 +21,7 @@ export type BarberProfileController = {
   retry: () => void
 }
 
-const PROFILE_FALLBACK = 'Не удалось загрузить профиль барбера.'
+const PROFILE_FALLBACK = 'Не удалось загрузить профиль мастера.'
 
 type ProfileState = {
   /** Какому id принадлежит состояние: при смене адреса старые данные не показываем. */

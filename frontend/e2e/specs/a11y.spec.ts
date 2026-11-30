@@ -130,10 +130,10 @@ test.describe('axe: публичные экраны', () => {
   test('«Стать барбером» /become-a-barber: анонимный экран', async ({ page }) => {
     await page.goto('/become-a-barber')
     await expect(
-      page.getByRole('heading', { name: 'Стать барбером', level: 1 })
+      page.getByRole('heading', { name: 'Стать мастером', level: 1 })
     ).toBeVisible()
     await expect(
-      page.getByRole('heading', { name: 'Что даёт статус барбера' })
+      page.getByRole('heading', { name: 'Что даёт статус мастера' })
     ).toBeVisible()
 
     await expectNoBlockingViolations(page, '/become-a-barber', test.info())
@@ -185,7 +185,7 @@ test.describe('axe: кабинет клиента', () => {
     // Карточка заявки читает `/barber-requests/mine` отдельно: сканируем уже
     // загруженное состояние, а не «Проверяем заявку…».
     await expect(
-      page.getByRole('button', { name: 'Стать барбером' })
+      page.getByRole('button', { name: 'Стать мастером' })
     ).toBeVisible()
 
     await expectNoBlockingViolations(page, '/account', test.info())
@@ -373,17 +373,17 @@ test.describe('axe: админка', () => {
   test('/admin/barbers: список и карточка барбера', async ({ page }) => {
     await page.goto('/admin/barbers')
     await expect(
-      page.getByRole('heading', { name: 'Барберы', level: 1 })
+      page.getByRole('heading', { name: 'Мастера', level: 1 })
     ).toBeVisible()
 
     // По умолчанию открыта очередь «На проверке», а в фикстурах подтверждены
     // все профили, кроме одного (B14, секция 4.1 сида): список берём фильтром «Все».
     await page
-      .getByRole('group', { name: 'Каких барберов показать' })
+      .getByRole('group', { name: 'Каких мастеров показать' })
       .getByRole('button', { name: 'Все', exact: true })
       .click()
 
-    const rows = page.locator('section[aria-label="Барберы"] tbody tr')
+    const rows = page.locator('section[aria-label="Мастера"] tbody tr')
     await expect(rows.first()).toBeVisible()
     await expect(page.locator('#barber-detail')).toBeVisible()
 
@@ -610,7 +610,7 @@ test.describe('axe: заявка на роль барбера', () => {
   test('форма клиента без заявки', async ({ page }) => {
     await page.goto('/become-a-barber')
     await expect(
-      page.getByRole('heading', { name: 'Заявка на роль барбера' })
+      page.getByRole('heading', { name: 'Заявка на роль мастера' })
     ).toBeVisible()
     await expect(page.getByLabel('Как вас представить')).toBeVisible()
 

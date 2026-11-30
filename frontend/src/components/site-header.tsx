@@ -67,7 +67,7 @@ export function SiteHeader() {
               className={navLinkClass}
               onClick={(event) => handleSection(event, 'barbers')}
             >
-              {t('Барберы')}
+              {t('Мастера')}
             </a>
             <a
               href="/#how"
@@ -105,7 +105,7 @@ export function SiteHeader() {
             >
               {isAccount || isBarberCabinet
                 ? t('К поиску')
-                : t('Найти барбера')}
+                : t('Найти мастера')}
             </a>
           )}
         </div>

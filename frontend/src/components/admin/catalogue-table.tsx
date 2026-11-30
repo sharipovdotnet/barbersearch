@@ -228,7 +228,7 @@ function CatalogueTable<T extends CatalogueRow>({
               scope="col"
               className="border-b px-3 py-2 text-xs font-medium tracking-wide text-muted-foreground uppercase"
             >
-              {t('Барберы')}
+              {t('Мастера')}
             </th>
             <th
               scope="col"
@@ -286,7 +286,7 @@ function CatalogueTable<T extends CatalogueRow>({
                 </div>
               ))}
               <div>
-                <dt className="text-xs text-muted-foreground">{t('Барберы')}</dt>
+                <dt className="text-xs text-muted-foreground">{t('Мастера')}</dt>
                 <dd className="tabular-nums">{row.usageCount}</dd>
               </div>
             </dl>

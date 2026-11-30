@@ -155,7 +155,7 @@ export function describeCustomerBookingsChange<T extends BookingChangeRow>(
   )
 
   if (confirmed !== undefined) {
-    return t('Барбер подтвердил запись на {when}.', {
+    return t('Мастер подтвердил запись на {when}.', {
       when: moment(confirmed.after.startAt, timeZoneOf(confirmed.after)),
     })
   }
@@ -167,7 +167,7 @@ export function describeCustomerBookingsChange<T extends BookingChangeRow>(
   )
 
   if (rescheduled !== undefined) {
-    return t('Барбер перенёс запись на {when}.', {
+    return t('Мастер перенёс запись на {when}.', {
       when: moment(rescheduled.after.startAt, timeZoneOf(rescheduled.after)),
     })
   }
@@ -179,7 +179,7 @@ export function describeCustomerBookingsChange<T extends BookingChangeRow>(
   )
 
   if (repriced !== undefined) {
-    return t('Барбер изменил цену визита {when}: {from} → {to}.', {
+    return t('Мастер изменил цену визита {when}: {from} → {to}.', {
       when: moment(repriced.after.startAt, timeZoneOf(repriced.after)),
       from: formatPrice(repriced.before.price),
       to: formatPrice(repriced.after.price),

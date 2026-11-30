@@ -616,7 +616,7 @@ function BookingCards({
                 </div>
                 <div className="min-w-0">
                   <dt className="text-xs text-muted-foreground">
-                    {t('Барбер')}
+                    {t('Мастер')}
                   </dt>
                   <dd>
                     <div className="flex min-w-0 items-center gap-2">
@@ -689,7 +689,7 @@ function BookingStatusText({ status }: { status: AdminBookingStatus }) {
 const TABLE_COLUMNS = [
   { label: 'Время', align: 'left' },
   { label: 'Клиент', align: 'left' },
-  { label: 'Барбер', align: 'left' },
+  { label: 'Мастер', align: 'left' },
   { label: 'Услуга', align: 'left' },
   { label: 'Статус', align: 'left' },
   { label: 'Цена', align: 'right' },

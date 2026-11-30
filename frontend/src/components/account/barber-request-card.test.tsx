@@ -44,7 +44,7 @@ describe('BarberRequestCard', () => {
 
     renderCard()
 
-    const cta = await screen.findByRole('button', { name: 'Стать барбером' })
+    const cta = await screen.findByRole('button', { name: 'Стать мастером' })
 
     await user.click(cta)
 
@@ -65,7 +65,7 @@ describe('BarberRequestCard', () => {
       screen.getByRole('link', { name: 'Подробнее' })
     ).toHaveAttribute('href', '/become-a-barber')
     expect(
-      screen.queryByRole('button', { name: 'Стать барбером' })
+      screen.queryByRole('button', { name: 'Стать мастером' })
     ).not.toBeInTheDocument()
   })
 

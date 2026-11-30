@@ -298,7 +298,7 @@ export function describePortfolioPhotoError(
   if (error.status === 403 || error.hasCode('auth.forbidden')) {
     return {
       field: null,
-      message: t('Нет доступа к портфолио этого барбера.'),
+      message: t('Нет доступа к портфолио этого мастера.'),
       canRetry: false,
     }
   }

@@ -12,7 +12,7 @@ test('переключает витрину на английский и зап�
   await expect(
     page.getByRole('heading', {
       level: 1,
-      name: 'Найди барбера и запишись за минуту',
+      name: 'Найди мастера и запишись за минуту',
     })
   ).toBeVisible()
   await expect(page.getByRole('button', { name: 'Найти' })).toBeVisible()
@@ -47,7 +47,7 @@ test('переключает витрину на английский и зап�
   await expect(
     page.getByRole('heading', {
       level: 1,
-      name: 'Найди барбера и запишись за минуту',
+      name: 'Найди мастера и запишись за минуту',
     })
   ).toBeVisible()
   await expect(page.locator('html')).toHaveAttribute('lang', 'ru')

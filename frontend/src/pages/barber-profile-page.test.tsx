@@ -334,7 +334,7 @@ describe('BarberProfilePage: гейты', () => {
       barberProfileId: null,
     })
 
-    expect(screen.getByText('Это кабинет барбера')).toBeInTheDocument()
+    expect(screen.getByText('Это кабинет мастера')).toBeInTheDocument()
     expect(requests).toEqual([])
   })
 

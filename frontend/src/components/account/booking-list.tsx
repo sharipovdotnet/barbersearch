@@ -247,7 +247,7 @@ function TabEmptyState({ tab }: { tab: BookingsTab }) {
         <p className="mx-auto max-w-sm text-sm text-muted-foreground">
           {tab === 'upcoming'
             ? t(
-                'Выберите барбера, услугу и свободное время — запись появится здесь. Прошлые визиты останутся в истории.'
+                'Выберите мастера, услугу и свободное время — запись появится здесь. Прошлые визиты останутся в истории.'
               )
             : t(
                 'После визита здесь останется запись и можно будет оставить отзыв.'
@@ -256,7 +256,7 @@ function TabEmptyState({ tab }: { tab: BookingsTab }) {
       </div>
       {tab === 'upcoming' && (
         <Button size="sm" variant="outline" onClick={() => goToSection('barbers')}>
-          {t('Найти барбера')}
+          {t('Найти мастера')}
         </Button>
       )}
     </div>

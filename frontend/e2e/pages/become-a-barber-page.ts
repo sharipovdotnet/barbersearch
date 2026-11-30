@@ -23,17 +23,17 @@ export class BecomeABarberPage {
 
   get heading(): Locator {
     return this.page.getByRole('heading', {
-      name: 'Стать барбером',
+      name: 'Стать мастером',
       level: 1,
     })
   }
 
   get benefitsHeading(): Locator {
-    return this.page.getByRole('heading', { name: 'Что даёт статус барбера' })
+    return this.page.getByRole('heading', { name: 'Что даёт статус мастера' })
   }
 
   get formHeading(): Locator {
-    return this.page.getByRole('heading', { name: 'Заявка на роль барбера' })
+    return this.page.getByRole('heading', { name: 'Заявка на роль мастера' })
   }
 
   get displayName(): Locator {

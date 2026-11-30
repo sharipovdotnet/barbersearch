@@ -16,13 +16,13 @@ export type BarberGrade =
 export const BARBER_GRADE_LABELS: Record<BarberGrade, string> = {
   None: 'Без грейда',
   Intern: 'Стажёр',
-  JuniorBarber: 'Младший барбер',
-  MiddleBarber: 'Барбер',
-  SeniorBarber: 'Старший барбер',
+  JuniorBarber: 'Младший мастер',
+  MiddleBarber: 'Мастер',
+  SeniorBarber: 'Старший мастер',
   ArtDirector: 'Арт-директор',
   BarberSchoolTrainer: 'Тренер школы',
   Manager: 'Управляющий',
-  CompetitionBarber: 'Соревновательный барбер',
+  CompetitionBarber: 'Соревновательный мастер',
   BrandAmbassador: 'Амбассадор бренда',
   BarbershopOwner: 'Владелец барбершопа',
 }

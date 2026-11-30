@@ -159,7 +159,7 @@ export function BarberRequestForm({
             }}
           />
           <FieldDescription>
-            {t('Имя увидят клиенты в поиске и на карточке барбера.')}
+            {t('Имя увидят клиенты в поиске и на карточке мастера.')}
           </FieldDescription>
           <FieldError id="barber-request-display-name-error">
             {errors.displayName}

@@ -158,7 +158,7 @@ export async function fetchAdminBarber(
 /** Ошибка списка: 403 обрабатывает страница, остальное показывает текст. */
 export function describeAdminBarberListError(
   error: unknown,
-  fallback = 'Не удалось загрузить барберов.'
+  fallback = 'Не удалось загрузить мастеров.'
 ): string {
   if (error instanceof ApiError && error.hasCode('auth.forbidden')) {
     return t('Раздел доступен только администратору.')
@@ -179,7 +179,7 @@ export function describeAdminBarberDetailError(error: unknown): string {
     }
   }
 
-  return describeApiFailure(error, 'Не удалось загрузить профиль барбера.')
+  return describeApiFailure(error, 'Не удалось загрузить профиль мастера.')
 }
 
 /** 401: сессия закончилась, страница предложит войти снова. */

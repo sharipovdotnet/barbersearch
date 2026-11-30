@@ -87,15 +87,15 @@ export function describeSalonBarberError(
   }
 
   if (error.hasCode('barberProfile.addSalon.duplicate')) {
-    return t('Этот барбер уже работает в салоне.')
+    return t('Этот мастер уже работает в салоне.')
   }
 
   if (error.hasCode('barberProfile.notFound')) {
-    return t('Барбер не найден — возможно, профиль удалён.')
+    return t('Мастер не найден — возможно, профиль удалён.')
   }
 
   if (error.hasCode('salon.barbers.inactive')) {
-    return t('Профиль барбера выключен: его нельзя прикрепить к салону.')
+    return t('Профиль мастера выключен: его нельзя прикрепить к салону.')
   }
 
   if (error.hasCode('salon.barbers.owner')) {
@@ -103,7 +103,7 @@ export function describeSalonBarberError(
   }
 
   if (error.hasCode('barberProfile.removeSalon.notFound')) {
-    return t('Этот барбер уже не работает в салоне.')
+    return t('Этот мастер уже не работает в салоне.')
   }
 
   if (error.hasCode('salon.notFound') || error.status === 404) {

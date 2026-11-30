@@ -72,7 +72,7 @@ export function BarberImportPage() {
           <SignInGate
             title={t('Войдите, чтобы перенести записи')}
             description={t(
-              'Разбор списка и создание записей доступны барберу после входа. Вход по email и паролю.'
+              'Разбор списка и создание записей доступны мастеру после входа. Вход по email и паролю.'
             )}
             redirectTo={BARBER_IMPORT_PATH}
           />

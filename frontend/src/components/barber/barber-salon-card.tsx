@@ -87,7 +87,7 @@ export function BarberSalonCard({
               className="h-11 sm:h-8"
               onClick={onManageBarbers}
             >
-              {t('Барберы салона')}
+              {t('Мастера салона')}
             </Button>
             <Button
               type="button"

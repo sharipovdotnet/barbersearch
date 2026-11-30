@@ -38,15 +38,15 @@ export function BarberRoleGate({ role }: { role: string }) {
             <ShieldAlert className="size-5 text-muted-foreground" aria-hidden />
           </div>
           <CardTitle>
-            {isAdmin ? t('Вы администратор') : t('Это кабинет барбера')}
+            {isAdmin ? t('Вы администратор') : t('Это кабинет мастера')}
           </CardTitle>
           <CardDescription>
             {isAdmin
               ? t(
-                  'Модерация отзывов, барберы и пользователи — в отдельном разделе администрирования.'
+                  'Модерация отзывов, мастера и пользователи — в отдельном разделе администрирования.'
                 )
               : t(
-                  'Записи клиентов видит барбер со своим профилем. Ваши записи и отзывы — в кабинете клиента.'
+                  'Записи клиентов видит мастер со своим профилем. Ваши записи и отзывы — в кабинете клиента.'
                 )}
           </CardDescription>
         </CardHeader>
@@ -117,7 +117,7 @@ export function BarberProfileMissingGate() {
               navigate(BARBER_ONBOARDING_PATH)
             }}
           >
-            {t('Создать профиль барбера')}
+            {t('Создать профиль мастера')}
           </Button>
           <Button
             variant="outline"
@@ -223,7 +223,7 @@ export function BarberCabinetHeading() {
       </div>
       <div className="min-w-0 flex-1">
         <h1 className="font-heading text-2xl font-semibold tracking-tight break-words sm:text-3xl">
-          {t('Кабинет барбера')}
+          {t('Кабинет мастера')}
         </h1>
         <p className="mt-1 text-sm text-muted-foreground">
           {t('Записи клиентов: подтверждение, завершение и заметки.')}

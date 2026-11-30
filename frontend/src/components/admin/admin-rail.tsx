@@ -42,7 +42,7 @@ const SECTIONS: readonly Section[] = [
   { href: '/admin/statistics', label: 'Статистика' },
   { href: '/admin/reviews', label: 'Отзывы', count: 'reviews' },
   { href: '/admin/photos', label: 'Фото', count: 'photos' },
-  { href: '/admin/barbers', label: 'Барберы', count: 'barbers' },
+  { href: '/admin/barbers', label: 'Мастера', count: 'barbers' },
   { href: '/admin/users', label: 'Пользователи', count: 'users' },
   { href: '/admin/barber-requests', label: 'Заявки', count: 'barberRequests' },
   { href: '/admin/catalogue', label: 'Каталог', count: 'salons' },
@@ -197,7 +197,7 @@ function sectionHint(
     case 'users':
       return t('Аккаунты без подтверждённого email среди всех ролей')
     case 'barberRequests':
-      return t('Заявки «Стать барбером» ждут решения')
+      return t('Заявки «Стать мастером» ждут решения')
     case 'salons':
       return t('Салоны на проверке — до одобрения их нет в поиске')
     case 'bookings':
@@ -231,7 +231,7 @@ function sectionLabel(
         }
       )
     case 'barbers':
-      return t('Барберы, на проверке: {count}', { count })
+      return t('Мастера, на проверке: {count}', { count })
     case 'users':
       return t('Пользователи, без подтверждения email: {count}', { count })
     case 'barberRequests':

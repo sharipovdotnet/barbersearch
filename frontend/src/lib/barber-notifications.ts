@@ -185,7 +185,7 @@ export function describeNotificationSettingsLoadError(
   error: unknown
 ): string {
   if (error instanceof ApiError && error.status === 403) {
-    return t('Настройки доступны только барберу.')
+    return t('Настройки доступны только мастеру.')
   }
 
   return describeApiFailure(error, NOTIFICATION_SETTINGS_LOAD_FALLBACK)
@@ -251,7 +251,7 @@ export function describeTelegramLinkError(
     }
 
     if (error.status === 403 || error.hasCode('auth.forbidden')) {
-      return t('Подключать Telegram может только барбер.')
+      return t('Подключать Telegram может только мастер.')
     }
   }
 
@@ -263,7 +263,7 @@ export function describeTelegramUnlinkError(
   fallback = 'Не удалось отключить Telegram.'
 ): string {
   if (error instanceof ApiError && error.status === 403) {
-    return t('Отключать Telegram может только барбер.')
+    return t('Отключать Telegram может только мастер.')
   }
 
   return describeApiFailure(error, fallback)

@@ -29,8 +29,8 @@ describe('i18n', () => {
   })
 
   it('подставляет параметры и оставляет неизвестный плейсхолдер', () => {
-    expect(formatMessage('Салон: {name}', { name: 'Барбер' })).toBe(
-      'Салон: Барбер'
+    expect(formatMessage('Салон: {name}', { name: 'Мастер' })).toBe(
+      'Салон: Мастер'
     )
     expect(formatMessage('Салон: {name}')).toBe('Салон: {name}')
     expect(formatMessage('{known} и {unknown}', { known: 'x' })).toBe(

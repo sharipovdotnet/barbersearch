@@ -34,7 +34,7 @@ const ADMIN_TITLES = {
   statistics: 'Статистика — администрирование BarberSearch',
   reviews: 'Отзывы — администрирование BarberSearch',
   photos: 'Фото — администрирование BarberSearch',
-  barbers: 'Барберы — администрирование BarberSearch',
+  barbers: 'Мастера — администрирование BarberSearch',
   catalogue: 'Каталог — администрирование BarberSearch',
   users: 'Пользователи — администрирование BarberSearch',
   barberRequests: 'Заявки — администрирование BarberSearch',

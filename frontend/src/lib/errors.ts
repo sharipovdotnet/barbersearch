@@ -108,7 +108,7 @@ export function describeBarberBookingFailure(
   }
 
   if (error.status === 403 || error.hasCode('auth.forbidden')) {
-    return { message: t('Это запись другого барбера.'), canReload: false }
+    return { message: t('Это запись другого мастера.'), canReload: false }
   }
 
   if (error.status === 409) {
@@ -241,7 +241,7 @@ export function describeBarberBookingCreateFailure(
   if (error.status === 403) {
     return {
       message: t(
-        'Нет доступа к записи клиентов. Войдите под аккаунтом барбера.'
+        'Нет доступа к записи клиентов. Войдите под аккаунтом мастера.'
       ),
       reloadSlots: false,
     }

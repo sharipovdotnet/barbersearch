@@ -122,7 +122,7 @@ describe('BarberSchedulePage', () => {
       barberProfileId: null,
     })
 
-    expect(screen.getByText('Это кабинет барбера')).toBeInTheDocument()
+    expect(screen.getByText('Это кабинет мастера')).toBeInTheDocument()
   })
 
   it('показывает неделю, исключения, отпуска и вкладки', async () => {

@@ -1,6 +1,6 @@
 {
   "Карточка, которую видят клиенты: услуги и цены.": "The card clients see: services and prices.",
-  "Карточка и услуги доступны барберу после входа. Вход по email и паролю.": "The card and services are available to a barber after signing in. Sign in with your email and password.",
+  "Карточка и услуги доступны мастеру после входа. Вход по email и паролю.": "The card and services are available to a barber after signing in. Sign in with your email and password.",
   "Профиль на проверке. Заполняйте карточку — она появится в поиске после подтверждения администратором.": "Your profile is under review. Keep filling it in — it will appear in search after an administrator verifies it.",
   "Открыть, как видят клиенты": "Open as clients see it",
   "Карточка": "Card",
@@ -66,6 +66,6 @@
   "Файл": "File",
   "Предпросмотр выбранного фото": "Preview of the selected photo",
   "Подпись": "Caption",
-  "Подпись видна под фото в карточке барбера.": "The caption is shown under the photo on the barber card.",
+  "Подпись видна под фото в карточке мастера.": "The caption is shown under the photo on the barber card.",
   "Загрузить": "Upload"
 }

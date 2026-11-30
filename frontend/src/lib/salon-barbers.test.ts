@@ -126,11 +126,11 @@ describe('describeSalonBarberError', () => {
       describeSalonBarberError(
         apiError(409, ['barberProfile.addSalon.duplicate'])
       )
-    ).toBe('Этот барбер уже работает в салоне.')
+    ).toBe('Этот мастер уже работает в салоне.')
 
     expect(
       describeSalonBarberError(apiError(409, ['salon.barbers.inactive']))
-    ).toBe('Профиль барбера выключен: его нельзя прикрепить к салону.')
+    ).toBe('Профиль мастера выключен: его нельзя прикрепить к салону.')
 
     expect(
       describeSalonBarberError(apiError(409, ['salon.barbers.owner']))
@@ -140,7 +140,7 @@ describe('describeSalonBarberError', () => {
       describeSalonBarberError(
         apiError(404, ['barberProfile.removeSalon.notFound'])
       )
-    ).toBe('Этот барбер уже не работает в салоне.')
+    ).toBe('Этот мастер уже не работает в салоне.')
 
     expect(describeSalonBarberError(apiError(403))).toBe(
       'Нет доступа к салону.'

@@ -334,7 +334,7 @@ test.describe('публичный аватар барбера: мутации', 
       await adminPage.setViewportSize({ width: 320, height: 800 })
       await adminPage.goto('/admin/barbers')
       await adminPage
-        .getByRole('group', { name: 'Каких барберов показать' })
+        .getByRole('group', { name: 'Каких мастеров показать' })
         .getByRole('button', { name: 'Все', exact: true })
         .click()
       await adminPage
@@ -342,7 +342,7 @@ test.describe('публичный аватар барбера: мутации', 
         .fill(PROFILE_NAME)
 
       const row = adminPage
-        .locator('section[aria-label="Барберы"] li')
+        .locator('section[aria-label="Мастера"] li')
         .filter({ hasText: PROFILE_NAME })
 
       await expect(row).toHaveCount(1)

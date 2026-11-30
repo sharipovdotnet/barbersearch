@@ -152,7 +152,7 @@ export function HeaderAuth() {
             onClick={(event) => handleNavigate(event, BARBER_CABINET_PATH)}
           >
             <Scissors aria-hidden />
-            {t('Кабинет барбера')}
+            {t('Кабинет мастера')}
           </DropdownMenuItem>
         )}
         {user.role === 'Admin' && (

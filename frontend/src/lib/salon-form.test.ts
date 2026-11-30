@@ -319,7 +319,7 @@ describe('describeSalonSaveError', () => {
     )
 
     expect(describeSalonSaveError(error, 'owner', 'create')).toBe(
-      'Профиль барбера не найден. Создайте профиль и повторите.'
+      'Профиль мастера не найден. Создайте профиль и повторите.'
     )
   })
 
