@@ -15,10 +15,12 @@ import {
 } from '@/lib/admin-catalogue'
 import { SERVICE_CATEGORY_LABELS } from '@/lib/barber-profile-labels'
 import { formatDuration } from '@/lib/format'
+import { PLACE_KIND_LABELS } from '@/lib/place-kind'
 import {
   SALON_MODERATION_LABELS,
   type SalonModerationStatus,
 } from '@/lib/salon-moderation'
+import { SALON_TYPE_LABELS } from '@/lib/salon-type'
 
 /**
  * Таблицы каталога: на `lg` и шире — `<table>` с `caption`, уже — карточки.
@@ -148,6 +150,10 @@ export function SalonTable({
                   {row.ownerEmail}
                 </span>
               )}
+              <span className="mt-1 block text-xs text-muted-foreground">
+                {t(SALON_TYPE_LABELS[row.type])} ·{' '}
+                {t(PLACE_KIND_LABELS[row.kind])}
+              </span>
             </span>
           ),
         },

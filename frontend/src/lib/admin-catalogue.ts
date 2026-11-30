@@ -14,6 +14,7 @@ import {
   SALON_REJECTION_MAX_LENGTH,
   type SalonModerationStatus,
 } from '@/lib/salon-moderation'
+import type { SalonType } from '@/lib/salon-type'
 import {
   isAdminHairServiceList,
   isAdminSalonList,
@@ -166,6 +167,8 @@ export type AdminSalon = {
   moderationStatus: SalonModerationStatus
   /** Тип места: строка каталога показывает его рядом с названием. */
   kind: PlaceKind
+  /** Торговый формат: строка каталога показывает его рядом с типом места. */
+  type: SalonType
   /** `false` — место скрыто из каталога и не проходило модерацию. */
   isListed: boolean
   /** Причина отказа; `null` у салона не в статусе `Rejected`. */

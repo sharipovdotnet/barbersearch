@@ -72,6 +72,13 @@ import {
   type SalonFormValues,
   type SalonScope,
 } from '@/lib/salon-form'
+import {
+  SALON_TYPE_HINTS,
+  SALON_TYPE_LABELS,
+  SALON_TYPE_ORDER,
+  isSalonType,
+  type SalonType,
+} from '@/lib/salon-type'
 
 /**
  * Общая форма салона для админского каталога и кабинета барбера.
@@ -124,6 +131,9 @@ export function SalonDialogForm({
 
   const isOwner = scope === 'owner'
   const isEdit = mode === 'edit'
+  // Правка владельца приходит из `BarberSalonSummary`, где поля `type` нет.
+  // Отсутствие типа честнее подмены значением по умолчанию.
+  const sourceType = salon?.type
   // У барбера почтовый индекс скрыт только при создании: правка сохраняет
   // существующее значение и даёт его изменить.
   const showPostalCode = !isOwner || isEdit
@@ -148,6 +158,16 @@ export function SalonDialogForm({
       isListed: defaultIsListed(kind),
     }))
     setErrors((current) => ({ ...current, isListed: undefined }))
+    setFormError(null)
+  }
+
+  /**
+   * Смена торгового формата.
+   *
+   * Формат ортогонален типу места: видимость в каталоге и остальные поля не трогаем.
+   */
+  function selectType(type: SalonType) {
+    setForm((current) => ({ ...current, type }))
     setFormError(null)
   }
 
@@ -303,19 +323,66 @@ export function SalonDialogForm({
 
           <FieldGroup className="grid min-h-0 gap-4 overflow-y-auto sm:grid-cols-6">
             {isEdit ? (
-              <Field className="sm:col-span-6">
-                <FieldLabel>{t('Тип места')}</FieldLabel>
-                <FieldDescription id="salon-kind-readonly">
-                  {t(PLACE_KIND_LABELS[form.kind])} ·{' '}
-                  {t(form.isListed ? 'в каталоге' : 'не в каталоге')}.{' '}
-                  {t('Тип места задаётся при создании.')}
-                </FieldDescription>
-              </Field>
+              <>
+                {isSalonType(sourceType) && (
+                  <Field className="sm:col-span-6">
+                    <FieldLabel>{t('Тип заведения')}</FieldLabel>
+                    <FieldDescription>
+                      {t(SALON_TYPE_LABELS[sourceType])}.{' '}
+                      {t('Формат задаётся при создании.')}
+                    </FieldDescription>
+                  </Field>
+                )}
+
+                <Field className="sm:col-span-6">
+                  <FieldLabel>{t('Тип места')}</FieldLabel>
+                  <FieldDescription id="salon-kind-readonly">
+                    {t(PLACE_KIND_LABELS[form.kind])} ·{' '}
+                    {t(form.isListed ? 'в каталоге' : 'не в каталоге')}.{' '}
+                    {t('Тип места задаётся при создании.')}
+                  </FieldDescription>
+                </Field>
+              </>
             ) : (
               <>
                 <fieldset className="min-w-0 sm:col-span-6">
                   <legend className="text-sm font-medium">
-                    {t('Что это за место?')}
+                    {t('Тип заведения')}
+                  </legend>
+                  <p className="mt-0.5 text-sm text-muted-foreground">
+                    {t('Это то, как вас будут находить клиенты.')}
+                  </p>
+                  <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                    {SALON_TYPE_ORDER.map((type) => (
+                      <label
+                        key={type}
+                        className="flex cursor-pointer items-start gap-3 rounded-lg border p-3 transition-colors focus-within:ring-3 focus-within:ring-ring/50 has-[:checked]:border-primary has-[:checked]:bg-primary/5"
+                      >
+                        <input
+                          type="radio"
+                          name="salon-type"
+                          value={type}
+                          checked={form.type === type}
+                          disabled={isPending}
+                          className="mt-1 size-4 shrink-0 accent-primary"
+                          onChange={() => selectType(type)}
+                        />
+                        <span className="min-w-0">
+                          <span className="block font-medium">
+                            {t(SALON_TYPE_LABELS[type])}
+                          </span>
+                          <span className="mt-0.5 block text-sm break-words text-muted-foreground">
+                            {t(SALON_TYPE_HINTS[type])}
+                          </span>
+                        </span>
+                      </label>
+                    ))}
+                  </div>
+                </fieldset>
+
+                <fieldset className="min-w-0 sm:col-span-6">
+                  <legend className="text-sm font-medium">
+                    {t('Как устроен приём?')}
                   </legend>
                   <div className="mt-2 grid gap-2 sm:grid-cols-2">
                     {PLACE_KIND_ORDER.map((kind) => (

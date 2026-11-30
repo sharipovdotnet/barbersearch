@@ -1,7 +1,7 @@
 /**
  * Тип места приёма: чем именно является место, куда барбер приглашает клиента.
  *
- * `Salon` — обычный барбершоп, `RentalStudio` — студия с арендой кресел,
+ * `Salon` — салон со штатом мастеров, `RentalStudio` — студия с арендой кресел,
  * `SoloStudio` — личный кабинет одного мастера, `Home` — приём на дому,
  * `Mobile` — выезд к клиенту. Тип приходит из API именем (`Salon`, `Home`, …),
  * поэтому здесь union, а не `enum`: `erasableSyntaxOnly` запрещает `enum` (§4).
@@ -18,7 +18,7 @@ export type PlaceKind =
 
 /** Русские подписи типа места: в API значения остаются английскими. */
 export const PLACE_KIND_LABELS: Record<PlaceKind, string> = {
-  Salon: 'Барбершоп',
+  Salon: 'Салон',
   RentalStudio: 'Студия',
   SoloStudio: 'Кабинет',
   Home: 'На дому',
@@ -27,14 +27,14 @@ export const PLACE_KIND_LABELS: Record<PlaceKind, string> = {
 
 /** Подсказки радио-группы — по одной строке на вариант (§5.2). */
 export const PLACE_KIND_HINTS: Record<PlaceKind, string> = {
-  Salon: 'обычный салон со штатом',
+  Salon: 'место со штатом мастеров',
   RentalStudio: 'сдаёт кресла другим барберам',
   SoloStudio: 'принимаете только вы',
   Home: 'адрес виден в карточке',
   Mobile: 'приезжаете к клиенту',
 }
 
-/** Порядок радио-группы: от общего барбершопа к частному выезду. */
+/** Порядок радио-группы: от салона со штатом к частному выезду. */
 export const PLACE_KIND_ORDER: readonly PlaceKind[] = [
   'Salon',
   'RentalStudio',
@@ -65,7 +65,7 @@ export function isListedAllowed(kind: PlaceKind): boolean {
 /**
  * Значение «Показывать в каталоге» по умолчанию для нового места.
  *
- * Барбершоп и студия без каталога не имеют смысла (и домен это запрещает),
+ * Салон и студия без каталога не имеют смысла (и домен это запрещает),
  * кабинет по умолчанию скрыт, потому что кабинет чаще личный.
  */
 export function defaultIsListed(kind: PlaceKind): boolean {

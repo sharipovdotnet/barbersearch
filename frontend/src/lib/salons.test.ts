@@ -16,6 +16,7 @@ const SALON = {
   address: 'ул. Ленина, 1',
   timeZoneId: 'Asia/Yekaterinburg',
   kind: 'Salon',
+  type: 'Barbershop',
 }
 
 describe('salonDirectoryUrl', () => {
@@ -80,6 +81,31 @@ describe('fetchSalonDirectory', () => {
     server.use(
       http.get('/api/salons', () =>
         HttpResponse.json([{ ...SALON, kind: 'Penthouse' }])
+      )
+    )
+
+    await expect(fetchSalonDirectory()).rejects.toMatchObject({
+      name: 'ApiError',
+      message: 'Сервер вернул неожиданный ответ.',
+    })
+  })
+
+  it('type обязателен: строка без него и с чужим форматом — битый ответ', async () => {
+    const { type: salonType, ...withoutType } = SALON
+
+    expect(salonType).toBe('Barbershop')
+
+    server.use(
+      http.get('/api/salons', () => HttpResponse.json([withoutType]))
+    )
+
+    await expect(fetchSalonDirectory()).rejects.toBeInstanceOf(ApiError)
+  })
+
+  it('неизвестный type не пускает строку в каталог', async () => {
+    server.use(
+      http.get('/api/salons', () =>
+        HttpResponse.json([{ ...SALON, type: 'Penthouse' }])
       )
     )
 

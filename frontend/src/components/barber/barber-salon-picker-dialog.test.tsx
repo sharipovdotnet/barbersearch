@@ -19,6 +19,7 @@ const SALON = {
   address: 'ул. Ленина, 1',
   timeZoneId: 'Asia/Yekaterinburg',
   kind: 'Salon',
+  type: 'Barbershop',
 }
 
 function renderDialog(hasSalons = false) {
@@ -65,6 +66,8 @@ describe('SalonPickerDialog', () => {
     await userEvent.type(search, 'Бар')
 
     expect(await screen.findByRole('radio')).toBeInTheDocument()
+    // В строке выдачи виден формат заведения — отдельной строкой под адресом.
+    expect(screen.getByText('Барбершоп')).toBeInTheDocument()
 
     // Три нажатия — один запрос: предыдущий таймер снимается.
     expect(urls).toHaveLength(1)

@@ -26,6 +26,7 @@ const ADMIN_SALON: AdminSalon = {
   isActive: true,
   moderationStatus: 'Active',
   kind: 'Salon',
+  type: 'ColorStudio',
   isListed: true,
   rejectionReason: null,
   reviewedAt: null,
@@ -179,16 +180,123 @@ describe('SalonDialogForm: тип места', () => {
     renderForm('owner', 'create')
 
     const dialog = screen.getByRole('dialog')
-    const salonRadio = within(dialog).getByRole('radio', {
+    const typeGroup = within(dialog).getByRole('group', {
+      name: 'Тип заведения',
+    })
+    const kindGroup = within(dialog).getByRole('group', {
+      name: 'Как устроен приём?',
+    })
+    const barbershop = within(typeGroup).getByRole('radio', {
       name: /Барбершоп/,
     })
+    const salon = within(kindGroup).getByRole('radio', { name: /^Салон/ })
     const listed = within(dialog).getByRole('checkbox', {
       name: 'Показывать в каталоге',
     })
 
-    expect(salonRadio).toBeChecked()
+    expect(barbershop).toBeChecked()
+    expect(salon).toBeChecked()
     expect(listed).toBeChecked()
     expect(listed).toBeEnabled()
+  })
+
+  it('группа формата: четыре варианта в порядке и барбершоп по умолчанию', () => {
+    renderForm('owner', 'create')
+
+    const dialog = screen.getByRole('dialog')
+    const typeGroup = within(dialog).getByRole('group', {
+      name: 'Тип заведения',
+    })
+    const kindGroup = within(dialog).getByRole('group', {
+      name: 'Как устроен приём?',
+    })
+    const typeRadios = within(typeGroup).getAllByRole('radio')
+
+    expect(typeRadios.map((radio) => (radio as HTMLInputElement).value)).toEqual(
+      ['Barbershop', 'HairdressingSalon', 'ColorStudio', 'BeautySalon']
+    )
+    expect(
+      within(typeGroup).getByRole('radio', { name: /Барбершоп/ })
+    ).toBeChecked()
+    // Формат не трогает тип места: «Салон» выбран независимо от «Барбершопа».
+    expect(within(kindGroup).getByRole('radio', { name: /^Салон/ })).toBeChecked()
+  })
+
+  it('выбор «Парикмахерская» уходит в тело создания', async () => {
+    const user = userEvent.setup()
+    const bodies = captureCreatedSalon()
+
+    renderForm('owner', 'create')
+
+    const dialog = screen.getByRole('dialog')
+
+    await user.click(
+      within(
+        within(dialog).getByRole('group', { name: 'Тип заведения' })
+      ).getByRole('radio', { name: /Парикмахерская/ })
+    )
+    await fillMinimalSalonForm(user, dialog)
+    await user.click(
+      within(dialog).getByRole('button', { name: 'Отправить на проверку' })
+    )
+
+    await waitFor(() => {
+      expect(bodies).toHaveLength(1)
+    })
+
+    expect(bodies[0]).toMatchObject({
+      type: 'HairdressingSalon',
+      kind: 'Salon',
+      isListed: true,
+    })
+  })
+
+  it('формат по умолчанию уходит в тело создания', async () => {
+    const user = userEvent.setup()
+    const bodies = captureCreatedSalon()
+
+    renderForm('owner', 'create')
+
+    const dialog = screen.getByRole('dialog')
+
+    await fillMinimalSalonForm(user, dialog)
+    await user.click(
+      within(dialog).getByRole('button', { name: 'Отправить на проверку' })
+    )
+
+    await waitFor(() => {
+      expect(bodies).toHaveLength(1)
+    })
+
+    expect(bodies[0]).toMatchObject({ type: 'Barbershop' })
+  })
+
+  it('админская правка показывает формат только для чтения', () => {
+    renderForm('admin', 'edit', ADMIN_SALON)
+
+    const dialog = screen.getByRole('dialog')
+
+    expect(
+      within(dialog).getByText(
+        'Студия колористики. Формат задаётся при создании.'
+      )
+    ).toBeInTheDocument()
+    expect(within(dialog).queryByRole('radio')).not.toBeInTheDocument()
+    expect(within(dialog).getByText('Тип места')).toBeInTheDocument()
+  })
+
+  it('правка владельца без type не выдумывает формат', () => {
+    const summary: SalonFormSalon = { ...ADMIN_SALON, type: undefined }
+
+    renderForm('owner', 'edit', summary)
+
+    const dialog = screen.getByRole('dialog')
+
+    expect(within(dialog).queryByText('Тип заведения')).not.toBeInTheDocument()
+    expect(
+      within(dialog).queryByText(/Формат задаётся при создании/)
+    ).not.toBeInTheDocument()
+    expect(within(dialog).getByText('Тип места')).toBeInTheDocument()
   })
 
   it('выбор «На дому» выключает и блокирует каталог, не теряя поля', async () => {

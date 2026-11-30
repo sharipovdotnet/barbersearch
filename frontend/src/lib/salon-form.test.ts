@@ -12,6 +12,7 @@ import {
   describeSalonSaveError,
   type SalonFormValues,
 } from '@/lib/salon-form'
+import type { SalonType } from '@/lib/salon-type'
 import { problemDetails } from '@/test/msw/handlers'
 
 /**
@@ -84,16 +85,16 @@ describe('validateSalonForm', () => {
       .toMatchObject({ phoneNumber: 'Не длиннее 32 символов.' })
   })
 
-  it('не даёт скрыть барбершоп и показать дом в каталоге', () => {
+  it('не даёт скрыть салон и показать дом в каталоге', () => {
     expect(
       validateSalonForm(validForm({ kind: 'Salon', isListed: false }))
     ).toMatchObject({
-      isListed: 'Барбершоп и студию нельзя скрыть из каталога.',
+      isListed: 'Салон и студию нельзя скрыть из каталога.',
     })
     expect(
       validateSalonForm(validForm({ kind: 'RentalStudio', isListed: false }))
     ).toMatchObject({
-      isListed: 'Барбершоп и студию нельзя скрыть из каталога.',
+      isListed: 'Салон и студию нельзя скрыть из каталога.',
     })
     expect(
       validateSalonForm(validForm({ kind: 'Home', isListed: true }))
@@ -105,6 +106,10 @@ describe('validateSalonForm', () => {
 })
 
 describe('salonFormValues', () => {
+  it('по умолчанию создаёт барбершоп', () => {
+    expect(emptySalonForm().type).toBe('Barbershop')
+  })
+
   it('оставляет необязательные поля пустыми, если источник их не прислал', () => {
     const values = salonFormValues({
       name: 'E2E Studio',
@@ -177,6 +182,26 @@ describe('salonFormValues', () => {
       })
     ).toMatchObject({ kind: 'Home', isListed: false })
   })
+
+  it('берёт торговый формат и падает на барбершоп для null или неизвестного', () => {
+    const base = {
+      name: 'Салон',
+      address: 'ул. Мира, 2',
+      city: 'Москва',
+      timeZoneId: 'Europe/Moscow',
+    }
+    const unknownType: string = 'Penthouse'
+
+    expect(
+      salonFormValues({ ...base, type: 'ColorStudio' })
+    ).toMatchObject({ type: 'ColorStudio' })
+    expect(
+      salonFormValues({ ...base, type: null })
+    ).toMatchObject({ type: 'Barbershop' })
+    expect(
+      salonFormValues({ ...base, type: unknownType as SalonType })
+    ).toMatchObject({ type: 'Barbershop' })
+  })
 })
 
 describe('тела запросов', () => {
@@ -209,6 +234,7 @@ describe('тела запросов', () => {
     expect(salonCreateInput(values)).toStrictEqual({
       name: 'Новый салон',
       kind: 'Salon',
+      type: 'Barbershop',
       isListed: true,
       address: 'ул. Мира, 2',
       city: 'Москва',
@@ -236,6 +262,15 @@ describe('тела запросов', () => {
     expect(
       salonCreateInput(validForm({ kind: 'Mobile', isListed: true }))
     ).toMatchObject({ kind: 'Mobile', isListed: false })
+  })
+
+  it('отправляет выбранный торговый формат', () => {
+    expect(
+      salonCreateInput(validForm({ type: 'HairdressingSalon' }))
+    ).toMatchObject({ type: 'HairdressingSalon' })
+    expect(
+      salonCreateInput(validForm({ type: 'BeautySalon' }))
+    ).toMatchObject({ type: 'BeautySalon' })
   })
 })
 
@@ -276,12 +311,20 @@ describe('describeSalonSaveError', () => {
       problemDetails(400, { errorCodes: ['salon.timeZoneId.unknown'] }),
       'Invalid.'
     )
+    const salonType = new ApiError(
+      400,
+      problemDetails(400, { errorCodes: ['salon.type.unknown'] }),
+      'Invalid.'
+    )
 
     expect(describeSalonSaveError(conflict, 'admin', 'edit')).toBe(
       'Запись изменили одновременно. Обновите список.'
     )
     expect(describeSalonSaveError(zone, 'owner', 'edit')).toBe(
       'Неизвестный часовой пояс. Выберите зону из списка.'
+    )
+    expect(describeSalonSaveError(salonType, 'owner', 'create')).toBe(
+      'Неизвестный формат заведения. Обновите страницу и попробуйте ещё раз.'
     )
     expect(describeSalonSaveError(new Error('сеть'), 'owner', 'create')).toBe(
       'Не удалось создать салон. Попробуйте ещё раз.'

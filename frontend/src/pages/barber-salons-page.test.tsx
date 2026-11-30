@@ -80,6 +80,7 @@ const CATALOG_ITEM = {
   address: 'ул. Мира, 2',
   timeZoneId: 'Asia/Yekaterinburg',
   kind: 'Salon',
+  type: 'Barbershop',
 }
 
 const SALON_BARBER = {

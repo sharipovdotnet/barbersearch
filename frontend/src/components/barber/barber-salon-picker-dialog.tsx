@@ -22,6 +22,7 @@ import {
   isSalonAttachStale,
 } from '@/lib/barber-salons'
 import { describeApiFailure } from '@/lib/errors'
+import { SALON_TYPE_LABELS } from '@/lib/salon-type'
 import {
   fetchSalonDirectory,
   SALON_SEARCH_MIN_LENGTH,
@@ -339,6 +340,9 @@ export function SalonPickerDialog({
                         </span>
                         <span className="mt-0.5 block text-sm break-words text-muted-foreground">
                           {salon.city} · {salon.address}
+                        </span>
+                        <span className="mt-0.5 block text-sm break-words text-muted-foreground">
+                          {t(SALON_TYPE_LABELS[salon.type])}
                         </span>
                       </span>
                     </label>

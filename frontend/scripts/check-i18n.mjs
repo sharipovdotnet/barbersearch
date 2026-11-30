@@ -29,6 +29,7 @@ const ALLOWLIST = [
   'src/lib/barber-profile-labels.ts',
   'src/lib/barber-grade.ts',
   'src/lib/place-kind.ts',
+  'src/lib/salon-type.ts',
   'src/lib/legal.ts',
   'src/lib/admin-audit.ts',
 ]
