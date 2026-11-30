@@ -27,8 +27,7 @@ import { useBarberSalons } from '@/hooks/use-barber-salons'
 import { useSession } from '@/hooks/use-session'
 import { useI18n } from '@/i18n'
 import type { BarberSalonSummary } from '@/lib/barber-salons'
-import { BARBER_SALONS_PATH, BARBER_SCHEDULE_PATH } from '@/lib/barber-cabinet-path'
-import { navigate } from '@/lib/router'
+import { BARBER_SALONS_PATH } from '@/lib/barber-cabinet-path'
 
 type EditingSalon = {
   salon: BarberSalonSummary
@@ -294,39 +293,26 @@ function BarberSalonsScreen({
       )}
 
       {status === 'ready' && salons.length > 0 && (
-        <>
-          <ul className="space-y-3">
-            {salons.map((salon) => (
-              <li key={salon.salonId}>
-                <BarberSalonCard
-                  salon={salon}
-                  canEdit={
-                    salon.ownerUserId !== null && salon.ownerUserId === userId
-                  }
-                  onEdit={(focus) => {
-                    setAnnouncement(null)
-                    setEditing({ salon, focus })
-                  }}
-                  onManageBarbers={() => {
-                    setAnnouncement(null)
-                    setManagingSalon(salon)
-                  }}
-                />
-              </li>
-            ))}
-          </ul>
-
-          <Button
-            type="button"
-            variant="outline"
-            className="h-11 sm:h-8"
-            onClick={() => {
-              navigate(BARBER_SCHEDULE_PATH)
-            }}
-          >
-            {t('Настроить расписание')}
-          </Button>
-        </>
+        <ul className="space-y-3">
+          {salons.map((salon) => (
+            <li key={salon.salonId}>
+              <BarberSalonCard
+                salon={salon}
+                canEdit={
+                  salon.ownerUserId !== null && salon.ownerUserId === userId
+                }
+                onEdit={(focus) => {
+                  setAnnouncement(null)
+                  setEditing({ salon, focus })
+                }}
+                onManageBarbers={() => {
+                  setAnnouncement(null)
+                  setManagingSalon(salon)
+                }}
+              />
+            </li>
+          ))}
+        </ul>
       )}
 
       {isCreateOpen && (
