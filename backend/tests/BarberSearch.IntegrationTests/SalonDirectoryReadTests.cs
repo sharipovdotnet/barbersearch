@@ -19,7 +19,7 @@ public sealed class SalonDirectoryReadTests
     private readonly PostgresFixture _database;
 
     private static readonly string[] DIRECTORY_FIELDS =
-        ["id", "name", "city", "address", "timeZoneId", "kind"];
+        ["id", "name", "city", "address", "timeZoneId", "kind", "type"];
 
     public SalonDirectoryReadTests(PostgresFixture database)
     {
@@ -67,6 +67,7 @@ public sealed class SalonDirectoryReadTests
         Assert.Equal("Teststrasse 2", first.GetProperty("address").GetString());
         Assert.Equal("Europe/Berlin", first.GetProperty("timeZoneId").GetString());
         Assert.Equal("Salon", first.GetProperty("kind").GetString());
+        Assert.Equal("Barbershop", first.GetProperty("type").GetString());
         Assert.Equal(
             DIRECTORY_FIELDS,
             first.EnumerateObject().Select(property => property.Name));

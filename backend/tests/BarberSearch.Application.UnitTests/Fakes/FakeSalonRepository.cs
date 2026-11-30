@@ -229,7 +229,8 @@ public sealed class FakeSalonRepository : ISalonRepository, IFakeTransactionPart
                 salon.City,
                 salon.Address,
                 salon.TimeZoneId,
-                salon.Kind))
+                salon.Kind,
+                salon.Type))
             .ToList();
 
         return Task.FromResult<Result<IReadOnlyList<SalonDirectoryItemResponse>, Failure>>(

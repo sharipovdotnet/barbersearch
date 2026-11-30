@@ -56,8 +56,9 @@ _Avoid_: Level, rank, tier
 
 **Salon**:
 A place where a Barber receives Customers, with an address, coordinates and one time zone that
-it opens and closes in. A barbershop is one kind of Salon; a chair-rental studio, a solo cabinet,
-a home and a mobile service are the others (see Place Kind).
+it opens and closes in. Its trade format — a barbershop, a hairdressing salon, a colour studio or
+a beauty salon (see Salon Type) — and the way the place is arranged (see Place Kind) are two
+independent classifications, and neither decides the other.
 _Avoid_: Shop, branch, location
 
 **Place Kind**:
@@ -67,6 +68,15 @@ Barbers), SoloStudio (one master's cabinet), Home (reception at a residential ad
 decide where the Salon is visible — that is IsListed.
 
 _Avoid_: Venue type, place type, category
+
+**Salon Type**:
+The trade format of a Salon — the kind of establishment it is: Barbershop, HairdressingSalon,
+ColorStudio or BeautySalon (a beauty salon that works with hair). It is not Place Kind: Place Kind
+says how the place is arranged, while the trade format says what the establishment is, so a
+HairdressingSalon can be a staffed Salon, a solo cabinet or a Mobile place. The format is chosen
+when the Salon is created and never changes afterwards; the Salon's name, its services and the
+Barbers working there do not redefine it.
+_Avoid_: Salon category, establishment type, salon format
 
 **Listed Place**:
 A Salon (`IsListed = true`) that appears in the public catalogue and therefore passes moderation

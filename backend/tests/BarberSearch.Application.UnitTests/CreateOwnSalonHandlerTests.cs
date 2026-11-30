@@ -105,6 +105,63 @@ public class CreateOwnSalonHandlerTests
     }
 
     [Fact]
+    public async Task Handle_WithColorStudioType_PersistsSalonType()
+    {
+        var profile = CreateProfile(Guid.CreateVersion7());
+        var profiles = new FakeBarberProfileRepository();
+        profiles.Add(profile);
+
+        var salons = new FakeSalonRepository();
+        var unitOfWork = new FakeUnitOfWork(salons);
+        var handler = CreateHandler(
+            salons,
+            profiles,
+            unitOfWork,
+            new FakeCurrentUser(Guid.CreateVersion7(), barberProfileId: profile.Id));
+
+        var result = await handler.Handle(
+            new CreateOwnSalonCommand(NewRequest("Color Studio") with
+            {
+                Type = SalonType.ColorStudio
+            }),
+            CancellationToken.None);
+
+        Assert.True(result.IsSuccess);
+
+        // Формат из запроса доходит до сохранённого салона без подмены: обработчик передаёт
+        // его в Salon.SubmitByOwner как есть.
+        var salon = Assert.Single(salons.Salons);
+        Assert.Equal(SalonType.ColorStudio, salon.Type);
+    }
+
+    [Fact]
+    public async Task Handle_WithoutType_DefaultsToBarbershop()
+    {
+        var profile = CreateProfile(Guid.CreateVersion7());
+        var profiles = new FakeBarberProfileRepository();
+        profiles.Add(profile);
+
+        var salons = new FakeSalonRepository();
+        var unitOfWork = new FakeUnitOfWork(salons);
+        var handler = CreateHandler(
+            salons,
+            profiles,
+            unitOfWork,
+            new FakeCurrentUser(Guid.CreateVersion7(), barberProfileId: profile.Id));
+
+        var result = await handler.Handle(
+            new CreateOwnSalonCommand(NewRequest()),
+            CancellationToken.None);
+
+        Assert.True(result.IsSuccess);
+
+        // Запрос, собранный без явного формата (как у старого клиента), создаёт барбершоп:
+        // дефолт задан в записи CreateSalonRequest, а не в обработчике.
+        var salon = Assert.Single(salons.Salons);
+        Assert.Equal(SalonType.Barbershop, salon.Type);
+    }
+
+    [Fact]
     public async Task Handle_SecondSalon_IsNotPrimary()
     {
         var profile = CreateProfile(Guid.CreateVersion7());

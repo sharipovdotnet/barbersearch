@@ -82,7 +82,8 @@ public sealed class SalonRepository : RepositoryBase<Salon>, ISalonRepository
                     && Context.BarberProfiles.Any(profile =>
                         profile.Id == link.BarberProfileId
                         && profile.IsActive
-                        && profile.IsVerified))))
+                        && profile.IsVerified)),
+                salon.Type))
             .ToListAsync(cancellationToken);
 
         return rows;
@@ -126,7 +127,8 @@ public sealed class SalonRepository : RepositoryBase<Salon>, ISalonRepository
                 salon.City,
                 salon.Address,
                 salon.TimeZoneId,
-                salon.Kind))
+                salon.Kind,
+                salon.Type))
             .ToListAsync(cancellationToken);
 
         return rows;

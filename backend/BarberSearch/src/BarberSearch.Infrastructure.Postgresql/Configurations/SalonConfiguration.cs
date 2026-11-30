@@ -55,6 +55,12 @@ public class SalonConfiguration : IEntityTypeConfiguration<Salon>
             table.HasCheckConstraint(
                 "ck_salons_kind",
                 CheckConstraintSql.EnumIn<PlaceKind>("kind"));
+            // Торговый формат: известные значения перечисления. Это классификация заведения
+            // (барбершоп, парикмахерская, студия колористики, салон красоты), а не вид места —
+            // те же правила проверяет домен (salon.type.unknown), это последняя линия защиты.
+            table.HasCheckConstraint(
+                "ck_salons_type",
+                CheckConstraintSql.EnumIn<SalonType>("type"));
             table.HasCheckConstraint(
                 "ck_salons_listed_kind",
                 "NOT is_listed OR "
@@ -108,6 +114,13 @@ public class SalonConfiguration : IEntityTypeConfiguration<Salon>
             .HasColumnName("kind")
             .HasConversion<short>()
             .HasDefaultValue(PlaceKind.Salon);
+        // Торговый формат — smallint с default 1 (Barbershop): все исторические и админские
+        // салоны платформы заведены как барбершопы, поэтому backfill не нужен. Значение
+        // задаётся только при создании, как и вид места.
+        builder.Property(x => x.Type)
+            .HasColumnName("type")
+            .HasConversion<short>()
+            .HasDefaultValue(SalonType.Barbershop);
         builder.Property(x => x.IsListed)
             .HasColumnName("is_listed")
             .HasDefaultValue(true);
