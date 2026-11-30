@@ -43,7 +43,7 @@ export function buildBookingView(
 
   return {
     booking,
-    barberName: profile?.displayName ?? t('Барбер'),
+    barberName: profile?.displayName ?? t('Мастер'),
     // BookingResponse намеренно не несёт аватара: источник — карточка барбера.
     barberAvatarUrl: profile?.avatarUrl ?? null,
     serviceName: service?.name ?? t('Услуга'),

@@ -186,12 +186,12 @@ test.describe('профиль барбера: мутации', () => {
             response.status() === 200
           )
         }),
-        audit.selectEntityType('Услуга барбера'),
+        audit.selectEntityType('Услуга мастера'),
       ])
 
       const firstRow = audit.rows.first()
 
-      await expect(firstRow).toContainText('Услуга барбера')
+      await expect(firstRow).toContainText('Услуга мастера')
       await expect(firstRow).toContainText('Изменено')
       await expect(firstRow).toContainText(accounts.profileBarber.email)
 

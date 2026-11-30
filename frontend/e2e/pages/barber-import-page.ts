@@ -26,7 +26,7 @@ export class BarberImportPage {
   }
 
   get cabinetHeading(): Locator {
-    return this.page.getByRole('heading', { name: 'Кабинет барбера', level: 1 })
+    return this.page.getByRole('heading', { name: 'Кабинет мастера', level: 1 })
   }
 
   get backLink(): Locator {

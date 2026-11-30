@@ -35,7 +35,7 @@ export function BarberPage({ id }: { id: string }) {
   const { profile, status, error, retry } = useBarberProfile(id)
   const title = profile
     ? `${profile.displayName} — BarberSearch`
-    : t('Барбер — BarberSearch')
+    : t('Мастер — BarberSearch')
 
   useEffect(() => {
     document.title = title
@@ -56,7 +56,7 @@ export function BarberPage({ id }: { id: string }) {
         }}
       >
         <ArrowLeft className="size-4" aria-hidden />
-        {t('К поиску барберов')}
+        {t('К поиску мастеров')}
       </a>
 
       {status === 'loading' && <BarberProfileSkeleton />}

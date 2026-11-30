@@ -147,7 +147,7 @@ describe('BarberSalonsPage', () => {
       barberProfileId: null,
     })
 
-    expect(screen.getByText('Это кабинет барбера')).toBeInTheDocument()
+    expect(screen.getByText('Это кабинет мастера')).toBeInTheDocument()
     unmount()
 
     renderPage('authenticated', {
@@ -185,11 +185,11 @@ describe('BarberSalonsPage', () => {
     expect(within(salonCard!).getByText(/Ленина, 1/)).toBeInTheDocument()
     expect(within(salonCard!).getByText(/Asia\/Yekaterinburg/)).toBeInTheDocument()
     expect(
-      within(salonCard!).getByRole('button', { name: 'Барберы салона' })
+      within(salonCard!).getByRole('button', { name: 'Мастера салона' })
     ).toBeInTheDocument()
 
     const nav = screen.getByRole('navigation', {
-      name: 'Разделы кабинета барбера',
+      name: 'Разделы кабинета мастера',
     })
 
     expect(within(nav).getByRole('link', { name: 'Салоны' })).toHaveAttribute(
@@ -418,7 +418,7 @@ describe('BarberSalonsPage', () => {
 
     expect(card).not.toBeNull()
     expect(
-      within(card!).queryByRole('button', { name: 'Барберы салона' })
+      within(card!).queryByRole('button', { name: 'Мастера салона' })
     ).not.toBeInTheDocument()
     expect(
       within(card!).queryByRole('button', { name: 'Изменить адрес' })
@@ -450,13 +450,13 @@ describe('BarberSalonsPage', () => {
     expect(card).not.toBeNull()
 
     await user.click(
-      within(card!).getByRole('button', { name: 'Барберы салона' })
+      within(card!).getByRole('button', { name: 'Мастера салона' })
     )
 
     const dialog = screen.getByRole('dialog')
 
     expect(
-      within(dialog).getByRole('heading', { name: 'Барберы салона' })
+      within(dialog).getByRole('heading', { name: 'Мастера салона' })
     ).toBeInTheDocument()
     expect(
       await within(dialog).findByText(SALON_BARBER.displayName)

@@ -54,8 +54,8 @@ export function ReviewDetail({
   const isPending = pendingAction !== null
   const summary =
     review.barber.rating === null
-      ? t('У барбера пока нет опубликованных отзывов.')
-      : t('Сейчас у барбера {rating}, {reviews}.', {
+      ? t('У мастера пока нет опубликованных отзывов.')
+      : t('Сейчас у мастера {rating}, {reviews}.', {
           rating: formatRating(review.barber.rating),
           reviews: formatReviewsCount(review.barber.reviewsCount),
         })
@@ -122,7 +122,7 @@ export function ReviewDetail({
         )}
 
         <dl className="grid gap-4 border-t pt-4 sm:grid-cols-2">
-          <ContextItem label={t('Барбер')}>
+          <ContextItem label={t('Мастер')}>
             <span className="flex flex-wrap items-center gap-1.5">
               {review.barber.displayName}
               {!review.barber.isVerified && (
@@ -229,7 +229,7 @@ export function ReviewDetail({
             <DialogTitle>{t('Скрыть отзыв?')}</DialogTitle>
             <DialogDescription>
               {t(
-                'Отзыв исчезнет с карточки барбера, рейтинг пересчитается. Вернуть отзыв можно в любой момент — он появится в очереди модерации.'
+                'Отзыв исчезнет с карточки мастера, рейтинг пересчитается. Вернуть отзыв можно в любой момент — он появится в очереди модерации.'
               )}
             </DialogDescription>
           </DialogHeader>

@@ -152,7 +152,7 @@ export function NextBookingCard({
                 />
                 <span>
                   <span className="text-muted-foreground">
-                    {t('Барбер:')}{' '}
+                    {t('Мастер:')}{' '}
                   </span>
                   {booking.barberNote}
                 </span>

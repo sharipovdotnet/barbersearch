@@ -42,7 +42,7 @@ export function BarberRequestCard() {
             id="barber-request-card-title"
             className="text-sm font-medium"
           >
-            {t('Стать барбером')}
+            {t('Стать мастером')}
           </h2>
 
           {(mine.status === 'loading' || mine.status === 'idle') && (
@@ -68,7 +68,7 @@ export function BarberRequestCard() {
             <>
               <p className="text-sm text-muted-foreground">
                 {t(
-                  'Принимайте клиентов сами: заявка открывает кабинет барбера после проверки администратором.'
+                  'Принимайте клиентов сами: заявка открывает кабинет мастера после проверки администратором.'
                 )}
               </p>
               <Button
@@ -78,7 +78,7 @@ export function BarberRequestCard() {
                   navigate(BECOME_A_BARBER_PATH)
                 }}
               >
-                {t('Стать барбером')}
+                {t('Стать мастером')}
               </Button>
             </>
           )}

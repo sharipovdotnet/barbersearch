@@ -50,18 +50,18 @@ export function BecomeABarberPage() {
   const { status, user } = useSession()
 
   useEffect(() => {
-    document.title = t('Стать барбером — BarberSearch')
+    document.title = t('Стать мастером — BarberSearch')
   }, [t, locale])
 
   return (
     <div className="mx-auto w-full max-w-3xl px-4 py-8 sm:py-10">
       <header className="mb-6">
         <h1 className="font-heading text-3xl font-semibold tracking-tight">
-          {t('Стать барбером')}
+          {t('Стать мастером')}
         </h1>
         <p className="mt-2 max-w-2xl text-sm text-muted-foreground">
           {t(
-            'Заявка на роль барбера: администратор проверит её и откроет кабинет с записями клиентов.'
+            'Заявка на роль мастера: администратор проверит её и откроет кабинет с записями клиентов.'
           )}
         </p>
       </header>
@@ -90,7 +90,7 @@ function AnonymousIntro() {
       <Card>
         <CardHeader>
           <h2 className="font-heading text-xl font-semibold tracking-tight">
-            {t('Что даёт статус барбера')}
+            {t('Что даёт статус мастера')}
           </h2>
           <CardDescription>
             {t(
@@ -229,7 +229,7 @@ function CustomerSection() {
       <Card>
         <CardHeader>
           <h2 className="font-heading text-xl font-semibold tracking-tight">
-            {t('Заявка на роль барбера')}
+            {t('Заявка на роль мастера')}
           </h2>
           <CardDescription>
             {t(
@@ -257,15 +257,15 @@ function BarberIntro({ barberProfileId }: { barberProfileId: string | null }) {
           <CircleCheck className="size-5 text-success" aria-hidden />
         </div>
         <h2 className="font-heading text-xl font-semibold tracking-tight">
-          {t('Вы уже барбер')}
+          {t('Вы уже мастер')}
         </h2>
         <CardDescription>
           {needsProfile
             ? t(
-                'Роль выдана. Осталось создать профиль барбера — без него клиенты не увидят вас в поиске.'
+                'Роль выдана. Осталось создать профиль мастера — без него клиенты не увидят вас в поиске.'
               )
             : t(
-                'Роль выдана, профиль создан. Записи клиентов и расписание — в кабинете барбера.'
+                'Роль выдана, профиль создан. Записи клиентов и расписание — в кабинете мастера.'
               )}
         </CardDescription>
       </CardHeader>
@@ -277,8 +277,8 @@ function BarberIntro({ barberProfileId }: { barberProfileId: string | null }) {
           }}
         >
           {needsProfile
-            ? t('Создать профиль барбера')
-            : t('Открыть кабинет барбера')}
+            ? t('Создать профиль мастера')
+            : t('Открыть кабинет мастера')}
         </Button>
       </CardContent>
     </Card>

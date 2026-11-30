@@ -168,7 +168,7 @@ function BarberReviewsList({
           key={pageIndex}
           ref={listRef}
           tabIndex={-1}
-          aria-label={t('Отзывы барбера')}
+          aria-label={t('Отзывы мастера')}
           className="scroll-mt-20 divide-y rounded-lg motion-safe:animate-in motion-safe:fade-in-0 motion-safe:duration-200 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
         >
           {items.map((review) => (

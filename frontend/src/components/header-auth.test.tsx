@@ -143,7 +143,7 @@ describe('HeaderAuth', () => {
     expect(screen.getByRole('menuitem', { name: 'Выйти' })).toBeInTheDocument()
     // Клиенту рабочие зоны не показываются.
     expect(screen.queryByRole('menuitem', { name: 'Администрирование' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('menuitem', { name: 'Кабинет барбера' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('menuitem', { name: 'Кабинет мастера' })).not.toBeInTheDocument()
   })
 
   it('барберу показывает «Кабинет барбера»', async () => {
@@ -155,7 +155,7 @@ describe('HeaderAuth', () => {
     await openAccountMenu()
 
     expect(
-      screen.getByRole('menuitem', { name: 'Кабинет барбера' })
+      screen.getByRole('menuitem', { name: 'Кабинет мастера' })
     ).toHaveAttribute('href', '/barber')
   })
 

@@ -84,14 +84,14 @@ export const ADMIN_AUDIT_ENTITY_TYPES: readonly AdminAuditEntityType[] = [
 export const ADMIN_AUDIT_ENTITY_LABELS: Record<AdminAuditEntityType, string> = {
   all: 'Все сущности',
   user: 'Пользователь',
-  barber_profile: 'Барбер',
+  barber_profile: 'Мастер',
   review: 'Отзыв',
   salon: 'Салон',
   hair_service: 'Услуга',
   specialization: 'Специализация',
   booking: 'Бронь',
   portfolio_photo: 'Фото портфолио',
-  barber_service: 'Услуга барбера',
+  barber_service: 'Услуга мастера',
 }
 
 /**
@@ -127,7 +127,7 @@ export const ADMIN_AUDIT_FIELD_LABELS: Record<string, string> = {
   isPhoneVerified: 'Телефон подтверждён',
   passwordHash: 'Пароль',
   securityStamp: 'Метка безопасности',
-  barberProfileId: 'Профиль барбера',
+  barberProfileId: 'Профиль мастера',
   grade: 'Грейд',
   rating: 'Рейтинг',
   reviewsCount: 'Отзывов',
@@ -160,7 +160,7 @@ export const ADMIN_AUDIT_FIELD_LABELS: Record<string, string> = {
   // Перенос визита: в журнале видны старый и новый момент.
   startAt: 'Начало',
   endAt: 'Окончание',
-  barberNote: 'Заметка барбера',
+  barberNote: 'Заметка мастера',
   cancellationReason: 'Причина отмены',
   // Карточка и прайс барбера (#96). «О себе» и «Длительность, мин» уже переведены
   // каталогом и справочником — ключ один, дублей нет.

@@ -43,7 +43,7 @@ export class ProfilePage {
 
   /** Список отзывов: он же цель фокуса после смены страницы. */
   get reviewsList(): Locator {
-    return this.page.locator('ul[aria-label="Отзывы барбера"]')
+    return this.page.locator('ul[aria-label="Отзывы мастера"]')
   }
 
   get reviewCards(): Locator {

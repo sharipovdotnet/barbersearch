@@ -111,7 +111,7 @@ function BarberNoteForm({
         <Label htmlFor="barber-note">
           {t('Заметка')}{' '}
           <span className="font-normal text-muted-foreground">
-            {t('— видит только барбер')}
+            {t('— видит только мастер')}
           </span>
         </Label>
         <Textarea

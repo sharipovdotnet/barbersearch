@@ -28,7 +28,7 @@ export const PLACE_KIND_LABELS: Record<PlaceKind, string> = {
 /** Подсказки радио-группы — по одной строке на вариант (§5.2). */
 export const PLACE_KIND_HINTS: Record<PlaceKind, string> = {
   Salon: 'место со штатом мастеров',
-  RentalStudio: 'сдаёт кресла другим барберам',
+  RentalStudio: 'сдаёт кресла другим мастерам',
   SoloStudio: 'принимаете только вы',
   Home: 'адрес виден в карточке',
   Mobile: 'приезжаете к клиенту',

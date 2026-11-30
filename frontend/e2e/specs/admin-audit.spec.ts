@@ -126,7 +126,7 @@ test.describe('админка: журнал', () => {
     await expect(audit.rows.first()).toContainText('Отзыв')
     await expect(audit.rows.nth(1)).toContainText('Отзыв')
     await expect(audit.list.getByText('Пользователь', { exact: true })).toHaveCount(0)
-    await expect(audit.list.getByText('Барбер', { exact: true })).toHaveCount(0)
+    await expect(audit.list.getByText('Мастер', { exact: true })).toHaveCount(0)
   })
 
   test('фильтр «Салон»: одна запись и русский diff телефона', async ({ page }) => {

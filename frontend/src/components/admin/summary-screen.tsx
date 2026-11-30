@@ -159,7 +159,7 @@ function OldestReview({
         {t('Клиент: {name}', { name: review.customerDisplayName })}
       </p>
       <p className="break-words">
-        {t('Барбер: {name}', { name: review.barberDisplayName })}
+        {t('Мастер: {name}', { name: review.barberDisplayName })}
       </p>
       <a
         href={reviewPath}
@@ -202,7 +202,7 @@ function ReviewsBlock({
         </h2>
         <p className="max-w-2xl text-sm text-muted-foreground">
           {t(
-            'Скрытые отзывы ждут решения. Пока отзыв не опубликован, он не влияет на рейтинг барбера. В эту же очередь попадают и новые отзывы, и скрытые администратором — в домене это один флаг.'
+            'Скрытые отзывы ждут решения. Пока отзыв не опубликован, он не влияет на рейтинг мастера. В эту же очередь попадают и новые отзывы, и скрытые администратором — в домене это один флаг.'
           )}
         </p>
       </div>
@@ -254,7 +254,7 @@ function BarbersBlock({ count }: { count: number }) {
           id="summary-barbers-heading"
           className="font-heading text-lg font-semibold tracking-tight"
         >
-          {t('Барберы без подтверждения')}
+          {t('Мастера без подтверждения')}
         </h2>
         <p className="max-w-2xl text-sm text-muted-foreground">
           {t('Профиль не появляется в выдаче, пока его не подтвердили.')}
@@ -277,7 +277,7 @@ function BarbersBlock({ count }: { count: number }) {
               navigate('/admin/barbers')
             }}
           >
-            {t('Открыть барберов')}
+            {t('Открыть мастеров')}
           </a>
         </div>
       )}

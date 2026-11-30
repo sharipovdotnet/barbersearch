@@ -35,13 +35,13 @@ test.describe('онбординг барбера', () => {
     await login.signInAs('newBarber')
     await login.expectClosed()
 
-    const cta = page.getByRole('button', { name: 'Создать профиль барбера' })
+    const cta = page.getByRole('button', { name: 'Создать профиль мастера' })
     await expect(cta).toBeVisible()
     await cta.click()
 
     await expect(page).toHaveURL(/\/barber\/onboarding$/)
     await expect(
-      page.getByRole('heading', { name: 'Профиль барбера', level: 1 })
+      page.getByRole('heading', { name: 'Профиль мастера', level: 1 })
     ).toBeVisible()
 
     await expectNoBlockingViolations(page, '/barber/onboarding', testInfo)

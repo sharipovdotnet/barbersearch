@@ -31,8 +31,8 @@ import {
 } from '@/lib/salon-barbers'
 
 const DEBOUNCE_MS = 300
-const LOAD_FALLBACK = 'Не удалось загрузить барберов салона.'
-const SEARCH_FALLBACK = 'Не удалось найти барберов.'
+const LOAD_FALLBACK = 'Не удалось загрузить мастеров салона.'
+const SEARCH_FALLBACK = 'Не удалось найти мастеров.'
 
 type LoadStatus = 'loading' | 'ready' | 'error'
 type SearchStatus = 'idle' | 'loading' | 'ready' | 'error'
@@ -186,7 +186,7 @@ export function SalonBarbersDialog({
     try {
       await attachSalonBarber(salon.salonId, barber.barberProfileId)
       setAnnouncement(
-        t('Барбер добавлен: {name}.', { name: barber.displayName })
+        t('Мастер добавлен: {name}.', { name: barber.displayName })
       )
       resetSearch()
       reload()
@@ -194,7 +194,7 @@ export function SalonBarbersDialog({
       setActionError(
         describeSalonBarberError(
           cause,
-          t('Не удалось прикрепить барбера. Попробуйте ещё раз.')
+          t('Не удалось прикрепить мастера. Попробуйте ещё раз.')
         )
       )
 
@@ -219,7 +219,7 @@ export function SalonBarbersDialog({
     try {
       await detachSalonBarber(salon.salonId, barber.barberProfileId)
       setAnnouncement(
-        t('Барбер убран из салона: {name}.', { name: barber.displayName })
+        t('Мастер убран из салона: {name}.', { name: barber.displayName })
       )
       setPendingRemovalId(null)
       reload()
@@ -231,7 +231,7 @@ export function SalonBarbersDialog({
       setActionError(
         describeSalonBarberError(
           cause,
-          t('Не удалось убрать барбера. Попробуйте ещё раз.')
+          t('Не удалось убрать мастера. Попробуйте ещё раз.')
         )
       )
 
@@ -245,11 +245,11 @@ export function SalonBarbersDialog({
 
   const searchAnnouncement =
     effectiveSearchStatus === 'loading'
-      ? t('Ищем барберов…')
+      ? t('Ищем мастеров…')
       : effectiveSearchStatus === 'ready'
         ? candidates.length === 0
           ? t('Ничего не найдено')
-          : t('Найдено барберов: {count}', { count: candidates.length })
+          : t('Найдено мастеров: {count}', { count: candidates.length })
         : ''
 
   return (
@@ -263,7 +263,7 @@ export function SalonBarbersDialog({
     >
       <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle>{t('Барберы салона')}</DialogTitle>
+          <DialogTitle>{t('Мастера салона')}</DialogTitle>
           <DialogDescription>
             {t(
               '{name}. Добавьте мастера, который работает в этом салоне, или уберите его из состава.',
@@ -283,7 +283,7 @@ export function SalonBarbersDialog({
 
             {status === 'loading' && (
               <div aria-busy="true" className="mt-2">
-                <span className="sr-only">{t('Загружаем барберов…')}</span>
+                <span className="sr-only">{t('Загружаем мастеров…')}</span>
                 <ul className="space-y-2">
                   {['salon-barbers-skeleton-1', 'salon-barbers-skeleton-2'].map(
                     (key) => (
@@ -333,7 +333,7 @@ export function SalonBarbersDialog({
 
                 {barbers.length === 0 ? (
                   <p className="mt-2 text-sm text-muted-foreground">
-                    {t('В салоне пока нет барберов.')}
+                    {t('В салоне пока нет мастеров.')}
                   </p>
                 ) : (
                   <ul className="mt-2 space-y-2">
@@ -427,7 +427,7 @@ export function SalonBarbersDialog({
 
           <section aria-labelledby="salon-barbers-add-heading" className="min-w-0">
             <h3 id="salon-barbers-add-heading" className="text-sm font-medium">
-              {t('Добавить барбера')}
+              {t('Добавить мастера')}
             </h3>
             <p className="mt-1 text-sm text-muted-foreground">
               {t(
@@ -439,7 +439,7 @@ export function SalonBarbersDialog({
             <div className="mt-3 flex flex-col gap-3">
               <Field>
                 <FieldLabel htmlFor="salon-barbers-search">
-                  {t('Поиск барбера')}
+                  {t('Поиск мастера')}
                 </FieldLabel>
                 <div className="relative">
                   <Search
@@ -529,7 +529,7 @@ export function SalonBarbersDialog({
                         size="sm"
                         className="h-11 sm:h-8"
                         disabled={isBusy}
-                        aria-label={t('Добавить барбера {name}', {
+                        aria-label={t('Добавить мастера {name}', {
                           name: barber.displayName,
                         })}
                         onClick={() => {

@@ -419,7 +419,7 @@ export function describeSalonSaveError(
   if (cause.status === 403 || cause.hasCode('auth.forbidden')) {
     if (scope === 'owner') {
       if (cause.hasCode('barberProfile.notFound')) {
-        return t('Профиль барбера не найден. Создайте профиль и повторите.')
+        return t('Профиль мастера не найден. Создайте профиль и повторите.')
       }
 
       return t('Это чужой салон — править его может только владелец.')

@@ -297,7 +297,7 @@ function LoginDialog({
           <DialogTitle>{t('Вход в BarberSearch')}</DialogTitle>
           <DialogDescription>
             {t(
-              'Войдите, чтобы записываться к барберам и управлять бронированиями.'
+              'Войдите, чтобы записываться к мастерам и управлять бронированиями.'
             )}
           </DialogDescription>
         </DialogHeader>

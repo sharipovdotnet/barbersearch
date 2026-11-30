@@ -386,7 +386,7 @@ describe('describePortfolioPhotoError', () => {
       describePortfolioPhotoError(failure('auth.forbidden', 403))
     ).toStrictEqual({
       field: null,
-      message: 'Нет доступа к портфолио этого барбера.',
+      message: 'Нет доступа к портфолио этого мастера.',
       canRetry: false,
     })
   })

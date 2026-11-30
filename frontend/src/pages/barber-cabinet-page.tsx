@@ -64,7 +64,7 @@ export function BarberCabinetPage() {
   const { t, locale } = useI18n()
 
   useEffect(() => {
-    document.title = t('Кабинет барбера — BarberSearch')
+    document.title = t('Кабинет мастера — BarberSearch')
   }, [t, locale])
 
   return (
@@ -89,7 +89,7 @@ export function BarberCabinetPage() {
           <SignInGate
             title={t('Войдите, чтобы увидеть записи клиентов')}
             description={t(
-              'Здесь барбер подтверждает записи, завершает визиты и оставляет заметки. Вход по email и паролю.'
+              'Здесь мастер подтверждает записи, завершает визиты и оставляет заметки. Вход по email и паролю.'
             )}
             redirectTo={BARBER_CABINET_PATH}
           />

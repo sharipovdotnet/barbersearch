@@ -413,7 +413,7 @@ test.describe('фотографии портфолио: мутации', () => {
 
     await tiles.first().click()
 
-    const lightbox = page.getByRole('dialog', { name: 'Фото барбера' })
+    const lightbox = page.getByRole('dialog', { name: 'Фото мастера' })
     const lightboxImage = lightbox.getByRole('img', { name: CAPTION })
 
     await expect(lightbox).toBeVisible()
@@ -479,7 +479,7 @@ test.describe('фотографии портфолио: мутации', () => {
 
     await tile.click()
 
-    const lightbox = page.getByRole('dialog', { name: 'Фото барбера' })
+    const lightbox = page.getByRole('dialog', { name: 'Фото мастера' })
 
     await expect(lightbox).toBeVisible()
     await expect(lightbox.getByRole('img', { name: CAPTION })).toBeVisible()
@@ -676,7 +676,7 @@ test.describe('фотографии портфолио: мутации', () => {
 
       await expect(confirm).toBeVisible()
       await expect(confirm).toContainText(
-        'Фото исчезнет с публичной карточки. Барбер не сможет вернуть его сам.'
+        'Фото исчезнет с публичной карточки. Мастер не сможет вернуть его сам.'
       )
 
       await confirm.getByRole('button', { name: 'Скрыть', exact: true }).click()

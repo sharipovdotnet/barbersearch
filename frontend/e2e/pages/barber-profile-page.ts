@@ -26,7 +26,7 @@ export class BarberProfilePage {
   }
 
   get nav(): Locator {
-    return this.page.getByRole('navigation', { name: 'Разделы кабинета барбера' })
+    return this.page.getByRole('navigation', { name: 'Разделы кабинета мастера' })
   }
 
   navLink(name: string): Locator {

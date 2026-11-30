@@ -58,7 +58,7 @@ export type UpdateMyProfileInput = {
 /** Русские подписи ролей: значения из API остаются английскими. */
 export const ACCOUNT_ROLE_LABELS: Record<MyProfileRole, string> = {
   Customer: 'Клиент',
-  Barber: 'Барбер',
+  Barber: 'Мастер',
   Admin: 'Администратор',
 }
 

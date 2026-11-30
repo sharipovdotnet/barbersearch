@@ -119,7 +119,7 @@ function RescheduleForm({
     liveMessage = t('Загружаем свободное время…')
   } else if (slots.status === 'ready' && slots.slots !== null) {
     liveMessage = !slots.slots.isWorkingDay
-      ? t('В этот день барбер не работает.')
+      ? t('В этот день мастер не работает.')
       : slots.slots.slots.length === 0
         ? t('Свободного времени на этот день нет.')
         : t('Свободно {value}', {

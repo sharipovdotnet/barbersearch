@@ -828,7 +828,7 @@ function CatalogueEmpty({
           <p className="font-medium">{t('Салоны на проверке')}</p>
           <p className="mx-auto max-w-sm text-sm text-muted-foreground">
             {t(
-              'Очередь пуста: новые салоны появятся здесь после создания барберами.'
+              'Очередь пуста: новые салоны появятся здесь после создания мастерами.'
             )}
           </p>
         </div>

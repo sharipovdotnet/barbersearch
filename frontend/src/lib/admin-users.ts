@@ -27,7 +27,7 @@ export type AdminUserRole = 'Customer' | 'Barber' | 'Admin'
 /** Русские подписи ролей: значения из API остаются английскими. */
 export const ADMIN_USER_ROLE_LABELS: Record<AdminUserRole, string> = {
   Customer: 'Клиент',
-  Barber: 'Барбер',
+  Barber: 'Мастер',
   Admin: 'Администратор',
 }
 
@@ -61,7 +61,7 @@ export const ADMIN_USER_ROLE_FILTER_LABELS: Record<
 > = {
   all: 'Все роли',
   Customer: 'Клиенты',
-  Barber: 'Барберы',
+  Barber: 'Мастера',
   Admin: 'Администраторы',
 }
 

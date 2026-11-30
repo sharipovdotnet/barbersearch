@@ -316,7 +316,7 @@ export function StatisticsScreen() {
                     id="statistics-supply"
                     title={t('Предложение')}
                     description={t(
-                      'Барберы, профили и салоны. Салоны считаются все, включая выключенные.'
+                      'Мастера, профили и салоны. Салоны считаются все, включая выключенные.'
                     )}
                   >
                     <SupplyList statistics={data} />
@@ -327,13 +327,13 @@ export function StatisticsScreen() {
                   id="statistics-top"
                   title={t('Лидеры')}
                   description={t(
-                    'Барберы, услуги и города с минимум тремя завершёнными визитами за период.'
+                    'Мастера, услуги и города с минимум тремя завершёнными визитами за период.'
                   )}
                 >
                   <div className="space-y-6">
                     <div className="space-y-2">
                       <h3 className="font-heading text-base font-semibold tracking-tight">
-                        {t('Барберы')}
+                        {t('Мастера')}
                       </h3>
                       <BarberTopTable
                         rows={data.top.barbers.rows}
@@ -572,7 +572,7 @@ function SupplyList({ statistics }: { statistics: AdminStatistics }) {
       <DefinitionList
         items={[
           {
-            label: t('Активные барберы'),
+            label: t('Активные мастера'),
             value: formatNumber(supply.activeBarbers),
           },
           {
@@ -711,7 +711,7 @@ function QualityBlock({ statistics }: { statistics: AdminStatistics }) {
           />
           <div className="grid gap-3 sm:grid-cols-2">
             <ModerationBlock
-              title={t('Заявки в барберы')}
+              title={t('Заявки в мастера')}
               data={quality.requests}
             />
             <ModerationBlock title={t('Салоны')} data={quality.salons} />
@@ -801,7 +801,7 @@ function CalculationDetails() {
         </p>
         <p>
           {t(
-            'Активные барберы — профили, которые активны и подтверждены. Города — город салона визита; число активных барберов города — на сейчас.'
+            'Активные мастера — профили, которые активны и подтверждены. Города — город салона визита; число активных мастеров города — на сейчас.'
           )}
         </p>
         <p>

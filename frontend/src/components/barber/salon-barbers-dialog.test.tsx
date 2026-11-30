@@ -122,7 +122,7 @@ describe('SalonBarbersDialog', () => {
 
     expect(await screen.findByText(OWNER.displayName)).toBeInTheDocument()
 
-    await user.type(screen.getByLabelText('Поиск барбера'), 'Новый')
+    await user.type(screen.getByLabelText('Поиск мастера'), 'Новый')
 
     await waitFor(() => {
       expect(search).toBe('Новый')
@@ -137,7 +137,7 @@ describe('SalonBarbersDialog', () => {
 
     await user.click(
       within(candidateRow!).getByRole('button', {
-        name: `Добавить барбера ${CANDIDATE.displayName}`,
+        name: `Добавить мастера ${CANDIDATE.displayName}`,
       })
     )
 
@@ -146,7 +146,7 @@ describe('SalonBarbersDialog', () => {
     })
 
     expect(
-      await screen.findByText(`Барбер добавлен: ${CANDIDATE.displayName}.`)
+      await screen.findByText(`Мастер добавлен: ${CANDIDATE.displayName}.`)
     ).toBeInTheDocument()
     expect(await screen.findByText(CANDIDATE.email)).toBeInTheDocument()
     expect(listCalls).toBe(2)
@@ -188,7 +188,7 @@ describe('SalonBarbersDialog', () => {
 
     expect(
       await screen.findByText(
-        `Барбер убран из салона: ${OTHER.displayName}.`
+        `Мастер убран из салона: ${OTHER.displayName}.`
       )
     ).toBeInTheDocument()
     await waitFor(() => {
@@ -222,7 +222,7 @@ describe('SalonBarbersDialog', () => {
 
     expect(await screen.findByText(OWNER.displayName)).toBeInTheDocument()
 
-    await user.type(screen.getByLabelText('Поиск барбера'), 'Новый')
+    await user.type(screen.getByLabelText('Поиск мастера'), 'Новый')
 
     const candidateRow = (await screen.findByText(CANDIDATE.displayName)).closest(
       'li'
@@ -232,12 +232,12 @@ describe('SalonBarbersDialog', () => {
 
     await user.click(
       within(candidateRow!).getByRole('button', {
-        name: `Добавить барбера ${CANDIDATE.displayName}`,
+        name: `Добавить мастера ${CANDIDATE.displayName}`,
       })
     )
 
     expect(
-      await screen.findByText('Этот барбер уже работает в салоне.')
+      await screen.findByText('Этот мастер уже работает в салоне.')
     ).toBeInTheDocument()
     await waitFor(() => {
       expect(listCalls).toBe(2)

@@ -276,7 +276,7 @@ describe('BarberRequestsScreen', () => {
 
     expect(dialog).toHaveTextContent('Одобрить заявку?')
     expect(dialog).toHaveTextContent(/завершит все его сессии/)
-    expect(dialog).toHaveTextContent(/создаст профиль барбера/)
+    expect(dialog).toHaveTextContent(/создаст профиль мастера/)
 
     await user.click(within(dialog).getByRole('button', { name: 'Одобрить' }))
 

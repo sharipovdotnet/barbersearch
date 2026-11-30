@@ -1885,6 +1885,10 @@ A change is done only when:
   `src/i18n/plurals.ts`, never string concatenation of a number and a Russian form.
 - Do not translate API enum values, error codes, CSS, URLs, `data-*`, parser tokens/regexes or
   names that come from the API. Comments stay Russian.
+- The Russian UI calls the role **«мастер»** (кабинет мастера, «Стать мастером»), while English
+  keeps **barber**; code, routes (`/barber`, `/barbers/{id}`) and API fields keep `barber`.
+  Compounds («барбершоп», «барберинг») are different words and stay as they are. The glossary in
+  `src/i18n/README.md` is the source of truth for the pair.
 - Formatting is locale-aware through `src/lib/format.ts` (`ru-RU` / `en-GB`, 24-hour time,
   RUB). Do not hardcode `ru-RU`, `toLocaleString` or month names in components.
 - `input[type=date]` gets its native hint from the **browser UI locale**, not from the page

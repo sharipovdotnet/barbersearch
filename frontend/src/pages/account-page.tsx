@@ -188,7 +188,7 @@ function BookingsCabinet({ role, userId }: { role: string; userId: string }) {
     setReviewedIds((current) => new Set(current).add(view.booking.id))
     setAnnouncement(
       t(
-        'Спасибо! Отзыв отправлен на проверку: он появится на карточке барбера после модерации.'
+        'Спасибо! Отзыв отправлен на проверку: он появится на карточке мастера после модерации.'
       )
     )
   }
@@ -310,7 +310,7 @@ function BookingsCabinet({ role, userId }: { role: string; userId: string }) {
           {profilesFailed && (
             <p className="text-xs text-muted-foreground">
               {t(
-                'Часть карточек барберов не загрузилась — имена и адреса могут быть неполными.'
+                'Часть карточек мастеров не загрузилась — имена и адреса могут быть неполными.'
               )}
             </p>
           )}

@@ -22,7 +22,7 @@ test.describe('кабинет клиента', () => {
       page.getByRole('navigation', { name: 'Разделы кабинета' })
     ).toContainText('Безопасность')
     await expect(
-      page.getByRole('link', { name: 'Кабинет барбера' })
+      page.getByRole('link', { name: 'Кабинет мастера' })
     ).toHaveCount(0)
     await expect(
       page.getByRole('link', { name: 'Администрирование' })
@@ -42,7 +42,7 @@ test.describe('кабинет барбера', () => {
     await expect(profile.identity).toContainText('Тимур Барберов')
 
     const workLink = profile.identity.getByRole('link', {
-      name: 'Кабинет барбера',
+      name: 'Кабинет мастера',
     })
     await expect(workLink).toBeVisible()
     await expect(workLink).toHaveAttribute('href', '/barber')

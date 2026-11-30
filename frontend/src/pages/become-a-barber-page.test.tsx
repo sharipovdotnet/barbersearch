@@ -105,9 +105,9 @@ describe('BecomeABarberPage', () => {
     renderPage('anonymous', null)
 
     expect(
-      screen.getByRole('heading', { name: 'Стать барбером', level: 1 })
+      screen.getByRole('heading', { name: 'Стать мастером', level: 1 })
     ).toBeInTheDocument()
-    expect(screen.getByText('Что даёт статус барбера')).toBeInTheDocument()
+    expect(screen.getByText('Что даёт статус мастера')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Войти' })).toBeInTheDocument()
     expect(
       screen.getByRole('link', { name: /Зарегистрироваться/ })
@@ -153,7 +153,7 @@ describe('BecomeABarberPage', () => {
     renderPage()
 
     expect(
-      await screen.findByRole('heading', { name: 'Заявка на роль барбера' })
+      await screen.findByRole('heading', { name: 'Заявка на роль мастера' })
     ).toBeInTheDocument()
     expect(screen.getByLabelText('Как вас представить')).toBeInTheDocument()
     expect(
@@ -173,7 +173,7 @@ describe('BecomeABarberPage', () => {
 
     renderPage()
 
-    await screen.findByRole('heading', { name: 'Заявка на роль барбера' })
+    await screen.findByRole('heading', { name: 'Заявка на роль мастера' })
 
     await user.type(
       screen.getByLabelText('Как вас представить'),
@@ -192,7 +192,7 @@ describe('BecomeABarberPage', () => {
     expect(screen.getByRole('status')).toHaveTextContent('На рассмотрении')
     // Старый заголовок и интро формы не остаются над новой карточкой.
     expect(
-      screen.queryByRole('heading', { name: 'Заявка на роль барбера' })
+      screen.queryByRole('heading', { name: 'Заявка на роль мастера' })
     ).not.toBeInTheDocument()
   })
 
@@ -221,11 +221,11 @@ describe('BecomeABarberPage', () => {
     const { unmount } = renderPage('authenticated', BARBER)
 
     expect(
-      screen.getByRole('heading', { name: 'Вы уже барбер' })
+      screen.getByRole('heading', { name: 'Вы уже мастер' })
     ).toBeInTheDocument()
 
     await user.click(
-      screen.getByRole('button', { name: 'Открыть кабинет барбера' })
+      screen.getByRole('button', { name: 'Открыть кабинет мастера' })
     )
 
     await waitFor(() => {
@@ -238,7 +238,7 @@ describe('BecomeABarberPage', () => {
     renderPage('authenticated', NEW_BARBER)
 
     await user.click(
-      screen.getByRole('button', { name: 'Создать профиль барбера' })
+      screen.getByRole('button', { name: 'Создать профиль мастера' })
     )
 
     await waitFor(() => {

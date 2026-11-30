@@ -112,7 +112,7 @@ describe('BarberOnboardingPage', () => {
     renderPage('anonymous', null)
 
     expect(
-      screen.getByText('Войдите, чтобы создать профиль барбера')
+      screen.getByText('Войдите, чтобы создать профиль мастера')
     ).toBeInTheDocument()
     expect(
       screen.queryByLabelText('Как вас представить')
@@ -127,7 +127,7 @@ describe('BarberOnboardingPage', () => {
 
     renderPage('authenticated', { ...BARBER_WITHOUT_PROFILE, role: 'Customer' })
 
-    expect(screen.getByText('Это кабинет барбера')).toBeInTheDocument()
+    expect(screen.getByText('Это кабинет мастера')).toBeInTheDocument()
     expect(
       screen.queryByLabelText('Как вас представить')
     ).not.toBeInTheDocument()
@@ -393,7 +393,7 @@ describe('BarberProfileMissingGate', () => {
     ).toBeInTheDocument()
 
     await userEvent.click(
-      screen.getByRole('button', { name: 'Создать профиль барбера' })
+      screen.getByRole('button', { name: 'Создать профиль мастера' })
     )
 
     expect(window.location.pathname).toBe('/barber/onboarding')

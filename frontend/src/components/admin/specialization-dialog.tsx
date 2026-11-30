@@ -142,7 +142,7 @@ export function SpecializationDialog({
             </DialogTitle>
             <DialogDescription>
               {t(
-                'Специализация — тег барбера: выключенная строка остаётся на карточках тех, кто её указал.'
+                'Специализация — тег мастера: выключенная строка остаётся на карточках тех, кто её указал.'
               )}
             </DialogDescription>
           </DialogHeader>

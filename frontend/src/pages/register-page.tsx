@@ -48,7 +48,7 @@ export function RegisterPage() {
                 {t('Регистрация')}
               </h1>
               <CardDescription>
-                {t('Создайте аккаунт, чтобы записываться к барберам.')}
+                {t('Создайте аккаунт, чтобы записываться к мастерам.')}
               </CardDescription>
             </CardHeader>
             <CardContent>
@@ -84,7 +84,7 @@ function AlreadySignedInGate({ role }: { role: string }) {
   const { t } = useI18n()
   const action =
     role === 'Barber'
-      ? { label: t('Кабинет барбера'), path: BARBER_CABINET_PATH }
+      ? { label: t('Кабинет мастера'), path: BARBER_CABINET_PATH }
       : role === 'Admin'
         ? { label: t('Администрирование'), path: '/admin' }
         : { label: t('Мои записи'), path: ACCOUNT_PATH }

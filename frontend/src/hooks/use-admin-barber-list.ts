@@ -13,9 +13,9 @@ import {
 const getBarberId = (barber: AdminBarber): string => barber.id
 
 /** Ошибка первой страницы; на ней список пуст. */
-const LIST_FALLBACK = 'Не удалось загрузить барберов.'
+const LIST_FALLBACK = 'Не удалось загрузить мастеров.'
 /** Ошибка следующей страницы; текущая остаётся на экране. */
-const PAGE_FALLBACK = 'Не удалось загрузить ещё барберов.'
+const PAGE_FALLBACK = 'Не удалось загрузить ещё мастеров.'
 
 export type AdminBarberListController = PagedList<AdminBarber>
 

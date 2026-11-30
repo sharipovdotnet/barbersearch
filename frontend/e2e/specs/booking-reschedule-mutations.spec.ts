@@ -192,7 +192,7 @@ async function waitForDateSlots(dialog: Locator, date: string): Promise<number> 
 
         return dialog
           .getByText(
-            /В этот день барбер не работает\.|Свободного времени на этот день нет\./
+            /В этот день мастер не работает\.|Свободного времени на этот день нет\./
           )
           .first()
           .isVisible()

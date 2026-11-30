@@ -66,7 +66,7 @@ export function BarberProfilePage() {
           <SignInGate
             title={t('Войдите, чтобы открыть профиль')}
             description={t(
-              'Карточка и услуги доступны барберу после входа. Вход по email и паролю.'
+              'Карточка и услуги доступны мастеру после входа. Вход по email и паролю.'
             )}
             redirectTo={BARBER_PROFILE_PATH}
           />

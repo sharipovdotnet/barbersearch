@@ -68,9 +68,9 @@ const RU: Record<PluralKey, PluralMessage> = {
     many: '{count} аккаунтов',
   },
   barbers: {
-    one: '{count} барбер',
-    few: '{count} барбера',
-    many: '{count} барберов',
+    one: '{count} мастер',
+    few: '{count} мастера',
+    many: '{count} мастеров',
   },
   events: {
     one: '{count} событие',
@@ -118,9 +118,9 @@ const RU: Record<PluralKey, PluralMessage> = {
     many: '{count} строк',
   },
   shownBarbers: {
-    one: 'Показан {count} барбер',
-    few: 'Показаны {count} барбера',
-    many: 'Показаны {count} барберов',
+    one: 'Показан {count} мастер',
+    few: 'Показаны {count} мастера',
+    many: 'Показаны {count} мастеров',
   },
   leadMinutes: {
     one: 'за {count} минуту',

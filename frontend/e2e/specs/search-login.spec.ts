@@ -43,8 +43,8 @@ test.describe('витрина и вход', () => {
     await landing.search(fixtures.city)
     await landing.expectCardCount(pageSize.search)
 
-    // Русская копия счётчика: «Показаны 12 барберов».
-    await expect(landing.counter).toHaveText('Показаны 12 барберов')
+    // Русская копия счётчика: «Показаны 12 мастеров».
+    await expect(landing.counter).toHaveText('Показаны 12 мастеров')
     await expect(landing.showMore).toBeVisible()
 
     const firstPage = await landing.cardTexts()
@@ -57,7 +57,7 @@ test.describe('витрина и вход', () => {
     // барбер `/barber/profile` (seed §4.2). У него нет услуг, поэтому счётчик
     // каталога остаётся 13, но в поиске по городу он — последняя карточка.
     await landing.expectCardCount(14)
-    await expect(landing.counter).toHaveText('Показаны 14 барберов')
+    await expect(landing.counter).toHaveText('Показаны 14 мастеров')
     await expect(landing.showMore).toBeHidden()
 
     const appended = await landing.cardTexts()
@@ -93,7 +93,7 @@ test.describe('витрина и вход', () => {
     })
 
     await landing.goto()
-    await expect(landing.counter).toHaveText('Показаны 12 барберов')
+    await expect(landing.counter).toHaveText('Показаны 12 мастеров')
     searchRequests.length = 0
 
     const input = landing.cityInput
@@ -127,7 +127,7 @@ test.describe('витрина и вход', () => {
     expect(
       new URL((await request).url()).searchParams.get('city')
     ).toBe('Москва')
-    await expect(landing.counter).toHaveText('Показаны 12 барберов')
+    await expect(landing.counter).toHaveText('Показаны 12 мастеров')
   })
 
   test('пустая отправка: клиентские ошибки, без запроса на сервер', async ({ page }) => {

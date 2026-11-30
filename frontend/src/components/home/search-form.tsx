@@ -415,7 +415,7 @@ export function SearchForm({ isSearching, onSearch }: SearchFormProps) {
   return (
     <form
       role="search"
-      aria-label={t('Поиск барбера')}
+      aria-label={t('Поиск мастера')}
       className="mt-8 w-full rounded-2xl bg-card p-4 ring-1 ring-foreground/10 sm:p-5"
       onSubmit={handleSubmit}
     >

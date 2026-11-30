@@ -52,11 +52,11 @@ export function BarberResults({
   const isEmpty = status === 'ready' && items.length === 0
   const liveMessage =
     status === 'loading'
-      ? t('Загружаем барберов…')
+      ? t('Загружаем мастеров…')
       : status === 'error'
         ? ''
         : items.length === 0
-          ? t('Барберы не найдены.')
+          ? t('Мастера не найдены.')
           : shownLabel(items.length)
 
   return (
@@ -69,10 +69,10 @@ export function BarberResults({
         id="barbers-heading"
         className="font-heading text-2xl font-semibold tracking-tight"
       >
-        {t('Барберы рядом')}
+        {t('Мастера рядом')}
       </h2>
       <p className="mt-1 text-sm text-muted-foreground">
-        {t('Подтверждённые барберы с рейтингом, стажем, языками и салоном.')}
+        {t('Подтверждённые мастера с рейтингом, стажем, языками и салоном.')}
       </p>
 
       <Separator className="my-6" />
@@ -85,7 +85,7 @@ export function BarberResults({
 
       {status === 'error' && (
         <BarberResultsError
-          message={error ?? t('Не удалось загрузить барберов.')}
+          message={error ?? t('Не удалось загрузить мастеров.')}
           onRetry={onRetry}
         />
       )}
@@ -176,7 +176,7 @@ function BarberResultsError({
         <TriangleAlert className="size-4 text-destructive" aria-hidden />
       </div>
       <div className="space-y-1">
-        <p className="font-medium">{t('Не удалось загрузить барберов.')}</p>
+        <p className="font-medium">{t('Не удалось загрузить мастеров.')}</p>
         <p
           role="alert"
           className="mx-auto max-w-sm text-sm text-muted-foreground"
@@ -201,7 +201,7 @@ function BarberResultsEmpty({ filters }: { filters: BarberSearchFilters }) {
     filters.additionalService.trim() !== '' ||
     filters.salonType !== ''
 
-  let title = t('Барберов пока нет')
+  let title = t('Мастеров пока нет')
   let text = t('Пока никто не подтверждён. Загляните позже.')
 
   // Город и дата понятнее пользователю, поэтому подсказка про них приоритетнее.
@@ -211,7 +211,7 @@ function BarberResultsEmpty({ filters }: { filters: BarberSearchFilters }) {
   } else if (filters.date !== '') {
     title = t('На выбранную дату никого не нашли')
     text = t(
-      'Фильтр оставляет барберов с рабочим днём в этот день недели. Попробуйте другую дату.'
+      'Фильтр оставляет мастеров с рабочим днём в этот день недели. Попробуйте другую дату.'
     )
   } else if (hasNewFilters) {
     title = t('С такими фильтрами никого не нашли')

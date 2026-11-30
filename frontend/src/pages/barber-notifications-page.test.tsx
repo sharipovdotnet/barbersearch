@@ -114,7 +114,7 @@ describe('BarberNotificationsPage, гейты', () => {
       barberProfileId: null,
     })
 
-    expect(screen.getByText('Это кабинет барбера')).toBeInTheDocument()
+    expect(screen.getByText('Это кабинет мастера')).toBeInTheDocument()
   })
 
   it('барбер без профиля видит гейт профиля, а не список', () => {

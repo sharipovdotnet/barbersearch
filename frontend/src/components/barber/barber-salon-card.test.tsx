@@ -52,7 +52,7 @@ describe('BarberSalonCard', () => {
     ).not.toBeInTheDocument()
 
     expect(
-      screen.getByRole('button', { name: 'Барберы салона' })
+      screen.getByRole('button', { name: 'Мастера салона' })
     ).toBeInTheDocument()
     expect(
       screen.getByRole('button', { name: 'Изменить адрес' })
@@ -144,7 +144,7 @@ describe('BarberSalonCard', () => {
 
     expect(screen.getByText('Одобрен')).toBeInTheDocument()
     expect(
-      screen.queryByRole('button', { name: 'Барберы салона' })
+      screen.queryByRole('button', { name: 'Мастера салона' })
     ).not.toBeInTheDocument()
     expect(
       screen.queryByRole('button', { name: 'Изменить адрес' })
@@ -194,7 +194,7 @@ describe('BarberSalonCard', () => {
       />
     )
 
-    await user.click(screen.getByRole('button', { name: 'Барберы салона' }))
+    await user.click(screen.getByRole('button', { name: 'Мастера салона' }))
 
     expect(onManageBarbers).toHaveBeenCalledTimes(1)
   })

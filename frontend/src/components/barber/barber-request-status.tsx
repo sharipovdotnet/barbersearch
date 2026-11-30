@@ -142,7 +142,7 @@ export function BarberRequestStatus({
           <div className="space-y-2 border-t pt-4">
             <p className="text-sm text-muted-foreground">
               {t(
-                'Роль изменена, но текущая сессия уже недействительна. Войдите снова — после входа вы создадите профиль барбера.'
+                'Роль изменена, но текущая сессия уже недействительна. Войдите снова — после входа вы создадите профиль мастера.'
               )}
             </p>
             <LoginDialog
@@ -161,7 +161,7 @@ export function BarberRequestStatus({
             <div className="space-y-2 border-t pt-4">
               <p className="text-sm text-muted-foreground">
                 {t(
-                  'Остался один шаг: заполните профиль барбера, чтобы вас нашли клиенты.'
+                  'Остался один шаг: заполните профиль мастера, чтобы вас нашли клиенты.'
                 )}
               </p>
               <Button
@@ -170,7 +170,7 @@ export function BarberRequestStatus({
                   navigate(BARBER_ONBOARDING_PATH)
                 }}
               >
-                {t('Создать профиль барбера')}
+                {t('Создать профиль мастера')}
               </Button>
             </div>
           )}
@@ -185,7 +185,7 @@ export function BarberRequestStatus({
                   navigate(BARBER_CABINET_PATH)
                 }}
               >
-                {t('Открыть кабинет барбера')}
+                {t('Открыть кабинет мастера')}
               </Button>
             </div>
           )}

@@ -674,7 +674,7 @@ function CaptionDialog({
       <DialogHeader>
         <DialogTitle>{t('Изменить подпись')}</DialogTitle>
         <DialogDescription>
-          {t('Подпись видна под фото в карточке барбера.')}
+          {t('Подпись видна под фото в карточке мастера.')}
         </DialogDescription>
       </DialogHeader>
 

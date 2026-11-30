@@ -52,7 +52,7 @@ export function BarberPortfolio({
     const caption = photo.description?.trim() ?? ''
 
     return caption === ''
-      ? t('Работа барбера {name}, фото {number}', {
+      ? t('Работа мастера {name}, фото {number}', {
           name: barberName,
           number: index + 1,
         })
@@ -141,9 +141,9 @@ export function BarberPortfolio({
             }}
           >
             <DialogHeader>
-              <DialogTitle className="sr-only">{t('Фото барбера')}</DialogTitle>
+              <DialogTitle className="sr-only">{t('Фото мастера')}</DialogTitle>
               <DialogDescription className="sr-only">
-                {t('Просмотр работ барбера')}
+                {t('Просмотр работ мастера')}
               </DialogDescription>
             </DialogHeader>
 

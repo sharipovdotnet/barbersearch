@@ -33,7 +33,7 @@ type LoadMode = 'replace' | 'append'
 const INITIAL_FILTERS: BarberSearchFilters = emptyBarberSearchFilters()
 
 const SEARCH_FALLBACK =
-  'Не удалось загрузить барберов. Обновите страницу и попробуйте снова.'
+  'Не удалось загрузить мастеров. Обновите страницу и попробуйте снова.'
 
 function describeSearchFailure(cause: unknown): string {
   // 400 — битый курсор или параметры, то есть ошибка клиента. Английский `detail`

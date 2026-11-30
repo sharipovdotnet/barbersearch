@@ -409,7 +409,7 @@ export function BarbersScreen({
     <div className="space-y-5">
       {isMobileDetail && (
         <h1 ref={headingRef} tabIndex={-1} className="sr-only">
-          {t('Барберы')}
+          {t('Мастера')}
         </h1>
       )}
 
@@ -421,11 +421,11 @@ export function BarbersScreen({
               tabIndex={-1}
               className="scroll-mt-20 font-heading text-2xl font-semibold tracking-tight sm:text-3xl"
             >
-              {t('Барберы')}
+              {t('Мастера')}
             </h1>
             <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
               {t(
-                'Подтвердите профиль, присвойте грейд или уберите барбера из поиска. Пока профиль не подтверждён, он не появляется в выдаче.'
+                'Подтвердите профиль, присвойте грейд или уберите мастера из поиска. Пока профиль не подтверждён, он не появляется в выдаче.'
               )}
             </p>
           </div>
@@ -502,7 +502,7 @@ export function BarbersScreen({
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div
             role="group"
-            aria-label={t('Каких барберов показать')}
+            aria-label={t('Каких мастеров показать')}
             className="inline-flex items-center gap-0.5 self-start rounded-lg bg-muted p-0.5"
           >
             {FILTERS.map((item) => {
@@ -571,7 +571,7 @@ export function BarbersScreen({
 
       {list.status === 'error' && (
         <BarbersError
-          message={list.error ?? t('Не удалось загрузить барберов.')}
+          message={list.error ?? t('Не удалось загрузить мастеров.')}
           onRetry={list.reload}
         />
       )}
@@ -607,7 +607,7 @@ export function BarbersScreen({
               />
             ) : (
               <p className="text-sm text-muted-foreground">
-                {t('В загруженной странице нет барберов.')}
+                {t('В загруженной странице нет мастеров.')}
               </p>
             )}
           </div>
@@ -819,7 +819,7 @@ function BarbersSkeleton() {
   return (
     <div className="space-y-3" aria-busy="true">
       <p role="status" className="sr-only">
-        {t('Загружаем барберов…')}
+        {t('Загружаем мастеров…')}
       </p>
       <Skeleton className="h-4 w-32" aria-hidden />
       <Skeleton className="h-96 rounded-xl" aria-hidden />
@@ -842,7 +842,7 @@ function BarbersError({
         <TriangleAlert className="size-4 text-destructive" aria-hidden />
       </div>
       <div className="space-y-1">
-        <p className="font-medium">{t('Не удалось загрузить барберов')}</p>
+        <p className="font-medium">{t('Не удалось загрузить мастеров')}</p>
         <p role="alert" className="mx-auto max-w-sm text-sm text-muted-foreground">
           {message}
         </p>
@@ -899,7 +899,7 @@ function BarbersEmpty({
           <p className="font-medium">{t('Очередь проверки пуста')}</p>
           <p className="mx-auto max-w-sm text-sm text-muted-foreground">
             {t(
-              'Все профили подтверждены. Новые появятся здесь, когда барберы зарегистрируются.'
+              'Все профили подтверждены. Новые появятся здесь, когда мастера зарегистрируются.'
             )}
           </p>
         </div>
@@ -924,7 +924,7 @@ function BarbersEmpty({
         <p className="font-medium">
           {status === 'hidden'
             ? t('Скрытых профилей нет')
-            : t('Барберов пока нет')}
+            : t('Мастеров пока нет')}
         </p>
         <p className="mx-auto max-w-sm text-sm text-muted-foreground">
           {status === 'hidden'
@@ -932,7 +932,7 @@ function BarbersEmpty({
                 'Никто не убран из поиска: все профили либо подтверждены, либо ждут проверки.'
               )
             : t(
-                'Профили появятся здесь, как только барберы их создадут.'
+                'Профили появятся здесь, как только мастера их создадут.'
               )}
         </p>
       </div>

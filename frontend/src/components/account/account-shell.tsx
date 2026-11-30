@@ -277,7 +277,7 @@ function AccountWorkLink({ role }: { role: string }) {
 
   const isBarber = role === 'Barber'
   const href = isBarber ? BARBER_CABINET_PATH : '/admin'
-  const label = t(isBarber ? 'Кабинет барбера' : 'Администрирование')
+  const label = t(isBarber ? 'Кабинет мастера' : 'Администрирование')
   const Icon = isBarber ? Scissors : ShieldCheck
 
   return (

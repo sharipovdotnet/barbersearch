@@ -185,7 +185,7 @@ function ActionConfirmation({
             aria-describedby={
               reasonError !== null ? 'cancellation-reason-error' : undefined
             }
-            placeholder={t('Например: барбер заболел')}
+            placeholder={t('Например: мастер заболел')}
             onChange={(event) => {
               setReason(event.target.value)
               setReasonError(null)

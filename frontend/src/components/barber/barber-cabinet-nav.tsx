@@ -62,7 +62,7 @@ export function BarberCabinetNav({ active }: { active: Section }) {
   const { t } = useI18n()
 
   return (
-    <nav aria-label={t('Разделы кабинета барбера')} className="mb-5">
+    <nav aria-label={t('Разделы кабинета мастера')} className="mb-5">
       <ul className="grid w-full grid-cols-2 gap-1 rounded-lg border bg-muted/40 p-1 sm:inline-flex sm:w-auto">
         {ITEMS.map((item) => {
           const Icon = item.icon

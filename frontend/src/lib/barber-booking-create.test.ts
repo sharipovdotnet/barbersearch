@@ -166,7 +166,7 @@ describe('describeBarberBookingCreateFailure', () => {
 
   it('на чужую роль объясняет доступ без detail', () => {
     expect(failure(403, ['auth.forbidden'])).toStrictEqual({
-      message: 'Нет доступа к записи клиентов. Войдите под аккаунтом барбера.',
+      message: 'Нет доступа к записи клиентов. Войдите под аккаунтом мастера.',
       reloadSlots: false,
     })
   })

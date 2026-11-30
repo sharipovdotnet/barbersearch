@@ -53,7 +53,7 @@ export function BarberList({
   const { t } = useI18n()
 
   return (
-    <section aria-label={t('Барберы')} className="space-y-3">
+    <section aria-label={t('Мастера')} className="space-y-3">
       <div className="flex items-center justify-between gap-2 px-1 text-xs text-muted-foreground">
         <span>{t('Показано {count}', { count: items.length })}</span>
         <span>{t('Сначала новые')}</span>
@@ -62,12 +62,12 @@ export function BarberList({
       <div className="overflow-hidden rounded-xl bg-card ring-1 ring-foreground/10">
         <table className="hidden w-full text-left text-sm lg:table">
           <caption className="sr-only">
-            {t('Барберы: имя, email, грейд, рейтинг и статус профиля')}
+            {t('Мастера: имя, email, грейд, рейтинг и статус профиля')}
           </caption>
           <thead className="border-b bg-muted/40 text-xs text-muted-foreground">
             <tr>
               <th scope="col" className="px-3 py-2 font-medium">
-                {t('Барбер')}
+                {t('Мастер')}
               </th>
               <th scope="col" className="px-3 py-2 font-medium">
                 {t('Грейд')}
@@ -147,7 +147,7 @@ export function BarberList({
       </div>
 
       <ListPager
-        label={t('Страницы барберов')}
+        label={t('Страницы мастеров')}
         rangeLabel={
           items.length === 0 ? '' : formatPageRange(offset, items.length)
         }

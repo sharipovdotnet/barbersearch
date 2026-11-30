@@ -102,7 +102,7 @@ describe('SummaryScreen', () => {
     expect(within(reviews).getByText(/Самый старый/)).toBeInTheDocument()
     expect(within(reviews).getByText('Оценка: 4 из 5')).toBeInTheDocument()
     expect(within(reviews).getByText('Клиент: Дмитрий Крылов')).toBeInTheDocument()
-    expect(within(reviews).getByText('Барбер: Артём Соколов')).toBeInTheDocument()
+    expect(within(reviews).getByText('Мастер: Артём Соколов')).toBeInTheDocument()
     expect(
       within(reviews).getByRole('link', { name: 'Открыть отзыв' })
     ).toHaveAttribute('href', `/admin/reviews/${OLDEST.id}`)
@@ -111,12 +111,12 @@ describe('SummaryScreen', () => {
     ).toHaveAttribute('href', '/admin/reviews')
 
     const barbers = screen.getByRole('region', {
-      name: 'Барберы без подтверждения',
+      name: 'Мастера без подтверждения',
     })
 
     expect(within(barbers).getByText('1 профиль')).toBeInTheDocument()
     expect(
-      within(barbers).getByRole('link', { name: 'Открыть барберов' })
+      within(barbers).getByRole('link', { name: 'Открыть мастеров' })
     ).toHaveAttribute('href', '/admin/barbers')
 
     const salons = screen.getByRole('region', { name: 'Выключенные салоны' })

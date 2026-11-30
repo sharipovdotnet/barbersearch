@@ -142,7 +142,7 @@ export function BarberDetail({
           </p>
         ) : (
           <p className="text-sm text-muted-foreground">
-            {t('Барбер не заполнил описание о себе.')}
+            {t('Мастер не заполнил описание о себе.')}
           </p>
         )}
 
@@ -370,7 +370,7 @@ function BarberActions({
         </div>
         <p className="text-xs text-muted-foreground">
           {t(
-            'Грейд видят клиенты в карточке барбера. Барбер выбирает его при создании профиля, здесь его можно изменить.'
+            'Грейд видят клиенты в карточке мастера. Мастер выбирает его при создании профиля, здесь его можно изменить.'
           )}
         </p>
       </div>
@@ -434,7 +434,7 @@ function BarberActions({
           <DialogHeader>
             <DialogTitle>
               {confirm === 'hide'
-                ? t('Скрыть барбера из поиска?')
+                ? t('Скрыть мастера из поиска?')
                 : t('Снять подтверждение?')}
             </DialogTitle>
             <DialogDescription>
@@ -755,7 +755,7 @@ function BarberPhotos({
             <DialogTitle>{t('Скрыть фото?')}</DialogTitle>
             <DialogDescription>
               {t(
-                'Фото исчезнет с публичной карточки. Барбер не сможет вернуть его сам.'
+                'Фото исчезнет с публичной карточки. Мастер не сможет вернуть его сам.'
               )}
             </DialogDescription>
           </DialogHeader>
@@ -952,7 +952,7 @@ export function BarberDetailPlaceholder() {
         <Star className="size-4 text-muted-foreground" aria-hidden />
       </div>
       <div className="space-y-1">
-        <p className="font-medium">{t('Выберите барбера')}</p>
+        <p className="font-medium">{t('Выберите мастера')}</p>
         <p className="mx-auto max-w-sm text-sm text-muted-foreground">
           {t(
             'Слева список: откройте строку, чтобы увидеть контакты и готовность профиля.'
@@ -1030,7 +1030,7 @@ export function BarberDetailState({
   return (
     <div className="space-y-3" aria-busy="true">
       <p role="status" className="sr-only">
-        {t('Загружаем профиль барбера…')}
+        {t('Загружаем профиль мастера…')}
       </p>
       <Skeleton className="h-12 w-40" aria-hidden />
       <Skeleton className="h-6 w-60" aria-hidden />

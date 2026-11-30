@@ -73,10 +73,10 @@ test.describe('axe: 320 px, публичный профиль', () => {
   test('«Стать барбером»: анонимный экран на 320', async ({ page }) => {
     await page.goto('/become-a-barber')
     await expect(
-      page.getByRole('heading', { name: 'Стать барбером', level: 1 })
+      page.getByRole('heading', { name: 'Стать мастером', level: 1 })
     ).toBeVisible()
     await expect(
-      page.getByRole('heading', { name: 'Что даёт статус барбера' })
+      page.getByRole('heading', { name: 'Что даёт статус мастера' })
     ).toBeVisible()
 
     // Две кнопки столбцом и длинный текст не должны расширять страницу.
@@ -185,7 +185,7 @@ test.describe('axe: 320 px, заявка на роль барбера', () => {
   test('форма клиента без заявки на 320', async ({ page }) => {
     await page.goto('/become-a-barber')
     await expect(
-      page.getByRole('heading', { name: 'Заявка на роль барбера' })
+      page.getByRole('heading', { name: 'Заявка на роль мастера' })
     ).toBeVisible()
     await expect(page.getByLabel('Как вас представить')).toBeVisible()
 
@@ -520,17 +520,17 @@ test.describe('axe: 320 px, админка без выбранной строк�
   test('барберы: карточки, без горизонтального скролла', async ({ page }) => {
     await page.goto('/admin/barbers')
     await expect(
-      page.getByRole('heading', { name: 'Барберы', level: 1 })
+      page.getByRole('heading', { name: 'Мастера', level: 1 })
     ).toBeVisible()
 
     // На 320 таблица скрыта, строки — карточки; по умолчанию открыта очередь
     // «На проверке», поэтому переключаемся на «Все», как в широкой axe-матрице.
     await page
-      .getByRole('group', { name: 'Каких барберов показать' })
+      .getByRole('group', { name: 'Каких мастеров показать' })
       .getByRole('button', { name: 'Все', exact: true })
       .click()
 
-    const rows = page.locator('section[aria-label="Барберы"] ul > li')
+    const rows = page.locator('section[aria-label="Мастера"] ul > li')
 
     await expect(rows.first()).toBeVisible()
 
