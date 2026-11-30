@@ -1423,6 +1423,15 @@ public static class ApiErrorCodes
         public const string BarberSearchLanguageInvalid = "barberSearch.language.invalid";
 
         /// <summary>
+        /// Тип заведения в фильтре поиска барберов не является известным именем enum; <c>400</c>.
+        /// </summary>
+        /// <remarks>
+        /// Отдельный код, а не framework-ошибка биндера: клиент различает кривой фильтр
+        /// и серверный сбой и не показывает технический текст пользователю.
+        /// </remarks>
+        public const string BarberSearchSalonTypeInvalid = "barberSearch.salonType.invalid";
+
+        /// <summary>
         /// Геопозиция клиента в поиске барберов некорректна: передана половина пары,
         /// значение вне диапазона или не конечно; <c>400</c>.
         /// </summary>

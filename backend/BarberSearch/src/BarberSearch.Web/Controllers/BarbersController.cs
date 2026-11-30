@@ -65,6 +65,11 @@ public class BarbersController : ApiController
     /// Долгота клиента в градусах (<c>−180..180</c>); только вместе с
     /// <paramref name="latitude"/>.
     /// </param>
+    /// <param name="salonType">
+    /// Тип заведения именем enum (<c>Barbershop</c>, <c>hairdressingsalon</c>). Пустая строка
+    /// означает «без фильтра», неизвестное значение — <c>400</c> с кодом
+    /// <c>barberSearch.salonType.invalid</c>.
+    /// </param>
     /// <param name="handler">Обработчик запроса.</param>
     /// <param name="cancellationToken">Токен отмены.</param>
     [AllowAnonymous]
@@ -81,6 +86,7 @@ public class BarbersController : ApiController
         [FromQuery] int? pageSize,
         [FromQuery] double? latitude,
         [FromQuery] double? longitude,
+        [FromQuery] string? salonType,
         [FromServices] IQueryHandler<PagedResponse<BarberSearchItemResponse>, SearchBarbersQuery> handler,
         CancellationToken cancellationToken)
         => ToActionResult(await handler.Handle(
@@ -94,7 +100,8 @@ public class BarbersController : ApiController
                 pageSize,
                 additionalService,
                 latitude,
-                longitude),
+                longitude,
+                salonType),
             cancellationToken));
 
     /// <summary>

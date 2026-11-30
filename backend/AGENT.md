@@ -1840,7 +1840,7 @@ Ordered by impact on this domain, not by how interesting the work is.
 
 ### 15.1 The hot path
 
-1. **Search** — `GET /api/barbers?city=&specializationId=&hairServiceId=&date=&language=&additionalService=` — read-heavy,
+1. **Search** — `GET /api/barbers?city=&specializationId=&hairServiceId=&date=&language=&additionalService=&salonType=` — read-heavy,
    the bulk of all traffic, fired on every filter change.
 2. **Slot lookup** — `GET /api/barbers/{id}/slots?date=&hairServiceId=&salonId=` — computed from
    `WorkingSchedule` (now per salon) and `TimeOff`, minus existing `Booking` rows.
@@ -3196,7 +3196,12 @@ Read endpoints (added 2026-10-19):
   an `if`. **Deliberately not in `audit_log`:** the allowlist is unchanged, because the role
   change already writes `user.updated` with `role`, while `city` and `about` are personal data;
   the request itself keeps `reviewedAt`, `reviewedByUserId` and `rejectionReason`.
-- **`GET api/barbers`** — filters `city` (exact, trimmed), `specializationId`, `hairServiceId`
+- **`GET api/barbers`** — filters `city` (exact, trimmed), `salonType` (the trade format:
+  enum name without case (`Barbershop`, `HairdressingSalon`, `ColorStudio`, `BeautySalon`);
+  `EXISTS` over `barber_salons` → `salons` with the same public-salon predicates as `city`
+  (`is_active`, `moderation_status = Active`), so a barber working in two formats matches both;
+  `400 barberSearch.salonType.invalid` for an unknown value, `null`/blank means no filter),
+  `specializationId`, `hairServiceId`
   (the `hair_services.id` catalogue row, not the barber's offer; EXISTS over the link tables,
   so a profile row is never duplicated), `date` (the barber has a non-day-off
   schedule for that weekday in at least one active salon; exact free time is `/slots`),

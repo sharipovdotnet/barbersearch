@@ -38,6 +38,11 @@ namespace BarberSearch.Application.BarberProfiles.SearchBarbers;
 /// <param name="Longitude">
 /// Долгота клиента в градусах (<c>−180..180</c>); <c>null</c> — гео-режим не запрошен.
 /// </param>
+/// <param name="SalonType">
+/// Тип заведения именем enum (<c>Barbershop</c>, <c>hairdressingsalon</c>); пустая строка —
+/// без фильтра, неизвестное значение — <c>400</c>. Параметр добавлен в конец, чтобы
+/// существующие вызовы записи не переставляли координаты.
+/// </param>
 public record SearchBarbersQuery(
     string? City,
     Guid? SpecializationId,
@@ -48,4 +53,5 @@ public record SearchBarbersQuery(
     int? PageSize,
     string? AdditionalService = null,
     double? Latitude = null,
-    double? Longitude = null) : IQuery<PagedResponse<BarberSearchItemResponse>>;
+    double? Longitude = null,
+    string? SalonType = null) : IQuery<PagedResponse<BarberSearchItemResponse>>;

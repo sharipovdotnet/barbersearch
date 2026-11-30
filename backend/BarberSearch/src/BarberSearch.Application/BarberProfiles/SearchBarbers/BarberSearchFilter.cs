@@ -1,5 +1,6 @@
 using BarberSearch.Application.Common;
 using BarberSearch.Domain.BarberProfiles.Enums;
+using BarberSearch.Domain.Salons;
 
 namespace BarberSearch.Application.BarberProfiles.SearchBarbers;
 
@@ -28,6 +29,10 @@ namespace BarberSearch.Application.BarberProfiles.SearchBarbers;
 /// При заданной позиции репозиторий сортирует по расстоянию до ближайшего активного салона,
 /// а рейтинг в порядке не участвует (см. <c>SearchAsync</c>).
 /// </param>
+/// <param name="SalonType">
+/// Тип заведения (<c>salons.type</c>); <c>null</c> — фильтр не задан. Барбер проходит,
+/// если хотя бы один его публичный салон имеет этот тип, а не только основной.
+/// </param>
 public sealed record BarberSearchFilter(
     string? City,
     Guid? SpecializationId,
@@ -37,4 +42,5 @@ public sealed record BarberSearchFilter(
     string? AdditionalService,
     BarberSearchCursor? Cursor,
     int Limit,
-    SearchLocation? Location = null);
+    SearchLocation? Location = null,
+    SalonType? SalonType = null);

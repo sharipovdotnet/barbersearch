@@ -3,6 +3,7 @@ using BarberSearch.Application.Common;
 using BarberSearch.Contracts.BarberProfiles.SearchBarbers;
 using BarberSearch.Contracts.Common;
 using BarberSearch.Domain.BarberProfiles.Enums;
+using BarberSearch.Domain.Salons;
 using CSharpFunctionalExtensions;
 using Shared;
 
@@ -89,6 +90,24 @@ public sealed class SearchBarbersHandler
             language = parsedLanguage;
         }
 
+        SalonType? salonType = null;
+
+        if (!string.IsNullOrWhiteSpace(query.SalonType))
+        {
+            if (!TryParseSalonType(query.SalonType, out var parsedSalonType))
+            {
+                return new Failure(Error.Validation(
+                    ApiErrorCodes.Common.BarberSearchSalonTypeInvalid,
+                    $"""
+                     Unknown search salon type '{query.SalonType.Trim()}'.
+                     Allowed values: Barbershop, HairdressingSalon, ColorStudio, BeautySalon.
+                     """,
+                    nameof(query.SalonType)));
+            }
+
+            salonType = parsedSalonType;
+        }
+
         var filter = new BarberSearchFilter(
             City: string.IsNullOrWhiteSpace(query.City) ? null : query.City.Trim(),
             SpecializationId: query.SpecializationId == Guid.Empty ? null : query.SpecializationId,
@@ -100,7 +119,8 @@ public sealed class SearchBarbersHandler
                 : query.AdditionalService.Trim(),
             Cursor: cursor,
             Limit: pageSize + 1,
-            Location: location);
+            Location: location,
+            SalonType: salonType);
 
         var rowsResult = await _repository.SearchAsync(filter, cancellationToken);
         if (rowsResult.IsFailure)
@@ -164,5 +184,33 @@ public sealed class SearchBarbersHandler
             // Список через запятую (`Ru,En`) даёт числовое сочетание, которое может совпасть
             // с другим членом enum (Ru|En = De). Принимаем только точное имя одного языка.
             && string.Equals(Enum.GetName(language), text, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// Разбирает тип заведения фильтра по имени enum без учёта регистра.
+    /// </summary>
+    /// <remarks>
+    /// Числовые формы отклоняются: <c>salonType=1</c> не должен молча означать
+    /// <c>Barbershop</c>, иначе опечатка клиента вернула бы чужие результаты вместо <c>400</c>.
+    /// Список через запятую тоже отклоняется — фильтр принимает ровно один тип.
+    /// </remarks>
+    /// <param name="value">Строка из query string.</param>
+    /// <param name="salonType">Разобранный тип заведения при успехе.</param>
+    /// <returns><c>true</c>, если строка — известное имя enum.</returns>
+    private static bool TryParseSalonType(string value, out SalonType salonType)
+    {
+        var text = value.Trim();
+
+        if (text.Length == 0 || text.Any(char.IsDigit))
+        {
+            salonType = default;
+            return false;
+        }
+
+        return Enum.TryParse(text, ignoreCase: true, out salonType)
+            && Enum.IsDefined(salonType)
+            // Список через запятую (`Barbershop,BeautySalon`) даёт числовое сочетание,
+            // которое может совпасть с другим членом enum. Принимаем только точное имя.
+            && string.Equals(Enum.GetName(salonType), text, StringComparison.OrdinalIgnoreCase);
     }
 }
