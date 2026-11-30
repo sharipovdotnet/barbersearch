@@ -2,6 +2,10 @@ import { t } from '@/i18n'
 import { ApiError } from '@/lib/api'
 import { describeApiFailure } from '@/lib/errors'
 import {
+  hasNationalPhoneDigits,
+  isValidRussianMobilePhone,
+} from '@/lib/phone'
+import {
   defaultIsListed,
   isListedAllowed,
   isPlaceKind,
@@ -234,10 +238,21 @@ export function validateSalonForm(values: SalonFormValues): SalonFormErrors {
     errors.websiteUrl = t('Адрес сайта начинается с http:// или https://.')
   }
 
-  if (values.phoneNumber.trim().length > MAX_PHONE_LENGTH) {
+  const phone = values.phoneNumber.trim()
+
+  if (phone.length > MAX_PHONE_LENGTH) {
     errors.phoneNumber = t('Не длиннее {max} символов.', {
       max: MAX_PHONE_LENGTH,
     })
+  } else if (
+    hasNationalPhoneDigits(phone) &&
+    !isValidRussianMobilePhone(phone)
+  ) {
+    // Тот же текст, что у профиля и мобильного клиента: сервер принимает только
+    // российский мобильный, поэтому опечатка видна до запроса.
+    errors.phoneNumber = t(
+      'Похоже, в номере опечатка. Нужен российский мобильный номер, например +7 900 000-00-00.'
+    )
   }
 
   if (!isListedAllowed(values.kind) && values.isListed) {
@@ -270,7 +285,11 @@ export function salonLocationInput(
 
 export function salonContactInput(values: SalonFormValues): SalonContactInput {
   return {
-    phoneNumber: optional(values.phoneNumber),
+    // Один префикс `+79` — пустое поле: телефон необязателен, и сервер не должен
+    // получить недонабранный номер.
+    phoneNumber: hasNationalPhoneDigits(values.phoneNumber)
+      ? optional(values.phoneNumber)
+      : null,
     websiteUrl: optional(values.websiteUrl),
   }
 }
@@ -316,6 +335,7 @@ export type SalonField =
   | 'city'
   | 'country'
   | 'timeZoneId'
+  | 'phoneNumber'
   | 'websiteUrl'
   | 'isListed'
 
@@ -333,6 +353,11 @@ const SALON_FIELD_MESSAGES: Readonly<
   timeZoneId: {
     codes: ['salon.timeZoneId.unknown', 'salon.timeZoneId'],
     message: 'Неизвестный часовой пояс. Выберите зону из списка.',
+  },
+  phoneNumber: {
+    codes: ['salon.phoneNumber'],
+    message:
+      'Похоже, в номере опечатка. Нужен российский мобильный номер, например +7 900 000-00-00.',
   },
   websiteUrl: {
     codes: ['salon.websiteUrl'],

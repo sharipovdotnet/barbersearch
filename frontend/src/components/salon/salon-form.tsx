@@ -8,6 +8,7 @@ import {
 } from 'react'
 
 import { SuggestionCombobox } from '@/components/suggestion-combobox'
+import { PhoneInput } from '@/components/phone-input'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import {
@@ -650,10 +651,9 @@ export function SalonDialogForm({
               data-invalid={Boolean(errors.phoneNumber)}
             >
               <FieldLabel htmlFor="salon-phone">{t('Телефон')}</FieldLabel>
-              <Input
+              <PhoneInput
                 id="salon-phone"
                 name="phoneNumber"
-                inputMode="tel"
                 value={form.phoneNumber}
                 autoFocus={initialFocus === 'contacts'}
                 disabled={isPending}
@@ -661,7 +661,7 @@ export function SalonDialogForm({
                 aria-describedby={
                   errors.phoneNumber ? 'salon-phone-error' : undefined
                 }
-                onChange={(event) => update('phoneNumber', event.target.value)}
+                onValueChange={(value) => update('phoneNumber', value)}
               />
               <FieldError id="salon-phone-error">
                 {errors.phoneNumber}

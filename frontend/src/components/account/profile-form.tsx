@@ -1,11 +1,4 @@
-import {
-  useLayoutEffect,
-  useRef,
-  useState,
-  type ChangeEvent,
-  type FormEvent,
-  type SyntheticEvent,
-} from 'react'
+import { useState, type FormEvent } from 'react'
 import { CheckCircle2, Loader2 } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
@@ -24,6 +17,7 @@ import {
   FieldLabel,
 } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
+import { PhoneInput } from '@/components/phone-input'
 import { useAccountProfile } from '@/components/account/account-profile-context'
 import { t, useI18n } from '@/i18n'
 import { ApiError } from '@/lib/api'
@@ -32,9 +26,7 @@ import type { MyProfile } from '@/lib/my-profile'
 import {
   hasNationalPhoneDigits,
   isValidRussianMobilePhone,
-  normalizePhoneInput,
   PHONE_MOBILE_PREFIX,
-  PHONE_MOBILE_PREFIX_LENGTH,
 } from '@/lib/phone'
 
 /**
@@ -122,99 +114,16 @@ export function ProfileForm({ profile }: { profile: MyProfile }) {
   const [formError, setFormError] = useState<string | null>(null)
   const [announcement, setAnnouncement] = useState<string | null>(null)
   const [isPending, setIsPending] = useState(false)
-  const phoneInput = useRef<HTMLInputElement>(null)
-  const [caretRequest, setCaretRequest] = useState<{ position: number } | null>(
-    null
-  )
 
   const isDirty =
     values.firstName !== baseline.firstName ||
     values.lastName !== baseline.lastName ||
     comparablePhone(values.phoneNumber) !== comparablePhone(baseline.phoneNumber)
 
-  /**
-   * Курсор ставится после того, как React применил нормализованное значение. Без
-   * этого он прыгал бы в начало строки: длина текста меняется при отбрасывании
-   * разделителей и подстановке префикса.
-   */
-  useLayoutEffect(() => {
-    const input = phoneInput.current
-
-    if (caretRequest === null || input === null) {
-      return
-    }
-
-    const position = Math.min(
-      Math.max(caretRequest.position, PHONE_MOBILE_PREFIX_LENGTH),
-      input.value.length
-    )
-
-    input.setSelectionRange(position, position)
-  }, [caretRequest])
-
-  function update(field: ProfileField, value: string) {
-    setValues((current) => ({ ...current, [field]: value }))
+  function update(field: ProfileField, value: string) {    setValues((current) => ({ ...current, [field]: value }))
     setErrors((current) => ({ ...current, [field]: undefined }))
     setFormError(null)
     setAnnouncement(null)
-  }
-
-  /**
-   * Пустое поле в фокусе показывает начало `+79`: набранные цифры дописываются после
-   * него, а стереть начало нельзя — нормализация возвращает его на каждом изменении.
-   */
-  function handlePhoneFocus() {
-    if (values.phoneNumber !== '') {
-      return
-    }
-
-    setValues((current) =>
-      current.phoneNumber === ''
-        ? { ...current, phoneNumber: PHONE_MOBILE_PREFIX }
-        : current
-    )
-    setCaretRequest({ position: PHONE_MOBILE_PREFIX_LENGTH })
-  }
-
-  /**
-   * Без единой цифры после `+79` номер не начат: поле снова пустое и показывает
-   * подсказку с примером, как до появления начала.
-   */
-  function handlePhoneBlur() {
-    if (hasNationalPhoneDigits(values.phoneNumber)) {
-      return
-    }
-
-    setValues((current) =>
-      current.phoneNumber === '' ? current : { ...current, phoneNumber: '' }
-    )
-  }
-
-  function handlePhoneChange(event: ChangeEvent<HTMLInputElement>) {
-    const input = event.currentTarget
-    const edit = normalizePhoneInput(
-      input.value,
-      input.selectionStart ?? input.value.length
-    )
-
-    update('phoneNumber', edit.text)
-    setCaretRequest({ position: edit.caret })
-  }
-
-  /** Позиции внутри `+79` запрещены: цифра иначе попала бы между «+» и «7». */
-  function handlePhoneSelect(event: SyntheticEvent<HTMLInputElement>) {
-    const input = event.currentTarget
-
-    if (
-      input.selectionStart !== null &&
-      input.selectionStart === input.selectionEnd &&
-      input.selectionStart < PHONE_MOBILE_PREFIX_LENGTH
-    ) {
-      input.setSelectionRange(
-        PHONE_MOBILE_PREFIX_LENGTH,
-        PHONE_MOBILE_PREFIX_LENGTH
-      )
-    }
   }
 
   function handleReset() {
@@ -335,15 +244,10 @@ export function ProfileForm({ profile }: { profile: MyProfile }) {
 
             <Field data-invalid={Boolean(errors.phoneNumber)}>
               <FieldLabel htmlFor="profile-phone">{t('Телефон')}</FieldLabel>
-              <Input
-                ref={phoneInput}
+              <PhoneInput
                 id="profile-phone"
                 name="phoneNumber"
-                type="tel"
-                autoComplete="tel"
-                inputMode="tel"
                 maxLength={40}
-                placeholder="+7 900 000-00-00"
                 value={values.phoneNumber}
                 disabled={isPending}
                 aria-invalid={Boolean(errors.phoneNumber)}
@@ -352,10 +256,7 @@ export function ProfileForm({ profile }: { profile: MyProfile }) {
                     ? 'profile-phone-error profile-phone-description'
                     : 'profile-phone-description'
                 }
-                onFocus={handlePhoneFocus}
-                onBlur={handlePhoneBlur}
-                onChange={handlePhoneChange}
-                onSelect={handlePhoneSelect}
+                onValueChange={(value) => update('phoneNumber', value)}
               />
               <FieldError id="profile-phone-error">
                 {errors.phoneNumber}

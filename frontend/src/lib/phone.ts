@@ -178,6 +178,18 @@ function readNationalDigits(raw: string): { digits: string; dropped: number } {
     dropped += 1
   }
 
+  // Полный номер мог попасть в поле уже после подставленного `+79` (вставка,
+  // автозаполнение): тогда код страны и обязательная девятка повторяются.
+  // Национальная часть начинается с `9`, поэтому повторное «79» — код страны.
+  if (
+    start + 1 < all.length &&
+    (all[start] === '7' || all[start] === '8') &&
+    all[start + 1] === '9'
+  ) {
+    start += 2
+    dropped += 2
+  }
+
   return {
     digits: all.slice(start, start + NATIONAL_DIGITS_LENGTH).join(''),
     dropped,
