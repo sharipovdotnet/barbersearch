@@ -123,6 +123,7 @@ public sealed class SearchViewModelTests
         viewModel.SelectedLanguage = viewModel.Languages[1];
         viewModel.SelectSpecialization(Option(SpecializationOptions(viewModel), "Классика"));
         viewModel.SelectedHairService = Assert.Single(HairServiceOptions(viewModel));
+        viewModel.SelectSalonTypeCommand.Execute(viewModel.SalonTypeOptions[1]);
 
         await viewModel.SearchCommand.ExecuteAsync(null);
 
@@ -131,6 +132,7 @@ public sealed class SearchViewModelTests
         Assert.Equal("Тюмень", filters.City);
         Assert.Equal(Today.AddDays(2), filters.Date);
         Assert.Equal(Language.Ru, filters.Language);
+        Assert.Equal(SalonType.Barbershop, filters.SalonType);
         Assert.Equal(SpecializationId, filters.SpecializationId);
         Assert.Equal(HairServiceId, filters.HairServiceId);
         Assert.Equal("борода", filters.AdditionalService);
@@ -152,6 +154,7 @@ public sealed class SearchViewModelTests
         Assert.Null(filters.SpecializationId);
         Assert.Null(filters.HairServiceId);
         Assert.Equal(string.Empty, filters.AdditionalService);
+        Assert.Null(filters.SalonType);
     }
 
     [Fact]
@@ -798,6 +801,62 @@ public sealed class SearchViewModelTests
     }
 
     [Fact]
+    public void Constructor_SalonTypeOptions_StartWithAnyAndFollowWebOrder()
+    {
+        var viewModel = Create(FakeApi.Returning(Page()));
+
+        // Пять вариантов в порядке веба: «Любой тип», затем четыре формата.
+        Assert.Equal(
+            [null, SalonType.Barbershop, SalonType.HairdressingSalon, SalonType.ColorStudio, SalonType.BeautySalon],
+            viewModel.SalonTypeOptions.Select(option => option.Type));
+        Assert.Equal(
+            ["Любой тип", "Барбершоп", "Парикмахерская", "Студия колористики", "Салон красоты"],
+            viewModel.SalonTypeOptions.Select(option => option.Label));
+        Assert.Equal(
+            [
+                "Формат заведения, где принимает мастер.",
+                "Стрижки и борода, мужской формат.",
+                "Классические стрижки, укладка и уход.",
+                "Окрашивание, блонд и тонирование.",
+                "Волосы, ногти и косметология в одном месте.",
+            ],
+            viewModel.SalonTypeOptions.Select(option => option.Hint));
+
+        // По умолчанию выбран «Любой тип»: подсказка общая, остальные чипы сняты.
+        Assert.Same(viewModel.SalonTypeOptions[0], viewModel.SelectedSalonTypeOption);
+        Assert.Equal("Формат заведения, где принимает мастер.", viewModel.SalonTypeHint);
+        Assert.Equal(
+            [true, false, false, false, false],
+            viewModel.SalonTypeOptions.Select(option => option.IsSelected));
+    }
+
+    [Fact]
+    public void SelectSalonType_MarksExactlyOneChipAndUpdatesHint()
+    {
+        var viewModel = Create(FakeApi.Returning(Page()));
+
+        var colorStudio = viewModel.SalonTypeOptions[3];
+
+        viewModel.SelectSalonTypeCommand.Execute(colorStudio);
+
+        Assert.Same(colorStudio, viewModel.SelectedSalonTypeOption);
+        Assert.Equal(SalonType.ColorStudio, viewModel.SelectedSalonTypeOption!.Type);
+        Assert.Equal("Студия колористики", viewModel.SelectedSalonTypeOption.Label);
+        Assert.Equal("Окрашивание, блонд и тонирование.", viewModel.SalonTypeHint);
+
+        // В группе выбран ровно один вариант: прежний «Любой тип» снят.
+        Assert.True(colorStudio.IsSelected);
+        Assert.Single(viewModel.SalonTypeOptions, option => option.IsSelected);
+
+        // Возврат к «Любому типу» не оставляет двух выбранных чипов.
+        viewModel.SelectSalonTypeCommand.Execute(viewModel.SalonTypeOptions[0]);
+
+        Assert.Null(viewModel.SelectedSalonTypeOption!.Type);
+        Assert.True(viewModel.SalonTypeOptions[0].IsSelected);
+        Assert.Single(viewModel.SalonTypeOptions, option => option.IsSelected);
+    }
+
+    [Fact]
     public void BeforeFirstSearch_ShowsEntryHintWithoutTitle()
     {
         var viewModel = Create(FakeApi.Returning(Page()));
@@ -850,7 +909,30 @@ public sealed class SearchViewModelTests
 
         Assert.Equal("С такими фильтрами никого не нашли", viewModel.EmptyTitle);
         Assert.Equal(
-            "Попробуйте другой язык, специализацию, услугу или дополнительную услугу.",
+            "Попробуйте другой язык, специализацию, услугу, дополнительную услугу или тип заведения.",
+            viewModel.EmptyDescription);
+    }
+
+    [Fact]
+    public async Task SearchAsync_WithSalonTypeOnly_ShowsFiltersHint()
+    {
+        var api = FakeApi.Returning(Page());
+        var viewModel = Create(api);
+
+        // Город не заполняем: «Москву» подставляет только InitializeAsync, а проверка — про тип.
+        viewModel.SelectSalonTypeCommand.Execute(viewModel.SalonTypeOptions[4]);
+
+        await viewModel.SearchCommand.ExecuteAsync(null);
+
+        var filters = Assert.Single(api.SearchCalls);
+
+        // Один тип заведения — уже выбор: пустая выдача объясняет его новым текстом.
+        Assert.Equal(SalonType.BeautySalon, filters.SalonType);
+        Assert.Equal(string.Empty, filters.City);
+        Assert.True(viewModel.ShowEmptyState);
+        Assert.Equal("С такими фильтрами никого не нашли", viewModel.EmptyTitle);
+        Assert.Equal(
+            "Попробуйте другой язык, специализацию, услугу, дополнительную услугу или тип заведения.",
             viewModel.EmptyDescription);
     }
 

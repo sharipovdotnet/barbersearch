@@ -163,6 +163,7 @@ public sealed class BarberSearchApiTests
                 SpecializationId = SpecializationId,
                 HairServiceId = HairServiceId,
                 Language = Language.En,
+                SalonType = SalonType.BeautySalon,
                 AdditionalService = "борода",
                 Latitude = 56.8389,
                 Longitude = 60.6057,
@@ -181,10 +182,26 @@ public sealed class BarberSearchApiTests
         Assert.Contains(string.Concat("specializationId=", SpecializationId.ToString("D")), query, StringComparison.Ordinal);
         Assert.Contains(string.Concat("hairServiceId=", HairServiceId.ToString("D")), query, StringComparison.Ordinal);
         Assert.Contains("language=En", query, StringComparison.Ordinal);
+        Assert.Contains("salonType=BeautySalon", query, StringComparison.Ordinal);
         Assert.Contains("additionalService=борода", query, StringComparison.Ordinal);
         Assert.Contains("latitude=56.8389", query, StringComparison.Ordinal);
         Assert.Contains("longitude=60.6057", query, StringComparison.Ordinal);
         Assert.Contains("pageSize=10", query, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task SearchBarbersAsync_WithoutSalonType_DoesNotSendParameter()
+    {
+        var handler = new StubHandler(HttpStatusCode.OK, """{"items":[],"nextCursor":null}""", "application/json");
+        using var httpClient = new HttpClient(handler) { BaseAddress = new Uri("http://localhost:5243/") };
+        var api = new BarberSearchApi(httpClient);
+
+        await api.SearchBarbersAsync(BarberSearchFilters.Empty);
+
+        // «Любой тип» — это отсутствие фильтра: пустой salonType сервер отверг бы кодом
+        // barberSearch.salonType.invalid, поэтому параметр не передаётся вовсе.
+        Assert.DoesNotContain("salonType", handler.LastRequestUri!.Query, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal("/api/barbers", handler.LastRequestUri.AbsolutePath);
     }
 
     [Fact]

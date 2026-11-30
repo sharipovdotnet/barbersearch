@@ -227,7 +227,8 @@ public sealed class BarberSearchApi : IBarberSearchApi
     /// <remarks>
     /// Пустые фильтры не передаются вовсе: сервер трактует отсутствие параметра и пустую строку
     /// одинаково, но короткий адрес читаемее в логах и кэше. Дата уходит календарной строкой
-    /// в инвариантной культуре, язык — именем enum (<c>Ru</c>): числовую форму сервер отвергает.
+    /// в инвариантной культуре, язык и тип заведения — именами enum (<c>Ru</c>, <c>Barbershop</c>):
+    /// числовую форму сервер отвергает.
     /// </remarks>
     private static string BuildSearchPath(BarberSearchFilters filters, string? cursor, int? pageSize)
     {
@@ -262,6 +263,13 @@ public sealed class BarberSearchApi : IBarberSearchApi
         if (filters.Language is { } language)
         {
             parameters.Add(string.Concat("language=", language.ToString()));
+        }
+
+        // Формат заведения уходит именем перечисления («Barbershop»), как и язык: числовую
+        // форму сервер отвергает. null — «Любой тип»: параметра в адресе нет вовсе.
+        if (filters.SalonType is { } salonType)
+        {
+            parameters.Add(string.Concat("salonType=", salonType.ToString()));
         }
 
         if (!string.IsNullOrWhiteSpace(filters.AdditionalService))
