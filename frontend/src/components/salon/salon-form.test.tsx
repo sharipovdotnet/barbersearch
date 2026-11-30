@@ -458,6 +458,24 @@ describe('SalonDialogForm: телефон', () => {
     expect(bodies[0]).toMatchObject({ phoneNumber: '+79991112233' })
   })
 
+  it('не дублирует код страны, если полный номер вставили после +79', async () => {
+    const user = userEvent.setup()
+
+    renderForm('owner', 'create')
+
+    const dialog = screen.getByRole('dialog')
+    const phone = within(dialog).getByLabelText('Телефон')
+
+    // Так ведёт себя автозаполнение и `fill` Playwright: фокус уже подставил +79,
+    // а полный номер вставляется в конец значения.
+    await user.click(phone)
+    fireEvent.change(phone, {
+      target: { value: `${(phone as HTMLInputElement).value}+79991234555` },
+    })
+
+    expect(phone).toHaveValue('+79991234555')
+  })
+
   it('не отправляет неполный номер и показывает ошибку у поля', async () => {
     const user = userEvent.setup()
     const bodies = captureCreatedSalon()
