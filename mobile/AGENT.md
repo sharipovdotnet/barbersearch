@@ -172,6 +172,16 @@ in Core owns both base addresses.
   does need an immediate second sign-in in the app, unlike the web: the server revokes every refresh
   token and rotates `SecurityStamp`, so the mobile pair is dead the moment `204` arrives, and the
   app re-authenticates with the new password instead of keeping a dead session.
+- **The hub's five actions carry the web's own lucide marks.** «Личные данные» takes
+  `user-round` (the web calls that section «Профиль»), «Мои отзывы» `message-square`,
+  «Избранное» `heart`, «Безопасность» `shield-check` and «Выйти» `log-out` — the same five
+  symbols the browser's `AccountShell` and sign-out button use. As with the salon buttons, the
+  colour is baked into a pair of files per theme instead of tinting a vector at runtime:
+  `user_round_*`, `message_square_*`, `shield_check_*` and `log_out_*` in `Resources/Images`, at
+  18 pt and stroke 2, with the first four following `SecondaryForeground` (#171717 / #FAFAFA)
+  and the last `Destructive` (#CE0000 / #FF6467), so an icon never contradicts its label. The
+  «Избранное» row reuses the existing `heart_light`/`heart_dark` of the barber card, and no new
+  colour, package or localization key enters the app.
 - **An account moment shows its year only when it is not the current one.** «Аккаунт создан» and
   «Последний вход» are the only dates in the app with neither a horizon nor a month group above
   them, and an account lives for years: «ср, 12 марта в 10:15» read in 2027 would look like this

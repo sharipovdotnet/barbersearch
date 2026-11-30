@@ -456,34 +456,54 @@
                     </Grid>
                 </Border>
 
+                <!--
+                    Пять действий несут те же lucide-иконки, что навигация кабинета веба:
+                    user-round у «Личных данных» (в вебе раздел называется «Профиль»),
+                    message-square у «Моих отзывов», heart у «Избранного», shield-check у
+                    «Безопасности» и log-out у «Выйти». Цвет запечён в пару файлов на тему,
+                    как у кнопок салонов: первые четыре повторяют SecondaryForeground
+                    (#171717 / #FAFAFA), «Выйти» — Destructive (#CE0000 / #FF6467), так что
+                    картинка идёт за цветом подписи, а не спорит с ним. Heart — уже
+                    существующий файл карточки мастера, остальные четыре добавлены сюда.
+                -->
                 <Button
                     BackgroundColor="{AppThemeBinding Light={StaticResource Secondary}, Dark={StaticResource SecondaryDark}}"
                     Command="{Binding EditProfileCommand}"
+                    ContentLayout="Left,8"
                     FontSize="16"
+                    ImageSource="{AppThemeBinding Light=user_round_light.png, Dark=user_round_dark.png}"
                     Text="{loc:Translate Key='Личные данные'}"
                     TextColor="{AppThemeBinding Light={StaticResource SecondaryForeground}, Dark={StaticResource SecondaryForegroundDark}}" />
                 <Button
                     BackgroundColor="{AppThemeBinding Light={StaticResource Secondary}, Dark={StaticResource SecondaryDark}}"
                     Command="{Binding ReviewsCommand}"
+                    ContentLayout="Left,8"
                     FontSize="16"
+                    ImageSource="{AppThemeBinding Light=message_square_light.png, Dark=message_square_dark.png}"
                     Text="{loc:Translate Key='Мои отзывы'}"
                     TextColor="{AppThemeBinding Light={StaticResource SecondaryForeground}, Dark={StaticResource SecondaryForegroundDark}}" />
                 <Button
                     BackgroundColor="{AppThemeBinding Light={StaticResource Secondary}, Dark={StaticResource SecondaryDark}}"
                     Command="{Binding FavoritesCommand}"
+                    ContentLayout="Left,8"
                     FontSize="16"
+                    ImageSource="{AppThemeBinding Light=heart_light.png, Dark=heart_dark.png}"
                     Text="{loc:Translate Key='Избранное'}"
                     TextColor="{AppThemeBinding Light={StaticResource SecondaryForeground}, Dark={StaticResource SecondaryForegroundDark}}" />
                 <Button
                     BackgroundColor="{AppThemeBinding Light={StaticResource Secondary}, Dark={StaticResource SecondaryDark}}"
                     Command="{Binding SecurityCommand}"
+                    ContentLayout="Left,8"
                     FontSize="16"
+                    ImageSource="{AppThemeBinding Light=shield_check_light.png, Dark=shield_check_dark.png}"
                     Text="{loc:Translate Key='Безопасность'}"
                     TextColor="{AppThemeBinding Light={StaticResource SecondaryForeground}, Dark={StaticResource SecondaryForegroundDark}}" />
                 <Button
                     BackgroundColor="{AppThemeBinding Light={StaticResource Secondary}, Dark={StaticResource SecondaryDark}}"
                     Command="{Binding LogoutCommand}"
+                    ContentLayout="Left,8"
                     FontSize="16"
+                    ImageSource="{AppThemeBinding Light=log_out_light.png, Dark=log_out_dark.png}"
                     Text="{Binding LogoutButtonText}"
                     TextColor="{AppThemeBinding Light={StaticResource Destructive}, Dark={StaticResource DestructiveDark}}" />
 
