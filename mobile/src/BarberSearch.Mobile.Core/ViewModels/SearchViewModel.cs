@@ -352,7 +352,7 @@ public sealed partial class SearchViewModel : ObservableObject
     /// </summary>
     /// <remarks>
     /// Список локальный, как и языки: он не приходит из API и не зависит от загрузки
-    /// справочников, поэтому чипы остаются доступными даже при ошибке каталогов.
+    /// справочников, поэтому поле остаётся доступным даже при ошибке каталогов.
     /// </remarks>
     public ObservableCollection<SearchSalonTypeOption> SalonTypeOptions { get; } = [];
 
@@ -412,7 +412,7 @@ public sealed partial class SearchViewModel : ObservableObject
     /// Выбранный тип заведения; пункт «Любой тип» отправляет <c>null</c>.
     /// </summary>
     /// <remarks>
-    /// Фильтр не зависит от справочников: чипы остаются активными, пока каталоги грузятся или
+    /// Фильтр не зависит от справочников: поле остаётся активным, пока каталоги грузятся или
     /// упали, — это не селект API, а локальный список форматов витрины.
     /// </remarks>
     [ObservableProperty]
@@ -420,30 +420,9 @@ public sealed partial class SearchViewModel : ObservableObject
     private SearchSalonTypeOption? _selectedSalonTypeOption;
 
     /// <summary>
-    /// Подсказка выбранного формата — строка под чипами «Тип заведения».
+    /// Подсказка выбранного формата — строка под полем «Тип заведения».
     /// </summary>
     public string SalonTypeHint => SelectedSalonTypeOption?.Hint ?? string.Empty;
-
-    /// <summary>
-    /// Ставит выбранный тип заведения, пришедший из code-behind чипов.
-    /// </summary>
-    /// <remarks>
-    /// Вариант обязан принадлежать <see cref="SalonTypeOptions"/>: команда вызывается и тапом по
-    /// чипу, и сменой радио-кнопки, поэтому чужой объект (например, из другой формы) не должен
-    /// попасть в фильтр. <c>null</c> игнорируется — «Любой тип» — это вариант списка, а не его
-    /// отсутствие.
-    /// </remarks>
-    /// <param name="option">Выбранный вариант фильтра.</param>
-    [RelayCommand]
-    private void SelectSalonType(SearchSalonTypeOption option)
-    {
-        if (option is null || !SalonTypeOptions.Contains(option))
-        {
-            return;
-        }
-
-        SelectedSalonTypeOption = option;
-    }
 
     /// <summary>
     /// Ставит выбранную специализацию, пришедшую с экрана выбора.
@@ -1639,9 +1618,9 @@ public sealed partial class SearchViewModel : ObservableObject
     /// Заполняет список типов заведения: «Любой тип» первым, дальше четыре формата веба.
     /// </summary>
     /// <remarks>
-    /// Список локальный и создаётся сразу, поэтому группа чипов не ждёт справочников и не
-    /// гаснет при их ошибке. Выбор по умолчанию — «Любой тип»: фильтра нет, параметр
-    /// <c>salonType</c> не отправляется.
+    /// Список локальный и создаётся сразу, поэтому поле не ждёт справочников и не гаснет при
+    /// их ошибке. Выбор по умолчанию — «Любой тип»: фильтра нет, параметр <c>salonType</c> не
+    /// отправляется.
     /// </remarks>
     private void FillSalonTypes()
     {
@@ -1761,23 +1740,6 @@ public sealed partial class SearchViewModel : ObservableObject
             && serviceSpecializationId != specializationId)
         {
             SelectedHairService = _anyHairServiceOption;
-        }
-    }
-
-    /// <summary>
-    /// Смена типа заведения: выбран ровно один чип, остальные сняты.
-    /// </summary>
-    /// <remarks>
-    /// Группа чипов — это радио-группа веба, поэтому подсветка живёт на самих вариантах, а не на
-    /// форме. Сравнение по ссылке: в группе ровно один экземпляр каждого варианта, и подсветка
-    /// обязана идти за выбранным экземпляром, а не за значением формата.
-    /// </remarks>
-    /// <param name="value">Новый выбранный вариант; <c>null</c> — ни одного.</param>
-    partial void OnSelectedSalonTypeOptionChanged(SearchSalonTypeOption? value)
-    {
-        foreach (var option in SalonTypeOptions)
-        {
-            option.IsSelected = ReferenceEquals(option, value);
         }
     }
 

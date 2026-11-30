@@ -16,52 +16,6 @@
         <controls:BrandTitleView Text="{loc:Translate Key='Поиск'}" />
     </Shell.TitleView>
 
-    <ContentPage.Resources>
-        <!--
-            Только кружок радио: подписи живут рядом с кнопкой, а не в RadioButton.Content.
-            Android не умеет рисовать View внутри Content — ContentPresenter не передаёт
-            содержимому BindingContext варианта, и Text остаётся пустым. Шаблон повторяет
-            PlaceKindRadioTemplate экрана создания салона: ресурсы страницы не переиспользуются
-            между страницами, а язык выбранного radio-состояния в приложении один.
-        -->
-        <ControlTemplate x:Key="SearchSalonTypeRadioTemplate">
-            <Border
-                HeightRequest="16"
-                HorizontalOptions="Start"
-                StrokeShape="RoundRectangle 8"
-                StrokeThickness="1"
-                VerticalOptions="Start"
-                WidthRequest="16">
-                <VisualStateManager.VisualStateGroups>
-                    <VisualStateGroupList>
-                        <VisualStateGroup x:Name="CheckedStates">
-                            <VisualState x:Name="Checked">
-                                <VisualState.Setters>
-                                    <Setter Property="Stroke" Value="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource PrimaryDark}}" />
-                                    <Setter TargetName="Dot" Property="Opacity" Value="1" />
-                                </VisualState.Setters>
-                            </VisualState>
-                            <VisualState x:Name="Unchecked">
-                                <VisualState.Setters>
-                                    <Setter Property="Stroke" Value="{AppThemeBinding Light={StaticResource Input}, Dark={StaticResource InputDark}}" />
-                                    <Setter TargetName="Dot" Property="Opacity" Value="0" />
-                                </VisualState.Setters>
-                            </VisualState>
-                        </VisualStateGroup>
-                    </VisualStateGroupList>
-                </VisualStateManager.VisualStateGroups>
-                <Ellipse
-                    x:Name="Dot"
-                    Fill="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource PrimaryDark}}"
-                    HeightRequest="8"
-                    HorizontalOptions="Center"
-                    Opacity="0"
-                    VerticalOptions="Center"
-                    WidthRequest="8" />
-            </Border>
-        </ControlTemplate>
-    </ContentPage.Resources>
-
     <ScrollView x:Name="PageScroll">
         <VerticalStackLayout Padding="16" Spacing="16">
 
@@ -100,7 +54,7 @@
             <!--
                 Форма поиска: те же семь фильтров, что на витрине веба, разложенные под палец.
                 Справочники приходят из API, поэтому их селекты ждут загрузки и умеют «Повторить».
-                Группа «Тип заведения» — локальный список форматов: она работает и без каталогов.
+                Поле «Тип заведения» — локальный список форматов: оно работает и без каталогов.
             -->
             <Border Padding="16" StrokeShape="RoundRectangle 10">
                 <VerticalStackLayout Spacing="12">
@@ -323,64 +277,20 @@
                     </VerticalStackLayout>
 
                     <!--
-                        Тип заведения: пять текстовых чипов веба. Иконки lucide (Scissors, Wind,
-                        Palette, Sparkles, LayoutGrid) не переносятся — набора нет, а новые
-                        SVG-ассеты запрещены §8.3. Чипы переносятся по ширине, а не уходят
-                        в горизонтальный скролл: так видны все пять вариантов и страница не
-                        получает вложенную прокрутку. Подсказка выбранного формата — отдельная
-                        строка под чипами, а не текст внутри чипа.
+                        Тип заведения: одно нативное поле, как «Язык», вместо пяти чипов веба.
+                        Список локальный, поэтому Picker не привязан к IsCatalogsEnabled и остаётся
+                        доступным, пока справочники грузятся или упали. Подсказка выбранного формата
+                        живёт отдельной строкой под полем.
                     -->
                     <VerticalStackLayout Spacing="2">
                         <Label
                             FontSize="12"
                             Text="{loc:Translate Key='Тип заведения'}"
                             TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
-
-                        <FlexLayout
-                            AlignItems="Center"
-                            BindableLayout.ItemsSource="{Binding SalonTypeOptions}"
-                            Direction="Row"
-                            JustifyContent="Start"
-                            Wrap="Wrap">
-                            <BindableLayout.ItemTemplate>
-                                <DataTemplate x:DataType="vm:SearchSalonTypeOption">
-                                    <Border
-                                        Margin="0,0,8,8"
-                                        MinimumHeightRequest="44"
-                                        Padding="10,6"
-                                        Stroke="{AppThemeBinding Light={StaticResource Border}, Dark={StaticResource BorderDark}}"
-                                        StrokeShape="RoundRectangle 22">
-                                        <Border.GestureRecognizers>
-                                            <TapGestureRecognizer CommandParameter="{Binding .}" Tapped="OnSalonTypeTapped" />
-                                        </Border.GestureRecognizers>
-                                        <Border.Triggers>
-                                            <DataTrigger Binding="{Binding IsSelected}" TargetType="Border" Value="True">
-                                                <Setter Property="Stroke" Value="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource PrimaryDark}}" />
-                                                <Setter Property="BackgroundColor" Value="{AppThemeBinding Light={StaticResource PrimarySoft}, Dark={StaticResource PrimarySoftDark}}" />
-                                            </DataTrigger>
-                                        </Border.Triggers>
-                                        <HorizontalStackLayout Spacing="6">
-                                            <RadioButton
-                                                CheckedChanged="OnSalonTypeChecked"
-                                                ControlTemplate="{StaticResource SearchSalonTypeRadioTemplate}"
-                                                GroupName="search-establishment-type"
-                                                IsChecked="{Binding IsSelected, Mode=OneWay}"
-                                                MinimumHeightRequest="16"
-                                                MinimumWidthRequest="16"
-                                                SemanticProperties.Description="{Binding Label}"
-                                                SemanticProperties.Hint="{Binding Hint}"
-                                                VerticalOptions="Center" />
-                                            <Label
-                                                FontSize="14"
-                                                LineBreakMode="NoWrap"
-                                                Text="{Binding Label}"
-                                                VerticalOptions="Center" />
-                                        </HorizontalStackLayout>
-                                    </Border>
-                                </DataTemplate>
-                            </BindableLayout.ItemTemplate>
-                        </FlexLayout>
-
+                        <Picker
+                            ItemDisplayBinding="{Binding Label, x:DataType=vm:SearchSalonTypeOption}"
+                            ItemsSource="{Binding SalonTypeOptions}"
+                            SelectedItem="{Binding SelectedSalonTypeOption, Mode=TwoWay}" />
                         <Label
                             FontSize="12"
                             LineBreakMode="WordWrap"

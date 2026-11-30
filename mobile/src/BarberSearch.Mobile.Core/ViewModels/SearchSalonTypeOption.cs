@@ -1,7 +1,6 @@
 using BarberSearch.Domain.Salons;
 using BarberSearch.Mobile.Core.Localization;
 using BarberSearch.Mobile.Core.ViewModels.Barber;
-using CommunityToolkit.Mvvm.ComponentModel;
 
 namespace BarberSearch.Mobile.Core.ViewModels;
 
@@ -21,7 +20,7 @@ namespace BarberSearch.Mobile.Core.ViewModels;
 /// переключение.
 /// </para>
 /// </remarks>
-public sealed partial class SearchSalonTypeOption : ObservableObject
+public sealed class SearchSalonTypeOption
 {
     /// <summary>
     /// Создаёт вариант формата заведения с локализованными подписью и подсказкой.
@@ -46,27 +45,15 @@ public sealed partial class SearchSalonTypeOption : ObservableObject
     public SalonType? Type { get; }
 
     /// <summary>
-    /// Подпись чипа: «Любой тип», «Барбершоп», «Парикмахерская», «Студия колористики»
+    /// Подпись в Picker: «Любой тип», «Барбершоп», «Парикмахерская», «Студия колористики»
     /// или «Салон красоты».
     /// </summary>
     public string Label { get; }
 
     /// <summary>
-    /// Подсказка выбранного формата — строка под чипами.
+    /// Подсказка выбранного формата — строка под полем «Тип заведения».
     /// </summary>
     public string Hint { get; }
-
-    /// <summary>
-    /// Выбран ли этот чип в группе «Тип заведения».
-    /// </summary>
-    /// <remarks>
-    /// Пять вариантов рисуются <c>BindableLayout</c>, поэтому подсветка чипа привязана к самому
-    /// варианту, а не к отдельному индексу в форме. Флаг ведёт
-    /// <see cref="SearchViewModel.SelectedSalonTypeOption"/>: в группе он всегда ровно у одного
-    /// варианта.
-    /// </remarks>
-    [ObservableProperty]
-    private bool _isSelected;
 
     /// <summary>
     /// Варианты фильтра в порядке веба: «Любой тип», затем четыре формата.

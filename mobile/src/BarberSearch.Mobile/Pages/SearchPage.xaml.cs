@@ -170,42 +170,6 @@ public partial class SearchPage : ContentPage
     }
 
     /// <summary>
-    /// Выбирает тип заведения по тапу на кружок радио-кнопки чипа.
-    /// </summary>
-    /// <remarks>
-    /// Тап по самому кружку не доходит до <c>TapGestureRecognizer</c> карточки: <c>RadioButton</c>
-    /// забирает жест себе, поэтому выбор приходит сюда. Команда живёт в ViewModel, чтобы фильтр
-    /// проверялся без страницы; страница только передаёт вариант.
-    /// </remarks>
-    /// <param name="sender">Радио-кнопка чипа.</param>
-    /// <param name="e">Новое состояние выбора.</param>
-    private void OnSalonTypeChecked(object? sender, CheckedChangedEventArgs e)
-    {
-        if (e.Value && sender is RadioButton { BindingContext: SearchSalonTypeOption option })
-        {
-            _viewModel.SelectSalonTypeCommand.Execute(option);
-        }
-    }
-
-    /// <summary>
-    /// Выбирает тип заведения по тапу на остальную площадь чипа.
-    /// </summary>
-    /// <remarks>
-    /// Второй обработчик нужен по той же причине, что на экране создания салона: тап по кружку
-    /// приходит в <c>CheckedChanged</c>, тап по подписи и рамке — в <c>TapGestureRecognizer</c>.
-    /// Оба пути ведут в одну команду, поэтому выбор всегда один и тот же.
-    /// </remarks>
-    /// <param name="sender">Жест тапа по чипу.</param>
-    /// <param name="e">Параметр жеста — вариант фильтра.</param>
-    private void OnSalonTypeTapped(object? sender, TappedEventArgs e)
-    {
-        if (e.Parameter is SearchSalonTypeOption option)
-        {
-            _viewModel.SelectSalonTypeCommand.Execute(option);
-        }
-    }
-
-    /// <summary>
     /// Открывает карточку мастера, по которой нажали.
     /// </summary>
     /// <param name="sender">Жест тапа.</param>
