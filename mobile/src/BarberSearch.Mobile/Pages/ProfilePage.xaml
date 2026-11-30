@@ -465,47 +465,182 @@
                     (#171717 / #FAFAFA), «Выйти» — Destructive (#CE0000 / #FF6467), так что
                     картинка идёт за цветом подписи, а не спорит с ним. Heart — уже
                     существующий файл карточки мастера, остальные четыре добавлены сюда.
+
+                    Это строки, а не Button: нативная кнопка центрирует пару «картинка +
+                    подпись» целиком, и у пяти подписей разной длины иконки вставали на разные
+                    x. Один Grid на все пять строк держит общую среднюю колонку Auto шириной по
+                    самой длинной подписи, а две звезды делят остаток поровну — поэтому весь
+                    блок «картинка + подпись» стоит по центру полосы, а иконки и подписи — на
+                    своих вертикалях. Фон каждой строки — Border на все три колонки с
+                    TapGestureRecognizer; контентный Grid прозрачен для нажатий, чтобы тап
+                    проходил к фону по всей ширине. Вид тот же, что у кнопок: Secondary-заливка,
+                    radius 8 и 44 pt минимума.
                 -->
-                <Button
-                    BackgroundColor="{AppThemeBinding Light={StaticResource Secondary}, Dark={StaticResource SecondaryDark}}"
-                    Command="{Binding EditProfileCommand}"
-                    ContentLayout="Left,8"
-                    FontSize="16"
-                    ImageSource="{AppThemeBinding Light=user_round_light.png, Dark=user_round_dark.png}"
-                    Text="{loc:Translate Key='Личные данные'}"
-                    TextColor="{AppThemeBinding Light={StaticResource SecondaryForeground}, Dark={StaticResource SecondaryForegroundDark}}" />
-                <Button
-                    BackgroundColor="{AppThemeBinding Light={StaticResource Secondary}, Dark={StaticResource SecondaryDark}}"
-                    Command="{Binding ReviewsCommand}"
-                    ContentLayout="Left,8"
-                    FontSize="16"
-                    ImageSource="{AppThemeBinding Light=message_square_light.png, Dark=message_square_dark.png}"
-                    Text="{loc:Translate Key='Мои отзывы'}"
-                    TextColor="{AppThemeBinding Light={StaticResource SecondaryForeground}, Dark={StaticResource SecondaryForegroundDark}}" />
-                <Button
-                    BackgroundColor="{AppThemeBinding Light={StaticResource Secondary}, Dark={StaticResource SecondaryDark}}"
-                    Command="{Binding FavoritesCommand}"
-                    ContentLayout="Left,8"
-                    FontSize="16"
-                    ImageSource="{AppThemeBinding Light=heart_light.png, Dark=heart_dark.png}"
-                    Text="{loc:Translate Key='Избранное'}"
-                    TextColor="{AppThemeBinding Light={StaticResource SecondaryForeground}, Dark={StaticResource SecondaryForegroundDark}}" />
-                <Button
-                    BackgroundColor="{AppThemeBinding Light={StaticResource Secondary}, Dark={StaticResource SecondaryDark}}"
-                    Command="{Binding SecurityCommand}"
-                    ContentLayout="Left,8"
-                    FontSize="16"
-                    ImageSource="{AppThemeBinding Light=shield_check_light.png, Dark=shield_check_dark.png}"
-                    Text="{loc:Translate Key='Безопасность'}"
-                    TextColor="{AppThemeBinding Light={StaticResource SecondaryForeground}, Dark={StaticResource SecondaryForegroundDark}}" />
-                <Button
-                    BackgroundColor="{AppThemeBinding Light={StaticResource Secondary}, Dark={StaticResource SecondaryDark}}"
-                    Command="{Binding LogoutCommand}"
-                    ContentLayout="Left,8"
-                    FontSize="16"
-                    ImageSource="{AppThemeBinding Light=log_out_light.png, Dark=log_out_dark.png}"
-                    Text="{Binding LogoutButtonText}"
-                    TextColor="{AppThemeBinding Light={StaticResource Destructive}, Dark={StaticResource DestructiveDark}}" />
+                <Grid
+                    ColumnDefinitions="*,Auto,*"
+                    RowDefinitions="Auto,Auto,Auto,Auto,Auto"
+                    RowSpacing="12">
+
+                    <Border
+                        Grid.Row="0"
+                        Grid.ColumnSpan="3"
+                        BackgroundColor="{AppThemeBinding Light={StaticResource Secondary}, Dark={StaticResource SecondaryDark}}"
+                        MinimumHeightRequest="44"
+                        SemanticProperties.Description="{loc:Translate Key='Личные данные'}"
+                        Stroke="Transparent"
+                        StrokeShape="RoundRectangle 8">
+                        <Border.GestureRecognizers>
+                            <TapGestureRecognizer Command="{Binding EditProfileCommand}" />
+                        </Border.GestureRecognizers>
+                    </Border>
+                    <Grid
+                        Grid.Row="0"
+                        Grid.Column="1"
+                        ColumnDefinitions="Auto,Auto"
+                        ColumnSpacing="8"
+                        InputTransparent="True"
+                        VerticalOptions="Center">
+                        <Image
+                            HeightRequest="18"
+                            Source="{AppThemeBinding Light=user_round_light.png, Dark=user_round_dark.png}"
+                            VerticalOptions="Center"
+                            WidthRequest="18" />
+                        <Label
+                            Grid.Column="1"
+                            FontSize="16"
+                            Text="{loc:Translate Key='Личные данные'}"
+                            TextColor="{AppThemeBinding Light={StaticResource SecondaryForeground}, Dark={StaticResource SecondaryForegroundDark}}"
+                            VerticalTextAlignment="Center" />
+                    </Grid>
+
+                    <Border
+                        Grid.Row="1"
+                        Grid.ColumnSpan="3"
+                        BackgroundColor="{AppThemeBinding Light={StaticResource Secondary}, Dark={StaticResource SecondaryDark}}"
+                        MinimumHeightRequest="44"
+                        SemanticProperties.Description="{loc:Translate Key='Мои отзывы'}"
+                        Stroke="Transparent"
+                        StrokeShape="RoundRectangle 8">
+                        <Border.GestureRecognizers>
+                            <TapGestureRecognizer Command="{Binding ReviewsCommand}" />
+                        </Border.GestureRecognizers>
+                    </Border>
+                    <Grid
+                        Grid.Row="1"
+                        Grid.Column="1"
+                        ColumnDefinitions="Auto,Auto"
+                        ColumnSpacing="8"
+                        InputTransparent="True"
+                        VerticalOptions="Center">
+                        <Image
+                            HeightRequest="18"
+                            Source="{AppThemeBinding Light=message_square_light.png, Dark=message_square_dark.png}"
+                            VerticalOptions="Center"
+                            WidthRequest="18" />
+                        <Label
+                            Grid.Column="1"
+                            FontSize="16"
+                            Text="{loc:Translate Key='Мои отзывы'}"
+                            TextColor="{AppThemeBinding Light={StaticResource SecondaryForeground}, Dark={StaticResource SecondaryForegroundDark}}"
+                            VerticalTextAlignment="Center" />
+                    </Grid>
+
+                    <Border
+                        Grid.Row="2"
+                        Grid.ColumnSpan="3"
+                        BackgroundColor="{AppThemeBinding Light={StaticResource Secondary}, Dark={StaticResource SecondaryDark}}"
+                        MinimumHeightRequest="44"
+                        SemanticProperties.Description="{loc:Translate Key='Избранное'}"
+                        Stroke="Transparent"
+                        StrokeShape="RoundRectangle 8">
+                        <Border.GestureRecognizers>
+                            <TapGestureRecognizer Command="{Binding FavoritesCommand}" />
+                        </Border.GestureRecognizers>
+                    </Border>
+                    <Grid
+                        Grid.Row="2"
+                        Grid.Column="1"
+                        ColumnDefinitions="Auto,Auto"
+                        ColumnSpacing="8"
+                        InputTransparent="True"
+                        VerticalOptions="Center">
+                        <Image
+                            HeightRequest="18"
+                            Source="{AppThemeBinding Light=heart_light.png, Dark=heart_dark.png}"
+                            VerticalOptions="Center"
+                            WidthRequest="18" />
+                        <Label
+                            Grid.Column="1"
+                            FontSize="16"
+                            Text="{loc:Translate Key='Избранное'}"
+                            TextColor="{AppThemeBinding Light={StaticResource SecondaryForeground}, Dark={StaticResource SecondaryForegroundDark}}"
+                            VerticalTextAlignment="Center" />
+                    </Grid>
+
+                    <Border
+                        Grid.Row="3"
+                        Grid.ColumnSpan="3"
+                        BackgroundColor="{AppThemeBinding Light={StaticResource Secondary}, Dark={StaticResource SecondaryDark}}"
+                        MinimumHeightRequest="44"
+                        SemanticProperties.Description="{loc:Translate Key='Безопасность'}"
+                        Stroke="Transparent"
+                        StrokeShape="RoundRectangle 8">
+                        <Border.GestureRecognizers>
+                            <TapGestureRecognizer Command="{Binding SecurityCommand}" />
+                        </Border.GestureRecognizers>
+                    </Border>
+                    <Grid
+                        Grid.Row="3"
+                        Grid.Column="1"
+                        ColumnDefinitions="Auto,Auto"
+                        ColumnSpacing="8"
+                        InputTransparent="True"
+                        VerticalOptions="Center">
+                        <Image
+                            HeightRequest="18"
+                            Source="{AppThemeBinding Light=shield_check_light.png, Dark=shield_check_dark.png}"
+                            VerticalOptions="Center"
+                            WidthRequest="18" />
+                        <Label
+                            Grid.Column="1"
+                            FontSize="16"
+                            Text="{loc:Translate Key='Безопасность'}"
+                            TextColor="{AppThemeBinding Light={StaticResource SecondaryForeground}, Dark={StaticResource SecondaryForegroundDark}}"
+                            VerticalTextAlignment="Center" />
+                    </Grid>
+
+                    <Border
+                        Grid.Row="4"
+                        Grid.ColumnSpan="3"
+                        BackgroundColor="{AppThemeBinding Light={StaticResource Secondary}, Dark={StaticResource SecondaryDark}}"
+                        MinimumHeightRequest="44"
+                        SemanticProperties.Description="{Binding LogoutButtonText}"
+                        Stroke="Transparent"
+                        StrokeShape="RoundRectangle 8">
+                        <Border.GestureRecognizers>
+                            <TapGestureRecognizer Command="{Binding LogoutCommand}" />
+                        </Border.GestureRecognizers>
+                    </Border>
+                    <Grid
+                        Grid.Row="4"
+                        Grid.Column="1"
+                        ColumnDefinitions="Auto,Auto"
+                        ColumnSpacing="8"
+                        InputTransparent="True"
+                        VerticalOptions="Center">
+                        <Image
+                            HeightRequest="18"
+                            Source="{AppThemeBinding Light=log_out_light.png, Dark=log_out_dark.png}"
+                            VerticalOptions="Center"
+                            WidthRequest="18" />
+                        <Label
+                            Grid.Column="1"
+                            FontSize="16"
+                            Text="{Binding LogoutButtonText}"
+                            TextColor="{AppThemeBinding Light={StaticResource Destructive}, Dark={StaticResource DestructiveDark}}"
+                            VerticalTextAlignment="Center" />
+                    </Grid>
+                </Grid>
 
             </VerticalStackLayout>
         </ScrollView>

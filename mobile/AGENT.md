@@ -181,7 +181,14 @@ in Core owns both base addresses.
   18 pt and stroke 2, with the first four following `SecondaryForeground` (#171717 / #FAFAFA)
   and the last `Destructive` (#CE0000 / #FF6467), so an icon never contradicts its label. The
   «Избранное» row reuses the existing `heart_light`/`heart_dark` of the barber card, and no new
-  colour, package or localization key enters the app.
+  colour, package or localization key enters the app. The five are rows, not `Button`s: a native
+  button centres image and text as one group, so five labels of different widths put the icons on
+  five different horizontal positions. One `Grid` with `ColumnDefinitions="*,Auto,*"` and five rows
+  owns the layout instead: its `Auto` middle column is as wide as the widest label, the two stars
+  split the rest equally, so the whole icon + label block is centred on the bar, every icon sits on
+  one vertical line and every label starts on another. Each row's `Secondary` bar is a `Border`
+  spanning the three columns with the tap gesture, and the content grid is input-transparent so the
+  whole bar stays tappable; radius 8 and the 44 pt minimum keep the button look.
 - **An account moment shows its year only when it is not the current one.** «Аккаунт создан» and
   «Последний вход» are the only dates in the app with neither a horizon nor a month group above
   them, and an account lives for years: «ср, 12 марта в 10:15» read in 2027 would look like this
