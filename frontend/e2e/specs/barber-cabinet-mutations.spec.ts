@@ -205,7 +205,9 @@ test.describe('кабинет барбера: лента дня', () => {
       ).toBeVisible()
       await expect(cabinet.gapButton().first()).toBeVisible()
 
-      // 3. «Завершить»: строка остаётся в дне, объявление прежнее.
+      // 3. «Завершить»: визит уходит из ленты дня в «Историю», объявление прежнее.
+      // «Сегодня» показывает только Pending/Confirmed, поэтому закрытой строки
+      // в ней больше нет.
       const startedRow = () =>
         cabinet.dayRows.filter({ hasText: `E2E ${STARTED_LAST_NAME}` })
 
@@ -214,10 +216,20 @@ test.describe('кабинет барбера: лента дня', () => {
       await expect(
         page.getByRole('status').filter({ hasText: 'Визит завершён.' })
       ).toBeVisible()
-      await expect(startedRow().getByText('Завершена')).toBeVisible()
+      await expect(startedRow()).toHaveCount(0)
 
-      // 4. Окно открывает тот же диалог с датой дня и предвыбранным слотом.
-      await cabinet.gapButton().first().click()
+      // 4. Окно между завершённым визитом и следующим клиентом осталось: окна
+      // считаются по всему дню. Оно по-прежнему открывает диалог с датой дня и
+      // предвыбранным слотом.
+      await expect(
+        cabinet.dayList.getByText(/свободно \d+ мин/).first()
+      ).toBeVisible()
+
+      // Кнопка перечитывается после исчезновения строки: это новое окно дня.
+      const gapButton = cabinet.gapButton().first()
+
+      await expect(gapButton).toBeVisible()
+      await gapButton.click()
 
       const dialog = cabinet.bookingDialog
 

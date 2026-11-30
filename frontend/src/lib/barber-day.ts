@@ -1,4 +1,5 @@
 import type { BarberBooking } from '@/lib/barber-bookings'
+import { isActiveBooking } from '@/lib/booking-status'
 
 /**
  * Лента дня кабинета барбера.
@@ -66,6 +67,9 @@ function compareBookings(left: BarberBooking, right: BarberBooking): number {
 /**
  * Слияние двух списков в один день: фильтр, дедупликация по `id`, сортировка.
  *
+ * Возвращает **весь** сегодняшний день, включая `Completed`/`Cancelled`/`NoShow`:
+ * видимые строки отбирает `selectDayFeedBookings`, а окна считаются по всему дню.
+ *
  * Входные массивы не мутируются. При одинаковом `id` выигрывает строка из
  * `upcoming`: статус в ней свежее — терминальные строки живут только в `past`.
  */
@@ -92,7 +96,21 @@ export function mergeDayBookings(
 }
 
 /**
+ * Строки ленты «Сегодня»: только живые брони.
+ * Завершённые, отменённые и неявки остаются в «Истории».
+ */
+export function selectDayFeedBookings(
+  bookings: readonly BarberBooking[]
+): BarberBooking[] {
+  return bookings.filter((booking) => isActiveBooking(booking.status))
+}
+
+/**
  * Окна между соседними записями.
+ *
+ * Вызывается со всем днём, включая скрытые терминальные строки: визит, который
+ * только что завершили, расчищает время до следующего клиента. Видимые окна
+ * отбирает вызывающий — по концу окна, совпадающему с началом видимой строки.
  *
  * Границы дня окнами не считаются: рабочие часы требуют расписания по каждому
  * салону, это отдельный срез. Пересечение (одна запись внутри другой) и микроокно
@@ -120,11 +138,11 @@ export function findDayGaps(bookings: readonly BarberBooking[]): DayGap[] {
 }
 
 /**
- * Ближайшая запись, которая ещё не закончилась.
+ * Ближайшая живая запись, которая ещё не закончилась.
  *
- * Статус не важен: завершённая строка остаётся в ленте дня, но «следующей» уже не
- * считается — её конец в прошлом. Идущий визит тоже подходит: его `endAt` ещё
- * впереди.
+ * Завершённая, отменённая запись и неявка «следующим клиентом» не считаются, даже
+ * если их `endAt` ещё впереди: фильтр статуса здесь — защита для вызывающих,
+ * которые передают сырой день. Идущий визит подходит: его `endAt` ещё впереди.
  */
 export function findNextBooking(
   bookings: readonly BarberBooking[],
@@ -133,7 +151,7 @@ export function findNextBooking(
   const ordered = [...bookings].sort(compareBookings)
 
   for (const booking of ordered) {
-    if (Date.parse(booking.endAt) > now) {
+    if (isActiveBooking(booking.status) && Date.parse(booking.endAt) > now) {
       return booking
     }
   }
