@@ -115,6 +115,7 @@
   "Имя и телефон видны вам и администратору. Барбер увидит имя в записи.": "Your name and phone are visible to you and the administrator. The barber sees your name in the booking.",
   "Телефон": "Phone",
   "Необязательно. По этому номеру с вами может связаться салон.": "Optional. The salon may contact you at this number.",
+  "Похоже, в номере опечатка. Нужен российский мобильный номер, например +7 900 000-00-00.": "The number seems to contain a typo. Enter a Russian mobile number, for example +7 900 000-00-00.",
   "Адрес подтверждён.": "The address is verified.",
   "Адрес не подтверждён.": "The address is not verified.",
   "Email используется для входа. Новый адрес подтверждается ссылкой из письма.": "Email is used to sign in. The new address is confirmed by a link in an email.",
