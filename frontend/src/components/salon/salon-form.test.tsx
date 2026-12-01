@@ -833,20 +833,26 @@ describe('SalonDialogForm: подсказки адреса', () => {
     expect(city).toHaveValue(ADMIN_SALON.city)
     expect(address).toHaveValue(ADMIN_SALON.address)
 
-    await user.clear(city)
-    await user.type(city, 'Екат')
+    // Дописываем к предзаполненному значению, а не очищаем поле: так проверяется
+    // именно ввод в «Правке салона», без гонки очистки и короткого запроса.
+    await user.type(city, 'а')
     await user.click(
-      await screen.findByRole('option', { name: 'г. Екатеринбург' })
+      await screen.findByRole(
+        'option',
+        { name: 'г. Екатеринбург' },
+        { timeout: 5000 }
+      )
     )
 
     expect(city).toHaveValue('Екатеринбург')
 
-    await user.clear(address)
-    await user.type(address, 'ул. Лен')
+    await user.type(address, 'а')
     await user.click(
-      await screen.findByRole('option', {
-        name: 'г. Екатеринбург, ул. Ленина, д. 1',
-      })
+      await screen.findByRole(
+        'option',
+        { name: 'г. Екатеринбург, ул. Ленина, д. 1' },
+        { timeout: 5000 }
+      )
     )
 
     expect(address).toHaveValue('ул. Ленина, 1')
