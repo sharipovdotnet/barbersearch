@@ -55,6 +55,15 @@ public sealed class BarberSalonEditViewModelTests
     private const string NetworkText =
         "Нет связи с сервером. Проверьте подключение и повторите попытку.";
 
+    private const string PhoneInvalidText =
+        "Похоже, в номере опечатка. Нужен российский мобильный номер, например +7 900 000-00-00.";
+
+    private const string WebsiteInvalidText =
+        "Адрес сайта начинается с http:// или https://.";
+
+    private const string WebsiteServerInvalidText =
+        "Сайт должен быть адресом http(s) не длиннее 2048 символов.";
+
     private static readonly CitySuggestionResponse MoscowSuggestion = new(
         "fias-msk",
         "г. Москва",
@@ -106,7 +115,7 @@ public sealed class BarberSalonEditViewModelTests
         Assert.Equal("Екатеринбург", viewModel.City);
         Assert.Equal("Ленина, 10", viewModel.Address);
         Assert.Equal("Россия", viewModel.Country);
-        Assert.Equal("+7 343 000-00-00", viewModel.PhoneNumber);
+        Assert.Equal("+7 999 123-45-67", viewModel.PhoneNumber);
         Assert.Equal("https://hairo.example", viewModel.WebsiteUrl);
         Assert.Equal("620000", viewModel.PostalCode);
         Assert.Equal("Europe/Moscow", viewModel.SelectedTimeZone);
@@ -215,7 +224,7 @@ public sealed class BarberSalonEditViewModelTests
         var contacts = Assert.Single(harness.Api.ContactRequests);
 
         Assert.Equal(BarberCabinetFixtures.SalonId, contacts.SalonId);
-        Assert.Equal("+7 343 000-00-00", contacts.Request.PhoneNumber);
+        Assert.Equal("+7 999 123-45-67", contacts.Request.PhoneNumber);
         Assert.Equal("https://hairo.example", contacts.Request.WebsiteUrl);
 
         Assert.Equal("Данные салона сохранены.", saved);
@@ -311,6 +320,153 @@ public sealed class BarberSalonEditViewModelTests
 
         Assert.Null(viewModel.ErrorMessage);
         Assert.False(viewModel.HasError);
+    }
+
+    /// <summary>
+    /// Опечатка в телефоне блокирует оба запроса: контакты не должны уйти при непроверенном
+    /// номере, а адрес — сохраниться отдельно, иначе правка применилась бы наполовину. Общая
+    /// строка ошибки не поднимается: причина стоит под полем.
+    /// </summary>
+    /// <param name="phone">Недопустимый телефон.</param>
+    [Theory]
+    [InlineData("+7 999 12")]
+    [InlineData("+7 343 000-00-00")]
+    public async Task SaveAsync_InvalidPhone_BlocksRequestsAndShowsFieldError(string phone)
+    {
+        var harness = new Harness();
+        var viewModel = harness.ViewModel;
+
+        viewModel.PhoneNumber = phone;
+
+        await viewModel.SaveCommand.ExecuteAsync(null);
+
+        Assert.Equal(PhoneInvalidText, viewModel.PhoneNumberError);
+        Assert.Null(viewModel.WebsiteError);
+        Assert.Null(viewModel.ErrorMessage);
+        Assert.False(viewModel.HasError);
+        Assert.Empty(harness.Api.Calls);
+        Assert.False(viewModel.IsSaving);
+    }
+
+    /// <summary>
+    /// Сайт без схемы или с чужой схемой блокирует оба запроса и объясняет причину под полем:
+    /// проверка та же, что у создания салона и у веба.
+    /// </summary>
+    /// <param name="website">Недопустимый адрес сайта.</param>
+    [Theory]
+    [InlineData("hairo.example")]
+    [InlineData("ftp://hairo.example")]
+    public async Task SaveAsync_InvalidWebsite_BlocksRequestsAndShowsFieldError(string website)
+    {
+        var harness = new Harness();
+        var viewModel = harness.ViewModel;
+
+        viewModel.WebsiteUrl = website;
+
+        await viewModel.SaveCommand.ExecuteAsync(null);
+
+        Assert.Equal(WebsiteInvalidText, viewModel.WebsiteError);
+        Assert.Null(viewModel.PhoneNumberError);
+        Assert.Null(viewModel.ErrorMessage);
+        Assert.False(viewModel.HasError);
+        Assert.Empty(harness.Api.Calls);
+        Assert.False(viewModel.IsSaving);
+    }
+
+    /// <summary>
+    /// Один префикс <c>+79</c> без цифр национальной части — ещё не номер: правка проходит,
+    /// а телефон уходит как <c>null</c>, как его понимает веб.
+    /// </summary>
+    [Fact]
+    public async Task SaveAsync_PrefixOnlyPhone_SavesWithoutPhone()
+    {
+        var harness = new Harness();
+        var viewModel = harness.ViewModel;
+        string? saved = null;
+
+        viewModel.Saved += (_, text) => saved = text;
+        viewModel.PhoneNumber = "+79";
+
+        await viewModel.SaveCommand.ExecuteAsync(null);
+
+        Assert.Equal(LocationThenContacts, harness.Api.Calls);
+        Assert.Null(Assert.Single(harness.Api.ContactRequests).Request.PhoneNumber);
+        Assert.Null(viewModel.PhoneNumberError);
+        Assert.Null(viewModel.ErrorMessage);
+        Assert.Equal("Данные салона сохранены.", saved);
+    }
+
+    /// <summary>
+    /// Серверный код <c>salon.phoneNumber</c> на контактах встаёт под телефон общим текстом
+    /// профиля и создания салона. Адрес к этому моменту уже сохранён, поэтому общая причина
+    /// отказа контактов остаётся, как и раньше.
+    /// </summary>
+    [Fact]
+    public async Task SaveAsync_ServerPhoneCode_FillsPhoneFieldError()
+    {
+        var harness = new Harness();
+        var viewModel = harness.ViewModel;
+
+        harness.Api.UpdateContacts = (_, _, _) => Task.FromException(
+            BarberCabinetApiError.Create(HttpStatusCode.BadRequest, "salon.phoneNumber"));
+
+        await viewModel.SaveCommand.ExecuteAsync(null);
+
+        Assert.Equal(LocationThenContacts, harness.Api.Calls);
+        Assert.Equal(PhoneInvalidText, viewModel.PhoneNumberError);
+        Assert.Null(viewModel.WebsiteError);
+        Assert.Equal(SaveFailedText, viewModel.ErrorMessage);
+        Assert.False(viewModel.IsSaving);
+    }
+
+    /// <summary>
+    /// Серверный код <c>salon.websiteUrl</c> на контактах показывает дословный текст веба из
+    /// <c>SALON_FIELD_MESSAGES</c>, а не клиентскую формулировку про начало адреса.
+    /// </summary>
+    [Fact]
+    public async Task SaveAsync_ServerWebsiteCode_FillsWebsiteFieldError()
+    {
+        var harness = new Harness();
+        var viewModel = harness.ViewModel;
+
+        harness.Api.UpdateContacts = (_, _, _) => Task.FromException(
+            BarberCabinetApiError.Create(HttpStatusCode.BadRequest, "salon.websiteUrl"));
+
+        await viewModel.SaveCommand.ExecuteAsync(null);
+
+        Assert.Equal(LocationThenContacts, harness.Api.Calls);
+        Assert.Equal(WebsiteServerInvalidText, viewModel.WebsiteError);
+        Assert.Null(viewModel.PhoneNumberError);
+        Assert.Equal(SaveFailedText, viewModel.ErrorMessage);
+        Assert.False(viewModel.IsSaving);
+    }
+
+    /// <summary>
+    /// Правка контактного поля снимает только его собственную ошибку: соседнее поле остаётся
+    /// помеченным, пока человек не исправит и его.
+    /// </summary>
+    [Fact]
+    public async Task EditingContactField_ClearsOnlyItsOwnError()
+    {
+        var harness = new Harness();
+        var viewModel = harness.ViewModel;
+
+        viewModel.PhoneNumber = "+7 999 12";
+        viewModel.WebsiteUrl = "hairo.example";
+
+        await viewModel.SaveCommand.ExecuteAsync(null);
+
+        Assert.NotNull(viewModel.PhoneNumberError);
+        Assert.NotNull(viewModel.WebsiteError);
+
+        viewModel.PhoneNumber = "+7 999 123-45-67";
+
+        Assert.Null(viewModel.PhoneNumberError);
+        Assert.NotNull(viewModel.WebsiteError);
+
+        viewModel.WebsiteUrl = "https://hairo.example";
+
+        Assert.Null(viewModel.WebsiteError);
     }
 
     [Fact]
@@ -697,7 +853,7 @@ public sealed class BarberSalonEditViewModelTests
         string timeZoneId = "Europe/Moscow",
         double latitude = 56.8389,
         double longitude = 60.6057,
-        string? phoneNumber = "+7 343 000-00-00",
+        string? phoneNumber = "+7 999 123-45-67",
         string? websiteUrl = "https://hairo.example",
         string? postalCode = "620000",
         PlaceKind kind = PlaceKind.Salon,
