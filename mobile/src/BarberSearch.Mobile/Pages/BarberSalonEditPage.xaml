@@ -1,0 +1,165 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage
+    x:Class="BarberSearch.Mobile.Pages.BarberSalonEditPage"
+    xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+    xmlns:loc="clr-namespace:BarberSearch.Mobile.Localization"
+    xmlns:vm="clr-namespace:BarberSearch.Mobile.Core.ViewModels.Barber;assembly=BarberSearch.Mobile.Core"
+    x:DataType="vm:BarberSalonEditViewModel"
+    Shell.TabBarIsVisible="False"
+    Title="{loc:Translate Key='Данные салона'}">
+
+    <!--
+        Правка данных салона владельцем: адрес и контакты в мобильной подаче.
+
+        Это страница Shell поверх кабинета, а не модальное окно веба: возврат (системный
+        жест или кнопка «назад») и есть отмена, поэтому отдельной кнопки «Отмена» нет.
+        В вебе здесь два диалога («Изменить адрес» и «Изменить контакты») и две кнопки;
+        на телефоне это один экран с теми же двумя блоками, но кнопка сохранения одна:
+        форма всё равно отправляет два PUT подряд, и второй кнопки «сохранить контакты»
+        рядом с первой человек не различил бы.
+
+        Название показано строкой, а не полем ввода: переименования салона в домене нет,
+        и веб на правке тоже отдаёт имя только для чтения. Координаты не показываются и
+        не редактируются: интерактивной карты на телефоне нет, а введённые вручную нули
+        затёрли бы точку салона и сломали поиск «на карте»; форма отправляет сохранённые
+        широту и долготу без изменений.
+
+        Почтовый индекс показывается, как и в вебе на правке (`showPostalCode = !isOwner
+        || isEdit`): у создания владельцем его прячут, потому что адресные подсказки
+        приносят его сами, а здесь индекс уже сохранён и правится руками.
+    -->
+    <ScrollView>
+        <VerticalStackLayout Padding="16" Spacing="16">
+
+            <!-- Название: только чтение, его задают при создании салона. -->
+            <Border
+                Padding="16"
+                Stroke="{AppThemeBinding Light={StaticResource Border}, Dark={StaticResource BorderDark}}"
+                StrokeShape="RoundRectangle 10">
+                <VerticalStackLayout Spacing="4">
+                    <Label Text="{loc:Translate Key='Название'}" />
+                    <Label
+                        FontFamily="GeistMedium"
+                        FontSize="14"
+                        LineBreakMode="WordWrap"
+                        Text="{Binding SalonName}" />
+                    <Label
+                        FontSize="12"
+                        LineBreakMode="WordWrap"
+                        Text="{loc:Translate Key='Название нельзя изменить после создания салона.'}"
+                        TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
+                </VerticalStackLayout>
+            </Border>
+
+            <!-- Адрес: город, улица с домом, страна и пояс. Первый PUT. -->
+            <Border
+                Padding="16"
+                Stroke="{AppThemeBinding Light={StaticResource Border}, Dark={StaticResource BorderDark}}"
+                StrokeShape="RoundRectangle 10">
+                <VerticalStackLayout Spacing="12">
+                    <Label
+                        FontFamily="GeistMedium"
+                        FontSize="14"
+                        Text="{loc:Translate Key='Адрес'}" />
+
+                    <VerticalStackLayout Spacing="4">
+                        <Label Text="{loc:Translate Key='Город'}" />
+                        <Entry Text="{Binding City}" />
+                    </VerticalStackLayout>
+
+                    <VerticalStackLayout Spacing="4">
+                        <Label Text="{loc:Translate Key='Адрес'}" />
+                        <Entry Text="{Binding Address}" />
+                    </VerticalStackLayout>
+
+                    <VerticalStackLayout Spacing="4">
+                        <Label Text="{loc:Translate Key='Страна'}" />
+                        <Entry Text="{Binding Country}" />
+                    </VerticalStackLayout>
+
+                    <VerticalStackLayout Spacing="4">
+                        <Label Text="{loc:Translate Key='Почтовый индекс'}" />
+                        <Entry Text="{Binding PostalCode}" />
+                    </VerticalStackLayout>
+
+                    <!-- Пояс: тот же курированный список, что при создании салона. -->
+                    <VerticalStackLayout Spacing="4">
+                        <Label Text="{loc:Translate Key='Часовой пояс'}" />
+                        <Picker
+                            ItemsSource="{Binding TimeZones}"
+                            SelectedItem="{Binding SelectedTimeZone, Mode=TwoWay}" />
+                    </VerticalStackLayout>
+                </VerticalStackLayout>
+            </Border>
+
+            <!--
+                Контакты: второй PUT, поля необязательные. Подсказки суффикса +7 здесь нет:
+                телефон уже сохранён и может быть записан в любом формате, а нормализация
+                переписала бы загруженное значение ещё до первой правки.
+            -->
+            <Border
+                Padding="16"
+                Stroke="{AppThemeBinding Light={StaticResource Border}, Dark={StaticResource BorderDark}}"
+                StrokeShape="RoundRectangle 10">
+                <VerticalStackLayout Spacing="12">
+                    <Label
+                        FontSize="12"
+                        LineBreakMode="WordWrap"
+                        Text="{loc:Translate Key='Телефон и сайт необязательны.'}"
+                        TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
+
+                    <VerticalStackLayout Spacing="4">
+                        <Label Text="{loc:Translate Key='Телефон'}" />
+                        <Entry
+                            Keyboard="Telephone"
+                            MaxLength="32"
+                            Placeholder="+79000000000"
+                            Text="{Binding PhoneNumber}" />
+                    </VerticalStackLayout>
+
+                    <VerticalStackLayout Spacing="4">
+                        <Label Text="{loc:Translate Key='Сайт'}" />
+                        <Entry
+                            Keyboard="Url"
+                            Placeholder="https://example.com"
+                            Text="{Binding WebsiteUrl}" />
+                    </VerticalStackLayout>
+                </VerticalStackLayout>
+            </Border>
+
+            <!--
+                Общая ошибка формы: отказ адреса или контактов, который не назвал ни одного
+                поля. Если адрес уже сохранён, а упали контакты, страница остаётся открытой
+                с этой же причиной и не объявляет успех.
+            -->
+            <Label
+                IsVisible="{Binding HasError}"
+                LineBreakMode="WordWrap"
+                Text="{Binding ErrorMessage}"
+                TextColor="{AppThemeBinding Light={StaticResource Destructive}, Dark={StaticResource DestructiveDark}}" />
+
+            <!-- Отправка — запись: сама не повторяется, подпись меняется от состояния. -->
+            <Button
+                Command="{Binding SaveCommand}"
+                HeightRequest="48"
+                Text="{Binding SaveButtonText}">
+                <Button.Triggers>
+                    <DataTrigger
+                        Binding="{Binding IsSaving}"
+                        TargetType="Button"
+                        Value="True">
+                        <Setter Property="IsEnabled" Value="False" />
+                    </DataTrigger>
+                </Button.Triggers>
+            </Button>
+
+            <ActivityIndicator
+                HorizontalOptions="Center"
+                IsRunning="{Binding IsSaving}"
+                IsVisible="{Binding IsSaving}" />
+
+        </VerticalStackLayout>
+    </ScrollView>
+
+</ContentPage>

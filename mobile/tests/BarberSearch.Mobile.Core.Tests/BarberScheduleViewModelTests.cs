@@ -477,7 +477,7 @@ public sealed class BarberScheduleViewModelTests
     }
 
     [Fact]
-    public async Task SelectSalon_RebuildsWeekAndClearsDirty()
+    public async Task SelectedSalon_SwitchesWeekAndClearsDirty()
     {
         var schedule = BarberCabinetData.Schedule(
             salons:

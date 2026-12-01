@@ -56,11 +56,6 @@ public partial class BarberCabinetPage : ContentPage
     /// </summary>
     private const int BookingsSectionIndex = 0;
 
-    /// <summary>
-    /// Индекс раздела «Расписание»: из «Салонов» к нему переходит выбор места.
-    /// </summary>
-    private const int ScheduleSectionIndex = 1;
-
     private readonly BarberCabinetViewModel _viewModel;
     private readonly SectionEntry[] _sections;
     private readonly List<ContentView?> _sectionViews;
@@ -838,7 +833,8 @@ public partial class BarberCabinetPage : ContentPage
     {
         var view = services.GetRequiredService<BarberSalonsView>();
 
-        view.ScheduleRequested += OnSalonsScheduleRequested;
+        view.EditSalonRequested += OnSalonsEditRequested;
+        view.SalonBarbersRequested += OnSalonsBarbersRequested;
         view.CreateSalonRequested += OnSalonsCreateRequested;
         view.AddSalonRequested += OnSalonsAddRequested;
 
@@ -846,23 +842,67 @@ public partial class BarberCabinetPage : ContentPage
     }
 
     /// <summary>
-    /// Переход из «Салонов» к расписанию выбранного салона.
+    /// Открывает правку данных салона и передаёт ей раздел «Салоны» владельцем.
     /// </summary>
     /// <remarks>
-    /// Сначала выбирается салон: раздел расписания запоминает выбор даже до первого
-    /// чтения, поэтому неважно, открывали ли его раньше. Затем страница переключает
-    /// раздел — это её работа, а не событие раздела.
+    /// <para>
+    /// Владелец нужен, чтобы форма объявила результат в баннере раздела и закрылась:
+    /// «Данные салона сохранены.» увидит человек на возврате. Сама строка салона едет
+    /// объектом маршрута: в ней уже есть всё для предзаполнения, и второй запрос за тем же
+    /// салоном на переходе был бы лишним.
+    /// </para>
+    /// <para>
+    /// <c>ActivateAsync</c> здесь не зовётся: кабинет перечитывает активный раздел на Pop
+    /// (<c>OnAppearing</c> → <c>ApplyRequestedSectionAsync</c> → <c>ActivateActiveAsync</c>),
+    /// и второй вызов был бы вторым запросом за одно возвращение.
+    /// </para>
     /// </remarks>
     /// <param name="sender">Раздел «Салоны».</param>
-    /// <param name="salonId">Салон, который нужно показать.</param>
-    private async void OnSalonsScheduleRequested(object? sender, Guid salonId)
+    /// <param name="salon">Строка салона, которую правят.</param>
+    private async void OnSalonsEditRequested(object? sender, BarberSalonItem salon)
     {
-        if (_sectionViews[ScheduleSectionIndex]?.BindingContext is BarberScheduleViewModel schedule)
+        if (sender is not BarberSalonsView view)
         {
-            schedule.SelectSalon(salonId);
+            return;
         }
 
-        await SelectSectionAsync(ScheduleSectionIndex);
+        SuspendActivity();
+
+        await Shell.Current.GoToAsync(
+            BarberCabinetRoutes.EditSalon,
+            new Dictionary<string, object>
+            {
+                ["owner"] = view.ViewModel,
+                ["salon"] = salon,
+            });
+    }
+
+    /// <summary>
+    /// Открывает состав салона и передаёт ему раздел «Салоны» владельцем.
+    /// </summary>
+    /// <remarks>
+    /// Состав меняется на отдельном экране, поэтому после действия раздел перечитывает
+    /// список сам — на Pop, как и после формы добавления; объявление о результате
+    /// («Мастер прикреплён.») пишется прямо в раздел.
+    /// </remarks>
+    /// <param name="sender">Раздел «Салоны».</param>
+    /// <param name="salon">Строка салона, чей состав открывают.</param>
+    private async void OnSalonsBarbersRequested(object? sender, BarberSalonItem salon)
+    {
+        if (sender is not BarberSalonsView view)
+        {
+            return;
+        }
+
+        SuspendActivity();
+
+        await Shell.Current.GoToAsync(
+            BarberCabinetRoutes.SalonBarbers,
+            new Dictionary<string, object>
+            {
+                ["owner"] = view.ViewModel,
+                ["salon"] = salon,
+            });
     }
 
     /// <summary>

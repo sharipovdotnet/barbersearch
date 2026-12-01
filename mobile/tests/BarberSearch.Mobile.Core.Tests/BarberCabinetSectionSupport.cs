@@ -440,6 +440,7 @@ internal static class BarberCabinetData
     /// <param name="isListed">Показывается ли в каталоге.</param>
     /// <param name="rejectionReason">Причина отказа.</param>
     /// <param name="kind">Вид места приёма.</param>
+    /// <param name="ownerUserId">Владелец салона; <c>null</c> — место создано администратором.</param>
     /// <returns>Привязанный салон.</returns>
     public static BarberSalonSummaryResponse SalonSummary(
         Guid? salonId = null,
@@ -449,7 +450,8 @@ internal static class BarberCabinetData
         SalonModerationStatus status = SalonModerationStatus.Active,
         bool isListed = true,
         string? rejectionReason = null,
-        PlaceKind kind = PlaceKind.Salon) =>
+        PlaceKind kind = PlaceKind.Salon,
+        Guid? ownerUserId = null) =>
         new(
             salonId ?? BarberCabinetFixtures.SalonId,
             name,
@@ -463,7 +465,7 @@ internal static class BarberCabinetData
             37.62,
             "+7 495 000-00-00",
             null,
-            null,
+            ownerUserId,
             status,
             rejectionReason,
             kind,

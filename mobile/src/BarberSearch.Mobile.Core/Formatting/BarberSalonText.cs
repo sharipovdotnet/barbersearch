@@ -6,7 +6,7 @@ using BarberSearch.Mobile.Core.Localization;
 namespace BarberSearch.Mobile.Core.Formatting;
 
 /// <summary>
-/// Тексты раздела «Мои салоны»: модерация, каталог и ошибки привязки.
+/// Тексты раздела «Мои салоны»: модерация, каталог, ошибки привязки и правки.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -17,6 +17,12 @@ namespace BarberSearch.Mobile.Core.Formatting;
 /// <para>
 /// Статус модерации — это не видимость: салон может быть одобрен и всё равно скрыт из
 /// каталога, поэтому «Не в каталоге» показывается отдельным признаком, а не вместо статуса.
+/// </para>
+/// <para>
+/// У правки салона свои тексты: <c>403</c> здесь значит «чужой салон», а не «чужой профиль»,
+/// и запасная строка говорит о сохранении данных, а не о привязке. Поэтому у правки
+/// отдельный разбор ответа (<see cref="EditError"/>), а общий <see cref="WriteError"/>
+/// остаётся привязке и смене основного салона.
 /// </para>
 /// </remarks>
 public static class BarberSalonText
@@ -43,6 +49,11 @@ public static class BarberSalonText
     private static string AccessDeniedValue => Loc.T("Нет доступа к профилю.");
 
     /// <summary>
+    /// Ответ <c>403</c> на правку: салон принадлежит другому владельцу.
+    /// </summary>
+    private static string SalonAccessDeniedValue => Loc.T("Нет доступа к салону.");
+
+    /// <summary>
     /// Ответ <c>429</c>: сервер просит подождать.
     /// </summary>
     private static string RateLimitValue =>
@@ -64,6 +75,30 @@ public static class BarberSalonText
     /// </summary>
     public static string PendingHint =>
         Loc.T("Салон появится в поиске после проверки администратором.");
+
+    /// <summary>
+    /// Клиентская проверка правки: город и адрес обязательны.
+    /// </summary>
+    /// <remarks>
+    /// Остальные поля правки проверяет домен: форма не повторяет серверные правила и не
+    /// отправляет два запроса, если город или адрес заведомо пусты.
+    /// </remarks>
+    public static string EditLocationRequired => Loc.T("Заполните город и адрес.");
+
+    /// <summary>
+    /// Запасной отказ сохранения правки: ответ не назвал причину.
+    /// </summary>
+    /// <remarks>
+    /// Не «не удалось создать салон»: правка — запись существующего, и текст не должен
+    /// отправлять человека создавать место заново.
+    /// </remarks>
+    public static string EditFailed =>
+        Loc.T("Не удалось сохранить данные салона. Попробуйте ещё раз.");
+
+    /// <summary>
+    /// Правка сохранена: текст баннера раздела.
+    /// </summary>
+    public static string EditSaved => Loc.T("Данные салона сохранены.");
 
     /// <summary>
     /// Подпись состояния проверки: «Одобрен», «На проверке», «Отклонён».
@@ -128,5 +163,42 @@ public static class BarberSalonText
         return exception is HttpRequestException or OperationCanceledException
             ? NetworkValue
             : fallback;
+    }
+
+    /// <summary>
+    /// Текст отказа сохранения правки салона.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Коды и статусы объясняют причину точнее одного запасного текста, а серверный
+    /// <c>detail</c> не показывается — он английский. <c>403</c> на правке значит «чужой
+    /// салон» или «нет владельца», а не «нет профиля мастера», поэтому у метода свой текст.
+    /// </para>
+    /// <para>
+    /// Транспортный сбой и таймаут (<see cref="OperationCanceledException"/> при живом
+    /// токене) — это «нет связи»; отмену страницей сюда не пускает вызывающий.
+    /// </para>
+    /// </remarks>
+    /// <param name="exception">Исключение сохранения правки.</param>
+    /// <returns>Причина для человека.</returns>
+    public static string EditError(Exception exception)
+    {
+        ArgumentNullException.ThrowIfNull(exception);
+
+        if (exception is BarberSearchApiException apiException)
+        {
+            return apiException.StatusCode switch
+            {
+                HttpStatusCode.TooManyRequests => RateLimitValue,
+                HttpStatusCode.Unauthorized => SessionExpiredValue,
+                HttpStatusCode.Forbidden => SalonAccessDeniedValue,
+                HttpStatusCode.NotFound => Loc.T("Салон больше не доступен."),
+                _ => EditFailed,
+            };
+        }
+
+        return exception is HttpRequestException or OperationCanceledException
+            ? NetworkValue
+            : EditFailed;
     }
 }

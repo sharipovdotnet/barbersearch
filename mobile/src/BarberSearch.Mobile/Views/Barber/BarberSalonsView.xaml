@@ -16,10 +16,10 @@
         поиска и привязки открывается второй кнопкой. Так раздел не несёт двух работ
         сразу, а у формы свой возврат.
 
-        Мобильные действия строки (звонок, карта, копирование адреса и переход к
-        расписанию этого салона) собраны в code-behind: Core не знает ни Launcher,
-        ни Clipboard, ни Shell, а отдаёт только значения — телефон, координаты, адрес
-        и идентификатор салона.
+        Мобильные действия строки (звонок и карта) собраны в code-behind: Core не знает ни
+        Launcher, ни Shell, а отдаёт только значения — телефон, координаты и адрес. Правка
+        данных и состав салона, как в вебе, живут отдельными страницами поверх кабинета:
+        у каждой своя форма и свой возврат, а раздел остаётся прочитанным списком.
 
         Состояния (первое чтение, ошибка, пусто, список) лежат в одном ScrollView и
         показываются взаимоисключающе: так ни одно из них не толкает остальные.
@@ -354,7 +354,9 @@
 
                                         <!--
                                             Действия строки: основное — назначение основным,
-                                            остальные мобильные подсказки вторичны.
+                                            остальные мобильные подсказки вторичны, а правка
+                                            данных и состав салона повторяют веб и видны только
+                                            владельцу (CanEdit).
                                         -->
                                         <FlexLayout
                                             AlignItems="Center"
@@ -393,15 +395,16 @@
                                             <Button
                                                 Margin="0,0,8,8"
                                                 BackgroundColor="{AppThemeBinding Light={StaticResource Secondary}, Dark={StaticResource SecondaryDark}}"
-                                                Clicked="OnCopyAddressClicked"
-                                                IsVisible="{Binding HasAddress}"
-                                                Text="{loc:Translate Key='Скопировать адрес'}"
+                                                Clicked="OnEditSalonClicked"
+                                                IsVisible="{Binding CanEdit}"
+                                                Text="{loc:Translate Key='Изменить данные'}"
                                                 TextColor="{AppThemeBinding Light={StaticResource SecondaryForeground}, Dark={StaticResource SecondaryForegroundDark}}" />
                                             <Button
                                                 Margin="0,0,8,8"
                                                 BackgroundColor="{AppThemeBinding Light={StaticResource Secondary}, Dark={StaticResource SecondaryDark}}"
-                                                Clicked="OnScheduleClicked"
-                                                Text="{loc:Translate Key='Открыть расписание этого салона'}"
+                                                Clicked="OnSalonBarbersClicked"
+                                                IsVisible="{Binding CanEdit}"
+                                                Text="{loc:Translate Key='Мастера салона'}"
                                                 TextColor="{AppThemeBinding Light={StaticResource SecondaryForeground}, Dark={StaticResource SecondaryForegroundDark}}" />
                                         </FlexLayout>
 

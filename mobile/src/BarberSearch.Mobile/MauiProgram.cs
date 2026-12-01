@@ -334,6 +334,8 @@ public static class MauiProgram
         builder.Services.AddTransient<BarberServiceEditorViewModel>();
         builder.Services.AddTransient<BarberSalonCreateViewModel>();
         builder.Services.AddTransient<BarberSalonAddViewModel>();
+        builder.Services.AddTransient<BarberSalonEditViewModel>();
+        builder.Services.AddTransient<BarberSalonBarbersViewModel>();
         builder.Services.AddTransient<BarberPhotoViewModel>();
 
         builder.Services.AddTransient<BarberBookingCreatePage>();
@@ -345,6 +347,8 @@ public static class MauiProgram
         builder.Services.AddTransient<BarberServiceEditorPage>();
         builder.Services.AddTransient<BarberSalonCreatePage>();
         builder.Services.AddTransient<BarberSalonAddPage>();
+        builder.Services.AddTransient<BarberSalonEditPage>();
+        builder.Services.AddTransient<BarberSalonBarbersPage>();
         builder.Services.AddTransient<BarberPhotoPage>();
 
         builder.Services.AddTransient<SearchPage>();

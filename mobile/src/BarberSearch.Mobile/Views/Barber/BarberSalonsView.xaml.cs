@@ -1,5 +1,4 @@
 using System.Globalization;
-using BarberSearch.Mobile.Core.Localization;
 using BarberSearch.Mobile.Core.ViewModels.Barber;
 
 namespace BarberSearch.Mobile.Views.Barber;
@@ -13,13 +12,12 @@ namespace BarberSearch.Mobile.Views.Barber;
 /// появление, уход и возврат с дочерних экранов ему сообщает страница.
 /// </para>
 /// <para>
-/// Мобильные действия строки — звонок в салон, карта, копирование адреса — собраны здесь,
-/// потому что Core не знает платформенных API: <see cref="BarberSalonItem"/> отдаёт
-/// телефон, координаты и адрес, а «позвонить» или «открыть карту» — решение экрана.
-/// Переход к расписанию этого салона, создание нового места и добавление существующего
-/// поднимают события: переключение разделов и переход на дочерний экран — дело страницы
-/// кабинета, а не раздела. Форма добавления живёт отдельной страницей «Добавить салон»:
-/// у раздела остаётся прочитанный список, поэтому выбора строки каталога здесь больше нет.
+/// Мобильные действия строки — звонок в салон и карта — собраны здесь, потому что Core не
+/// знает платформенных API: <see cref="BarberSalonItem"/> отдаёт телефон, координаты и адрес,
+/// а «позвонить» или «открыть карту» — решение экрана. Правка данных салона и его состав, как
+/// в вебе, живут отдельными страницами: раздел поднимает события, а переход и передачу
+/// владельца раздела делает страница кабинета. Форма добавления тоже живёт отдельной
+/// страницей «Добавить салон»: у раздела остаётся прочитанный список.
 /// </para>
 /// </remarks>
 public partial class BarberSalonsView : ContentView
@@ -47,13 +45,23 @@ public partial class BarberSalonsView : ContentView
     public BarberSalonsViewModel ViewModel => _viewModel;
 
     /// <summary>
-    /// Просит страницу показать расписание выбранного салона.
+    /// Просит страницу открыть правку данных выбранного салона.
     /// </summary>
     /// <remarks>
-    /// Событие несёт идентификатор салона: раздел «Расписание» умеет выбрать салон
-    /// отложенно, если его список ещё не прочитан.
+    /// Событие несёт строку целиком: у неё уже есть всё, чем форма предзаполняется, —
+    /// адрес, страна, пояс, координаты и контакты. Отдельный запрос за салоном на переходе
+    /// был бы лишним: строка только что прочитана списком.
     /// </remarks>
-    public event EventHandler<Guid>? ScheduleRequested;
+    public event EventHandler<BarberSalonItem>? EditSalonRequested;
+
+    /// <summary>
+    /// Просит страницу открыть состав выбранного салона.
+    /// </summary>
+    /// <remarks>
+    /// Событие несёт строку, а не только идентификатор: состав подписывается названием
+    /// салона, а владелец нужен экрану, чтобы не предлагать убрать его из салона.
+    /// </remarks>
+    public event EventHandler<BarberSalonItem>? SalonBarbersRequested;
 
     /// <summary>
     /// Просит страницу открыть форму создания собственного места приёма.
@@ -193,36 +201,28 @@ public partial class BarberSalonsView : ContentView
     }
 
     /// <summary>
-    /// Копирует адрес салона в буфер обмена и объявляет результат баннером раздела.
+    /// Просит страницу открыть правку данных салона.
     /// </summary>
-    private async void OnCopyAddressClicked(object? sender, EventArgs e)
+    /// <param name="sender">Кнопка «Изменить данные».</param>
+    /// <param name="e">Аргументы нажатия.</param>
+    private void OnEditSalonClicked(object? sender, EventArgs e)
     {
-        if (sender is not Button { BindingContext: BarberSalonItem item }
-            || !item.HasAddress)
+        if (sender is Button { BindingContext: BarberSalonItem item })
         {
-            return;
-        }
-
-        try
-        {
-            await Clipboard.Default.SetTextAsync(item.FullAddress);
-
-            _viewModel.Announcement = Loc.T("Адрес скопирован.");
-        }
-        catch (Exception)
-        {
-            // Буфер обмена недоступен: копирование — подсказка, а не данные раздела.
+            EditSalonRequested?.Invoke(this, item);
         }
     }
 
     /// <summary>
-    /// Просит страницу открыть расписание этого салона.
+    /// Просит страницу открыть состав салона.
     /// </summary>
-    private void OnScheduleClicked(object? sender, EventArgs e)
+    /// <param name="sender">Кнопка «Мастера салона».</param>
+    /// <param name="e">Аргументы нажатия.</param>
+    private void OnSalonBarbersClicked(object? sender, EventArgs e)
     {
         if (sender is Button { BindingContext: BarberSalonItem item })
         {
-            ScheduleRequested?.Invoke(this, item.SalonId);
+            SalonBarbersRequested?.Invoke(this, item);
         }
     }
 }
