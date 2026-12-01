@@ -1,5 +1,6 @@
 using BarberSearch.Contracts.Salons.UpdateSalonContactInfo;
 using BarberSearch.Contracts.Salons.UpdateSalonLocation;
+using BarberSearch.Domain.Salons;
 using BarberSearch.Mobile.Core.Api.Salons;
 using BarberSearch.Mobile.Core.Formatting;
 using BarberSearch.Mobile.Core.Localization;
@@ -50,6 +51,8 @@ public sealed partial class BarberSalonEditViewModel : ObservableObject
 
     private Guid _salonId;
     private string _salonName = string.Empty;
+    private PlaceKind _kind;
+    private bool _isListed;
     private double _latitude;
     private double _longitude;
     private IReadOnlyList<string> _timeZones;
@@ -84,13 +87,24 @@ public sealed partial class BarberSalonEditViewModel : ObservableObject
     public Guid SalonId => _salonId;
 
     /// <summary>
-    /// Название салона: заголовок страницы, менять его нельзя.
+    /// Название салона: поле только для чтения, менять его нельзя.
     /// </summary>
     /// <remarks>
     /// В домене нет переименования салона — то же ограничение у веба, где поле названия
     /// при правке только для чтения. Поэтому название показывается, но не редактируется.
     /// </remarks>
     public string SalonName => _salonName;
+
+    /// <summary>
+    /// Поле «Тип места» только для чтения: вид, видимость в каталоге и напоминание, что тип
+    /// задаётся при создании.
+    /// </summary>
+    /// <remarks>
+    /// Строку собирает <see cref="BarberSalonText.PlaceKindLine"/>: вид места и видимость —
+    /// два разных признака карточки, и скрытый салон читается как «не в каталоге». Веб на
+    /// правке показывает то же поле только для чтения.
+    /// </remarks>
+    public string PlaceKindLine => BarberSalonText.PlaceKindLine(_kind, _isListed);
 
     /// <summary>
     /// Город.
@@ -201,6 +215,8 @@ public sealed partial class BarberSalonEditViewModel : ObservableObject
 
         _salonId = salon.SalonId;
         _salonName = salon.Name;
+        _kind = salon.Kind;
+        _isListed = salon.IsListed;
         _latitude = salon.Latitude;
         _longitude = salon.Longitude;
 
@@ -230,9 +246,10 @@ public sealed partial class BarberSalonEditViewModel : ObservableObject
         ErrorMessage = null;
 
         // Свойства без сеттера меняются здесь, а страница может быть уже привязана:
-        // без уведомлений заголовок и список зон остались бы от прежнего салона.
+        // без уведомлений название, тип места и список зон остались бы от прежнего салона.
         OnPropertyChanged(nameof(SalonId));
         OnPropertyChanged(nameof(SalonName));
+        OnPropertyChanged(nameof(PlaceKindLine));
         OnPropertyChanged(nameof(TimeZones));
     }
 

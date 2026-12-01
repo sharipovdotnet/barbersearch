@@ -79,6 +79,34 @@ public sealed class BarberSalonEditViewModelTests
     }
 
     /// <summary>
+    /// Поле «Тип места» повторяет веб: вид, видимость в каталоге и напоминание, что тип
+    /// задаётся при создании.
+    /// </summary>
+    [Fact]
+    public void Initialize_ListedPlace_ShowsWebPlaceKindLine()
+    {
+        var harness = new Harness();
+
+        Assert.Equal(
+            "Салон · в каталоге. Тип места задаётся при создании.",
+            harness.ViewModel.PlaceKindLine);
+    }
+
+    /// <summary>
+    /// Скрытый салон читается как «не в каталоге»: видимость — отдельный признак карточки,
+    /// а не статус модерации.
+    /// </summary>
+    [Fact]
+    public void Initialize_NotListedPlace_ShowsNotInCatalogLine()
+    {
+        var harness = new Harness(Salon(kind: PlaceKind.Home, isListed: false));
+
+        Assert.Equal(
+            "На дому · не в каталоге. Тип места задаётся при создании.",
+            harness.ViewModel.PlaceKindLine);
+    }
+
+    /// <summary>
     /// Пояс салона, которого нет в курированном списке, встаёт вторым — сразу после пояса
     /// устройства, иначе <c>Picker</c> показал бы пустую строку вместо текущей зоны.
     /// </summary>
@@ -426,6 +454,8 @@ public sealed class BarberSalonEditViewModelTests
     /// <param name="phoneNumber">Телефон; <c>null</c> — не указан.</param>
     /// <param name="websiteUrl">Сайт; <c>null</c> — не указан.</param>
     /// <param name="postalCode">Почтовый индекс; <c>null</c> — не указан.</param>
+    /// <param name="kind">Вид места приёма.</param>
+    /// <param name="isListed">Место показано в каталоге.</param>
     /// <returns>Строка списка «Мои салоны».</returns>
     private static BarberSalonItem Salon(
         string timeZoneId = "Europe/Moscow",
@@ -433,7 +463,9 @@ public sealed class BarberSalonEditViewModelTests
         double longitude = 60.6057,
         string? phoneNumber = "+7 343 000-00-00",
         string? websiteUrl = "https://hairo.example",
-        string? postalCode = "620000") =>
+        string? postalCode = "620000",
+        PlaceKind kind = PlaceKind.Salon,
+        bool isListed = true) =>
         new(new BarberSalonSummaryResponse(
             BarberCabinetFixtures.SalonId,
             "Hairo",
@@ -450,8 +482,8 @@ public sealed class BarberSalonEditViewModelTests
             BarberCabinetFixtures.CustomerId,
             SalonModerationStatus.Active,
             null,
-            PlaceKind.Salon,
-            true));
+            kind,
+            isListed));
 
     /// <summary>
     /// Собранная форма: подменённый клиент и карточка салона.

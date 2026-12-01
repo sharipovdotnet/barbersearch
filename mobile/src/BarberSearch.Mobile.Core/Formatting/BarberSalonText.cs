@@ -71,6 +71,24 @@ public static class BarberSalonText
     public static string NotListed => Loc.T("Не в каталоге");
 
     /// <summary>
+    /// Поле «Тип места» на правке только для чтения: вид, видимость в каталоге и напоминание,
+    /// что тип задаётся при создании.
+    /// </summary>
+    /// <remarks>
+    /// Формулировка веба (<c>salon-form.tsx</c>, <c>salon-kind-readonly</c>):
+    /// «Салон · в каталоге. Тип места задаётся при создании.». Видимость — отдельный признак
+    /// карточки, а не статус модерации: одобренный салон может быть скрыт из каталога.
+    /// </remarks>
+    /// <param name="kind">Вид места из карточки.</param>
+    /// <param name="isListed">Место показано в каталоге.</param>
+    /// <returns>Строка для поля только для чтения.</returns>
+    public static string PlaceKindLine(PlaceKind kind, bool isListed) =>
+        Loc.T(
+            "{0} · {1}. Тип места задаётся при создании.",
+            BarberText.PlaceKindText(kind),
+            Loc.T(isListed ? "в каталоге" : "не в каталоге"));
+
+    /// <summary>
     /// Подсказка салону на проверке: почему его ещё нет в поиске.
     /// </summary>
     public static string PendingHint =>

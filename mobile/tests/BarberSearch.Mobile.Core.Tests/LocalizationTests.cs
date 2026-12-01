@@ -1,5 +1,6 @@
 using BarberSearch.Domain.Bookings;
 using BarberSearch.Domain.BarberProfiles.Enums;
+using BarberSearch.Domain.Salons;
 using BarberSearch.Domain.Users;
 using BarberSearch.Mobile.Core.Formatting;
 using BarberSearch.Mobile.Core.Localization;
@@ -33,6 +34,25 @@ public sealed class LocalizationTests
 
         Assert.Equal("Any service", Loc.T("Любая услуга"));
         Assert.Equal("Other services", Loc.T("Прочие услуги"));
+    }
+
+    [Fact]
+    public void SalonEditPageTexts_English_UseWebWording()
+    {
+        using var _ = UseLocale(Locale.En);
+
+        Assert.Equal("Edit salon", Loc.T("Правка салона"));
+        Assert.Equal(
+            "Change the address and contacts. The name, place type and owner cannot be changed.",
+            Loc.T("Измените адрес и контакты. Название, тип места и владельца изменить нельзя."));
+        Assert.Equal("Place type", Loc.T("Тип места"));
+        Assert.Equal("The name is set at creation.", Loc.T("Название задаётся при создании."));
+        Assert.Equal(
+            "Salon · in the catalog. The place type is set at creation.",
+            BarberSalonText.PlaceKindLine(PlaceKind.Salon, true));
+        Assert.Equal(
+            "At home · not in the catalog. The place type is set at creation.",
+            BarberSalonText.PlaceKindLine(PlaceKind.Home, false));
     }
 
     [Fact]

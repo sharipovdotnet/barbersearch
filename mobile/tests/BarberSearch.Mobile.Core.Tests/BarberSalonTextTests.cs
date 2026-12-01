@@ -1,4 +1,5 @@
 using System.Net;
+using BarberSearch.Domain.Salons;
 using BarberSearch.Mobile.Core.Formatting;
 
 namespace BarberSearch.Mobile.Core.Tests;
@@ -90,5 +91,18 @@ public sealed class BarberSalonTextTests
         Assert.Equal(
             "Нет доступа к профилю.",
             BarberSalonText.WriteError(exception, "Не удалось добавить салон."));
+    }
+
+    [Theory]
+    [InlineData(PlaceKind.Salon, true, "Салон · в каталоге. Тип места задаётся при создании.")]
+    [InlineData(PlaceKind.Home, false, "На дому · не в каталоге. Тип места задаётся при создании.")]
+    [InlineData(PlaceKind.RentalStudio, true, "Студия · в каталоге. Тип места задаётся при создании.")]
+    [InlineData(PlaceKind.Mobile, false, "Выезд · не в каталоге. Тип места задаётся при создании.")]
+    public void PlaceKindLine_KindAndListing_UsesWebWording(
+        PlaceKind kind,
+        bool isListed,
+        string expected)
+    {
+        Assert.Equal(expected, BarberSalonText.PlaceKindLine(kind, isListed));
     }
 }
