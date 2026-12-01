@@ -116,6 +116,16 @@ public partial class AppShell : Shell
 			BarberCabinetRoutes.AddSalon,
 			new PageRouteFactory<BarberSalonAddPage>(services));
 
+		// Правка данных салона и его состав открываются кнопками карточки раздела «Салоны»
+		// и живут поверх кабинета: возврат оставляет раздел на месте, а сам раздел
+		// перечитывает список на Pop.
+		Routing.RegisterRoute(
+			BarberCabinetRoutes.EditSalon,
+			new PageRouteFactory<BarberSalonEditPage>(services));
+		Routing.RegisterRoute(
+			BarberCabinetRoutes.SalonBarbers,
+			new PageRouteFactory<BarberSalonBarbersPage>(services));
+
 		// Фото портфолио открывается нажатием на плитку в «Профиле» кабинета и живёт
 		// поверх него: возврат оставляет и кабинет, и выбранный раздел на месте, а
 		// раздел перечитывает карточку на Pop.

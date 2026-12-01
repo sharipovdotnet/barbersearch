@@ -1,6 +1,8 @@
 using System.Collections.ObjectModel;
 using System.Net;
+using BarberSearch.Contracts.BarberProfiles.GetBarberProfileSalons;
 using BarberSearch.Mobile.Core.Api;
+using BarberSearch.Mobile.Core.Api.Account;
 using BarberSearch.Mobile.Core.Api.Barber;
 using BarberSearch.Mobile.Core.Formatting;
 using BarberSearch.Mobile.Core.Localization;
@@ -30,6 +32,13 @@ namespace BarberSearch.Mobile.Core.ViewModels.Barber;
 /// основного. Поэтому у раздела больше нет ни каталога, ни отложенных запросов, а вместе с
 /// ними исчезла и подменяемая пауза тестового конструктора: подменять больше нечего.
 /// </para>
+/// <para>
+/// Правка данных и состав салона — тоже отдельные страницы, и они же решают, каким строкам
+/// их показывать: карточка несёт <see cref="BarberSalonItem.CanEdit"/>. Владение — это
+/// <c>Salon.OwnerUserId</c>, а ответ «Мои салоны» не говорит, кто смотрит список, поэтому
+/// раздел один раз читает <c>/me</c> и сверяет владельца с текущим аккаунтом. Неудача этого
+/// чтения не ломает список: он остаётся рабочим, а правка просто не показывается.
+/// </para>
 /// </remarks>
 public sealed partial class BarberSalonsViewModel : ObservableObject, IBarberCabinetSection
 {
@@ -40,9 +49,11 @@ public sealed partial class BarberSalonsViewModel : ObservableObject, IBarberCab
     private static string EmptyDescriptionText => Loc.T("Без салона расписание и запись не работают.");
 
     private readonly IBarberProfileApi _profileApi;
+    private readonly IAccountApi _accountApi;
     private readonly AutoRetryLoop _salonsAutoRetry;
 
     private Guid _profileId = Guid.Empty;
+    private Guid? _currentUserId;
     private bool _isActive;
     private bool _isActivating;
     private bool _hasLoaded;
@@ -54,16 +65,23 @@ public sealed partial class BarberSalonsViewModel : ObservableObject, IBarberCab
     /// Создаёт раздел салонов.
     /// </summary>
     /// <param name="profileApi">Список привязок и назначение основного.</param>
+    /// <param name="accountApi">
+    /// Текущий аккаунт: по его идентификатору раздел понимает, какие салоны принадлежат
+    /// мастеру и где показывать правку.
+    /// </param>
     /// <param name="salonsAutoRetry">
     /// Цикл повтора чтения салонов; <c>null</c> — собственный цикл.
     /// </param>
     public BarberSalonsViewModel(
         IBarberProfileApi profileApi,
+        IAccountApi accountApi,
         AutoRetryLoop? salonsAutoRetry = null)
     {
         ArgumentNullException.ThrowIfNull(profileApi);
+        ArgumentNullException.ThrowIfNull(accountApi);
 
         _profileApi = profileApi;
+        _accountApi = accountApi;
 
         _salonsAutoRetry = salonsAutoRetry ?? new AutoRetryLoop();
         _salonsAutoRetry.StateChanged += OnSalonsAutoRetryStateChanged;
@@ -186,6 +204,9 @@ public sealed partial class BarberSalonsViewModel : ObservableObject, IBarberCab
         }
 
         _profileId = barberProfileId;
+
+        // Аккаунт мог смениться вместе с профилем: владельца салонов надо определить заново.
+        _currentUserId = null;
 
         _salonsAutoRetry.Stop();
 
@@ -419,6 +440,8 @@ public sealed partial class BarberSalonsViewModel : ObservableObject, IBarberCab
 
         try
         {
+            await ResolveCurrentUserAsync(cts.Token);
+
             var salons = await _profileApi.GetSalonsAsync(_profileId, cts.Token);
 
             if (generation != _generation)
@@ -430,7 +453,7 @@ public sealed partial class BarberSalonsViewModel : ObservableObject, IBarberCab
 
             foreach (var salon in salons)
             {
-                Salons.Add(new BarberSalonItem(salon));
+                Salons.Add(new BarberSalonItem(salon, IsOwnedByCurrentUser(salon)));
             }
 
             _hasLoaded = true;
@@ -495,6 +518,50 @@ public sealed partial class BarberSalonsViewModel : ObservableObject, IBarberCab
 
         _salonsAutoRetry.Start(RetrySalonsAsync);
     }
+
+    /// <summary>
+    /// Читает идентификатор текущего аккаунта, если он ещё неизвестен.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Ответ «Мои салоны» называет владельца каждого места, но не говорит, кто смотрит
+    /// список. Без этой пары нельзя решить, показывать ли правку: кнопка на чужом салоне
+    /// вела бы в форму, которую сервер всё равно отклонит (<c>403</c>). Поэтому раздел
+    /// один раз за жизнь читает <c>/me</c> и запоминает идентификатор.
+    /// </para>
+    /// <para>
+    /// Неудача <c>/me</c> не ломает список: салоны показываются, кнопок правки просто нет.
+    /// Причина не выводится — это не то, что человек пришёл смотреть, а повторять запрос
+    /// на каждое обновление списка было бы лишним запросом под невидимой строкой.
+    /// </para>
+    /// </remarks>
+    /// <param name="cancellationToken">Токен отмены чтения.</param>
+    private async Task ResolveCurrentUserAsync(CancellationToken cancellationToken)
+    {
+        if (_currentUserId is not null)
+        {
+            return;
+        }
+
+        try
+        {
+            _currentUserId = (await _accountApi.GetMeAsync(cancellationToken)).Id;
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            // Аккаунт не прочитан: список остаётся рабочим, правка — недоступной.
+        }
+    }
+
+    /// <summary>
+    /// Салон принадлежит текущему мастеру: карточка показывает правку и состав.
+    /// </summary>
+    /// <param name="salon">Салон из ответа «Мои салоны».</param>
+    /// <returns><c>true</c>, если владелец салона — текущий аккаунт.</returns>
+    private bool IsOwnedByCurrentUser(BarberSalonSummaryResponse salon) =>
+        salon.OwnerUserId is { } owner
+        && _currentUserId is { } current
+        && owner == current;
 
     /// <summary>
     /// Одна попытка цикла: перечитывает список, не сбрасывая показанное и причину.

@@ -91,7 +91,6 @@ public sealed partial class BarberScheduleViewModel : ObservableObject, IBarberC
     private string? _originalSignature;
     private bool _isRebuilding;
     private bool _isActive;
-    private Guid? _pendingSalonId;
     private CancellationTokenSource? _loadCts;
     private int _generation;
     private ApiFailureKind _lastFailureKind;
@@ -429,22 +428,6 @@ public sealed partial class BarberScheduleViewModel : ObservableObject, IBarberC
     {
         _isActive = false;
         _readAutoRetry.Stop();
-    }
-
-    /// <summary>
-    /// Выбирает салон раздела; если расписание ещё не загружено, выбор применится после чтения.
-    /// </summary>
-    /// <remarks>
-    /// Нужен переходу из «Моих салонов»: страница переключает раздел и просит показать
-    /// конкретный салон. Неизвестный идентификатор игнорируется — список салонов мог
-    /// измениться, и падать из-за этого незачем.
-    /// </remarks>
-    /// <param name="salonId">Салон, который нужно показать.</param>
-    public void SelectSalon(Guid salonId)
-    {
-        _pendingSalonId = salonId;
-
-        ApplyPendingSalon();
     }
 
     /// <summary>
@@ -967,20 +950,12 @@ public sealed partial class BarberScheduleViewModel : ObservableObject, IBarberC
             }
         }
 
-        var selected = _pendingSalonId is { } pending
-            ? Salons.FirstOrDefault(salon => salon.SalonId == pending)
-            : null;
+        var selected = Salons.FirstOrDefault(salon => salon.SalonId == previousId);
 
-        selected ??= Salons.FirstOrDefault(salon => salon.SalonId == previousId);
         selected ??= Salons.FirstOrDefault(salon => salon.IsPrimary);
         selected ??= Salons.FirstOrDefault();
 
         SelectedSalon = selected;
-
-        if (selected is not null && selected.SalonId == _pendingSalonId)
-        {
-            _pendingSalonId = null;
-        }
 
         _isRebuilding = false;
 
@@ -1057,28 +1032,6 @@ public sealed partial class BarberScheduleViewModel : ObservableObject, IBarberC
         {
             TimeOffs.Add(new BarberTimeOffItem(timeOff, timeZone));
         }
-    }
-
-    /// <summary>
-    /// Применяет отложенный выбор салона, если он уже есть в списке.
-    /// </summary>
-    private void ApplyPendingSalon()
-    {
-        if (_pendingSalonId is not { } pending)
-        {
-            return;
-        }
-
-        var salon = Salons.FirstOrDefault(candidate => candidate.SalonId == pending);
-
-        if (salon is null)
-        {
-            return;
-        }
-
-        _pendingSalonId = null;
-
-        SelectedSalon = salon;
     }
 
     /// <summary>

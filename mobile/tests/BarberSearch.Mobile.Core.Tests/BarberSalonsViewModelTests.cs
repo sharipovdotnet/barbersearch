@@ -1,4 +1,5 @@
 using System.Net;
+using BarberSearch.Contracts.Auth.Me;
 using BarberSearch.Contracts.BarberProfiles.GetBarberProfileSalons;
 using BarberSearch.Domain.Salons;
 using BarberSearch.Mobile.Core.Api;
@@ -229,21 +230,101 @@ public sealed class BarberSalonsViewModelTests
         Assert.Equal(2, harness.Profile.SalonCalls);
     }
 
+    [Fact]
+    public async Task ActivateAsync_OwnSalon_ShowsEditActions()
+    {
+        var harness = new Harness();
+
+        harness.Profile.Salons = _ => Task.FromResult<IReadOnlyList<BarberSalonSummaryResponse>>(
+        [
+            BarberCabinetData.SalonSummary(ownerUserId: BarberCabinetFixtures.CustomerId),
+        ]);
+
+        await harness.ViewModel.ActivateAsync();
+
+        Assert.True(harness.ViewModel.Salons[0].CanEdit);
+    }
+
+    [Fact]
+    public async Task ActivateAsync_AdminSalon_HidesEditActions()
+    {
+        var harness = new Harness();
+
+        harness.Profile.Salons = _ => Task.FromResult<IReadOnlyList<BarberSalonSummaryResponse>>(
+            [BarberCabinetData.SalonSummary()]);
+
+        await harness.ViewModel.ActivateAsync();
+
+        Assert.False(harness.ViewModel.Salons[0].CanEdit);
+    }
+
+    [Fact]
+    public async Task ActivateAsync_ForeignOwner_HidesEditActions()
+    {
+        var harness = new Harness();
+
+        harness.Profile.Salons = _ => Task.FromResult<IReadOnlyList<BarberSalonSummaryResponse>>(
+        [
+            BarberCabinetData.SalonSummary(ownerUserId: BarberCabinetFixtures.SecondCustomerId),
+        ]);
+
+        await harness.ViewModel.ActivateAsync();
+
+        Assert.False(harness.ViewModel.Salons[0].CanEdit);
+    }
+
+    [Fact]
+    public async Task ActivateAsync_MeFails_KeepsListWithoutEditActions()
+    {
+        var harness = new Harness();
+
+        harness.Account.Me = _ => Task.FromException<MeResponse>(
+            BarberCabinetApiError.Create(HttpStatusCode.InternalServerError, "users.me.failed"));
+
+        harness.Profile.Salons = _ => Task.FromResult<IReadOnlyList<BarberSalonSummaryResponse>>(
+        [
+            BarberCabinetData.SalonSummary(ownerUserId: BarberCabinetFixtures.CustomerId),
+        ]);
+
+        await harness.ViewModel.ActivateAsync();
+
+        Assert.Single(harness.ViewModel.Salons);
+        Assert.False(harness.ViewModel.Salons[0].CanEdit);
+        Assert.Null(harness.ViewModel.ErrorMessage);
+    }
+
+    [Fact]
+    public async Task ActivateAsync_ReadsCurrentUserOnce_ForRepeatedLoads()
+    {
+        var harness = new Harness();
+
+        harness.Profile.Salons = _ => Task.FromResult<IReadOnlyList<BarberSalonSummaryResponse>>(
+            [BarberCabinetData.SalonSummary(ownerUserId: BarberCabinetFixtures.CustomerId)]);
+
+        await harness.ViewModel.ActivateAsync();
+        await harness.ViewModel.RefreshCommand.ExecuteAsync(null);
+
+        Assert.Equal(1, harness.Account.MeCalls);
+        Assert.True(harness.ViewModel.Salons[0].CanEdit);
+    }
+
     /// <summary>
     /// Собранный раздел: подменённый клиент профиля и цикл повтора списка.
     /// </summary>
-    private sealed class Harness
-    {
+    private sealed class Harness    {
         public Harness(AutoRetryLoop? salonsRetry = null)
         {
             ViewModel = new BarberSalonsViewModel(
                 Profile,
+                Account,
                 salonsRetry);
 
             ViewModel.Initialize(BarberCabinetFixtures.BarberProfileId);
         }
 
         public FakeBarberProfileApi Profile { get; } = new();
+
+        public FakeAccountApi Account { get; } = new();
 
         public BarberSalonsViewModel ViewModel { get; }
     }

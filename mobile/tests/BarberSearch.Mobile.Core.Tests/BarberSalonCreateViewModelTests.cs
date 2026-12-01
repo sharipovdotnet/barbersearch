@@ -8,7 +8,10 @@ using BarberSearch.Contracts.Common;
 using BarberSearch.Contracts.HairServices.GetHairServices;
 using BarberSearch.Contracts.Reviews.GetReviews;
 using BarberSearch.Contracts.Salons.CreateSalon;
+using BarberSearch.Contracts.Salons.GetSalonBarbers;
 using BarberSearch.Contracts.Salons.GetSalonDirectory;
+using BarberSearch.Contracts.Salons.UpdateSalonContactInfo;
+using BarberSearch.Contracts.Salons.UpdateSalonLocation;
 using BarberSearch.Contracts.Specializations.GetSpecializations;
 using BarberSearch.Domain.Salons;
 using BarberSearch.Mobile.Core.Api;
@@ -1252,6 +1255,41 @@ public sealed class BarberSalonCreateViewModelTests
 
             return Create(request, cancellationToken);
         }
+
+        public Task UpdateLocationAsync(
+            Guid salonId,
+            UpdateSalonLocationRequest request,
+            CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException("Форма создания не правит адрес.");
+
+        public Task UpdateContactInfoAsync(
+            Guid salonId,
+            UpdateSalonContactInfoRequest request,
+            CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException("Форма создания не правит контакты.");
+
+        public Task<IReadOnlyList<SalonBarberResponse>> GetBarbersAsync(
+            Guid salonId,
+            CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException("Форма создания не читает состав салона.");
+
+        public Task<IReadOnlyList<SalonBarberResponse>> SearchBarberCandidatesAsync(
+            Guid salonId,
+            string? search,
+            CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException("Форма создания не ищет мастеров салона.");
+
+        public Task AddBarberAsync(
+            Guid salonId,
+            Guid barberProfileId,
+            CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException("Форма создания не прикрепляет мастеров.");
+
+        public Task RemoveBarberAsync(
+            Guid salonId,
+            Guid barberProfileId,
+            CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException("Форма создания не открепляет мастеров.");
     }
 
     /// <summary>

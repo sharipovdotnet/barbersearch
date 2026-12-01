@@ -1461,6 +1461,38 @@ in Core owns both base addresses.
   add/remove, the idempotent `409`/`404`, the self-profile and signed-out hiding, its busy state,
   and the card wiring.
 
+- **The salon card carries the web's owner actions, and the phone folds the web's two edit buttons
+  into one page.** The card used to end with «Скопировать адрес» and «Открыть расписание этого
+  салона»; both are gone. The schedule jump was dropped from the web in the same slice
+  (`fix/salons-drop-schedule-button`): the «Расписание» section has its own picker, and the section
+  carries no second navigation into it — the schedule's deferred `SelectSalon` went with the button,
+  so whether a salon is shown is decided by the schedule's own `SelectedSalon` alone. Copying the
+  address is a browser convenience — the phone already opens the same string with «На карте», and
+  `FullAddress` stays for that. In their place
+  the card shows the web `barber-salon-card.tsx` owner actions, as two mobile shapes: «Изменить
+  данные» opens `barber-salon-edit` (address, time zone and contacts on one screen, sent as the
+  web's two independent `PUT`s, address first) and «Мастера салона» opens `barber-salon-barbers`
+  (the attached barbers, the owner badge, a candidate search from three characters, attach and
+  detach). Both are visible only when `salon.OwnerUserId` equals the current account, like the
+  web's `canEdit`: the section lists every attachment, including a place another master owns, and
+  an admin-created place has no owner at all. The account id costs one `/me` read per visit, cached
+  for the section's lifetime; a failed `/me` leaves the list working and simply hides the two
+  buttons, and the salons are never failed over it. The edit page keeps the stored latitude and
+  longitude — the phone has no map editor, and a hand-typed `0, 0` would erase the salon's point —
+  shows the postal code the web shows on edit, and, when the address saves but the contacts fail,
+  stays open with the contacts reason and no announcement instead of pretending the whole form was
+  lost. The barbers page never detaches the owner (`CanDetach` is false before the request is
+  built, and the server also answers `409 salon.barbers.owner`) and re-reads the roster after every
+  action, because `204` carries no rows; `409`/`404` mean a race with another device, so the roster
+  and the candidate list are re-read and the reason stays. The
+  edit page announces in the section and pops; the barbers page keeps its screen open — a roster is
+  a sequence of actions, not one save — and only writes the banner the person sees on return. The
+  section re-reads on `Pop`, exactly like «Создать салон» and «Добавить салон». No package,
+  colour, font or icon enters the app; `POST api/salons/own` keeps its own page.
+  Tests add 117 cases (2002 total): the six client methods, the edit form's order and bodies, its
+  partial failure, its cancellation and its time-zone insertion, the roster states, the owner rule,
+  the debounced candidate search, attach/detach with their codes, and the section's `CanEdit`.
+
 ## 6. What the backend still lacks
 
 The mobile MVP is blocked by one backend change (`backend/`) that does not exist yet:
