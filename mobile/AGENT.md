@@ -1493,6 +1493,21 @@ in Core owns both base addresses.
   partial failure, its cancellation and its time-zone insertion, the roster states, the owner rule,
   the debounced candidate search, attach/detach with their codes, and the section's `CanEdit`.
 
+- **«Изменить данные» suggests a city and an address like the create form.** The edit page used to
+  leave both fields as plain input while «Создать салон» had inline suggestion rows; the owner's
+  edit form now runs the same `CitySuggestions`/`AddressSuggestions` classes, with the same 250 ms
+  debounce, minimum lengths, quiet failure, «Ничего не найдено.» rows and the «Начните вводить …»
+  placeholders. The address field stays editable without a city (the web disables only the
+  suggestions) and shows «Сначала выберите город.» under it; address queries carry the city and the
+  provider token after a city pick. A picked address fills the postal code the edit page already
+  shows and keeps the stored latitude/longitude untouched — the phone has no map editor, so the
+  salon's point must survive an address change. `Initialize` closes both lists and resets the
+  provider/snapshot, so prefill never queries or opens a list. No new package, colour or key: the
+  page reuses the existing localization entries. Tests add 7 cases (2016 total): prefill silence,
+  city typing/pick with the provider, address typing/pick with the postal code, a manual address
+  edit and a city change clearing the suggested values, the blank-city hint, and the preserved
+  coordinates.
+
 ## 6. What the backend still lacks
 
 The mobile MVP is blocked by one backend change (`backend/`) that does not exist yet:

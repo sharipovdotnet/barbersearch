@@ -3,6 +3,8 @@
     x:Class="BarberSearch.Mobile.Pages.BarberSalonEditPage"
     xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
     xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+    xmlns:address="clr-namespace:BarberSearch.Contracts.Addresses.SuggestAddresses;assembly=BarberSearch.Contracts"
+    xmlns:city="clr-namespace:BarberSearch.Contracts.Addresses.SuggestCities;assembly=BarberSearch.Contracts"
     xmlns:loc="clr-namespace:BarberSearch.Mobile.Localization"
     xmlns:vm="clr-namespace:BarberSearch.Mobile.Core.ViewModels.Barber;assembly=BarberSearch.Mobile.Core"
     x:DataType="vm:BarberSalonEditViewModel"
@@ -31,8 +33,9 @@
         широту и долготу без изменений.
 
         Почтовый индекс показывается, как и в вебе на правке (`showPostalCode = !isOwner
-        || isEdit`): у создания владельцем его прячут, потому что адресные подсказки
-        приносят его сами, а здесь индекс уже сохранён и правится руками.
+        || isEdit`): у создания владельцем его прячут, потому что индекс приносят адресные
+        подсказки, а здесь он уже сохранён и правится руками — подсказка адреса тоже его
+        подставляет, но поле остаётся редактируемым.
     -->
     <ScrollView>
         <VerticalStackLayout Padding="16" Spacing="16">
@@ -93,7 +96,13 @@
                 </VerticalStackLayout>
             </Border>
 
-            <!-- Адрес: город, улица с домом, страна и пояс. Первый PUT. -->
+            <!--
+                Адрес: город, улица с домом, страна и пояс. Первый PUT.
+                Город и адрес подсказываются строками под полем, как при создании салона:
+                те же ключи, пауза и тихий отказ. Поле адреса остаётся доступным и без
+                города — подсказки тогда не запрашиваются, а под полем видна подсказка
+                «Сначала выберите город.».
+            -->
             <Border
                 Padding="16"
                 Stroke="{AppThemeBinding Light={StaticResource Border}, Dark={StaticResource BorderDark}}"
@@ -106,12 +115,94 @@
 
                     <VerticalStackLayout Spacing="4">
                         <Label Text="{loc:Translate Key='Город'}" />
-                        <Entry Text="{Binding City}" />
+                        <Entry
+                            x:Name="CityEntry"
+                            Placeholder="{loc:Translate Key='Начните вводить город'}"
+                            Text="{Binding City}" />
+
+                        <VerticalStackLayout
+                            IsVisible="{Binding CitySuggestions.IsVisible}"
+                            Spacing="4">
+                            <VerticalStackLayout
+                                BindableLayout.ItemsSource="{Binding CitySuggestions.Items}"
+                                IsVisible="{Binding CitySuggestions.IsOpen}"
+                                Spacing="4">
+                                <BindableLayout.ItemTemplate>
+                                    <DataTemplate x:DataType="city:CitySuggestionResponse">
+                                        <Border
+                                            Padding="10,8"
+                                            Stroke="{AppThemeBinding Light={StaticResource Border}, Dark={StaticResource BorderDark}}"
+                                            StrokeShape="RoundRectangle 8">
+                                            <Border.GestureRecognizers>
+                                                <TapGestureRecognizer CommandParameter="{Binding .}" Tapped="OnCitySuggestionTapped" />
+                                            </Border.GestureRecognizers>
+                                            <Label
+                                                LineBreakMode="WordWrap"
+                                                Text="{Binding Display}" />
+                                        </Border>
+                                    </DataTemplate>
+                                </BindableLayout.ItemTemplate>
+                            </VerticalStackLayout>
+
+                            <Label
+                                FontSize="12"
+                                IsVisible="{Binding CitySuggestions.IsEmpty}"
+                                Text="{loc:Translate Key='Ничего не найдено.'}"
+                                TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
+                        </VerticalStackLayout>
                     </VerticalStackLayout>
 
                     <VerticalStackLayout Spacing="4">
                         <Label Text="{loc:Translate Key='Адрес'}" />
-                        <Entry Text="{Binding Address}" />
+                        <Entry
+                            x:Name="AddressEntry"
+                            Placeholder="{loc:Translate Key='Начните вводить улицу или дом'}"
+                            Text="{Binding Address}" />
+                        <Label
+                            FontSize="12"
+                            LineBreakMode="WordWrap"
+                            Text="{Binding AddressHint}"
+                            TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}">
+                            <Label.Triggers>
+                                <DataTrigger
+                                    Binding="{Binding AddressHint}"
+                                    TargetType="Label"
+                                    Value="">
+                                    <Setter Property="IsVisible" Value="False" />
+                                </DataTrigger>
+                            </Label.Triggers>
+                        </Label>
+
+                        <VerticalStackLayout
+                            IsVisible="{Binding AddressSuggestions.IsVisible}"
+                            Spacing="4">
+                            <VerticalStackLayout
+                                BindableLayout.ItemsSource="{Binding AddressSuggestions.Items}"
+                                IsVisible="{Binding AddressSuggestions.IsOpen}"
+                                Spacing="4">
+                                <BindableLayout.ItemTemplate>
+                                    <DataTemplate x:DataType="address:AddressSuggestionResponse">
+                                        <Border
+                                            Padding="10,8"
+                                            Stroke="{AppThemeBinding Light={StaticResource Border}, Dark={StaticResource BorderDark}}"
+                                            StrokeShape="RoundRectangle 8">
+                                            <Border.GestureRecognizers>
+                                                <TapGestureRecognizer CommandParameter="{Binding .}" Tapped="OnAddressSuggestionTapped" />
+                                            </Border.GestureRecognizers>
+                                            <Label
+                                                LineBreakMode="WordWrap"
+                                                Text="{Binding Display}" />
+                                        </Border>
+                                    </DataTemplate>
+                                </BindableLayout.ItemTemplate>
+                            </VerticalStackLayout>
+
+                            <Label
+                                FontSize="12"
+                                IsVisible="{Binding AddressSuggestions.IsEmpty}"
+                                Text="{loc:Translate Key='Ничего не найдено.'}"
+                                TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
+                        </VerticalStackLayout>
                     </VerticalStackLayout>
 
                     <VerticalStackLayout Spacing="4">

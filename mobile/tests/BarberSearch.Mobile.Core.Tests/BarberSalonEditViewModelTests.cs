@@ -1,10 +1,23 @@
 using System.Net;
+using BarberSearch.Contracts.Addresses.SuggestAddresses;
+using BarberSearch.Contracts.Addresses.SuggestCities;
+using BarberSearch.Contracts.BarberProfiles.GetBarberProfile;
 using BarberSearch.Contracts.BarberProfiles.GetBarberProfileSalons;
+using BarberSearch.Contracts.BarberProfiles.GetBarberSlots;
+using BarberSearch.Contracts.BarberProfiles.SearchBarbers;
+using BarberSearch.Contracts.Common;
+using BarberSearch.Contracts.HairServices.GetHairServices;
+using BarberSearch.Contracts.Reviews.GetReviews;
 using BarberSearch.Contracts.Salons.GetSalonBarbers;
+using BarberSearch.Contracts.Salons.GetSalonDirectory;
 using BarberSearch.Contracts.Salons.UpdateSalonContactInfo;
 using BarberSearch.Contracts.Salons.UpdateSalonLocation;
+using BarberSearch.Contracts.Specializations.GetSpecializations;
 using BarberSearch.Domain.Salons;
+using BarberSearch.Mobile.Core.Api;
+using BarberSearch.Mobile.Core.Api.Addresses;
 using BarberSearch.Mobile.Core.Api.Salons;
+using BarberSearch.Mobile.Core.ViewModels;
 using BarberSearch.Mobile.Core.ViewModels.Barber;
 
 namespace BarberSearch.Mobile.Core.Tests;
@@ -22,7 +35,12 @@ namespace BarberSearch.Mobile.Core.Tests;
 /// <para>
 /// Координаты салона не редактируются: форма запоминает их при <c>Initialize</c> и
 /// отправляет без изменений — тесты проверяют это по телу запроса, а не по полям,
-/// которых в контракте нет.
+/// которых в контракте нет. Подсказка адреса их тоже не трогает: она приносит только
+/// улицу и индекс.
+/// </para>
+/// <para>
+/// Подсказки собраны без паузы и без сети: клиенты подменены, а пауза приходит делегатом,
+/// поэтому тест идёт синхронно и не зависит от таймеров.
 /// </para>
 /// <para>
 /// Ни один тест не ходит в сеть: клиент подменён интерфейсом, отмена приходит из
@@ -36,6 +54,27 @@ public sealed class BarberSalonEditViewModelTests
 
     private const string NetworkText =
         "Нет связи с сервером. Проверьте подключение и повторите попытку.";
+
+    private static readonly CitySuggestionResponse MoscowSuggestion = new(
+        "fias-msk",
+        "г. Москва",
+        "Москва",
+        "Москва",
+        "Россия",
+        55.7558,
+        37.6173);
+
+    private static readonly AddressSuggestionResponse Lenina = new(
+        "fias-lenina",
+        "г. Москва, ул. Ленина, 1",
+        "ул. Ленина, 1",
+        "Москва",
+        "Москва",
+        "Россия",
+        "101000",
+        55.7558,
+        37.6173,
+        null);
 
     /// <summary>
     /// Полный порядок запросов правки: сначала адрес, затем контакты.
@@ -446,6 +485,203 @@ public sealed class BarberSalonEditViewModelTests
     }
 
     /// <summary>
+    /// Предзаполнение карточкой не запрашивает подсказки и не оставляет открытых списков:
+    /// на правке они открываются только набором.
+    /// </summary>
+    [Fact]
+    public async Task Initialize_ClosesSuggestionsWithoutQuerying()
+    {
+        var harness = new Harness();
+        var viewModel = harness.ViewModel;
+
+        harness.CityApi.Suggestions = _ => Task.FromResult<IReadOnlyList<CitySuggestionResponse>>(
+            [MoscowSuggestion]);
+        harness.AddressesApi.Suggestions = (_, _, _) =>
+            Task.FromResult<IReadOnlyList<AddressSuggestionResponse>>([Lenina]);
+
+        // Поля очищаются до предзаполнения: иначе Initialize получил бы те же значения,
+        // сеттеры не сработали бы, и защита от запросов осталась бы непроверенной.
+        viewModel.City = string.Empty;
+        viewModel.Address = string.Empty;
+
+        await viewModel.CitySuggestions.QueryAsync("Мо");
+        await viewModel.AddressSuggestions.QueryAsync("Ленина", "Москва", "fias-msk");
+
+        Assert.True(viewModel.CitySuggestions.IsVisible);
+        Assert.True(viewModel.AddressSuggestions.IsVisible);
+
+        harness.CityApi.Queries.Clear();
+        harness.AddressesApi.Calls.Clear();
+
+        viewModel.Initialize(Salon());
+
+        Assert.Empty(harness.CityApi.Queries);
+        Assert.Empty(harness.AddressesApi.Calls);
+        Assert.False(viewModel.CitySuggestions.IsVisible);
+        Assert.False(viewModel.AddressSuggestions.IsVisible);
+    }
+
+    /// <summary>
+    /// Набранный город запрашивает подсказки, а выбранная строка подставляет город и страну
+    /// и запоминает провайдера для адресных подсказок.
+    /// </summary>
+    [Fact]
+    public async Task TypingCity_QueriesSuggestionsAndSelectionFillsCityCountryAndProvider()
+    {
+        var harness = new Harness();
+        var viewModel = harness.ViewModel;
+
+        viewModel.City = "  Москва  ";
+
+        await viewModel.CityQueryCompletion;
+
+        Assert.Equal("Москва", Assert.Single(harness.CityApi.Queries));
+
+        viewModel.UseCitySuggestionCommand.Execute(MoscowSuggestion);
+
+        Assert.Equal("Москва", viewModel.City);
+        Assert.Equal("Россия", viewModel.Country);
+        Assert.False(viewModel.CitySuggestions.IsVisible);
+        Assert.False(viewModel.AddressSuggestions.IsVisible);
+
+        // Выбор не открывает список заново: тот же город уже запомнен подсказками.
+        Assert.Single(harness.CityApi.Queries);
+
+        viewModel.Address = "Ленина";
+
+        await viewModel.AddressQueryCompletion;
+
+        var call = Assert.Single(harness.AddressesApi.Calls);
+
+        Assert.Equal("Ленина", call.Query);
+        Assert.Equal("Москва", call.City);
+        Assert.Equal("fias-msk", call.CityProviderId);
+    }
+
+    /// <summary>
+    /// Адрес ищется внутри города, а выбранная строка подставляет улицу и почтовый индекс.
+    /// </summary>
+    [Fact]
+    public async Task TypingAddress_QueriesWithCityAndSelectionFillsAddressAndPostalCode()
+    {
+        var harness = new Harness();
+        var viewModel = harness.ViewModel;
+
+        viewModel.Address = "Ленина";
+
+        await viewModel.AddressQueryCompletion;
+
+        var typed = Assert.Single(harness.AddressesApi.Calls);
+
+        Assert.Equal("Ленина", typed.Query);
+        Assert.Equal("Екатеринбург", typed.City);
+        Assert.Null(typed.CityProviderId);
+
+        viewModel.UseAddressSuggestionCommand.Execute(Lenina);
+
+        Assert.Equal("ул. Ленина, 1", viewModel.Address);
+        Assert.Equal("101000", viewModel.PostalCode);
+        Assert.False(viewModel.AddressSuggestions.IsVisible);
+
+        // Выбор не запрашивает подсказки заново: подставленное значение уже запомнено.
+        Assert.Single(harness.AddressesApi.Calls);
+    }
+
+    /// <summary>
+    /// Подсказка адреса не трогает сохранённые координаты: страница их не показывает и не
+    /// редактирует, поэтому подставленная провайдером точка не должна затирать точку салона.
+    /// </summary>
+    [Fact]
+    public async Task UseAddressSuggestion_KeepsStoredCoordinates()
+    {
+        var harness = new Harness();
+        var viewModel = harness.ViewModel;
+
+        viewModel.UseAddressSuggestionCommand.Execute(Lenina);
+
+        await viewModel.SaveCommand.ExecuteAsync(null);
+
+        var request = Assert.Single(harness.Api.LocationRequests).Request;
+
+        Assert.Equal(56.8389, request.Latitude);
+        Assert.Equal(60.6057, request.Longitude);
+    }
+
+    /// <summary>
+    /// Ручная правка улицы снимает индекс выбранного дома: он относился к прежней подсказке.
+    /// </summary>
+    [Fact]
+    public async Task ManualAddressEdit_ClearsSuggestedPostalCode()
+    {
+        var harness = new Harness();
+        var viewModel = harness.ViewModel;
+
+        viewModel.UseAddressSuggestionCommand.Execute(Lenina);
+
+        Assert.Equal("101000", viewModel.PostalCode);
+
+        viewModel.Address = "ул. Ленина, 2";
+
+        await viewModel.AddressQueryCompletion;
+
+        Assert.Equal("ул. Ленина, 2", viewModel.Address);
+        Assert.Null(viewModel.PostalCode);
+    }
+
+    /// <summary>
+    /// Смена города снимает адрес и индекс, которые всё ещё равны выбранной подсказке.
+    /// </summary>
+    [Fact]
+    public async Task CityChange_ClearsSuggestedAddressAndPostalCode()
+    {
+        var harness = new Harness();
+        var viewModel = harness.ViewModel;
+
+        viewModel.UseAddressSuggestionCommand.Execute(Lenina);
+
+        Assert.Equal("ул. Ленина, 1", viewModel.Address);
+        Assert.Equal("101000", viewModel.PostalCode);
+
+        viewModel.City = "Тверь";
+
+        await viewModel.CityQueryCompletion;
+
+        Assert.Equal(string.Empty, viewModel.Address);
+        Assert.Null(viewModel.PostalCode);
+    }
+
+    /// <summary>
+    /// Без города подсказки адреса не запрашиваются, но поле остаётся доступным и объясняет,
+    /// чего не хватает: в вебе выключаются только подсказки, а не ввод.
+    /// </summary>
+    [Fact]
+    public async Task TypingAddress_WithoutCity_ClosesSuggestionsAndShowsHint()
+    {
+        var harness = new Harness();
+        var viewModel = harness.ViewModel;
+
+        harness.AddressesApi.Suggestions = (_, _, _) =>
+            Task.FromResult<IReadOnlyList<AddressSuggestionResponse>>([Lenina]);
+
+        viewModel.City = string.Empty;
+
+        await viewModel.CityQueryCompletion;
+
+        viewModel.Address = "Ленина";
+
+        await viewModel.AddressQueryCompletion;
+
+        Assert.Empty(harness.AddressesApi.Calls);
+        Assert.False(viewModel.AddressSuggestions.IsVisible);
+        Assert.Equal("Сначала выберите город.", viewModel.AddressHint);
+        Assert.Equal("Ленина", viewModel.Address);
+
+        viewModel.City = "Москва";
+
+        Assert.Equal(string.Empty, viewModel.AddressHint);
+    }
+
+    /// <summary>
     /// Салона из ответа «Мои салоны»: по умолчанию — полный набор полей в Екатеринбурге.
     /// </summary>
     /// <param name="timeZoneId">Пояс салона.</param>
@@ -486,18 +722,35 @@ public sealed class BarberSalonEditViewModelTests
             isListed));
 
     /// <summary>
-    /// Собранная форма: подменённый клиент и карточка салона.
+    /// Собранная форма: подменённые клиенты, подсказки без паузы и карточка салона.
     /// </summary>
     private sealed class Harness
     {
         public Harness(BarberSalonItem? salon = null)
         {
-            ViewModel = new BarberSalonEditViewModel(Api);
+            CitySuggestions = new CitySuggestions(
+                CityApi,
+                static (_, _) => Task.CompletedTask);
+            AddressSuggestions = new AddressSuggestions(
+                AddressesApi,
+                static (_, _) => Task.CompletedTask);
+            ViewModel = new BarberSalonEditViewModel(
+                Api,
+                CitySuggestions,
+                AddressSuggestions);
 
             ViewModel.Initialize(salon ?? Salon());
         }
 
         public FakeSalonsApi Api { get; } = new();
+
+        public FakeCitySearchApi CityApi { get; } = new();
+
+        public FakeAddressesApi AddressesApi { get; } = new();
+
+        public CitySuggestions CitySuggestions { get; }
+
+        public AddressSuggestions AddressSuggestions { get; }
 
         public BarberSalonEditViewModel ViewModel { get; }
     }
@@ -573,5 +826,100 @@ public sealed class BarberSalonEditViewModelTests
             Guid barberProfileId,
             CancellationToken cancellationToken = default) =>
             throw new NotSupportedException("Правка не открепляет мастеров.");
+    }
+
+    /// <summary>
+    /// Подменённые подсказки адреса: запоминают параметры и отдают заданный ответ.
+    /// </summary>
+    private sealed class FakeAddressesApi : IAddressesApi
+    {
+        public Func<string, string?, string?, Task<IReadOnlyList<AddressSuggestionResponse>>> Suggestions { get; set; } =
+            static (_, _, _) => Task.FromResult<IReadOnlyList<AddressSuggestionResponse>>([]);
+
+        public List<AddressCall> Calls { get; } = [];
+
+        public Task<IReadOnlyList<AddressSuggestionResponse>> GetAddressSuggestionsAsync(
+            string query,
+            string? city,
+            string? cityProviderId,
+            CancellationToken cancellationToken = default)
+        {
+            Calls.Add(new AddressCall(query, city, cityProviderId));
+
+            return Suggestions(query, city, cityProviderId);
+        }
+    }
+
+    /// <summary>
+    /// Запрос подсказок адреса, ушедший в подменённый клиент.
+    /// </summary>
+    /// <param name="Query">Строка запроса.</param>
+    /// <param name="City">Свободный текст города.</param>
+    /// <param name="CityProviderId">Провайдерский токен города.</param>
+    private sealed record AddressCall(string Query, string? City, string? CityProviderId);
+
+    /// <summary>
+    /// Подменённое публичное API: правка использует только подсказки города.
+    /// </summary>
+    /// <remarks>
+    /// Остальные чтения честно падают: если форма внезапно начнёт их звать, тест скажет об
+    /// этом, а не вернёт пустоту.
+    /// </remarks>
+    private sealed class FakeCitySearchApi : IBarberSearchApi
+    {
+        public Func<string, Task<IReadOnlyList<CitySuggestionResponse>>> Suggestions { get; set; } =
+            static _ => Task.FromResult<IReadOnlyList<CitySuggestionResponse>>([]);
+
+        public List<string> Queries { get; } = [];
+
+        public Task<IReadOnlyList<CitySuggestionResponse>> GetCitySuggestionsAsync(
+            string query,
+            CancellationToken cancellationToken = default)
+        {
+            Queries.Add(query);
+
+            return Suggestions(query);
+        }
+
+        public Task<PagedResponse<BarberSearchItemResponse>> SearchBarbersAsync(
+            BarberSearchFilters filters,
+            string? cursor = null,
+            int? pageSize = null,
+            CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException("Правка салона не ищет мастеров.");
+
+        public Task<IReadOnlyList<SpecializationResponse>> GetSpecializationsAsync(
+            CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException("Правка салона не читает справочники.");
+
+        public Task<IReadOnlyList<HairServiceResponse>> GetHairServicesAsync(
+            CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException("Правка салона не читает справочники.");
+
+        public Task<BarberProfileResponse> GetBarberProfileAsync(
+            Guid id,
+            CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException("Правка салона не читает карточки.");
+
+        public Task<BarberSlotsResponse> GetSlotsAsync(
+            Guid barberProfileId,
+            DateOnly slotDate,
+            Guid? hairServiceId,
+            Guid? salonId,
+            CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException("Правка салона не читает слоты.");
+
+        public Task<PagedResponse<ReviewResponse>> GetReviewsAsync(
+            Guid barberProfileId,
+            string? cursor = null,
+            int? pageSize = null,
+            CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException("Правка салона не читает отзывы.");
+
+        public Task<IReadOnlyList<SalonDirectoryItemResponse>> SearchSalonsAsync(
+            string? city,
+            string? search,
+            CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException("Правка салона не читает каталог.");
     }
 }

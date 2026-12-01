@@ -817,6 +817,50 @@ describe('SalonDialogForm: подсказки адреса', () => {
     expect(within(dialog).getByLabelText('Долгота')).toHaveValue('')
   })
 
+  it('правка салона: предзаполненные город и адрес снова предлагают подсказки', async () => {
+    const user = userEvent.setup()
+
+    serveSuggestions()
+    renderForm('admin', 'edit', ADMIN_SALON)
+
+    const dialog = screen.getByRole('dialog')
+    const city = within(dialog).getByLabelText('Город')
+    const address = within(dialog).getByLabelText('Адрес', { exact: true })
+
+    // «Правка салона» приходит с заполненными полями, но это те же combobox.
+    expect(city).toBeEnabled()
+    expect(address).toBeEnabled()
+    expect(city).toHaveValue(ADMIN_SALON.city)
+    expect(address).toHaveValue(ADMIN_SALON.address)
+
+    // Дописываем к предзаполненному значению, а не очищаем поле: так проверяется
+    // именно ввод в «Правке салона», без гонки очистки и короткого запроса.
+    await user.type(city, 'а')
+    await user.click(
+      await screen.findByRole(
+        'option',
+        { name: 'г. Екатеринбург' },
+        { timeout: 5000 }
+      )
+    )
+
+    expect(city).toHaveValue('Екатеринбург')
+
+    await user.type(address, 'а')
+    await user.click(
+      await screen.findByRole(
+        'option',
+        { name: 'г. Екатеринбург, ул. Ленина, д. 1' },
+        { timeout: 5000 }
+      )
+    )
+
+    expect(address).toHaveValue('ул. Ленина, 1')
+    expect(within(dialog).getByLabelText('Почтовый индекс')).toHaveValue(
+      '620000'
+    )
+  })
+
   it('409 от подсказок: форма сохраняется без ошибок полей и общего alert', async () => {
     const user = userEvent.setup()
     const bodies = captureCreatedSalon()

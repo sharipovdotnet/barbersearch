@@ -1,3 +1,5 @@
+using BarberSearch.Contracts.Addresses.SuggestAddresses;
+using BarberSearch.Contracts.Addresses.SuggestCities;
 using BarberSearch.Mobile.Core.Navigation;
 using BarberSearch.Mobile.Core.ViewModels.Barber;
 
@@ -30,10 +32,11 @@ namespace BarberSearch.Mobile.Pages;
 /// отправляет их без изменений — правка адреса не должна обнулять координаты.
 /// </para>
 /// <para>
-/// Чтений при открытии нет: форма предзаполнена карточкой, а подсказки города и адреса
-/// остались у создания салона. Поэтому автоповтора здесь не заводится, и <c>OnAppearing</c>
-/// ничего не запускает. Возврат — единственная отмена: отдельной кнопки «Отмена» нет, как и
-/// у остальных дочерних экранов кабинета. Список «Мои салоны» раздел перечитывает сам на Pop.
+/// Чтений при открытии нет: форма предзаполнена карточкой, а подсказки города и адреса —
+/// это запросы на ввод, а не загрузка экрана. Списки открываются только набором, поэтому
+/// автоповтора здесь не заводится, и <c>OnAppearing</c> ничего не запускает. Возврат —
+/// единственная отмена: отдельной кнопки «Отмена» нет, как и у остальных дочерних экранов
+/// кабинета. Список «Мои салоны» раздел перечитывает сам на Pop.
 /// </para>
 /// </remarks>
 public partial class BarberSalonEditPage : ContentPage, IQueryAttributable
@@ -105,6 +108,44 @@ public partial class BarberSalonEditPage : ContentPage, IQueryAttributable
 
         _viewModel.Initialize(salon);
         _viewModel.Saved += OnSaved;
+    }
+
+    /// <summary>
+    /// Подставляет город из выбранной подсказки и убирает клавиатуру.
+    /// </summary>
+    /// <param name="sender">Распознаватель нажатия строки.</param>
+    /// <param name="e">Параметр строки — сама подсказка города.</param>
+    private void OnCitySuggestionTapped(object? sender, TappedEventArgs e)
+    {
+        if (e.Parameter is not CitySuggestionResponse suggestion)
+        {
+            return;
+        }
+
+        _viewModel.UseCitySuggestionCommand.Execute(suggestion);
+
+        CityEntry.Unfocus();
+    }
+
+    /// <summary>
+    /// Подставляет улицу и почтовый индекс из выбранной подсказки и убирает клавиатуру.
+    /// </summary>
+    /// <remarks>
+    /// Координаты салона не меняются: страница правки их не показывает и не редактирует,
+    /// поэтому подставленная провайдером точка не должна затирать сохранённую.
+    /// </remarks>
+    /// <param name="sender">Распознаватель нажатия строки.</param>
+    /// <param name="e">Параметр строки — сама подсказка адреса.</param>
+    private void OnAddressSuggestionTapped(object? sender, TappedEventArgs e)
+    {
+        if (e.Parameter is not AddressSuggestionResponse suggestion)
+        {
+            return;
+        }
+
+        _viewModel.UseAddressSuggestionCommand.Execute(suggestion);
+
+        AddressEntry.Unfocus();
     }
 
     /// <summary>

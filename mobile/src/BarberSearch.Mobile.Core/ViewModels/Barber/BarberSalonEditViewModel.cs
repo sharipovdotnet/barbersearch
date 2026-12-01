@@ -1,3 +1,5 @@
+using BarberSearch.Contracts.Addresses.SuggestAddresses;
+using BarberSearch.Contracts.Addresses.SuggestCities;
 using BarberSearch.Contracts.Salons.UpdateSalonContactInfo;
 using BarberSearch.Contracts.Salons.UpdateSalonLocation;
 using BarberSearch.Domain.Salons;
@@ -37,7 +39,15 @@ namespace BarberSearch.Mobile.Core.ViewModels.Barber;
 /// отправка <c>0, 0</c> вместо настоящей точки сломала бы поиск «на карте» и сортировку по
 /// расстоянию. Поэтому широта и долгота запоминаются из <see cref="BarberSalonItem"/> и
 /// уходят в запрос без изменений — правка адреса не должна обнулять точку, которую владелец
-/// когда-то поставил.
+/// когда-то поставил. Подсказка адреса тоже не трогает сохранённую точку: даже если
+/// провайдер вернул свои координаты, они остаются за пределами формы.
+/// </para>
+/// <para>
+/// Город и адрес подсказываются так же, как при создании салона: строки под полем, пауза
+/// 250 мс и тихий отказ. Отличия правки в двух местах: поле адреса остаётся доступным и без
+/// города — подсказки тогда просто не запрашиваются, а под полем стоит «Сначала выберите
+/// город.», — и выбранная подсказка адреса заполняет почтовый индекс, который на правке
+/// показан и правится руками.
 /// </para>
 /// <para>
 /// Из проверок на клиенте — только непустые город и адрес: остальное (формат сайта, телефон,
@@ -58,6 +68,24 @@ public sealed partial class BarberSalonEditViewModel : ObservableObject
     private IReadOnlyList<string> _timeZones;
 
     /// <summary>
+    /// Провайдерский токен выбранного города: уточняет подсказки адреса и никогда не
+    /// попадает в тело правки салона.
+    /// </summary>
+    private string? _cityProviderId;
+
+    /// <summary>
+    /// Что именно заполнила выбранная подсказка адреса: ручная правка адреса снимает только
+    /// тот индекс, который всё ещё равен снимку, а смена города — адрес и индекс.
+    /// </summary>
+    private AddressSuggestionSnapshot? _addressSnapshot;
+
+    /// <summary>
+    /// Идёт <see cref="Initialize"/>: предзаполнение карточкой не должно запрашивать
+    /// подсказки и открывать списки, которые на правке открываются только вводом.
+    /// </summary>
+    private bool _isInitializing;
+
+    /// <summary>
     /// Создаёт форму правки салона.
     /// </summary>
     /// <remarks>
@@ -65,11 +93,20 @@ public sealed partial class BarberSalonEditViewModel : ObservableObject
     /// с выбранной карточкой: без неё адрес и контакты пришлось бы вводить заново.
     /// </remarks>
     /// <param name="salonsApi">Запись адреса и контактов салона.</param>
-    public BarberSalonEditViewModel(ISalonsApi salonsApi)
+    /// <param name="citySuggestions">Подсказки города (общий класс с фильтром «Поиск»).</param>
+    /// <param name="addressSuggestions">Подсказки адреса внутри выбранного города.</param>
+    public BarberSalonEditViewModel(
+        ISalonsApi salonsApi,
+        CitySuggestions citySuggestions,
+        AddressSuggestions addressSuggestions)
     {
         ArgumentNullException.ThrowIfNull(salonsApi);
+        ArgumentNullException.ThrowIfNull(citySuggestions);
+        ArgumentNullException.ThrowIfNull(addressSuggestions);
 
         _salonsApi = salonsApi;
+        CitySuggestions = citySuggestions;
+        AddressSuggestions = addressSuggestions;
 
         // Список нужен уже в конструкторе: привязка Picker читает его до Initialize,
         // а пояс устройства — единственное значение, которое известно без салона.
@@ -110,7 +147,19 @@ public sealed partial class BarberSalonEditViewModel : ObservableObject
     /// Город.
     /// </summary>
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(AddressHint))]
     private string _city = string.Empty;
+
+    /// <summary>
+    /// Подсказка под полем адреса, пока город пуст: без города подсказки не запрашиваются.
+    /// </summary>
+    /// <remarks>
+    /// Поле адреса при этом остаётся доступным, как в вебе: выключить ввод ради подсказок
+    /// значило бы запретить набрать адрес руками. Текст — тот же ключ, что у создания салона.
+    /// </remarks>
+    public string AddressHint => string.IsNullOrWhiteSpace(City)
+        ? Loc.T("Сначала выберите город.")
+        : string.Empty;
 
     /// <summary>
     /// Адрес: улица и дом без города.
@@ -142,7 +191,8 @@ public sealed partial class BarberSalonEditViewModel : ObservableObject
     /// <remarks>
     /// Поле есть в контракте правки и правится на странице, как в вебе: индекс — часть
     /// адреса, и правка улицы не должна его стирать. У создания владельцем его прячут,
-    /// потому что его приносят адресные подсказки; здесь он уже сохранён.
+    /// потому что его приносят адресные подсказки; здесь он уже сохранён и виден, а
+    /// выбранная подсказка адреса подставляет его сама.
     /// </remarks>
     [ObservableProperty]
     private string? _postalCode;
@@ -191,6 +241,26 @@ public sealed partial class BarberSalonEditViewModel : ObservableObject
     public bool HasError => ErrorMessage is not null;
 
     /// <summary>
+    /// Подсказки города (тот же класс, что у фильтра «Поиск»).
+    /// </summary>
+    public CitySuggestions CitySuggestions { get; }
+
+    /// <summary>
+    /// Подсказки адреса внутри выбранного города.
+    /// </summary>
+    public AddressSuggestions AddressSuggestions { get; }
+
+    /// <summary>
+    /// Завершение последнего запроса подсказок города — тестам, чтобы не ждать паузу.
+    /// </summary>
+    internal Task CityQueryCompletion { get; private set; } = Task.CompletedTask;
+
+    /// <summary>
+    /// Завершение последнего запроса подсказок адреса — тестам, чтобы не ждать паузу.
+    /// </summary>
+    internal Task AddressQueryCompletion { get; private set; } = Task.CompletedTask;
+
+    /// <summary>
     /// Правка сохранена: страница объявляет сообщение в разделе и закрывается.
     /// </summary>
     /// <remarks>
@@ -203,47 +273,71 @@ public sealed partial class BarberSalonEditViewModel : ObservableObject
     /// Заполняет форму выбранным салоном.
     /// </summary>
     /// <remarks>
+    /// <para>
     /// Координаты запоминаются здесь и дальше не меняются: на телефоне их негде править, а
     /// без них запрос адреса обнулил бы точку салона на карте. Пояс салона вставляется в
     /// список вторым, после пояса устройства, — так <c>Picker</c> показывает текущее
     /// значение, даже если зоны нет в курированном списке.
+    /// </para>
+    /// <para>
+    /// Подсказки при предзаполнении не запрашиваются и не открываются: список над пустым
+    /// полем сразу после входа читался бы как готовый ответ. Оба списка закрываются, а
+    /// провайдер и снимок подсказки сбрасываются: город и адрес пришли из карточки, а не из
+    /// подсказки, и ручная правка не должна снимать чужие значения.
+    /// </para>
     /// </remarks>
     /// <param name="salon">Карточка салона из раздела «Мои салоны».</param>
     public void Initialize(BarberSalonItem salon)
     {
         ArgumentNullException.ThrowIfNull(salon);
 
-        _salonId = salon.SalonId;
-        _salonName = salon.Name;
-        _kind = salon.Kind;
-        _isListed = salon.IsListed;
-        _latitude = salon.Latitude;
-        _longitude = salon.Longitude;
+        _isInitializing = true;
 
-        City = salon.City;
-        Address = salon.Address;
-        Country = salon.Country;
-        PhoneNumber = salon.PhoneNumber ?? string.Empty;
-        WebsiteUrl = salon.WebsiteUrl ?? string.Empty;
-        PostalCode = salon.PostalCode;
-
-        var salonTimeZone = string.IsNullOrWhiteSpace(salon.TimeZoneId)
-            ? string.Empty
-            : salon.TimeZoneId.Trim();
-
-        var zones = SalonTimeZones.Build(TimeZoneInfo.Local.Id);
-
-        if (salonTimeZone.Length > 0
-            && !zones.Contains(salonTimeZone, StringComparer.Ordinal))
+        try
         {
-            zones = InsertAfterDeviceZone(zones, salonTimeZone);
+            // Списки и подсказки живут дольше одного открытия формы: сброс идёт первым,
+            // чтобы предзаполнение не унаследовало выбор прошлого салона.
+            CitySuggestions.Close();
+            AddressSuggestions.Close();
+            _cityProviderId = null;
+            _addressSnapshot = null;
+
+            _salonId = salon.SalonId;
+            _salonName = salon.Name;
+            _kind = salon.Kind;
+            _isListed = salon.IsListed;
+            _latitude = salon.Latitude;
+            _longitude = salon.Longitude;
+
+            City = salon.City;
+            Address = salon.Address;
+            Country = salon.Country;
+            PhoneNumber = salon.PhoneNumber ?? string.Empty;
+            WebsiteUrl = salon.WebsiteUrl ?? string.Empty;
+            PostalCode = salon.PostalCode;
+
+            var salonTimeZone = string.IsNullOrWhiteSpace(salon.TimeZoneId)
+                ? string.Empty
+                : salon.TimeZoneId.Trim();
+
+            var zones = SalonTimeZones.Build(TimeZoneInfo.Local.Id);
+
+            if (salonTimeZone.Length > 0
+                && !zones.Contains(salonTimeZone, StringComparer.Ordinal))
+            {
+                zones = InsertAfterDeviceZone(zones, salonTimeZone);
+            }
+
+            _timeZones = zones;
+            SelectedTimeZone = salonTimeZone.Length == 0 ? zones[0] : salonTimeZone;
+
+            IsSaving = false;
+            ErrorMessage = null;
         }
-
-        _timeZones = zones;
-        SelectedTimeZone = salonTimeZone.Length == 0 ? zones[0] : salonTimeZone;
-
-        IsSaving = false;
-        ErrorMessage = null;
+        finally
+        {
+            _isInitializing = false;
+        }
 
         // Свойства без сеттера меняются здесь, а страница может быть уже привязана:
         // без уведомлений название, тип места и список зон остались бы от прежнего салона.
@@ -251,6 +345,82 @@ public sealed partial class BarberSalonEditViewModel : ObservableObject
         OnPropertyChanged(nameof(SalonName));
         OnPropertyChanged(nameof(PlaceKindLine));
         OnPropertyChanged(nameof(TimeZones));
+    }
+
+    /// <summary>
+    /// Выбирает город из подсказки: подставляет город и страну и запоминает провайдера.
+    /// </summary>
+    /// <remarks>
+    /// Подсказанный адрес снимается по снимку: если он всё ещё совпадает с прежней
+    /// подсказкой, он относился к другому городу. Страна из пустой подсказки введённую
+    /// руками не затирает — то же правило у веба. Провайдерский токен ставится после
+    /// подстановки города: сеттер города сбрасывает его как ручную правку.
+    /// </remarks>
+    /// <param name="suggestion">Выбранная подсказка города.</param>
+    [RelayCommand]
+    private void UseCitySuggestion(CitySuggestionResponse suggestion)
+    {
+        ArgumentNullException.ThrowIfNull(suggestion);
+
+        // Выбор запоминается до подстановки: повторный запрос для того же города не нужен
+        // и снова открыл бы список сразу после выбора.
+        CitySuggestions.Select(suggestion);
+
+        ClearSuggestedAddressFields();
+
+        City = suggestion.City;
+
+        if (!string.IsNullOrWhiteSpace(suggestion.Country))
+        {
+            Country = suggestion.Country;
+        }
+
+        _cityProviderId = suggestion.ProviderId;
+
+        AddressSuggestions.Close();
+        ErrorMessage = null;
+    }
+
+    /// <summary>
+    /// Выбирает адрес из подсказки: подставляет улицу и почтовый индекс.
+    /// </summary>
+    /// <remarks>
+    /// Координаты не подставляются и не сбрасываются: страница правки их не показывает и не
+    /// редактирует, поэтому сохранённая точка салона остаётся прежней. Индекс запоминается
+    /// снимком: ручная правка улицы снимет его, потому что он относился к выбранному дому, а
+    /// введённый руками останется.
+    /// </remarks>
+    /// <param name="suggestion">Выбранная подсказка адреса.</param>
+    [RelayCommand]
+    private void UseAddressSuggestion(AddressSuggestionResponse suggestion)
+    {
+        ArgumentNullException.ThrowIfNull(suggestion);
+
+        AddressSuggestions.Select(suggestion);
+
+        // Пока человек выбирает адрес, подсказки города не нужны: открытый городской список
+        // над полем адреса остался бы висеть поверх формы.
+        CitySuggestions.Close();
+
+        // Старый снимок снимается до подстановки: новые значения не должны «отцепиться»
+        // логикой ручной правки, которая срабатывает на изменение поля адреса.
+        _addressSnapshot = null;
+
+        var address = AddressSuggestions.SuggestedValue(suggestion);
+        var postalCode = string.IsNullOrWhiteSpace(suggestion.PostalCode)
+            ? null
+            : suggestion.PostalCode;
+
+        Address = address;
+
+        if (postalCode is not null)
+        {
+            PostalCode = postalCode;
+        }
+
+        _addressSnapshot = new AddressSuggestionSnapshot(address, postalCode);
+
+        ErrorMessage = null;
     }
 
     /// <summary>
@@ -350,20 +520,63 @@ public sealed partial class BarberSalonEditViewModel : ObservableObject
     }
 
     /// <summary>
-    /// Город изменился: прошлая причина отказа снимается.
+    /// Город изменился вручную: провайдер и подсказанный адрес больше не действительны.
     /// </summary>
     /// <remarks>
-    /// Ошибка сохранения относится к отправленным данным. Пока человек правит поле, она
-    /// устарела; новая попытка покажет причину заново, если она осталась.
+    /// Снимаются только поля, которые всё ещё равны подсказке: введённое руками остаётся.
+    /// Список подсказок адреса закрывается, а подсказки города запрашиваются с паузой.
+    /// Предзаполнение карточкой (<see cref="Initialize"/>) сюда не доходит.
     /// </remarks>
     /// <param name="value">Новый город.</param>
-    partial void OnCityChanged(string value) => ErrorMessage = null;
+    partial void OnCityChanged(string value)
+    {
+        if (_isInitializing)
+        {
+            return;
+        }
+
+        ErrorMessage = null;
+        _cityProviderId = null;
+
+        ClearSuggestedAddressFields();
+        AddressSuggestions.Close();
+
+        CityQueryCompletion = CitySuggestions.QueryAsync(value);
+    }
 
     /// <summary>
-    /// Адрес изменился: прошлая причина отказа снимается.
+    /// Адрес изменился вручную: индекс выбранного дома к нему больше не относится.
     /// </summary>
+    /// <remarks>
+    /// Подсказки адреса ищутся внутри города, поэтому без города запрос не уходит, а список
+    /// закрывается: сервер искал бы по всей стране, тогда как под полем уже сказано, что
+    /// сначала нужен город. Само поле при этом не выключается — адрес можно набрать руками.
+    /// Провайдерский токен города уточняет поиск, когда он есть. Список городов закрывается:
+    /// два открытых списка под полями читались бы как одна подсказка.
+    /// </remarks>
     /// <param name="value">Новый адрес.</param>
-    partial void OnAddressChanged(string value) => ErrorMessage = null;
+    partial void OnAddressChanged(string value)
+    {
+        if (_isInitializing)
+        {
+            return;
+        }
+
+        ErrorMessage = null;
+
+        CitySuggestions.Close();
+        DetachSuggestedPostalCode();
+
+        if (string.IsNullOrWhiteSpace(City))
+        {
+            AddressSuggestions.Close();
+            AddressQueryCompletion = Task.CompletedTask;
+
+            return;
+        }
+
+        AddressQueryCompletion = AddressSuggestions.QueryAsync(value, City, _cityProviderId);
+    }
 
     /// <summary>
     /// Страна изменилась: прошлая причина отказа снимается.
@@ -394,6 +607,56 @@ public sealed partial class BarberSalonEditViewModel : ObservableObject
     /// </summary>
     /// <param name="value">Новый пояс.</param>
     partial void OnSelectedTimeZoneChanged(string value) => ErrorMessage = null;
+
+    /// <summary>
+    /// Снимает поля, которые всё ещё равны выбранной подсказке адреса.
+    /// </summary>
+    /// <remarks>
+    /// Введённое руками остаётся: снимок помнит значения подсказки, а не происхождение поля.
+    /// Снимок обнуляется до правки, чтобы изменение поля адреса не отцепило индекс повторно.
+    /// </remarks>
+    private void ClearSuggestedAddressFields()
+    {
+        var snapshot = _addressSnapshot;
+
+        _addressSnapshot = null;
+
+        if (snapshot is null)
+        {
+            return;
+        }
+
+        if (string.Equals(Address, snapshot.Address, StringComparison.Ordinal))
+        {
+            Address = string.Empty;
+        }
+
+        if (snapshot.PostalCode is { } postalCode
+            && string.Equals(PostalCode, postalCode, StringComparison.Ordinal))
+        {
+            PostalCode = null;
+        }
+    }
+
+    /// <summary>
+    /// Ручная правка адреса снимает индекс выбранного дома.
+    /// </summary>
+    /// <remarks>
+    /// Индекс, введённый руками, не трогается: его нет в снимке. Снимок после правки
+    /// обнуляется — поле больше не подсказанное.
+    /// </remarks>
+    private void DetachSuggestedPostalCode()
+    {
+        var snapshot = _addressSnapshot;
+
+        _addressSnapshot = null;
+
+        if (snapshot?.PostalCode is { } postalCode
+            && string.Equals(PostalCode, postalCode, StringComparison.Ordinal))
+        {
+            PostalCode = null;
+        }
+    }
 
     /// <summary>
     /// Ставит пояс салона сразу после пояса устройства.
@@ -435,4 +698,13 @@ public sealed partial class BarberSalonEditViewModel : ObservableObject
 
         return string.IsNullOrEmpty(trimmed) ? null : trimmed;
     }
+
+    /// <summary>
+    /// Что именно заполнила выбранная подсказка адреса.
+    /// </summary>
+    /// <param name="Address">Подставленный адрес.</param>
+    /// <param name="PostalCode">Подставленный индекс; <c>null</c> — подсказка его не дала.</param>
+    private sealed record AddressSuggestionSnapshot(
+        string Address,
+        string? PostalCode);
 }
