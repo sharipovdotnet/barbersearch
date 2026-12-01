@@ -7,10 +7,15 @@
     xmlns:vm="clr-namespace:BarberSearch.Mobile.Core.ViewModels.Barber;assembly=BarberSearch.Mobile.Core"
     x:DataType="vm:BarberSalonEditViewModel"
     Shell.TabBarIsVisible="False"
-    Title="{loc:Translate Key='Данные салона'}">
+    Title="{loc:Translate Key='Правка салона'}">
 
     <!--
         Правка данных салона владельцем: адрес и контакты в мобильной подаче.
+
+        Заголовок и вводная строка повторяют диалог веба «Правка салона»: над формой сказано,
+        что меняются адрес и контакты, а название, тип места и владелец остаются прежними.
+        Тип места показан для чтения строкой «Салон · в каталоге. …»: в домене он задаётся при
+        создании, и веб на правке тоже не даёт его менять.
 
         Это страница Shell поверх кабинета, а не модальное окно веба: возврат (системный
         жест или кнопка «назад») и есть отмена, поэтому отдельной кнопки «Отмена» нет.
@@ -32,13 +37,49 @@
     <ScrollView>
         <VerticalStackLayout Padding="16" Spacing="16">
 
+            <!--
+                Вводная строка диалога веба: что здесь можно изменить, а что остаётся прежним.
+                Стоит над формой, как DialogDescription под заголовком в вебе.
+            -->
+            <Label
+                FontSize="12"
+                LineBreakMode="WordWrap"
+                Text="{loc:Translate Key='Измените адрес и контакты. Название, тип места и владельца изменить нельзя.'}"
+                TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
+
+            <!--
+                Тип места: только чтение, как в вебе на правке. Строку собирает Core
+                («Салон · в каталоге. Тип места задаётся при создании.»): вид места и
+                видимость в каталоге — два разных признака карточки, и скрытый салон
+                читается как «не в каталоге».
+            -->
+            <Border
+                Padding="16"
+                Stroke="{AppThemeBinding Light={StaticResource Border}, Dark={StaticResource BorderDark}}"
+                StrokeShape="RoundRectangle 10">
+                <VerticalStackLayout Spacing="4">
+                    <Label
+                        FontFamily="GeistMedium"
+                        FontSize="14"
+                        Text="{loc:Translate Key='Тип места'}" />
+                    <Label
+                        FontSize="12"
+                        LineBreakMode="WordWrap"
+                        Text="{Binding PlaceKindLine}"
+                        TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
+                </VerticalStackLayout>
+            </Border>
+
             <!-- Название: только чтение, его задают при создании салона. -->
             <Border
                 Padding="16"
                 Stroke="{AppThemeBinding Light={StaticResource Border}, Dark={StaticResource BorderDark}}"
                 StrokeShape="RoundRectangle 10">
                 <VerticalStackLayout Spacing="4">
-                    <Label Text="{loc:Translate Key='Название'}" />
+                    <Label
+                        FontFamily="GeistMedium"
+                        FontSize="14"
+                        Text="{loc:Translate Key='Название'}" />
                     <Label
                         FontFamily="GeistMedium"
                         FontSize="14"
@@ -47,7 +88,7 @@
                     <Label
                         FontSize="12"
                         LineBreakMode="WordWrap"
-                        Text="{loc:Translate Key='Название нельзя изменить после создания салона.'}"
+                        Text="{loc:Translate Key='Название задаётся при создании.'}"
                         TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
                 </VerticalStackLayout>
             </Border>

@@ -4,7 +4,7 @@ using BarberSearch.Mobile.Core.ViewModels.Barber;
 namespace BarberSearch.Mobile.Pages;
 
 /// <summary>
-/// Экран «Данные салона»: правка адреса и контактов карточки владельцем.
+/// Экран «Правка салона»: правка адреса и контактов карточки владельцем.
 /// </summary>
 /// <remarks>
 /// <para>
