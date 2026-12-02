@@ -11,19 +11,17 @@ using BarberSearch.Mobile.Core.ViewModels.Barber;
 namespace BarberSearch.Mobile.Core.Tests;
 
 /// <summary>
-/// Проверки страницы «Мастера салона»: состав, поиск кандидатов с паузой, прикрепление и
-/// открепление.
+/// Проверки страницы «Мастера салона»: состав и открепление.
 /// </summary>
 /// <remarks>
 /// <para>
-/// Пауза поиска приходит делегатом, циклы повтора — готовыми циклами без настоящих пауз,
-/// поэтому debounce и автоповтор проверяются без ожидания таймеров. Клиент подменён
-/// интерфейсом <see cref="ISalonsApi"/>: ни один тест не ходит в сеть.
+/// Циклы повтора приходят готовыми циклами без настоящих пауз, поэтому автоповтор
+/// проверяется без ожидания таймеров. Клиент подменён интерфейсом
+/// <see cref="ISalonsApi"/>: ни один тест не ходит в сеть.
 /// </para>
 /// <para>
-/// Отдельно проверяются границы, которые видит человек: короткая строка не уходит на
-/// сервер, повторное нажатие не дублирует запрос, владельца салона нельзя открепить, а
-/// <c>404</c>/<c>409</c> перечитывают состав.
+/// Отдельно проверяются границы, которые видит человек: повторное нажатие не дублирует
+/// запрос, владельца салона нельзя открепить, а <c>404</c>/<c>409</c> перечитывают состав.
 /// </para>
 /// </remarks>
 public sealed class BarberSalonBarbersViewModelTests
@@ -241,426 +239,8 @@ public sealed class BarberSalonBarbersViewModelTests
         Assert.Equal(string.Empty, item.OwnerBadgeText);
     }
 
-    [Theory]
-    [InlineData("a")]
-    [InlineData("ab")]
-    [InlineData("  ab  ")]
-    public void Search_BelowMinimum_ShowsHintWithoutRequest(string search)
-    {
-        var harness = new Harness();
-
-        harness.ViewModel.SearchText = search;
-
-        Assert.False(harness.ViewModel.CanSearchCandidates);
-        Assert.Equal(
-            "Введите хотя бы 3 символа.",
-            harness.ViewModel.CandidatesHint);
-        Assert.Empty(harness.Api.CandidateQueries);
-        Assert.False(harness.ViewModel.IsLoadingCandidates);
-        Assert.False(harness.ViewModel.HasCandidates);
-    }
-
     [Fact]
-    public async Task Search_WhitespaceOnly_ClearsHint()
-    {
-        var harness = new Harness();
-
-        harness.ViewModel.SearchText = "   ";
-
-        await harness.ViewModel.CandidatesOperation;
-
-        Assert.Equal(string.Empty, harness.ViewModel.CandidatesHint);
-        Assert.Empty(harness.Api.CandidateQueries);
-    }
-
-    [Fact]
-    public async Task Search_ExactlyThreeCharacters_LoadsCandidates()
-    {
-        var harness = new Harness();
-
-        harness.Api.Candidates = (_, _, _) =>
-            Task.FromResult<IReadOnlyList<SalonBarberResponse>>([Barber(isVerified: false)]);
-
-        harness.ViewModel.SearchText = "abc";
-
-        await harness.ViewModel.CandidatesOperation;
-
-        var call = Assert.Single(harness.Api.CandidateQueries);
-
-        Assert.Equal(BarberCabinetFixtures.SalonId, call.SalonId);
-        Assert.Equal("abc", call.Search);
-        Assert.False(harness.ViewModel.IsLoadingCandidates);
-        Assert.True(harness.ViewModel.HasCandidates);
-        Assert.Equal("Не подтверждён", harness.ViewModel.Candidates[0].StatusText);
-        Assert.Equal(string.Empty, harness.ViewModel.CandidatesHint);
-    }
-
-    [Fact]
-    public async Task Search_NoMatches_ShowsNoCandidatesHint()
-    {
-        var harness = new Harness();
-
-        harness.ViewModel.SearchText = "zzz";
-
-        await harness.ViewModel.CandidatesOperation;
-
-        Assert.Equal("Мастера не найдены.", harness.ViewModel.CandidatesHint);
-        Assert.False(harness.ViewModel.HasCandidates);
-        Assert.Single(harness.Api.CandidateQueries);
-    }
-
-    [Fact]
-    public async Task Search_EmptyText_ClearsCandidatesAndHint()
-    {
-        var harness = new Harness();
-
-        harness.Api.Candidates = (_, _, _) =>
-            Task.FromResult<IReadOnlyList<SalonBarberResponse>>([Barber()]);
-
-        harness.ViewModel.SearchText = "abc";
-
-        await harness.ViewModel.CandidatesOperation;
-
-        Assert.True(harness.ViewModel.HasCandidates);
-
-        harness.ViewModel.SearchText = string.Empty;
-
-        Assert.Empty(harness.ViewModel.Candidates);
-        Assert.False(harness.ViewModel.HasCandidates);
-        Assert.Equal(string.Empty, harness.ViewModel.CandidatesHint);
-        Assert.Single(harness.Api.CandidateQueries);
-    }
-
-    [Fact]
-    public async Task Search_NewQuery_CancelsPreviousRequest()
-    {
-        var harness = new Harness();
-
-        harness.Api.Candidates = (_, query, cancellationToken) => query == "abc"
-            ? WaitForCancellationAsync(cancellationToken)
-            : Task.FromResult<IReadOnlyList<SalonBarberResponse>>(
-                [Barber(displayName: "Иван Петров")]);
-
-        harness.ViewModel.SearchText = "abc";
-
-        Assert.Single(harness.Api.CandidateQueries);
-
-        harness.ViewModel.SearchText = "abcd";
-
-        await harness.ViewModel.CandidatesOperation;
-
-        Assert.Equal(2, harness.Api.CandidateQueries.Count);
-        Assert.Equal("abc", harness.Api.CandidateQueries[0].Search);
-        Assert.Equal("abcd", harness.Api.CandidateQueries[1].Search);
-        Assert.Single(harness.ViewModel.Candidates);
-        Assert.Equal("Иван Петров", harness.ViewModel.Candidates[0].DisplayName);
-    }
-
-    [Fact]
-    public async Task Search_TransportFailure_RetriesSameQuery()
-    {
-        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var harness = new Harness(candidatesRetry: BarberCabinetRetry.Gated(gate.Task));
-        var calls = 0;
-
-        harness.Api.Candidates = (_, _, _) =>
-        {
-            calls++;
-
-            return calls == 1
-                ? Task.FromException<IReadOnlyList<SalonBarberResponse>>(
-                    new HttpRequestException("offline"))
-                : Task.FromResult<IReadOnlyList<SalonBarberResponse>>([Barber()]);
-        };
-
-        await harness.ViewModel.ActivateAsync();
-
-        harness.ViewModel.SearchText = "abc";
-
-        await harness.ViewModel.CandidatesOperation;
-
-        Assert.Equal(
-            "Нет связи с сервером. Проверьте подключение и повторите попытку.",
-            harness.ViewModel.CandidatesError);
-
-        gate.SetResult();
-
-        await harness.ViewModel.CandidatesRetryCompletion;
-
-        Assert.Equal(2, calls);
-        Assert.All(
-            harness.Api.CandidateQueries,
-            call => Assert.Equal("abc", call.Search));
-        Assert.Null(harness.ViewModel.CandidatesError);
-        Assert.Single(harness.ViewModel.Candidates);
-        Assert.False(harness.ViewModel.CandidatesAutoRetry.IsRunning);
-    }
-
-    [Fact]
-    public async Task Attach_Success_ReloadsListClearsSearchAndRaisesChanged()
-    {
-        var harness = new Harness(ownerUserId: BarberCabinetFixtures.CustomerId);
-        var attached = false;
-
-        harness.Api.Barbers = (_, _) => Task.FromResult<IReadOnlyList<SalonBarberResponse>>(
-            attached
-                ? [Barber(userId: BarberCabinetFixtures.CustomerId), Barber(SecondBarberProfileId, SecondUserId, "Иван Петров")]
-                : [Barber(userId: BarberCabinetFixtures.CustomerId)]);
-        harness.Api.Candidates = (_, _, _) => Task.FromResult<IReadOnlyList<SalonBarberResponse>>(
-            [Barber(SecondBarberProfileId, SecondUserId, "Иван Петров")]);
-        harness.Api.Add = (_, _, _) =>
-        {
-            attached = true;
-
-            return Task.CompletedTask;
-        };
-
-        var viewModel = harness.ViewModel;
-
-        await viewModel.ActivateAsync();
-
-        viewModel.SearchText = "abc";
-
-        await viewModel.CandidatesOperation;
-
-        var item = Assert.Single(viewModel.Candidates);
-        string? changed = null;
-
-        viewModel.Changed += (_, text) => changed = text;
-
-        await viewModel.AttachCommand.ExecuteAsync(item);
-
-        Assert.Equal("Мастер прикреплён.", changed);
-        Assert.Equal(2, harness.Api.BarbersSalonIds.Count);
-        Assert.Equal(2, viewModel.Barbers.Count);
-        Assert.Empty(viewModel.Candidates);
-        Assert.Equal(string.Empty, viewModel.SearchText);
-        Assert.Equal(string.Empty, viewModel.CandidatesHint);
-        Assert.False(viewModel.IsBusy);
-        Assert.Null(viewModel.ActionError);
-        Assert.False(viewModel.HasActionError);
-
-        var request = Assert.Single(harness.Api.AddRequests);
-
-        Assert.Equal(BarberCabinetFixtures.SalonId, request.SalonId);
-        Assert.Equal(SecondBarberProfileId, request.BarberProfileId);
-    }
-
-    [Fact]
-    public async Task Attach_Duplicate409_ShowsReasonAndReloads()
-    {
-        var harness = new Harness();
-        var searches = 0;
-
-        harness.Api.Candidates = (_, _, _) =>
-        {
-            searches++;
-
-            return Task.FromResult<IReadOnlyList<SalonBarberResponse>>(
-                [Barber(SecondBarberProfileId, SecondUserId)]);
-        };
-        harness.Api.Add = (_, _, _) => Task.FromException(
-            BarberCabinetApiError.Create(
-                HttpStatusCode.Conflict,
-                SalonBarberText.DuplicateCode));
-
-        var viewModel = harness.ViewModel;
-
-        await viewModel.ActivateAsync();
-
-        viewModel.SearchText = "abc";
-
-        await viewModel.CandidatesOperation;
-
-        var changed = 0;
-
-        viewModel.Changed += (_, _) => changed++;
-
-        await viewModel.AttachCommand.ExecuteAsync(viewModel.Candidates[0]);
-
-        Assert.Equal("Этот мастер уже работает в салоне.", viewModel.ActionError);
-        Assert.True(viewModel.HasActionError);
-        Assert.Equal(0, changed);
-        Assert.Equal(2, harness.Api.BarbersSalonIds.Count);
-        Assert.Equal(2, searches);
-        Assert.False(viewModel.IsBusy);
-
-        viewModel.DismissActionErrorCommand.Execute(null);
-
-        Assert.Null(viewModel.ActionError);
-        Assert.False(viewModel.HasActionError);
-    }
-
-    [Fact]
-    public async Task Attach_Inactive409_ExplainsDisabledProfile()
-    {
-        var harness = new Harness();
-
-        harness.Api.Candidates = (_, _, _) =>
-            Task.FromResult<IReadOnlyList<SalonBarberResponse>>([Barber()]);
-        harness.Api.Add = (_, _, _) => Task.FromException(
-            BarberCabinetApiError.Create(HttpStatusCode.Conflict, SalonBarberText.InactiveCode));
-
-        var viewModel = harness.ViewModel;
-
-        await viewModel.ActivateAsync();
-
-        viewModel.SearchText = "abc";
-
-        await viewModel.CandidatesOperation;
-
-        await viewModel.AttachCommand.ExecuteAsync(viewModel.Candidates[0]);
-
-        Assert.Equal(
-            "Профиль мастера выключен: его нельзя прикрепить к салону.",
-            viewModel.ActionError);
-    }
-
-    [Fact]
-    public async Task Attach_NotFound_ExplainsMissingSalonAndReloads()
-    {
-        var harness = new Harness();
-
-        harness.Api.Candidates = (_, _, _) =>
-            Task.FromResult<IReadOnlyList<SalonBarberResponse>>([Barber()]);
-        harness.Api.Add = (_, _, _) => Task.FromException(
-            BarberCabinetApiError.Create(HttpStatusCode.NotFound));
-
-        var viewModel = harness.ViewModel;
-
-        await viewModel.ActivateAsync();
-
-        viewModel.SearchText = "abc";
-
-        await viewModel.CandidatesOperation;
-
-        await viewModel.AttachCommand.ExecuteAsync(viewModel.Candidates[0]);
-
-        Assert.Equal("Салон больше не доступен.", viewModel.ActionError);
-        Assert.Equal(2, harness.Api.BarbersSalonIds.Count);
-    }
-
-    [Fact]
-    public async Task Attach_Forbidden_ExplainsAccessAndDoesNotReload()
-    {
-        var harness = new Harness();
-
-        harness.Api.Candidates = (_, _, _) =>
-            Task.FromResult<IReadOnlyList<SalonBarberResponse>>([Barber()]);
-        harness.Api.Add = (_, _, _) => Task.FromException(
-            BarberCabinetApiError.Create(HttpStatusCode.Forbidden, SalonBarberText.ForbiddenCode));
-
-        var viewModel = harness.ViewModel;
-
-        await viewModel.ActivateAsync();
-
-        viewModel.SearchText = "abc";
-
-        await viewModel.CandidatesOperation;
-
-        await viewModel.AttachCommand.ExecuteAsync(viewModel.Candidates[0]);
-
-        Assert.Equal("Нет доступа к салону.", viewModel.ActionError);
-        Assert.Single(harness.Api.BarbersSalonIds);
-    }
-
-    [Fact]
-    public async Task Attach_TransportFailure_ShowsNetworkError()
-    {
-        var harness = new Harness();
-
-        harness.Api.Candidates = (_, _, _) =>
-            Task.FromResult<IReadOnlyList<SalonBarberResponse>>([Barber()]);
-        harness.Api.Add = (_, _, _) =>
-            Task.FromException(new HttpRequestException("offline"));
-
-        var viewModel = harness.ViewModel;
-
-        await viewModel.ActivateAsync();
-
-        viewModel.SearchText = "abc";
-
-        await viewModel.CandidatesOperation;
-
-        await viewModel.AttachCommand.ExecuteAsync(viewModel.Candidates[0]);
-
-        Assert.Equal(
-            "Нет связи с сервером. Проверьте подключение и повторите попытку.",
-            viewModel.ActionError);
-        Assert.False(viewModel.IsBusy);
-    }
-
-    [Fact]
-    public async Task Attach_DoubleTap_SendsSingleRequest()
-    {
-        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var harness = new Harness();
-
-        harness.Api.Candidates = (_, _, _) =>
-            Task.FromResult<IReadOnlyList<SalonBarberResponse>>([Barber()]);
-        harness.Api.Add = (_, _, _) => gate.Task;
-
-        var viewModel = harness.ViewModel;
-
-        await viewModel.ActivateAsync();
-
-        viewModel.SearchText = "abc";
-
-        await viewModel.CandidatesOperation;
-
-        var item = viewModel.Candidates[0];
-        var first = viewModel.AttachCommand.ExecuteAsync(item);
-
-        Assert.True(viewModel.IsBusy);
-
-        await viewModel.AttachCommand.ExecuteAsync(item);
-
-        Assert.Single(harness.Api.AddRequests);
-
-        gate.SetResult();
-
-        await first;
-
-        Assert.Single(harness.Api.AddRequests);
-    }
-
-    [Fact]
-    public async Task Attach_Cancelled_DoesNotShowActionError()
-    {
-        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var harness = new Harness();
-
-        harness.Api.Candidates = (_, _, _) =>
-            Task.FromResult<IReadOnlyList<SalonBarberResponse>>([Barber()]);
-        harness.Api.Add = async (_, _, cancellationToken) =>
-        {
-            await gate.Task.WaitAsync(cancellationToken);
-        };
-
-        var viewModel = harness.ViewModel;
-
-        await viewModel.ActivateAsync();
-
-        viewModel.SearchText = "abc";
-
-        await viewModel.CandidatesOperation;
-
-        var attaching = viewModel.AttachCommand.ExecuteAsync(viewModel.Candidates[0]);
-
-        Assert.True(viewModel.AttachCommand.CanBeCanceled);
-
-        viewModel.AttachCommand.Cancel();
-
-        await attaching;
-
-        Assert.Null(viewModel.ActionError);
-        Assert.False(viewModel.HasActionError);
-        Assert.False(viewModel.IsBusy);
-        Assert.Single(harness.Api.BarbersSalonIds);
-    }
-
-    [Fact]
-    public async Task Detach_Success_ReloadsListClearsSearchAndRaisesChanged()
+    public async Task Detach_Success_ReloadsListAndRaisesChanged()
     {
         var harness = new Harness(ownerUserId: BarberCabinetFixtures.CustomerId);
         var detached = false;
@@ -669,8 +249,6 @@ public sealed class BarberSalonBarbersViewModelTests
             detached
                 ? [Barber(userId: BarberCabinetFixtures.CustomerId)]
                 : [Barber(userId: BarberCabinetFixtures.CustomerId), Barber(SecondBarberProfileId, SecondUserId, "Иван Петров")]);
-        harness.Api.Candidates = (_, _, _) =>
-            Task.FromResult<IReadOnlyList<SalonBarberResponse>>([Barber()]);
         harness.Api.Remove = (_, _, _) =>
         {
             detached = true;
@@ -682,10 +260,6 @@ public sealed class BarberSalonBarbersViewModelTests
 
         await viewModel.ActivateAsync();
 
-        viewModel.SearchText = "abc";
-
-        await viewModel.CandidatesOperation;
-
         string? changed = null;
 
         viewModel.Changed += (_, text) => changed = text;
@@ -695,8 +269,6 @@ public sealed class BarberSalonBarbersViewModelTests
         Assert.Equal("Мастер откреплён.", changed);
         Assert.Equal(2, harness.Api.BarbersSalonIds.Count);
         Assert.Single(viewModel.Barbers);
-        Assert.Empty(viewModel.Candidates);
-        Assert.Equal(string.Empty, viewModel.SearchText);
         Assert.False(viewModel.IsBusy);
 
         var request = Assert.Single(harness.Api.RemoveRequests);
@@ -773,7 +345,7 @@ public sealed class BarberSalonBarbersViewModelTests
     }
 
     /// <summary>
-    /// Строка состава или кандидата для подменённого клиента.
+    /// Строка состава для подменённого клиента.
     /// </summary>
     /// <param name="profileId">Профиль мастера.</param>
     /// <param name="userId">Учётная запись владельца профиля.</param>
@@ -809,44 +381,20 @@ public sealed class BarberSalonBarbersViewModelTests
         new(BarberCabinetData.SalonSummary(name: name) with { OwnerUserId = ownerUserId });
 
     /// <summary>
-    /// Задача, которая завершается только отменой: проверяется отмена прошлого поиска.
-    /// </summary>
-    /// <param name="cancellationToken">Токен запроса.</param>
-    /// <returns>Задача до отмены.</returns>
-    private static Task<IReadOnlyList<SalonBarberResponse>> WaitForCancellationAsync(
-        CancellationToken cancellationToken)
-    {
-        var pending = new TaskCompletionSource<IReadOnlyList<SalonBarberResponse>>(
-            TaskCreationOptions.RunContinuationsAsynchronously);
-
-        cancellationToken.Register(() => pending.TrySetCanceled(cancellationToken));
-
-        return pending.Task;
-    }
-
-    /// <summary>
-    /// Собранная страница: подменённый клиент, пауза поиска и циклы повтора.
+    /// Собранная страница: подменённый клиент и цикл повтора.
     /// </summary>
     private sealed class Harness
     {
         /// <summary>
         /// Создаёт страницу, привязанную к салону из «Моих салонов».
         /// </summary>
-        /// <param name="delay">Пауза поиска; по умолчанию проходит сразу.</param>
         /// <param name="barbersRetry">Цикл повтора состава.</param>
-        /// <param name="candidatesRetry">Цикл повтора поиска.</param>
         /// <param name="ownerUserId">Владелец салона.</param>
         public Harness(
-            Func<TimeSpan, CancellationToken, Task>? delay = null,
             AutoRetryLoop? barbersRetry = null,
-            AutoRetryLoop? candidatesRetry = null,
             Guid? ownerUserId = null)
         {
-            ViewModel = new BarberSalonBarbersViewModel(
-                Api,
-                delay ?? (static (_, _) => Task.CompletedTask),
-                barbersRetry,
-                candidatesRetry);
+            ViewModel = new BarberSalonBarbersViewModel(Api, barbersRetry);
 
             ViewModel.Initialize(CreateSalon(ownerUserId));
         }
@@ -870,20 +418,10 @@ public sealed class BarberSalonBarbersViewModelTests
         public Func<Guid, CancellationToken, Task<IReadOnlyList<SalonBarberResponse>>> Barbers { get; set; } =
             static (_, _) => Task.FromResult<IReadOnlyList<SalonBarberResponse>>([]);
 
-        public Func<Guid, string?, CancellationToken, Task<IReadOnlyList<SalonBarberResponse>>> Candidates { get; set; } =
-            static (_, _, _) => Task.FromResult<IReadOnlyList<SalonBarberResponse>>([]);
-
-        public Func<Guid, Guid, CancellationToken, Task> Add { get; set; } =
-            static (_, _, _) => Task.CompletedTask;
-
         public Func<Guid, Guid, CancellationToken, Task> Remove { get; set; } =
             static (_, _, _) => Task.CompletedTask;
 
         public List<Guid> BarbersSalonIds { get; } = [];
-
-        public List<(Guid SalonId, string? Search)> CandidateQueries { get; } = [];
-
-        public List<(Guid SalonId, Guid BarberProfileId)> AddRequests { get; } = [];
 
         public List<(Guid SalonId, Guid BarberProfileId)> RemoveRequests { get; } = [];
 
@@ -896,25 +434,17 @@ public sealed class BarberSalonBarbersViewModelTests
             return await Barbers(salonId, cancellationToken);
         }
 
-        public async Task<IReadOnlyList<SalonBarberResponse>> SearchBarberCandidatesAsync(
+        public Task<IReadOnlyList<SalonBarberResponse>> SearchBarberCandidatesAsync(
             Guid salonId,
             string? search,
-            CancellationToken cancellationToken = default)
-        {
-            CandidateQueries.Add((salonId, search));
+            CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException("Страница состава не ищет кандидатов.");
 
-            return await Candidates(salonId, search, cancellationToken);
-        }
-
-        public async Task AddBarberAsync(
+        public Task AddBarberAsync(
             Guid salonId,
             Guid barberProfileId,
-            CancellationToken cancellationToken = default)
-        {
-            AddRequests.Add((salonId, barberProfileId));
-
-            await Add(salonId, barberProfileId, cancellationToken);
-        }
+            CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException("Страница состава не прикрепляет мастеров.");
 
         public async Task RemoveBarberAsync(
             Guid salonId,

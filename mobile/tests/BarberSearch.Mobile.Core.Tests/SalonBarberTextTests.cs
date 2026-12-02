@@ -151,13 +151,10 @@ public sealed class SalonBarberTextTests
     [Fact]
     public void Texts_Russian_UseWebWording()
     {
-        Assert.Equal("Мастер прикреплён.", SalonBarberText.Attached);
         Assert.Equal("Мастер откреплён.", SalonBarberText.Detached);
         Assert.Equal("Владелец", SalonBarberText.OwnerBadge);
         Assert.Equal("Выключен", SalonBarberText.Disabled);
         Assert.Equal("Не подтверждён", SalonBarberText.NotVerified);
-        Assert.Equal("Введите хотя бы 3 символа.", SalonBarberText.SearchTooShort);
-        Assert.Equal("Мастера не найдены.", SalonBarberText.NoCandidates);
         Assert.Equal("Не удалось загрузить мастеров салона.", SalonBarberText.LoadFailed);
         Assert.Equal(
             "Не удалось изменить состав салона. Попробуйте ещё раз.",
@@ -172,10 +169,7 @@ public sealed class SalonBarberTextTests
         Assert.Equal("Owner", SalonBarberText.OwnerBadge);
         Assert.Equal("Disabled", SalonBarberText.Disabled);
         Assert.Equal("Not verified", SalonBarberText.NotVerified);
-        Assert.Equal("Barber attached.", SalonBarberText.Attached);
         Assert.Equal("Barber detached.", SalonBarberText.Detached);
-        Assert.Equal("Type at least 3 characters.", SalonBarberText.SearchTooShort);
-        Assert.Equal("No barbers found.", SalonBarberText.NoCandidates);
         Assert.Equal("Could not load the salon barbers.", SalonBarberText.LoadFailed);
         Assert.Equal(
             "This barber already works in the salon.",

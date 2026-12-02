@@ -5,7 +5,7 @@ using BarberSearch.Mobile.Core.Localization;
 namespace BarberSearch.Mobile.Core.Formatting;
 
 /// <summary>
-/// Тексты страницы «Мастера салона»: строки состава, поиск кандидатов и ошибки действий.
+/// Тексты страницы «Мастера салона»: строки состава и ошибки действий.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -23,10 +23,10 @@ namespace BarberSearch.Mobile.Core.Formatting;
 /// Серверный <c>detail</c> не показывается никогда — он английский.
 /// </para>
 /// <para>
-/// Действие и чтение разведены: <see cref="ActionError"/> отвечает на прикрепление и
-/// открепление, <see cref="ReadError"/> — на чтение состава и поиск. Разница в том, что
-/// чтение не бывает «устаревшим» и ему не нужны тексты про уже прикреплённого мастера, а
-/// действию не нужен текст «не удалось загрузить».
+/// Действие и чтение разведены: <see cref="ActionError"/> отвечает на открепление,
+/// <see cref="ReadError"/> — на чтение состава. Разница в том, что чтение не бывает
+/// «устаревшим» и ему не нужны тексты про уже убранного мастера, а действию не нужен текст
+/// «не удалось загрузить».
 /// </para>
 /// </remarks>
 public static class SalonBarberText
@@ -79,11 +79,6 @@ public static class SalonBarberText
         Loc.T("Слишком много запросов. Подождите минуту и повторите.");
 
     /// <summary>
-    /// Баннер успешного прикрепления.
-    /// </summary>
-    public static string Attached => Loc.T("Мастер прикреплён.");
-
-    /// <summary>
     /// Баннер успешного открепления.
     /// </summary>
     public static string Detached => Loc.T("Мастер откреплён.");
@@ -115,17 +110,7 @@ public static class SalonBarberText
         Loc.T("Не удалось изменить состав салона. Попробуйте ещё раз.");
 
     /// <summary>
-    /// Подсказка поиска: строка короче минимума.
-    /// </summary>
-    public static string SearchTooShort => Loc.T("Введите хотя бы 3 символа.");
-
-    /// <summary>
-    /// Подсказка поиска: запрос выполнен, совпадений нет.
-    /// </summary>
-    public static string NoCandidates => Loc.T("Мастера не найдены.");
-
-    /// <summary>
-    /// Причина отказа прикрепления или открепления.
+    /// Причина отказа открепления.
     /// </summary>
     /// <remarks>
     /// Порядок повторяет веб: сначала публичные коды, затем статус. <c>409</c> без кода
@@ -195,7 +180,7 @@ public static class SalonBarberText
     }
 
     /// <summary>
-    /// Причина неудачи чтения состава или поиска кандидатов.
+    /// Причина неудачи чтения состава.
     /// </summary>
     /// <param name="exception">Исключение чтения.</param>
     /// <param name="kind">Вид сбоя из <see cref="ApiFailureClassifier"/>.</param>
