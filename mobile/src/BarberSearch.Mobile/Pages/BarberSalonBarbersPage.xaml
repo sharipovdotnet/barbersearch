@@ -10,7 +10,7 @@
     Title="{loc:Translate Key='Мастера салона'}">
 
     <!--
-        Состав салона владельцем: прикреплённые мастера, поиск кандидатов и открепление.
+        Состав салона владельцем: прикреплённые мастера и открепление.
 
         Это страница Shell поверх кабинета, а не модальное окно веба (SalonBarbersDialog):
         возврат (системный жест или кнопка «назад») и есть закрытие, а раздел «Салоны»
@@ -22,14 +22,16 @@
         поиске. Владельца салона убрать нельзя, поэтому у его строки нет кнопки
         «Открепить» (CanDetach), а не заблокированной кнопки.
 
-        Две карточки — состав и поиск — повторяют две половины веб-диалога. Между ними
-        нет разделителя: на телефоне карточки и так разделены отступом, а лишняя линия
-        читалась бы как граница раздела формы.
+        Веб-диалог делится на две половины — состав и поиск кандидатов, — а на телефоне
+        остаётся только первая. Прикрепление мастера — работа веба: на телефоне человек
+        читает, кто уже работает в салоне, и убирает лишних. Поиск без поля ввода был бы
+        пустой карточкой, поэтому его карточки здесь нет вовсе, и §5 AGENT.md записывает
+        это решение как осознанное расхождение с вебом.
 
-        Команды прикрепления и открепления живут во ViewModel страницы, а строки — в
-        её коллекциях, поэтому шаблон строки ищет ViewModel по дереву
-        (RelativeSource AncestorType): x:DataType шаблона — SalonBarberItem, и без
-        источника привязки команды взялись бы у самой строки, которой они не принадлежат.
+        Команда открепления живёт во ViewModel страницы, а строки — в её коллекции,
+        поэтому шаблон строки ищет ViewModel по дереву (RelativeSource AncestorType):
+        x:DataType шаблона — SalonBarberItem, и без источника привязки команда взялась бы
+        у самой строки, которой она не принадлежит.
     -->
     <ScrollView>
         <VerticalStackLayout Padding="16" Spacing="16">
@@ -105,15 +107,37 @@
                                     StrokeShape="RoundRectangle 10">
                                     <VerticalStackLayout Spacing="8">
 
-                                        <Label
-                                            FontFamily="GeistMedium"
-                                            FontSize="14"
-                                            LineBreakMode="WordWrap"
-                                            Text="{Binding DisplayName}" />
+                                        <!--
+                                            Имя — главная строка строки состава. Как в вебе
+                                            (BarberSummary в salon-barbers-dialog.tsx), перед
+                                            ним стоит lucide users в muted-foreground: тот же
+                                            знак и та же пара файлов на тему, что у остальных
+                                            иконок приложения.
+
+                                            Имя набрано GeistSemiBold 16 при email 14: это
+                                            единственная подпись, по которой мастер
+                                            различается, и полужирный отделяет её от email и
+                                            бейджей сильнее, чем один размер. Веб рисует имя
+                                            font-medium (GeistMedium) — здесь полужирный
+                                            намеренно крупнее, §5 AGENT.md это записывает.
+                                        -->
+                                        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
+                                            <Image
+                                                HeightRequest="18"
+                                                Source="{AppThemeBinding Light=users_light.png, Dark=users_dark.png}"
+                                                VerticalOptions="Center"
+                                                WidthRequest="18" />
+                                            <Label
+                                                Grid.Column="1"
+                                                FontFamily="GeistSemiBold"
+                                                FontSize="16"
+                                                LineBreakMode="WordWrap"
+                                                Text="{Binding DisplayName}" />
+                                        </Grid>
 
                                         <!-- Email: по нему владелец различает одноимённых мастеров. -->
                                         <Label
-                                            FontSize="12"
+                                            FontSize="14"
                                             LineBreakMode="WordWrap"
                                             Text="{Binding Email}"
                                             TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
@@ -188,11 +212,16 @@
                                             сервер всё равно ответил бы 409, а обещать
                                             действие, которого нет, хуже, чем не показывать
                                             его.
+
+                                            Кнопка зовёт обработчик страницы, а не команду:
+                                            открепление необратимо, и нативный диалог
+                                            спрашивает подтверждение до записи. Команда
+                                            остаётся во ViewModel — обработчик только
+                                            задаёт вопрос и передаёт ему строку.
                                         -->
                                         <Button
                                             BackgroundColor="{AppThemeBinding Light={StaticResource Secondary}, Dark={StaticResource SecondaryDark}}"
-                                            Command="{Binding DetachCommand, Source={RelativeSource AncestorType={x:Type vm:BarberSalonBarbersViewModel}}}"
-                                            CommandParameter="{Binding .}"
+                                            Clicked="OnDetachClicked"
                                             HorizontalOptions="Start"
                                             IsVisible="{Binding CanDetach}"
                                             MinimumHeightRequest="44"
@@ -210,134 +239,9 @@
             </Border>
 
             <!--
-                Поиск кандидатов: отдельная карточка, потому что это другое чтение — своя
-                ошибка, свой индикатор и своя подсказка. Смешивать его с составом значило
-                бы гасить состав отказом поиска.
-            -->
-            <Border
-                Padding="16"
-                Stroke="{AppThemeBinding Light={StaticResource Border}, Dark={StaticResource BorderDark}}"
-                StrokeShape="RoundRectangle 10">
-                <VerticalStackLayout Spacing="8">
-
-                    <!--
-                        Поле поиска. Подпись — те же слова, что у placeholder веба: по ним
-                        владелец понимает, что искать можно и по имени, и по email.
-                        MaxLength — граница сервера (100 символов), а не украшение: длиннее
-                        он отвечает 400, и подсказка сказала бы «3 символа» про строку в
-                        сотни знаков.
-                    -->
-                    <VerticalStackLayout Spacing="4">
-                        <Label Text="{loc:Translate Key='Имя или email'}" />
-                        <Entry
-                            MaxLength="{x:Static vm:BarberSalonBarbersViewModel.MaximumCandidateSearchLength}"
-                            Text="{Binding SearchText}" />
-                    </VerticalStackLayout>
-
-                    <!--
-                        Подсказка под полем: пустая строка, «мало символов» или «ничего не
-                        найдено». Пустая подсказка скрыта — человек ещё ничего не вводил, и
-                        упрекать его не в чем.
-                    -->
-                    <Label
-                        FontSize="12"
-                        LineBreakMode="WordWrap"
-                        Text="{Binding CandidatesHint}"
-                        TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}">
-                        <Label.Triggers>
-                            <Trigger
-                                Property="Text"
-                                TargetType="Label"
-                                Value="">
-                                <Setter Property="IsVisible" Value="False" />
-                            </Trigger>
-                        </Label.Triggers>
-                    </Label>
-
-                    <!-- Поиск в полёте, включая паузу перед запросом. -->
-                    <ActivityIndicator
-                        HorizontalOptions="Center"
-                        IsRunning="{Binding IsLoadingCandidates}"
-                        IsVisible="{Binding IsLoadingCandidates}" />
-
-                    <!-- Поиск не ответил: причина отдельно от ошибки чтения состава. -->
-                    <Label
-                        FontSize="12"
-                        IsVisible="{Binding HasCandidatesError}"
-                        LineBreakMode="WordWrap"
-                        Text="{Binding CandidatesError}"
-                        TextColor="{AppThemeBinding Light={StaticResource Destructive}, Dark={StaticResource DestructiveDark}}" />
-
-                    <!--
-                        Найденные кандидаты: прикреплённых сервер в подсказке не отдаёт,
-                        поэтому «Владелец» здесь не встречается, а кнопка одна — «Прикрепить».
-                    -->
-                    <VerticalStackLayout
-                        BindableLayout.ItemsSource="{Binding Candidates}"
-                        IsVisible="{Binding HasCandidates}"
-                        Spacing="8">
-                        <BindableLayout.ItemTemplate>
-                            <DataTemplate x:DataType="vm:SalonBarberItem">
-                                <Border
-                                    Padding="12"
-                                    Stroke="{AppThemeBinding Light={StaticResource Border}, Dark={StaticResource BorderDark}}"
-                                    StrokeShape="RoundRectangle 10">
-                                    <!--
-                                        Кнопка справа: на узком экране она не отнимает
-                                        ширину у имени, пока его хватает, а при переносе
-                                        строка читается сверху вниз — кто это, потом действие.
-                                    -->
-                                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-                                        <VerticalStackLayout Spacing="2">
-                                            <Label
-                                                FontFamily="GeistMedium"
-                                                FontSize="14"
-                                                LineBreakMode="WordWrap"
-                                                Text="{Binding DisplayName}" />
-                                            <Label
-                                                FontSize="12"
-                                                LineBreakMode="WordWrap"
-                                                Text="{Binding Email}"
-                                                TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
-                                            <!-- Выключенный профиль: сервер его не прикрепит. -->
-                                            <Label
-                                                FontSize="12"
-                                                LineBreakMode="NoWrap"
-                                                Text="{Binding StatusText}"
-                                                TextColor="{AppThemeBinding Light={StaticResource Destructive}, Dark={StaticResource DestructiveDark}}">
-                                                <Label.Triggers>
-                                                    <Trigger
-                                                        Property="Text"
-                                                        TargetType="Label"
-                                                        Value="">
-                                                        <Setter Property="IsVisible" Value="False" />
-                                                    </Trigger>
-                                                </Label.Triggers>
-                                            </Label>
-                                        </VerticalStackLayout>
-
-                                        <Button
-                                            Grid.Column="1"
-                                            Command="{Binding AttachCommand, Source={RelativeSource AncestorType={x:Type vm:BarberSalonBarbersViewModel}}}"
-                                            CommandParameter="{Binding .}"
-                                            MinimumHeightRequest="44"
-                                            MinimumWidthRequest="44"
-                                            SemanticProperties.Description="{Binding DisplayName}"
-                                            Text="{loc:Translate Key='Прикрепить'}"
-                                            VerticalOptions="Center" />
-                                    </Grid>
-                                </Border>
-                            </DataTemplate>
-                        </BindableLayout.ItemTemplate>
-                    </VerticalStackLayout>
-
-                </VerticalStackLayout>
-            </Border>
-
-            <!--
-                Ошибка прикрепления или открепления: баннер стоит под обеими карточками,
-                потому что действие может прийти из любой из них. Кнопка «Закрыть» убирает
-                причину, не перечитывая ни состав, ни поиск.
+                Ошибка открепления: баннер стоит под карточкой состава, потому что действие
+                приходит из её строк. Кнопка «Закрыть» убирает причину, не перечитывая
+                состав.
             -->
             <Border
                 Padding="12"

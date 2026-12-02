@@ -1472,8 +1472,8 @@ in Core owns both base addresses.
   the card shows the web `barber-salon-card.tsx` owner actions, as two mobile shapes: «Изменить
   данные» opens `barber-salon-edit` (address, time zone and contacts on one screen, sent as the
   web's two independent `PUT`s, address first) and «Мастера салона» opens `barber-salon-barbers`
-  (the attached barbers, the owner badge, a candidate search from three characters, attach and
-  detach). Both are visible only when `salon.OwnerUserId` equals the current account, like the
+  (the attached barbers, the owner badge and «Открепить»; attaching a barber stays on the web).
+  Both are visible only when `salon.OwnerUserId` equals the current account, like the
   web's `canEdit`: the section lists every attachment, including a place another master owns, and
   an admin-created place has no owner at all. The account id costs one `/me` read per visit, cached
   for the section's lifetime; a failed `/me` leaves the list working and simply hides the two
@@ -1484,7 +1484,7 @@ in Core owns both base addresses.
   lost. The barbers page never detaches the owner (`CanDetach` is false before the request is
   built, and the server also answers `409 salon.barbers.owner`) and re-reads the roster after every
   action, because `204` carries no rows; `409`/`404` mean a race with another device, so the roster
-  and the candidate list are re-read and the reason stays. The
+  is re-read and the reason stays. The
   edit page announces in the section and pops; the barbers page keeps its screen open — a roster is
   a sequence of actions, not one save — and only writes the banner the person sees on return. The
   section re-reads on `Pop`, exactly like «Создать салон» and «Добавить салон». No package,
@@ -1492,6 +1492,26 @@ in Core owns both base addresses.
   Tests add 117 cases (2002 total): the six client methods, the edit form's order and bodies, its
   partial failure, its cancellation and its time-zone insertion, the roster states, the owner rule,
   the debounced candidate search, attach/detach with their codes, and the section's `CanEdit`.
+
+- **The salon barbers page is a roster, and its rows wear the web's `Users` mark.** The page used
+  to repeat both halves of the web dialog — the roster and a debounced candidate search with
+  attach — although attaching a barber is web work (§1): the search card, its `AttachCommand`, the
+  debounce, the candidate auto-retry, the hint and the candidate collection are gone, so
+  `BarberSalonBarbersViewModel` now owns one read and one action, and `SalonBarberText` lost the
+  search and attach strings together with their `en` catalog keys. The two client methods
+  `GET .../barber-candidates` and `POST .../barbers` stay in `ISalonsApi` with their tests — the
+  backend keeps both endpoints and the web is their caller — even though no phone screen uses
+  them. The row now follows `BarberSummary` in `salon-barbers-dialog.tsx`: the lucide `users` mark
+  in `MutedForeground` before the name (`users_light`/`users_dark`, the same 18 pt light/dark pair
+  as the other icons), the name in `GeistSemiBold` 16 and the email at 14. That name is a
+  deliberate step past the web's `font-medium` and its 14 pt email — the roster is read at arm's
+  length, and the name is the only line that tells one barber from another — recorded here as
+  §8.3 requires. «Открепить» asks before it writes: the web's inline «Убрать … из салона?» panel
+  with its warning (the schedule stays as history, new bookings become unavailable) becomes the
+  platform `DisplayAlertAsync` that already guards review deletion and booking cancellation, so the
+  row's button calls a page handler and `DetachCommand` still does the write. Tests drop 17 cases
+  (2065 total): the search hint, debounce, cancellation and retry, attach with its codes, and the
+  candidate list.
 
 - **«Изменить данные» suggests a city and an address like the create form.** The edit page used to
   leave both fields as plain input while «Создать салон» had inline suggestion rows; the owner's

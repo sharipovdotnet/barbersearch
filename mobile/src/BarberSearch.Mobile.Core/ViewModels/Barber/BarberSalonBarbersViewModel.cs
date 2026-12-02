@@ -9,34 +9,31 @@ using CommunityToolkit.Mvvm.Input;
 namespace BarberSearch.Mobile.Core.ViewModels.Barber;
 
 /// <summary>
-/// Страница «Мастера салона»: состав, поиск кандидатов и прикрепление/открепление.
+/// Страница «Мастера салона»: состав салона и открепление.
 /// </summary>
 /// <remarks>
 /// <para>
-/// Один экран на две работы, как диалог веба (<c>SalonBarbersDialog</c>): сверху состав
-/// салона, ниже поиск. Список — рабочий, а не витрина: владелец видит и выключенные
-/// профили, и неподтверждённых мастеров, иначе он не понял бы, почему мастер не появляется
-/// в поиске.
+/// Состав — рабочий список, а не витрина: владелец видит и выключенные профили, и
+/// неподтверждённых мастеров, иначе он не понял бы, почему мастер не появляется в поиске.
 /// </para>
 /// <para>
-/// Поиск идёт с паузой 300 мс и только с трёх символов — те же границы, что у сервера
-/// (<c>400</c> на короткую строку). Новый запрос отменяет предыдущий: медленный ответ на
-/// «Мос» не должен перетереть быстрый на «Моск». Пустая строка очищает кандидатов и
-/// подсказку и ничего не запрашивает.
+/// Веб-диалог (<c>SalonBarbersDialog</c>) делится на две половины — состав и поиск
+/// кандидатов, — а на телефоне остаётся только первая. Прикрепление мастера делается на
+/// вебе: экран телефона читает, кто уже работает в салоне, и убирает лишних. Поиск без
+/// поля ввода был бы пустой карточкой, поэтому его здесь нет вовсе; §5 AGENT.md записывает
+/// это решение как осознанное расхождение с вебом.
 /// </para>
 /// <para>
-/// И чтение состава, и поиск повторяются сами при транспортных и <c>5xx</c> сбоях: человек
-/// может не заметить обрыв, а список без объяснения выглядел бы пустым. Повтор идёт только
-/// на видимой странице и повторяет ровно упавший запрос — правка строки поиска его
-/// останавливает, чтобы старые результаты не появились поверх новой строки.
+/// Чтение состава повторяется само при транспортных и <c>5xx</c> сбоях: человек может не
+/// заметить обрыв, а список без объяснения выглядел бы пустым. Повтор идёт только на
+/// видимой странице.
 /// </para>
 /// <para>
 /// После <c>204</c> состав перечитывается: ответ не несёт строк. <c>404</c>/<c>409</c>
 /// значат, что список устарел (мастера прикрепили или открепили с другого устройства),
-/// поэтому причина показывается, а состав и подсказка обновляются — мёртвая кнопка не
-/// должна предлагать действие, которое снова получит отказ. Успех объявляется через
-/// <see cref="Changed"/>, а поиск сбрасывается: прикреплённый мастер не остаётся
-/// кандидатом.
+/// поэтому причина показывается, а состав обновляется — мёртвая кнопка не должна
+/// предлагать действие, которое снова получит отказ. Успех объявляется через
+/// <see cref="Changed"/>.
 /// </para>
 /// <para>
 /// Владельца салона нельзя убрать: <see cref="SalonBarberItem.CanDetach"/> у него
@@ -53,80 +50,48 @@ namespace BarberSearch.Mobile.Core.ViewModels.Barber;
 /// </remarks>
 public sealed partial class BarberSalonBarbersViewModel : ObservableObject
 {
-    /// <summary>
-    /// Минимум символов поиска кандидатов: короче сервер отвечает <c>400</c>.
-    /// </summary>
-    public const int MinimumCandidateSearchLength = 3;
-
-    /// <summary>
-    /// Максимум символов поиска кандидатов: длиннее сервер отвечает <c>400</c>.
-    /// </summary>
-    public const int MaximumCandidateSearchLength = 100;
-
-    /// <summary>
-    /// Пауза между последним нажатием и запросом кандидатов: как у веба.
-    /// </summary>
-    public static readonly TimeSpan CandidateSearchDebounce = TimeSpan.FromMilliseconds(300);
-
     private readonly ISalonsApi _api;
-    private readonly Func<TimeSpan, CancellationToken, Task> _delay;
     private readonly AutoRetryLoop _barbersAutoRetry;
-    private readonly AutoRetryLoop _candidatesAutoRetry;
 
     private Guid? _ownerUserId;
     private bool _isActive;
     private bool _isActivating;
     private bool _barbersLoaded;
-    private bool _candidatesLoaded;
     private CancellationTokenSource? _barbersRequest;
-    private CancellationTokenSource? _candidatesRequest;
-    private Task _candidatesOperation = Task.CompletedTask;
     private ApiFailureKind _barbersFailureKind;
-    private ApiFailureKind _candidatesFailureKind;
-    private string? _failedCandidateQuery;
 
     /// <summary>
     /// Создаёт страницу состава салона.
     /// </summary>
-    /// <param name="api">Чтение состава, поиск кандидатов и записи состава.</param>
+    /// <param name="api">Чтение состава и открепление мастера.</param>
     public BarberSalonBarbersViewModel(ISalonsApi api)
-        : this(api, static (delay, cancellationToken) => Task.Delay(delay, cancellationToken))
+        : this(api, barbersAutoRetry: null)
     {
     }
 
     /// <summary>
-    /// Создаёт страницу с подменяемой паузой и циклами повтора — для тестов.
+    /// Создаёт страницу с подменяемым циклом повтора — для тестов.
     /// </summary>
-    /// <param name="api">Чтение состава, поиск кандидатов и записи состава.</param>
-    /// <param name="delay">Пауза перед запросом кандидатов.</param>
+    /// <param name="api">Чтение состава и открепление мастера.</param>
     /// <param name="barbersAutoRetry">
     /// Цикл повтора чтения состава; <c>null</c> — собственный цикл.
     /// </param>
-    /// <param name="candidatesAutoRetry">
-    /// Цикл повтора поиска; <c>null</c> — собственный цикл.
-    /// </param>
     internal BarberSalonBarbersViewModel(
         ISalonsApi api,
-        Func<TimeSpan, CancellationToken, Task> delay,
-        AutoRetryLoop? barbersAutoRetry = null,
-        AutoRetryLoop? candidatesAutoRetry = null)
+        AutoRetryLoop? barbersAutoRetry = null)
     {
         ArgumentNullException.ThrowIfNull(api);
-        ArgumentNullException.ThrowIfNull(delay);
 
         _api = api;
-        _delay = delay;
-
         _barbersAutoRetry = barbersAutoRetry ?? new AutoRetryLoop();
-        _candidatesAutoRetry = candidatesAutoRetry ?? new AutoRetryLoop();
     }
 
     /// <summary>
     /// Состав салона изменился: аргумент — текст баннера для страницы.
     /// </summary>
     /// <remarks>
-    /// Поднимается только после успешного действия: «Мастер прикреплён.» или
-    /// «Мастер откреплён.». Ошибка живёт в <see cref="ActionError"/> и баннер не заменяет.
+    /// Поднимается только после успешного открепления: «Мастер откреплён.». Ошибка живёт в
+    /// <see cref="ActionError"/> и баннер не заменяет.
     /// </remarks>
     public event EventHandler<string>? Changed;
 
@@ -136,30 +101,13 @@ public sealed partial class BarberSalonBarbersViewModel : ObservableObject
     public ObservableCollection<SalonBarberItem> Barbers { get; } = [];
 
     /// <summary>
-    /// Найденные кандидаты: прикреплённых сервер в подсказке не возвращает.
-    /// </summary>
-    public ObservableCollection<SalonBarberItem> Candidates { get; } = [];
-
-    /// <summary>
-    /// Строка поиска кандидатов.
-    /// </summary>
-    [ObservableProperty]
-    private string _searchText = string.Empty;
-
-    /// <summary>
     /// Идёт первое чтение состава: на экране индикатор.
     /// </summary>
     [ObservableProperty]
     private bool _isFirstLoading;
 
     /// <summary>
-    /// Идёт поиск кандидатов, включая паузу перед запросом.
-    /// </summary>
-    [ObservableProperty]
-    private bool _isLoadingCandidates;
-
-    /// <summary>
-    /// Идёт прикрепление или открепление: повторные нажатия не отправляют запрос.
+    /// Идёт открепление: повторные нажатия не отправляют запрос.
     /// </summary>
     [ObservableProperty]
     private bool _isBusy;
@@ -171,22 +119,10 @@ public sealed partial class BarberSalonBarbersViewModel : ObservableObject
     private string? _errorMessage;
 
     /// <summary>
-    /// Причина неудачи прикрепления или открепления.
+    /// Причина неудачи открепления.
     /// </summary>
     [ObservableProperty]
     private string? _actionError;
-
-    /// <summary>
-    /// Причина неудачи поиска кандидатов.
-    /// </summary>
-    /// <remarks>
-    /// Свойство сверх контракта спецификации: без него сбой поиска нечем показать —
-    /// подсказка умеет говорить только «мало символов» и «ничего не найдено», и отказ
-    /// сервера выглядел бы как пустой результат. Живёт отдельно от
-    /// <see cref="ErrorMessage"/>, потому что это другое чтение.
-    /// </remarks>
-    [ObservableProperty]
-    private string? _candidatesError;
 
     /// <summary>
     /// Идентификатор салона из списка «Мои салоны».
@@ -204,14 +140,9 @@ public sealed partial class BarberSalonBarbersViewModel : ObservableObject
     public bool HasError => ErrorMessage is not null;
 
     /// <summary>
-    /// Есть ошибка прикрепления или открепления.
+    /// Есть ошибка открепления.
     /// </summary>
     public bool HasActionError => ActionError is not null;
-
-    /// <summary>
-    /// Есть ошибка поиска кандидатов.
-    /// </summary>
-    public bool HasCandidatesError => CandidatesError is not null;
 
     /// <summary>
     /// Состав прочитан и пуст: страница показывает «В салоне ещё нет мастеров.».
@@ -222,61 +153,9 @@ public sealed partial class BarberSalonBarbersViewModel : ObservableObject
         && Barbers.Count == 0;
 
     /// <summary>
-    /// Запрос поиска проходит границы сервера: от трёх до ста символов.
-    /// </summary>
-    public bool CanSearchCandidates => TrimmedSearch.Length is >= MinimumCandidateSearchLength
-        and <= MaximumCandidateSearchLength;
-
-    /// <summary>
-    /// Подсказка под полем поиска: пустая строка, «мало символов» или «ничего не найдено».
-    /// </summary>
-    /// <remarks>
-    /// Пустой запрос подсказки не имеет: человек ещё ничего не вводил, и упрекать его не в
-    /// чем. «Мастера не найдены.» показывается только после полного ответа сервера — во
-    /// время поиска пустой список ещё ничего не значит.
-    /// </remarks>
-    public string CandidatesHint
-    {
-        get
-        {
-            if (string.IsNullOrWhiteSpace(SearchText))
-            {
-                return string.Empty;
-            }
-
-            if (!CanSearchCandidates)
-            {
-                return SalonBarberText.SearchTooShort;
-            }
-
-            return _candidatesLoaded
-                && !IsLoadingCandidates
-                && CandidatesError is null
-                && Candidates.Count == 0
-                ? SalonBarberText.NoCandidates
-                : string.Empty;
-        }
-    }
-
-    /// <summary>
-    /// В подсказке есть найденные мастера.
-    /// </summary>
-    public bool HasCandidates => Candidates.Count > 0;
-
-    /// <summary>
-    /// Строка поиска без пробелов по краям — по ней считаются границы и строится запрос.
-    /// </summary>
-    private string TrimmedSearch => SearchText.Trim();
-
-    /// <summary>
     /// Цикл повтора состава: тестам нужен счётчик попыток и завершение.
     /// </summary>
     internal AutoRetryLoop BarbersAutoRetry => _barbersAutoRetry;
-
-    /// <summary>
-    /// Цикл повтора поиска: тестам нужен счётчик попыток и завершение.
-    /// </summary>
-    internal AutoRetryLoop CandidatesAutoRetry => _candidatesAutoRetry;
 
     /// <summary>
     /// Завершается, когда цикл состава останавливается.
@@ -284,22 +163,12 @@ public sealed partial class BarberSalonBarbersViewModel : ObservableObject
     internal Task BarbersRetryCompletion => _barbersAutoRetry.Completion;
 
     /// <summary>
-    /// Завершается, когда цикл поиска останавливается.
-    /// </summary>
-    internal Task CandidatesRetryCompletion => _candidatesAutoRetry.Completion;
-
-    /// <summary>
-    /// Завершение последнего поиска кандидатов — тестам, чтобы не ждать паузу.
-    /// </summary>
-    internal Task CandidatesOperation => _candidatesOperation;
-
-    /// <summary>
     /// Привязывает страницу к салону из списка «Мои салоны» и сбрасывает состояние.
     /// </summary>
     /// <remarks>
     /// Запоминается и владелец салона: по нему строки помечаются бейджем, а кнопка
-    /// открепления у владельца пропадает. Прошлое чтение и поиск отменяются — страница
-    /// могла открыться для другого салона, и его ответы не должны попасть в новый список.
+    /// открепления у владельца пропадает. Прошлое чтение отменяется — страница могла
+    /// открыться для другого салона, и его ответы не должны попасть в новый список.
     /// </remarks>
     /// <param name="salon">Салон, для которого открыт состав.</param>
     public void Initialize(BarberSalonItem salon)
@@ -314,45 +183,29 @@ public sealed partial class BarberSalonBarbersViewModel : ObservableObject
         _isActivating = false;
 
         _barbersAutoRetry.Stop();
-        _candidatesAutoRetry.Stop();
-
         CancelBarbersRequest();
-        CancelCandidatesRequest();
 
         Barbers.Clear();
-        Candidates.Clear();
 
         _barbersLoaded = false;
-        _candidatesLoaded = false;
         _barbersFailureKind = ApiFailureKind.None;
-        _candidatesFailureKind = ApiFailureKind.None;
-        _failedCandidateQuery = null;
 
         IsFirstLoading = false;
-        IsLoadingCandidates = false;
         IsBusy = false;
         ErrorMessage = null;
-        CandidatesError = null;
         ActionError = null;
-
-        // Пустая строка снимает прошлый запрос и подсказку; если поле уже пусто, сеттер не
-        // сработает, поэтому состояние пересчитывается явно.
-        SearchText = string.Empty;
 
         OnPropertyChanged(nameof(SalonId));
         OnPropertyChanged(nameof(SalonName));
 
         NotifyBarbersState();
-        NotifyCandidatesState();
     }
 
     /// <summary>
     /// Сообщает, что страница видна, и читает состав салона.
     /// </summary>
     /// <remarks>
-    /// Недоделанный поиск возвращается вместе со страницей: уход в фон отменил паузу, а
-    /// строка в поле осталась. Иначе человек увидел бы текст и пустой список без
-    /// объяснения. Циклы повтора запускаются после чтения — по их виду решает сбой.
+    /// Цикл повтора запускается после чтения — по его виду решает сбой.
     /// </remarks>
     /// <param name="cancellationToken">Токен отмены.</param>
     public async Task ActivateAsync(CancellationToken cancellationToken = default)
@@ -369,15 +222,6 @@ public sealed partial class BarberSalonBarbersViewModel : ObservableObject
         try
         {
             await LoadBarbersAsync(silent: _barbersLoaded, cancellationToken);
-
-            if (CanSearchCandidates
-                && !_candidatesLoaded
-                && _candidatesRequest is null
-                && CandidatesError is null
-                && Candidates.Count == 0)
-            {
-                BeginCandidateSearch(debounce: false);
-            }
         }
         finally
         {
@@ -385,11 +229,10 @@ public sealed partial class BarberSalonBarbersViewModel : ObservableObject
         }
 
         TryStartBarbersAutoRetry();
-        TryStartCandidatesAutoRetry();
     }
 
     /// <summary>
-    /// Сообщает, что страница скрыта: циклы останавливаются, запросы отменяются.
+    /// Сообщает, что страница скрыта: цикл останавливается, запрос отменяется.
     /// </summary>
     /// <remarks>
     /// Показанные строки не сбрасываются: при возврате страница покажет их сразу и
@@ -400,13 +243,9 @@ public sealed partial class BarberSalonBarbersViewModel : ObservableObject
         _isActive = false;
 
         _barbersAutoRetry.Stop();
-        _candidatesAutoRetry.Stop();
-
         CancelBarbersRequest();
-        CancelCandidatesRequest();
 
         IsFirstLoading = false;
-        IsLoadingCandidates = false;
     }
 
     /// <summary>
@@ -429,31 +268,10 @@ public sealed partial class BarberSalonBarbersViewModel : ObservableObject
     }
 
     /// <summary>
-    /// Убирает ошибку прикрепления или открепления.
+    /// Убирает ошибку открепления.
     /// </summary>
     [RelayCommand]
     private void DismissActionError() => ActionError = null;
-
-    /// <summary>
-    /// Прикрепляет найденного мастера к салону.
-    /// </summary>
-    /// <param name="item">Строка подсказки.</param>
-    /// <param name="cancellationToken">Токен отмены.</param>
-    [RelayCommand]
-    private Task AttachAsync(SalonBarberItem? item, CancellationToken cancellationToken)
-    {
-        if (item is null || IsBusy || SalonId == Guid.Empty)
-        {
-            return Task.CompletedTask;
-        }
-
-        var barberProfileId = item.BarberProfileId;
-
-        return RunActionAsync(
-            token => _api.AddBarberAsync(SalonId, barberProfileId, token),
-            SalonBarberText.Attached,
-            cancellationToken);
-    }
 
     /// <summary>
     /// Открепляет мастера от салона.
@@ -476,14 +294,11 @@ public sealed partial class BarberSalonBarbersViewModel : ObservableObject
 
         var barberProfileId = item.BarberProfileId;
 
-        return RunActionAsync(
-            token => _api.RemoveBarberAsync(SalonId, barberProfileId, token),
-            SalonBarberText.Detached,
-            cancellationToken);
+        return RunDetachAsync(barberProfileId, cancellationToken);
     }
 
     /// <summary>
-    /// Выполняет прикрепление или открепление и обновляет экран по его исходу.
+    /// Выполняет открепление и обновляет экран по его исходу.
     /// </summary>
     /// <remarks>
     /// <para>
@@ -491,10 +306,9 @@ public sealed partial class BarberSalonBarbersViewModel : ObservableObject
     /// пришедшее из очереди UI, видит занятость и не отправляет второй запрос.
     /// </para>
     /// <para>
-    /// Успех перечитывает состав и сбрасывает поиск: <c>204</c> не несёт строк, а
-    /// прикреплённый мастер не должен остаться в подсказке. Ошибка <c>404</c>/<c>409</c>
-    /// значит гонку с другим устройством — список и подсказка перечитываются, чтобы
-    /// следующее нажатие предлагало только существующие действия.
+    /// Успех перечитывает состав: <c>204</c> не несёт строк. Ошибка <c>404</c>/<c>409</c>
+    /// значит гонку с другим устройством — список перечитывается, чтобы следующее нажатие
+    /// предлагало только существующие действия.
     /// </para>
     /// <para>
     /// Перечитывание не отменяется уходом со страницы: состав уже изменился на сервере, и
@@ -502,12 +316,10 @@ public sealed partial class BarberSalonBarbersViewModel : ObservableObject
     /// только при успехе, даже если перечитывание не удалось: действие состоялось.
     /// </para>
     /// </remarks>
-    /// <param name="action">Запись состава.</param>
-    /// <param name="changedText">Текст баннера после успеха.</param>
+    /// <param name="barberProfileId">Профиль мастера, которого убирают.</param>
     /// <param name="cancellationToken">Токен отмены.</param>
-    private async Task RunActionAsync(
-        Func<CancellationToken, Task> action,
-        string changedText,
+    private async Task RunDetachAsync(
+        Guid barberProfileId,
         CancellationToken cancellationToken)
     {
         IsBusy = true;
@@ -515,15 +327,13 @@ public sealed partial class BarberSalonBarbersViewModel : ObservableObject
 
         try
         {
-            await action(cancellationToken);
+            await _api.RemoveBarberAsync(SalonId, barberProfileId, cancellationToken);
 
             _barbersAutoRetry.Stop();
 
             await LoadBarbersAsync(silent: true, CancellationToken.None);
 
-            ResetSearch();
-
-            Changed?.Invoke(this, changedText);
+            Changed?.Invoke(this, SalonBarberText.Detached);
         }
         catch (BarberSearchApiException exception) when (SalonBarberText.IsStale(exception))
         {
@@ -546,7 +356,7 @@ public sealed partial class BarberSalonBarbersViewModel : ObservableObject
     }
 
     /// <summary>
-    /// Перечитывает состав и подсказку после устаревшего действия.
+    /// Перечитывает состав после устаревшего действия.
     /// </summary>
     /// <returns>Задача обновления.</returns>
     private async Task RefreshAfterStaleActionAsync()
@@ -554,185 +364,6 @@ public sealed partial class BarberSalonBarbersViewModel : ObservableObject
         _barbersAutoRetry.Stop();
 
         await LoadBarbersAsync(silent: true, CancellationToken.None);
-
-        if (!CanSearchCandidates)
-        {
-            return;
-        }
-
-        _candidatesAutoRetry.Stop();
-
-        // Подсказка могла устареть сильнее списка: уже прикреплённого мастера сервер
-        // перестал отдавать, и строка предложила бы действие, которое снова получит 409.
-        BeginCandidateSearch(debounce: false);
-    }
-
-    /// <summary>
-    /// Сбрасывает поиск: пустая строка, пустые кандидаты, пустая подсказка.
-    /// </summary>
-    private void ResetSearch()
-    {
-        _candidatesAutoRetry.Stop();
-
-        _candidatesLoaded = false;
-        _candidatesFailureKind = ApiFailureKind.None;
-        _failedCandidateQuery = null;
-        CandidatesError = null;
-
-        CancelCandidatesRequest();
-        Candidates.Clear();
-
-        // Пустая строка запускает поиск заново; для пустой строки он сразу выходит и
-        // снимает подсказку.
-        SearchText = string.Empty;
-
-        NotifyCandidatesState();
-    }
-
-    /// <summary>
-    /// Начинает поиск кандидатов: отменяет прошлый и запускает новый с паузой или сразу.
-    /// </summary>
-    /// <param name="debounce">Ждать паузу перед запросом.</param>
-    private void BeginCandidateSearch(bool debounce)
-    {
-        CancelCandidatesRequest();
-
-        Candidates.Clear();
-        CandidatesError = null;
-        _candidatesFailureKind = ApiFailureKind.None;
-        _failedCandidateQuery = null;
-        _candidatesLoaded = false;
-
-        if (!CanSearchCandidates)
-        {
-            NotifyCandidatesState();
-
-            return;
-        }
-
-        var query = TrimmedSearch;
-        var request = new CancellationTokenSource();
-
-        _candidatesRequest = request;
-        IsLoadingCandidates = true;
-
-        NotifyCandidatesState();
-
-        _candidatesOperation = debounce
-            ? SearchCandidatesAfterDebounceAsync(query, request)
-            : LoadCandidatesAsync(query, silent: false, request);
-    }
-
-    /// <summary>
-    /// Ждёт паузу и ищет кандидатов; отмена новым запросом — не ошибка.
-    /// </summary>
-    /// <param name="query">Строка запроса.</param>
-    /// <param name="request">Источник отмены этого запроса.</param>
-    /// <returns>Задача поиска.</returns>
-    private async Task SearchCandidatesAfterDebounceAsync(
-        string query,
-        CancellationTokenSource request)
-    {
-        var cancellationToken = request.Token;
-
-        try
-        {
-            await _delay(CandidateSearchDebounce, cancellationToken).ConfigureAwait(true);
-
-            await LoadCandidatesAsync(query, silent: false, request);
-        }
-        catch (OperationCanceledException)
-        {
-            // Новый запрос отменил паузу: ответ устарел, следующий обновит список.
-        }
-    }
-
-    /// <summary>
-    /// Читает подсказку поиска и раскладывает ответ по строкам.
-    /// </summary>
-    /// <param name="query">Строка запроса.</param>
-    /// <param name="silent">Тихая попытка цикла: не показывать индикатор и не стирать причину.</param>
-    /// <param name="request">Источник отмены этого запроса.</param>
-    /// <returns>Вид сбоя: по нему цикл решает, нужна ли ещё попытка.</returns>
-    private async Task<ApiFailureKind> LoadCandidatesAsync(
-        string query,
-        bool silent,
-        CancellationTokenSource request)
-    {
-        var cancellationToken = request.Token;
-        var kind = ApiFailureKind.None;
-
-        if (!silent)
-        {
-            IsLoadingCandidates = true;
-        }
-
-        try
-        {
-            var candidates = await _api.SearchBarberCandidatesAsync(
-                SalonId,
-                query,
-                cancellationToken);
-
-            if (!ReferenceEquals(_candidatesRequest, request))
-            {
-                return ApiFailureKind.None;
-            }
-
-            Candidates.Clear();
-
-            foreach (var barber in candidates)
-            {
-                Candidates.Add(new SalonBarberItem(barber, _ownerUserId));
-            }
-
-            _candidatesLoaded = true;
-            CandidatesError = null;
-            _candidatesFailureKind = ApiFailureKind.None;
-            _failedCandidateQuery = null;
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            // Отмена новым запросом — это не ошибка поиска.
-            return ApiFailureKind.None;
-        }
-        catch (Exception exception)
-        {
-            if (!ReferenceEquals(_candidatesRequest, request))
-            {
-                return ApiFailureKind.None;
-            }
-
-            kind = ApiFailureClassifier.Classify(exception, cancellationToken);
-
-            if (kind != ApiFailureKind.None)
-            {
-                _candidatesFailureKind = kind;
-                _failedCandidateQuery = kind.IsRetryable() ? query : null;
-                CandidatesError = SalonBarberText.ReadError(
-                    exception,
-                    kind,
-                    SalonBarberText.LoadFailed);
-            }
-        }
-        finally
-        {
-            if (ReferenceEquals(_candidatesRequest, request))
-            {
-                _candidatesRequest = null;
-                IsLoadingCandidates = false;
-                request.Dispose();
-            }
-
-            NotifyCandidatesState();
-        }
-
-        if (kind.IsRetryable())
-        {
-            TryStartCandidatesAutoRetry();
-        }
-
-        return kind;
     }
 
     /// <summary>
@@ -845,23 +476,6 @@ public sealed partial class BarberSalonBarbersViewModel : ObservableObject
     }
 
     /// <summary>
-    /// Запускает цикл повтора поиска, если повторяется ровно тот же запрос.
-    /// </summary>
-    private void TryStartCandidatesAutoRetry()
-    {
-        if (!_isActive
-            || IsLoadingCandidates
-            || _failedCandidateQuery is null
-            || !_candidatesFailureKind.IsRetryable()
-            || !string.Equals(TrimmedSearch, _failedCandidateQuery, StringComparison.Ordinal))
-        {
-            return;
-        }
-
-        _candidatesAutoRetry.Start(RetryCandidatesAsync);
-    }
-
-    /// <summary>
     /// Одна попытка цикла: перечитывает состав, не стирая показанное.
     /// </summary>
     /// <param name="cancellationToken">Токен отмены цикла.</param>
@@ -870,31 +484,6 @@ public sealed partial class BarberSalonBarbersViewModel : ObservableObject
         _isActive
             ? LoadBarbersAsync(silent: true, cancellationToken)
             : Task.FromResult(ApiFailureKind.None);
-
-    /// <summary>
-    /// Одна попытка цикла: повторяет ровно тот поиск, который упал.
-    /// </summary>
-    /// <param name="cancellationToken">Токен отмены цикла.</param>
-    /// <returns>Вид сбоя: по нему цикл решает, нужна ли ещё попытка.</returns>
-    private Task<ApiFailureKind> RetryCandidatesAsync(CancellationToken cancellationToken)
-    {
-        if (!_isActive
-            || _failedCandidateQuery is not { } query
-            || !string.Equals(TrimmedSearch, query, StringComparison.Ordinal))
-        {
-            return Task.FromResult(ApiFailureKind.None);
-        }
-
-        var request = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        var previous = _candidatesRequest;
-
-        _candidatesRequest = request;
-
-        previous?.Cancel();
-        previous?.Dispose();
-
-        return LoadCandidatesAsync(query, silent: true, request);
-    }
 
     /// <summary>
     /// Начинает новое чтение состава, отменяя предыдущее.
@@ -928,21 +517,6 @@ public sealed partial class BarberSalonBarbersViewModel : ObservableObject
     }
 
     /// <summary>
-    /// Отменяет незавершённый поиск: паузу или запрос.
-    /// </summary>
-    private void CancelCandidatesRequest()
-    {
-        var previous = _candidatesRequest;
-
-        _candidatesRequest = null;
-
-        previous?.Cancel();
-        previous?.Dispose();
-
-        IsLoadingCandidates = false;
-    }
-
-    /// <summary>
     /// Поднимает уведомления обо всём, что зависит от состава.
     /// </summary>
     private void NotifyBarbersState()
@@ -952,45 +526,16 @@ public sealed partial class BarberSalonBarbersViewModel : ObservableObject
     }
 
     /// <summary>
-    /// Поднимает уведомления обо всём, что зависит от поиска и подсказки.
-    /// </summary>
-    private void NotifyCandidatesState()
-    {
-        OnPropertyChanged(nameof(CanSearchCandidates));
-        OnPropertyChanged(nameof(CandidatesHint));
-        OnPropertyChanged(nameof(HasCandidates));
-        OnPropertyChanged(nameof(HasCandidatesError));
-    }
-
-    /// <summary>
-    /// Строка поиска изменилась: кандидаты ищутся заново с паузой.
-    /// </summary>
-    /// <param name="value">Новая строка.</param>
-    partial void OnSearchTextChanged(string value) => BeginCandidateSearch(debounce: true);
-
-    /// <summary>
     /// Первое чтение началось или закончилось: переключаются «пусто» и индикатор.
     /// </summary>
     /// <param name="value">Идёт первое чтение.</param>
     partial void OnIsFirstLoadingChanged(bool value) => NotifyBarbersState();
 
     /// <summary>
-    /// Поиск начался или закончился: переключаются индикатор и подсказка.
-    /// </summary>
-    /// <param name="value">Идёт поиск.</param>
-    partial void OnIsLoadingCandidatesChanged(bool value) => NotifyCandidatesState();
-
-    /// <summary>
     /// Ошибка чтения появилась или исчезла.
     /// </summary>
     /// <param name="value">Причина неудачи.</param>
     partial void OnErrorMessageChanged(string? value) => NotifyBarbersState();
-
-    /// <summary>
-    /// Ошибка поиска появилась или исчезла.
-    /// </summary>
-    /// <param name="value">Причина неудачи.</param>
-    partial void OnCandidatesErrorChanged(string? value) => NotifyCandidatesState();
 
     /// <summary>
     /// Ошибка действия появилась или исчезла.
