@@ -27,8 +27,8 @@ profiles awaiting verification and requests to become a professional.
 
 The professional cabinet is on the phone for a barber: one screen with four sections — client
 bookings, the weekly schedule, the places of work and the public card — opened from «Профиль».
-The web keeps the professional surface that is not a phone job: importing old bookings,
-managing its barbers, and the notification and Telegram settings. The rest of the admin section — statistics, the catalogue, salons,
+The web keeps the professional surface that is not a phone job: importing old bookings
+and the notification and Telegram settings. The rest of the admin section — statistics, the catalogue, salons,
 users, bookings and the audit log — also stays on the web; §5 records what the phone got and
 why the remainder did not move.
 
@@ -1042,7 +1042,7 @@ in Core owns both base addresses.
   (`geo:`, falling back to a Google Maps link),
   copies the address and jumps to that salon's schedule; the first three are platform intents, and
   a failure there is silent — a shortcut is a hint, not data. Creating a salon has its own page
-  (below), while managing a salon's barbers stays on the web.
+  (below), while a salon's barbers are managed on `barber-salon-barbers`.
 
 - **The salon card prints the name over its badges, not beside them.** The web wraps the name and
   the pills in one `flex` line, and the phone repeated that until the labels lost their tails:
@@ -1472,7 +1472,8 @@ in Core owns both base addresses.
   the card shows the web `barber-salon-card.tsx` owner actions, as two mobile shapes: «Изменить
   данные» opens `barber-salon-edit` (address, time zone and contacts on one screen, sent as the
   web's two independent `PUT`s, address first) and «Мастера салона» opens `barber-salon-barbers`
-  (the attached barbers, the owner badge and «Открепить»; attaching a barber stays on the web).
+  (the name/email search with attach above the roster, then the attached barbers, the owner badge
+  and «Открепить»).
   Both are visible only when `salon.OwnerUserId` equals the current account, like the
   web's `canEdit`: the section lists every attachment, including a place another master owns, and
   an admin-created place has no owner at all. The account id costs one `/me` read per visit, cached
@@ -1493,25 +1494,31 @@ in Core owns both base addresses.
   partial failure, its cancellation and its time-zone insertion, the roster states, the owner rule,
   the debounced candidate search, attach/detach with their codes, and the section's `CanEdit`.
 
-- **The salon barbers page is a roster, and its rows wear the web's `Users` mark.** The page used
-  to repeat both halves of the web dialog — the roster and a debounced candidate search with
-  attach — although attaching a barber is web work (§1): the search card, its `AttachCommand`, the
-  debounce, the candidate auto-retry, the hint and the candidate collection are gone, so
-  `BarberSalonBarbersViewModel` now owns one read and one action, and `SalonBarberText` lost the
-  search and attach strings together with their `en` catalog keys. The two client methods
-  `GET .../barber-candidates` and `POST .../barbers` stay in `ISalonsApi` with their tests — the
-  backend keeps both endpoints and the web is their caller — even though no phone screen uses
-  them. The row now follows `BarberSummary` in `salon-barbers-dialog.tsx`: the lucide `users` mark
-  in `MutedForeground` before the name (`users_light`/`users_dark`, the same 18 pt light/dark pair
-  as the other icons), the name in `GeistSemiBold` 16 and the email at 14. That name is a
-  deliberate step past the web's `font-medium` and its 14 pt email — the roster is read at arm's
-  length, and the name is the only line that tells one barber from another — recorded here as
-  §8.3 requires. «Открепить» asks before it writes: the web's inline «Убрать … из салона?» panel
-  with its warning (the schedule stays as history, new bookings become unavailable) becomes the
-  platform `DisplayAlertAsync` that already guards review deletion and booking cancellation, so the
-  row's button calls a page handler and `DetachCommand` still does the write. Tests drop 17 cases
-  (2065 total): the search hint, debounce, cancellation and retry, attach with its codes, and the
-  candidate list.
+- **The salon barbers page has the web's add block above the roster again.** The candidate half was
+  dropped as web work (§1), although the web kept it and PR #229 only moved it; the page now
+  repeats both halves in that order: «Добавить мастера» with the hint «Найдите мастера по имени или
+  email. Минимум 3 символа.», the `Поиск мастера` entry, the candidate rows with «Добавить» and the
+  search's own loading, empty («Ничего не найдено. Уточните имя или email.») and error states; then
+  «Работают в салоне» with the roster. That order is the web's after PR #229
+  (`salon-barbers-dialog.tsx`): a long roster cannot push the field out of sight. The phone uses
+  two cards rather than the web's separator — the rule read as the edge of one form. The search
+  keeps the web's bounds and rhythm: 3–100 characters, a 300 ms debounce, the previous request
+  cancelled, an auto-retry that repeats exactly the failed query and a «Повторить» once the loop is
+  exhausted; a failed search never blanks the roster. Success is the web's sentence, «Мастер
+  добавлен: Имя.», written to the «Салоны» section's banner the person sees on return. The page
+  keeps its roster workflow open, resets the search and re-reads the roster after every action
+  (`204` carries no rows), and `409`/`404` re-read both lists and keep the reason. Rows still
+  follow `BarberSummary` in `salon-barbers-dialog.tsx`: the lucide `users` mark in `MutedForeground`
+  before the name (`users_light`/`users_dark`, the same 18 pt light/dark pair as the other icons),
+  the name in `GeistSemiBold` 16 and the email at 14. That name is a deliberate step past the web's
+  `font-medium` and its 14 pt email — the roster is read at arm's length, and the name is the only
+  line that tells one barber from another — recorded here as §8.3 requires. «Открепить» still asks
+  before it writes: the web's inline «Убрать … из салона?» panel with its warning (the schedule
+  stays as history, new bookings become unavailable) becomes the platform `DisplayAlertAsync` that
+  already guards review deletion and booking cancellation, so the row's button calls a page handler
+  and `DetachCommand` still does the write. Tests restore the 17 cases the removal dropped and add
+  the manual retry (2083 total): the search hint, debounce, cancellation and retry, attach with its
+  codes, and the candidate list.
 
 - **«Изменить данные» suggests a city and an address like the create form.** The edit page used to
   leave both fields as plain input while «Создать салон» had inline suggestion rows; the owner's
