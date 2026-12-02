@@ -228,7 +228,8 @@
             <!--
                 Контакты: второй PUT, поля необязательные. Подсказки суффикса +7 здесь нет:
                 телефон уже сохранён и может быть записан в любом формате, а нормализация
-                переписала бы загруженное значение ещё до первой правки.
+                переписала бы загруженное значение ещё до первой правки. Проверки те же,
+                что при создании салона: ошибка встаёт под своим полем, а не общей строкой.
             -->
             <Border
                 Padding="16"
@@ -248,6 +249,20 @@
                             MaxLength="32"
                             Placeholder="+79000000000"
                             Text="{Binding PhoneNumber}" />
+                        <Label
+                            FontSize="12"
+                            LineBreakMode="WordWrap"
+                            Text="{Binding PhoneNumberError}"
+                            TextColor="{AppThemeBinding Light={StaticResource Destructive}, Dark={StaticResource DestructiveDark}}">
+                            <Label.Triggers>
+                                <DataTrigger
+                                    Binding="{Binding PhoneNumberError}"
+                                    TargetType="Label"
+                                    Value="{x:Null}">
+                                    <Setter Property="IsVisible" Value="False" />
+                                </DataTrigger>
+                            </Label.Triggers>
+                        </Label>
                     </VerticalStackLayout>
 
                     <VerticalStackLayout Spacing="4">
@@ -256,6 +271,20 @@
                             Keyboard="Url"
                             Placeholder="https://example.com"
                             Text="{Binding WebsiteUrl}" />
+                        <Label
+                            FontSize="12"
+                            LineBreakMode="WordWrap"
+                            Text="{Binding WebsiteError}"
+                            TextColor="{AppThemeBinding Light={StaticResource Destructive}, Dark={StaticResource DestructiveDark}}">
+                            <Label.Triggers>
+                                <DataTrigger
+                                    Binding="{Binding WebsiteError}"
+                                    TargetType="Label"
+                                    Value="{x:Null}">
+                                    <Setter Property="IsVisible" Value="False" />
+                                </DataTrigger>
+                            </Label.Triggers>
+                        </Label>
                     </VerticalStackLayout>
                 </VerticalStackLayout>
             </Border>

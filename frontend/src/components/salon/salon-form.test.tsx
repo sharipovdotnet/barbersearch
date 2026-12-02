@@ -531,6 +531,35 @@ describe('SalonDialogForm: телефон', () => {
   })
 })
 
+const INVALID_WEBSITE =
+  'Адрес сайта начинается с http:// или https://.'
+
+/**
+ * Сайт в форме салона проверяется тем же правилом, что и в мобильном клиенте:
+ * адрес обязан быть абсолютным `http(s)`-адресом, а опечатка видна до запроса.
+ */
+describe('SalonDialogForm: сайт', () => {
+  it('не отправляет салон с недопустимым адресом и показывает ошибку у поля', async () => {
+    const user = userEvent.setup()
+    const requests = recordRequests()
+
+    renderForm('owner', 'create')
+
+    const dialog = screen.getByRole('dialog')
+
+    await fillMinimalSalonForm(user, dialog)
+    fireEvent.change(within(dialog).getByLabelText('Сайт'), {
+      target: { value: 'hairo.example' },
+    })
+    await user.click(
+      within(dialog).getByRole('button', { name: 'Отправить на проверку' })
+    )
+
+    expect(within(dialog).getByText(INVALID_WEBSITE)).toBeInTheDocument()
+    expect(requests).not.toContain('/api/salons/own')
+  })
+})
+
 const CITY_SUGGESTION: CitySuggestion = {
   providerId: 'p-1',
   display: 'г. Екатеринбург',

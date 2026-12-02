@@ -1066,6 +1066,7 @@
   "Телефон и сайт необязательны.": "Phone and website are optional.",
   "Сайт": "Website",
   "Адрес сайта начинается с http:// или https://.": "The website address must start with http:// or https://.",
+  "Сайт должен быть адресом http(s) не длиннее 2048 символов.": "The website must be an http(s) address no longer than 2048 characters.",
   "Не длиннее 32 символов.": "No longer than 32 characters.",
   "Отправить на проверку": "Submit for review",
   "Создать место": "Create place",
