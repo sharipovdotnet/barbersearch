@@ -865,6 +865,8 @@
   "Почтовый индекс": "Postal code",
   "Владелец": "Owner",
   "Открепить": "Detach",
+  "Открепить мастера?": "Detach the barber?",
+  "{0} больше не будет работать в этом салоне. Его расписание останется историей, но новые записи станут недоступны.": "{0} will no longer work in this salon. The schedule stays as history, but new bookings become unavailable.",
   "В салоне ещё нет мастеров.": "The salon has no barbers yet.",
   "Не удалось загрузить мастеров салона.": "Could not load the salon barbers.",
   "Мастер откреплён.": "Barber detached.",

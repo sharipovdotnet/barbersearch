@@ -1506,8 +1506,12 @@ in Core owns both base addresses.
   as the other icons), the name in `GeistSemiBold` 16 and the email at 14. That name is a
   deliberate step past the web's `font-medium` and its 14 pt email — the roster is read at arm's
   length, and the name is the only line that tells one barber from another — recorded here as
-  §8.3 requires. Tests drop 17 cases (2065 total): the search hint, debounce, cancellation and
-  retry, attach with its codes, and the candidate list.
+  §8.3 requires. «Открепить» asks before it writes: the web's inline «Убрать … из салона?» panel
+  with its warning (the schedule stays as history, new bookings become unavailable) becomes the
+  platform `DisplayAlertAsync` that already guards review deletion and booking cancellation, so the
+  row's button calls a page handler and `DetachCommand` still does the write. Tests drop 17 cases
+  (2065 total): the search hint, debounce, cancellation and retry, attach with its codes, and the
+  candidate list.
 
 - **«Изменить данные» suggests a city and an address like the create form.** The edit page used to
   leave both fields as plain input while «Создать салон» had inline suggestion rows; the owner's

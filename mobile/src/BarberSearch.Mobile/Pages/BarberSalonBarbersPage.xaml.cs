@@ -1,3 +1,4 @@
+using BarberSearch.Mobile.Core.Localization;
 using BarberSearch.Mobile.Core.Navigation;
 using BarberSearch.Mobile.Core.ViewModels.Barber;
 
@@ -175,6 +176,47 @@ public partial class BarberSalonBarbersPage : ContentPage, IQueryAttributable
     {
         _viewModel.Changed -= OnChanged;
         _viewModel.Changed += OnChanged;
+    }
+
+    /// <summary>
+    /// Открепляет мастера после нативного подтверждения.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Открепление необратимо: после него к мастеру в этом салоне нельзя записаться, а
+    /// вернуть его в состав с телефона нечем — прикрепление осталось на вебе. Поэтому диалог
+    /// повторяет предупреждение веб-диалога (<c>SalonBarbersDialog</c>): расписание остаётся
+    /// историей, новые записи становятся недоступны.
+    /// </para>
+    /// <para>
+    /// Подтверждение спрашивает страница, а не ViewModel: <c>DisplayAlert</c> — платформенный
+    /// диалог, и разметка задаёт вопрос до записи, оставляя команду во ViewModel. Так же
+    /// подтверждаются удаление отзыва, отмена записи и неявка.
+    /// </para>
+    /// </remarks>
+    /// <param name="sender">Кнопка «Открепить» строки состава.</param>
+    /// <param name="e">Аргументы события.</param>
+    private async void OnDetachClicked(object? sender, EventArgs e)
+    {
+        if (sender is not Button { BindingContext: SalonBarberItem item })
+        {
+            return;
+        }
+
+        var accepted = await DisplayAlertAsync(
+            Loc.T("Открепить мастера?"),
+            Loc.T(
+                "{0} больше не будет работать в этом салоне. Его расписание останется историей, но новые записи станут недоступны.",
+                item.DisplayName),
+            Loc.T("Открепить"),
+            Loc.T("Отмена"));
+
+        if (!accepted)
+        {
+            return;
+        }
+
+        await _viewModel.DetachCommand.ExecuteAsync(item);
     }
 
     /// <summary>

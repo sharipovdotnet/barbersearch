@@ -212,11 +212,16 @@
                                             сервер всё равно ответил бы 409, а обещать
                                             действие, которого нет, хуже, чем не показывать
                                             его.
+
+                                            Кнопка зовёт обработчик страницы, а не команду:
+                                            открепление необратимо, и нативный диалог
+                                            спрашивает подтверждение до записи. Команда
+                                            остаётся во ViewModel — обработчик только
+                                            задаёт вопрос и передаёт ему строку.
                                         -->
                                         <Button
                                             BackgroundColor="{AppThemeBinding Light={StaticResource Secondary}, Dark={StaticResource SecondaryDark}}"
-                                            Command="{Binding DetachCommand, Source={RelativeSource AncestorType={x:Type vm:BarberSalonBarbersViewModel}}}"
-                                            CommandParameter="{Binding .}"
+                                            Clicked="OnDetachClicked"
                                             HorizontalOptions="Start"
                                             IsVisible="{Binding CanDetach}"
                                             MinimumHeightRequest="44"
