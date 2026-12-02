@@ -4,6 +4,7 @@
     xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
     xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
     xmlns:address="clr-namespace:BarberSearch.Contracts.Addresses.SuggestAddresses;assembly=BarberSearch.Contracts"
+    xmlns:behaviors="clr-namespace:BarberSearch.Mobile.Behaviors"
     xmlns:city="clr-namespace:BarberSearch.Contracts.Addresses.SuggestCities;assembly=BarberSearch.Contracts"
     xmlns:loc="clr-namespace:BarberSearch.Mobile.Localization"
     xmlns:vm="clr-namespace:BarberSearch.Mobile.Core.ViewModels.Barber;assembly=BarberSearch.Mobile.Core"
@@ -226,10 +227,12 @@
             </Border>
 
             <!--
-                Контакты: второй PUT, поля необязательные. Подсказки суффикса +7 здесь нет:
-                телефон уже сохранён и может быть записан в любом формате, а нормализация
-                переписала бы загруженное значение ещё до первой правки. Проверки те же,
-                что при создании салона: ошибка встаёт под своим полем, а не общей строкой.
+                Контакты: второй PUT, поля необязательные. Телефон ведёт то же начало +7,
+                что на создании салона: девятку первой цифры человек набирает сам. Уже
+                сохранённый номер при открытии не переписывается — нормализация происходит
+                только при вводе, — поэтому загруженное значение может остаться в прежнем
+                формате до первой правки. Проверки те же, что при создании салона: ошибка
+                встаёт под своим полем, а не общей строкой.
             -->
             <Border
                 Padding="16"
@@ -247,8 +250,12 @@
                         <Entry
                             Keyboard="Telephone"
                             MaxLength="32"
-                            Placeholder="+79000000000"
-                            Text="{Binding PhoneNumber}" />
+                            Placeholder="+7 900 000-00-00"
+                            Text="{Binding PhoneNumber}">
+                            <Entry.Behaviors>
+                                <behaviors:PhonePrefixBehavior />
+                            </Entry.Behaviors>
+                        </Entry>
                         <Label
                             FontSize="12"
                             LineBreakMode="WordWrap"

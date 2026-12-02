@@ -106,16 +106,17 @@ public static class BarberSalonText
     public static string EditLocationRequired => Loc.T("Заполните город и адрес.");
 
     /// <summary>
-    /// Клиентская проверка сайта на правке: не начинается с <c>http://</c> или
-    /// <c>https://</c> либо длиннее 2048 символов.
+    /// Клиентская проверка сайта на правке: нет доменной зоны, чужая схема или адрес длиннее
+    /// 2048 символов.
     /// </summary>
     /// <remarks>
     /// Текст тот же, что у создания салона (<see cref="BarberSalonCreateText.WebsiteInvalid"/>)
     /// и у веба (<c>validateSalonForm</c> в <c>frontend/src/lib/salon-form.ts</c>): одна и та же
-    /// ошибка не должна объясняться на двух экранах по-разному.
+    /// ошибка не должна объясняться на двух экранах по-разному. Схема необязательна, поэтому
+    /// текст говорит о доменной зоне, а не о начале адреса.
     /// </remarks>
     public static string WebsiteInvalid =>
-        Loc.T("Адрес сайта начинается с http:// или https://.");
+        Loc.T("Укажите сайт с доменной зоной, например example.ru.");
 
     /// <summary>
     /// Серверный код <c>salon.websiteUrl</c>: сайт не является адресом <c>http(s)</c> не
@@ -124,7 +125,7 @@ public static class BarberSalonText
     /// <remarks>
     /// Дословно текст веба из <c>SALON_FIELD_MESSAGES</c> (<c>frontend/src/lib/salon-form.ts</c>):
     /// серверная проверка строже клиентской и говорит о формате целиком, поэтому у поля
-    /// показывается она, а не клиентская формулировка про начало адреса.
+    /// показывается она, а не клиентская формулировка про доменную зону.
     /// </remarks>
     public static string WebsiteServerInvalid =>
         Loc.T("Сайт должен быть адресом http(s) не длиннее 2048 символов.");

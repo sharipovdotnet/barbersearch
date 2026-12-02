@@ -56,7 +56,7 @@ public sealed partial class BarberSalonCreateViewModel : ObservableObject
     /// <summary>
     /// Предел длины адреса сайта: домен не принимает длиннее.
     /// </summary>
-    public const int MaxWebsiteLength = 2048;
+    public const int MaxWebsiteLength = WebsiteAddress.MaxLength;
 
     /// <summary>
     /// Минимальная широта.
@@ -456,10 +456,11 @@ public sealed partial class BarberSalonCreateViewModel : ObservableObject
     /// <remarks>
     /// <para>
     /// Проверки повторяют веб: обязательные название, адрес, город, страна и часовой пояс,
-    /// числовые координаты в диапазоне, необязательный сайт формата <c>http(s)</c> не длиннее
-    /// 2048 символов и необязательный телефон не длиннее 32 символов. Телефон дополнительно
-    /// обязан быть российским мобильным — по тому же правилу, что у профиля и гостя, — но
-    /// проверяется оно здесь, до отправки: маска поля оставляет неполный номер видимым.
+    /// числовые координаты в диапазоне, необязательный сайт с доменной зоной (схема
+    /// <c>http(s)</c> необязательна и дописывается перед отправкой) и необязательный телефон
+    /// не длиннее 32 символов. Телефон дополнительно обязан быть российским мобильным — по
+    /// тому же правилу, что у профиля и гостя, — но проверяется оно здесь, до отправки:
+    /// маска поля оставляет неполный номер видимым.
     /// </para>
     /// <para>
     /// Запись не повторяется сама: после сбоя неизвестно, создан ли салон, и человек сам
@@ -493,7 +494,7 @@ public sealed partial class BarberSalonCreateViewModel : ObservableObject
             longitude,
             PostalCode: null,
             PhoneNumber: OptionalPhone(PhoneNumber),
-            WebsiteUrl: Optional(WebsiteUrl),
+            WebsiteUrl: WebsiteAddress.Normalize(WebsiteUrl),
             kind,
             isListed,
             Type: SelectedTypeOption.Type);
@@ -668,9 +669,10 @@ public sealed partial class BarberSalonCreateViewModel : ObservableObject
     /// </summary>
     /// <remarks>
     /// Поле ведёт себя как телефон гостя в «Записать клиента»: набранная национальная часть
-    /// сразу получает <c>+7</c>, а нестираемое начало <c>+79</c> и курсор держит
-    /// <c>PhonePrefixBehavior</c>. Повторный вход сюда после подстановки ничего не
-    /// меняет и только тогда начинает новую логическую попытку: ошибка поля уже снята.
+    /// сразу получает <c>+7</c>, а нестираемое начало <c>+7</c> и курсор держит
+    /// <c>PhonePrefixBehavior</c>. Девятку первой цифры мобильного человек набирает сам.
+    /// Повторный вход сюда после подстановки ничего не меняет и только тогда начинает новую
+    /// логическую попытку: ошибка поля уже снята.
     /// </remarks>
     /// <param name="value">Новый телефон.</param>
     partial void OnPhoneNumberChanged(string value)
@@ -772,7 +774,7 @@ public sealed partial class BarberSalonCreateViewModel : ObservableObject
         }
 
         if (!string.IsNullOrWhiteSpace(WebsiteUrl)
-            && !IsValidWebsite(WebsiteUrl.Trim()))
+            && !WebsiteAddress.IsValid(WebsiteUrl))
         {
             SetError(
                 ref _websiteError,
@@ -842,23 +844,6 @@ public sealed partial class BarberSalonCreateViewModel : ObservableObject
     }
 
     /// <summary>
-    /// Проверяет необязательный адрес сайта: <c>http(s)</c> и не длиннее 2048 символов.
-    /// </summary>
-    /// <param name="value">Очищенный адрес сайта.</param>
-    /// <returns><c>true</c>, если адрес допустим.</returns>
-    private static bool IsValidWebsite(string value)
-    {
-        if (value.Length > MaxWebsiteLength)
-        {
-            return false;
-        }
-
-        return Uri.TryCreate(value, UriKind.Absolute, out var uri)
-            && (string.Equals(uri.Scheme, Uri.UriSchemeHttp, StringComparison.Ordinal)
-                || string.Equals(uri.Scheme, Uri.UriSchemeHttps, StringComparison.Ordinal));
-    }
-
-    /// <summary>
     /// Приводит флаг каталога к правилу типа места.
     /// </summary>
     /// <remarks>
@@ -888,10 +873,10 @@ public sealed partial class BarberSalonCreateViewModel : ObservableObject
     }
 
     /// <summary>
-    /// Телефон для запроса: начало <c>+79</c> без единой набранной цифры — это ещё не номер.
+    /// Телефон для запроса: одно начало <c>+7</c> без единой набранной цифры — это ещё не номер.
     /// </summary>
     /// <remarks>
-    /// Пока поле в фокусе, в нём стоит скелет <c>+79</c>, и отправка не должна принять его за
+    /// Пока поле в фокусе, в нём стоит скелет <c>+7</c>, и отправка не должна принять его за
     /// заполненный телефон. Потеря фокуса убирает начало, но кнопку можно нажать и без неё.
     /// </remarks>
     /// <param name="value">Текст поля телефона.</param>

@@ -272,6 +272,9 @@ public sealed class BarberBookingCreateViewModelTests
         viewModel.GuestFirstName = "Иван";
         viewModel.GuestPhone = PhoneInput.MobilePrefix;
 
+        // Одно начало +7 без цифр национальной части — это ещё не телефон: девятку
+        // первой цифры мобильного человек набирает сам.
+        Assert.Equal("+7", viewModel.GuestPhone);
         Assert.False(viewModel.HasGuestContacts);
         Assert.False(viewModel.HasClient);
         Assert.False(viewModel.CanSubmit);

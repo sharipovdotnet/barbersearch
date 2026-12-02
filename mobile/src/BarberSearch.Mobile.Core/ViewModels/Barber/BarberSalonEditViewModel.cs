@@ -55,10 +55,11 @@ namespace BarberSearch.Mobile.Core.ViewModels.Barber;
 /// Клиентские проверки — те же, что у создания салона и у веба
 /// (<c>validateSalonForm</c> в <c>frontend/src/lib/salon-form.ts</c>): непустые город и адрес,
 /// телефон не длиннее 32 символов и, если в нём есть цифры национальной части, российский
-/// мобильный, и необязательный сайт — абсолютный <c>http(s)</c> не длиннее 2048 символов.
-/// Ошибки контактов показываются под полями, а не общей строкой: так человек видит, какое
-/// поле исправить. Это не заменяет серверную проверку, а не отправляет два запроса заведомо
-/// зря; часовой пояс по-прежнему проверяет домен и возвращает кодом поля.
+/// мобильный, и необязательный сайт с доменной зоной (схема <c>http(s)</c> необязательна и
+/// дописывается перед отправкой). Ошибки контактов показываются под полями, а не общей
+/// строкой: так человек видит, какое поле исправить. Это не заменяет серверную проверку, а
+/// не отправляет два запроса заведомо зря; часовой пояс по-прежнему проверяет домен и
+/// возвращает кодом поля.
 /// </para>
 /// </remarks>
 public sealed partial class BarberSalonEditViewModel : ObservableObject
@@ -67,11 +68,6 @@ public sealed partial class BarberSalonEditViewModel : ObservableObject
     /// Предел длины телефона: то же значение объявлено сервером для салона.
     /// </summary>
     private const int MaxPhoneLength = BarberSalonCreateViewModel.MaxPhoneLength;
-
-    /// <summary>
-    /// Предел длины адреса сайта: домен не принимает длиннее.
-    /// </summary>
-    private const int MaxWebsiteLength = BarberSalonCreateViewModel.MaxWebsiteLength;
 
     private readonly ISalonsApi _salonsApi;
 
@@ -221,7 +217,7 @@ public sealed partial class BarberSalonEditViewModel : ObservableObject
     /// Ошибка сайта под полем; <c>null</c>, когда ошибки нет.
     /// </summary>
     /// <remarks>
-    /// Клиентская проверка говорит о начале адреса, серверная (<c>salon.websiteUrl</c>) —
+    /// Клиентская проверка говорит о доменной зоне, серверная (<c>salon.websiteUrl</c>) —
     /// о формате целиком: тексты повторяют веб (<c>SALON_FIELD_MESSAGES</c>).
     /// </remarks>
     public string? WebsiteError => _websiteError;
@@ -475,7 +471,7 @@ public sealed partial class BarberSalonEditViewModel : ObservableObject
     /// контакты — телефон и сайт: их ошибки видны под полями, и при них не уходит ни один
     /// запрос, иначе адрес сохранился бы, а контакты нет. Пустые телефон и сайт
     /// отправляются как <c>null</c> — так их понимает сервер: «поля нет»; так же уходит
-    /// одно начало <c>+79</c> без цифр национальной части.
+    /// одно начало <c>+7</c> без цифр национальной части.
     /// </para>
     /// <para>
     /// Запись не повторяется сама: после сбоя первого <c>PUT</c> неизвестно, применён ли он,
@@ -529,7 +525,7 @@ public sealed partial class BarberSalonEditViewModel : ObservableObject
 
         var contacts = new UpdateSalonContactInfoRequest(
             OptionalPhone(PhoneNumber),
-            Optional(WebsiteUrl));
+            WebsiteAddress.Normalize(WebsiteUrl));
 
         IsSaving = true;
 
@@ -660,8 +656,9 @@ public sealed partial class BarberSalonEditViewModel : ObservableObject
     /// </summary>
     /// <remarks>
     /// Ошибка снимается только у своего поля: соседний сайт остаётся помеченным, пока его
-    /// не исправят. Нормализации здесь нет: уже сохранённый номер не переписывается
-    /// (в отличие от создания, где поле ведёт <c>PhonePrefixBehavior</c>).
+    /// не исправят. Загруженный номер при открытии не переписывается:
+    /// <see cref="PhonePrefixBehavior"/> нормализует поле только при вводе, поэтому
+    /// каноническая запись появляется после первой правки, а не при показе страницы.
     /// </remarks>
     /// <param name="value">Новый телефон.</param>
     partial void OnPhoneNumberChanged(string value)
@@ -700,7 +697,7 @@ public sealed partial class BarberSalonEditViewModel : ObservableObject
     /// Правила те же, что у создания салона и у веба
     /// (<c>validateSalonForm</c> в <c>frontend/src/lib/salon-form.ts</c>): телефон не длиннее
     /// 32 символов и, если в нём есть цифры национальной части, российский мобильный; сайт —
-    /// абсолютный <c>http(s)</c> не длиннее 2048 символов. Одно начало <c>+79</c> без цифр
+    /// домен с зоной (схема <c>http(s)</c> необязательна). Одно начало <c>+7</c> без цифр
     /// номером не считается: веб отправляет его как <c>null</c>, и правка делает так же.
     /// </para>
     /// <para>
@@ -736,7 +733,7 @@ public sealed partial class BarberSalonEditViewModel : ObservableObject
         }
 
         if (!string.IsNullOrWhiteSpace(WebsiteUrl)
-            && !IsValidWebsite(WebsiteUrl.Trim()))
+            && !WebsiteAddress.IsValid(WebsiteUrl))
         {
             SetError(
                 ref _websiteError,
@@ -749,28 +746,6 @@ public sealed partial class BarberSalonEditViewModel : ObservableObject
     }
 
     /// <summary>
-    /// Проверяет необязательный адрес сайта: <c>http(s)</c> и не длиннее 2048 символов.
-    /// </summary>
-    /// <remarks>
-    /// Та же проверка, что у создания салона и у веба (<c>isHttpUrl</c>): адрес без схемы
-    /// («hairo.example») и чужая схема («ftp://…») не проходят, хотя браузер и домен
-    /// понимают их по-разному.
-    /// </remarks>
-    /// <param name="value">Очищенный адрес сайта.</param>
-    /// <returns><c>true</c>, если адрес допустим.</returns>
-    private static bool IsValidWebsite(string value)
-    {
-        if (value.Length > MaxWebsiteLength)
-        {
-            return false;
-        }
-
-        return Uri.TryCreate(value, UriKind.Absolute, out var uri)
-            && (string.Equals(uri.Scheme, Uri.UriSchemeHttp, StringComparison.Ordinal)
-                || string.Equals(uri.Scheme, Uri.UriSchemeHttps, StringComparison.Ordinal));
-    }
-
-    /// <summary>
     /// Раскладывает отказ сервера по контактным полям.
     /// </summary>
     /// <remarks>
@@ -778,7 +753,7 @@ public sealed partial class BarberSalonEditViewModel : ObservableObject
     /// разбора человек искал бы причину в общей строке. Тексты — те же, что у веба
     /// (<c>SALON_FIELD_MESSAGES</c> в <c>frontend/src/lib/salon-form.ts</c>): телефон общий с
     /// профилем и созданием салона, сайт — серверная формулировка, потому что клиентская
-    /// говорит только о начале адреса. Общий <see cref="ErrorMessage"/> выставляется рядом,
+    /// говорит только о доменной зоне. Общий <see cref="ErrorMessage"/> выставляется рядом,
     /// как и раньше: поле объясняет причину, а страница остаётся открытой.
     /// </remarks>
     /// <param name="exception">Отказ API.</param>
@@ -902,12 +877,13 @@ public sealed partial class BarberSalonEditViewModel : ObservableObject
     }
 
     /// <summary>
-    /// Телефон для запроса: начало <c>+79</c> без единой набранной цифры — это ещё не номер.
+    /// Телефон для запроса: одно начало <c>+7</c> без единой набранной цифры — это ещё не номер.
     /// </summary>
     /// <remarks>
-    /// На правке поле не ведёт <c>PhonePrefixBehavior</c>: уже сохранённый номер не
-    /// переписывается. Но человек может стереть его до начала <c>+79</c>, и тогда на сервер
-    /// должен уйти <c>null</c>, а не недонабранный номер — так же его понимает веб
+    /// Поле ведёт <c>PhonePrefixBehavior</c>, но загруженный номер при открытии не
+    /// переписывается: нормализация происходит при первой правке. Человек может стереть
+    /// номер до начала <c>+7</c>, и тогда на сервер должен уйти <c>null</c>, а не
+    /// недонабранный номер — так же его понимает веб
     /// (<c>salonContactInput</c> в <c>frontend/src/lib/salon-form.ts</c>).
     /// </remarks>
     /// <param name="value">Текст поля телефона.</param>
