@@ -71,6 +71,29 @@ function renderDialog() {
 }
 
 describe('SalonBarbersDialog', () => {
+  it('ставит поиск и добавление выше состава', async () => {
+    server.use(http.get(LIST_URL, () => HttpResponse.json([OWNER, OTHER])))
+
+    renderDialog()
+
+    const addHeading = screen.getByRole('heading', { name: 'Добавить мастера' })
+    const rosterHeading = screen.getByRole('heading', {
+      name: 'Работают в салоне',
+    })
+    const search = screen.getByLabelText('Поиск мастера')
+
+    expect(
+      addHeading.compareDocumentPosition(rosterHeading) &
+        Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+    expect(
+      search.compareDocumentPosition(rosterHeading) &
+        Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+
+    expect(await screen.findByText(OWNER.displayName)).toBeInTheDocument()
+  })
+
   it('показывает состав, помечает владельца и не даёт его убрать', async () => {
     server.use(http.get(LIST_URL, () => HttpResponse.json([OWNER, OTHER])))
 
