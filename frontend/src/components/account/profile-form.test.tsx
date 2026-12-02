@@ -12,7 +12,7 @@ import type { MyProfile, UpdateMyProfileInput } from '@/lib/my-profile'
 
 /**
  * Форма профиля: сохранение только изменённого, клиентская проверка имён и
- * телефона, начало `+79` в поле телефона и привязка серверных кодов к полям.
+ * телефона, начало `+7` в поле телефона и привязка серверных кодов к полям.
  */
 
 const INVALID_PHONE =
@@ -92,13 +92,13 @@ describe('ProfileForm', () => {
     expect(save).not.toHaveBeenCalled()
   })
 
-  it('показывает +79 в пустом поле и убирает его, если цифр нет', async () => {
+  it('показывает +7 в пустом поле и убирает его, если цифр нет', async () => {
     const user = userEvent.setup()
     renderForm({ ...PROFILE, phoneNumber: null })
     const phone = screen.getByLabelText('Телефон')
 
     await user.click(phone)
-    expect(phone).toHaveValue('+79')
+    expect(phone).toHaveValue('+7')
 
     await user.click(screen.getByLabelText('Имя'))
     expect(phone).toHaveValue('')
@@ -129,28 +129,28 @@ describe('ProfileForm', () => {
     )
   })
 
-  it('дописывает набранные цифры после начала +79', async () => {
+  it('дописывает набранные цифры после начала +7', async () => {
     const user = userEvent.setup()
     renderForm({ ...PROFILE, phoneNumber: null })
     const phone = screen.getByLabelText('Телефон')
 
     await user.click(phone)
-    await user.type(phone, '991234567')
+    await user.type(phone, '9991234567')
 
     expect(phone).toHaveValue('+79991234567')
   })
 
-  it('не стирает начало +79', async () => {
+  it('не стирает начало +7', async () => {
     const user = userEvent.setup()
     renderForm()
     const phone = screen.getByLabelText('Телефон')
 
     await user.click(phone)
     fireEvent.change(phone, { target: { value: '+7' } })
-    expect(phone).toHaveValue('+79')
+    expect(phone).toHaveValue('+7')
 
     fireEvent.change(phone, { target: { value: '' } })
-    expect(phone).toHaveValue('+79')
+    expect(phone).toHaveValue('+7')
   })
 
   it('отклоняет неполный номер и не отправляет его', async () => {
@@ -165,12 +165,30 @@ describe('ProfileForm', () => {
     expect(save).not.toHaveBeenCalled()
   })
 
-  it('снимает телефон, если после +79 не осталось цифр', async () => {
+  it('снимает телефон, если после +7 не осталось цифр', async () => {
     const user = userEvent.setup()
     const { save } = renderForm()
 
     fireEvent.change(screen.getByLabelText('Телефон'), {
       target: { value: '' },
+    })
+    await user.click(screen.getByRole('button', { name: 'Сохранить' }))
+
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(1))
+    expect(save).toHaveBeenCalledWith({
+      firstName: 'Мария',
+      lastName: 'Кузнецова',
+      phoneNumber: null,
+      avatarUrl: null,
+    })
+  })
+
+  it('считает один префикс +7 пустым полем и сохраняет null', async () => {
+    const user = userEvent.setup()
+    const { save } = renderForm()
+
+    fireEvent.change(screen.getByLabelText('Телефон'), {
+      target: { value: '+7' },
     })
     await user.click(screen.getByRole('button', { name: 'Сохранить' }))
 

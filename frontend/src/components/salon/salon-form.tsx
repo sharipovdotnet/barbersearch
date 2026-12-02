@@ -677,7 +677,7 @@ export function SalonDialogForm({
                 id="salon-website"
                 name="websiteUrl"
                 inputMode="url"
-                placeholder="https://example.com"
+                placeholder="example.ru"
                 spellCheck={false}
                 value={form.websiteUrl}
                 disabled={isPending}

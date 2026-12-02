@@ -1,11 +1,11 @@
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 
 import { ImportPreview } from '@/components/barber/import-preview'
 import type { ImportRow, ImportSummary } from '@/hooks/use-barber-import'
 import type { BarberBookingOptions } from '@/lib/barber-booking-options'
-import type { ImportDraft } from '@/lib/import-parse'
+import type { ImportDraft, ImportRowPatch } from '@/lib/import-parse'
 
 /**
  * Предпросмотр календаря: галочка «Перенести», раскрытие полей «Изменить»,
@@ -105,11 +105,13 @@ function summary(overrides: Partial<ImportSummary> = {}): ImportSummary {
 function renderPreview({
   rows = [row()],
   selectionNotice = null,
+  onUpdate = vi.fn(),
   onToggle = vi.fn(),
   onToggleAll = vi.fn(),
 }: {
   rows?: ImportRow[]
   selectionNotice?: string | null
+  onUpdate?: (line: number, patch: ImportRowPatch) => void
   onToggle?: (line: number) => void
   onToggleAll?: (included: boolean) => void
 } = {}) {
@@ -122,7 +124,7 @@ function renderPreview({
       selectionNotice={selectionNotice}
       isRunning={false}
       progress={null}
-      onUpdate={vi.fn()}
+      onUpdate={onUpdate}
       onToggle={onToggle}
       onToggleAll={onToggleAll}
       onCreate={vi.fn()}
@@ -130,7 +132,7 @@ function renderPreview({
     />
   )
 
-  return { onToggle, onToggleAll }
+  return { onUpdate, onToggle, onToggleAll }
 }
 
 describe('ImportPreview, календарь', () => {
@@ -202,6 +204,42 @@ describe('ImportPreview, календарь', () => {
     await user.click(screen.getByRole('button', { name: 'Снять все' }))
 
     expect(onToggleAll.mock.calls).toStrictEqual([[true], [false]])
+  })
+
+  it('нормализует правку телефона в +7XXXXXXXXXX на уходе из поля', async () => {
+    const user = userEvent.setup()
+
+    const { onUpdate } = renderPreview()
+
+    await user.click(screen.getByRole('button', { name: 'Изменить' }))
+
+    const phone = screen.getByLabelText('Телефон, строка 1')
+
+    expect(phone).toHaveValue('+79991234567')
+
+    fireEvent.change(phone, { target: { value: '8 (999) 111-22-33' } })
+    expect(phone).toHaveValue('+79991112233')
+
+    fireEvent.blur(phone)
+
+    expect(onUpdate).toHaveBeenCalledWith(1, { phone: '+79991112233' })
+  })
+
+  it('не превращает пустой телефон в +7, когда поле не в фокусе', () => {
+    const { onUpdate } = renderPreview({
+      rows: [row({ draft: draft({ phone: null, issues: ['noPhone'] }) })],
+    })
+
+    const phone = screen.getByLabelText('Телефон, строка 1')
+
+    expect(phone).toHaveValue('')
+
+    fireEvent.focus(phone)
+    expect(phone).toHaveValue('+7')
+
+    fireEvent.blur(phone)
+    expect(phone).toHaveValue('')
+    expect(onUpdate).toHaveBeenCalledWith(1, { phone: null })
   })
 
   it('показывает предупреждение о лимите в role="status"', () => {

@@ -411,10 +411,10 @@ const INVALID_PHONE =
 
 /**
  * Телефон в форме салона ведёт себя как в профиле и мобильном приложении:
- * подсказка-пример, нестираемое начало `+79` и проверка российского мобильного.
+ * подсказка-пример, нестираемое начало `+7` и проверка российского мобильного.
  */
 describe('SalonDialogForm: телефон', () => {
-  it('показывает пример номера и начало +79 в пустом поле', async () => {
+  it('показывает пример номера и начало +7 в пустом поле', async () => {
     const user = userEvent.setup()
 
     renderForm('owner', 'create')
@@ -426,7 +426,7 @@ describe('SalonDialogForm: телефон', () => {
     expect(phone).toHaveValue('')
 
     await user.click(phone)
-    expect(phone).toHaveValue('+79')
+    expect(phone).toHaveValue('+7')
 
     await user.click(within(dialog).getByLabelText('Сайт'))
     expect(phone).toHaveValue('')
@@ -458,7 +458,7 @@ describe('SalonDialogForm: телефон', () => {
     expect(bodies[0]).toMatchObject({ phoneNumber: '+79991112233' })
   })
 
-  it('не дублирует код страны, если полный номер вставили после +79', async () => {
+  it('не дублирует код страны, если полный номер вставили после +7', async () => {
     const user = userEvent.setup()
 
     renderForm('owner', 'create')
@@ -466,7 +466,7 @@ describe('SalonDialogForm: телефон', () => {
     const dialog = screen.getByRole('dialog')
     const phone = within(dialog).getByLabelText('Телефон')
 
-    // Так ведёт себя автозаполнение и `fill` Playwright: фокус уже подставил +79,
+    // Так ведёт себя автозаполнение и `fill` Playwright: фокус уже подставил +7,
     // а полный номер вставляется в конец значения.
     await user.click(phone)
     fireEvent.change(phone, {
@@ -491,7 +491,7 @@ describe('SalonDialogForm: телефон', () => {
     await user.click(phone)
     await user.type(phone, '123')
 
-    expect(phone).toHaveValue('+79123')
+    expect(phone).toHaveValue('+7123')
 
     await user.click(
       within(dialog).getByRole('button', { name: 'Отправить на проверку' })
@@ -532,14 +532,14 @@ describe('SalonDialogForm: телефон', () => {
 })
 
 const INVALID_WEBSITE =
-  'Адрес сайта начинается с http:// или https://.'
+  'Укажите сайт с доменной зоной, например example.ru.'
 
 /**
  * Сайт в форме салона проверяется тем же правилом, что и в мобильном клиенте:
- * адрес обязан быть абсолютным `http(s)`-адресом, а опечатка видна до запроса.
+ * доменная зона обязательна, а схему можно не писать — её дописывает отправка.
  */
 describe('SalonDialogForm: сайт', () => {
-  it('не отправляет салон с недопустимым адресом и показывает ошибку у поля', async () => {
+  it('не отправляет сайт без доменной зоны и показывает ошибку у поля', async () => {
     const user = userEvent.setup()
     const requests = recordRequests()
 
@@ -549,7 +549,7 @@ describe('SalonDialogForm: сайт', () => {
 
     await fillMinimalSalonForm(user, dialog)
     fireEvent.change(within(dialog).getByLabelText('Сайт'), {
-      target: { value: 'hairo.example' },
+      target: { value: 'hairo' },
     })
     await user.click(
       within(dialog).getByRole('button', { name: 'Отправить на проверку' })
@@ -557,6 +557,27 @@ describe('SalonDialogForm: сайт', () => {
 
     expect(within(dialog).getByText(INVALID_WEBSITE)).toBeInTheDocument()
     expect(requests).not.toContain('/api/salons/own')
+  })
+
+  it('отправляет сайт без схемы с дописанным https://', async () => {
+    const user = userEvent.setup()
+    const bodies = captureCreatedSalon()
+
+    renderForm('owner', 'create')
+
+    const dialog = screen.getByRole('dialog')
+
+    await fillMinimalSalonForm(user, dialog)
+    await user.type(within(dialog).getByLabelText('Сайт'), 'example.ru')
+    await user.click(
+      within(dialog).getByRole('button', { name: 'Отправить на проверку' })
+    )
+
+    await waitFor(() => {
+      expect(bodies).toHaveLength(1)
+    })
+
+    expect(bodies[0]).toMatchObject({ websiteUrl: 'https://example.ru' })
   })
 })
 

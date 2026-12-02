@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 
+import { PhoneInput } from '@/components/phone-input'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
@@ -19,6 +20,7 @@ import {
   type ImportRowPatch,
   type ImportSource,
 } from '@/lib/import-parse'
+import { hasNationalPhoneDigits } from '@/lib/phone'
 import { salonDateFromInstant, salonTimeFromInstant } from '@/lib/salon-time'
 import { cn } from '@/lib/utils'
 
@@ -295,7 +297,15 @@ function summaryParts(
   return parts
 }
 
-/** Поле телефона: нормализация — на уходе из поля, иначе каретка прыгает. */
+/**
+ * Поле телефона строки: нестираемое начало `+7` и нормализация, как в остальных
+ * формах. Пока поле в фокусе, правка живёт локально, а черновик строки получает
+ * канонический номер на уходе — иначе `noPhone`/`badPhone` менялись бы посреди
+ * набора и ячейка могла свернуться под курсором.
+ *
+ * `key` по номеру черновика перемонтирует редактор после правки: локальный текст
+ * заменяется каноническим значением без синхронизации в эффекте.
+ */
 function PhoneField({
   draft,
   onUpdate,
@@ -310,20 +320,45 @@ function PhoneField({
   invalid: boolean
 }) {
   return (
-    <Input
-      // Ключ — нормализованный номер: после правки поле перемонтируется с ним,
-      // а во время набора остаётся тем, что напечатал барбер.
+    <PhoneFieldEditor
       key={draft.phone ?? ''}
-      type="tel"
-      inputMode="tel"
+      draft={draft}
+      onUpdate={onUpdate}
+      label={label}
+      describedBy={describedBy}
+      invalid={invalid}
+    />
+  )
+}
+
+function PhoneFieldEditor({
+  draft,
+  onUpdate,
+  label,
+  describedBy,
+  invalid,
+}: {
+  draft: ImportDraft
+  onUpdate: (line: number, patch: ImportRowPatch) => void
+  label: string
+  describedBy: string
+  invalid: boolean
+}) {
+  const [value, setValue] = useState(draft.phone ?? '')
+
+  return (
+    <PhoneInput
+      value={value}
+      onValueChange={setValue}
       autoComplete="off"
       aria-label={label}
       aria-invalid={invalid}
       aria-describedby={describedBy}
-      defaultValue={draft.phone ?? ''}
       className="h-11 sm:h-8"
-      onBlur={(event) => {
-        onUpdate(draft.line, { phone: event.target.value })
+      onBlur={() => {
+        const phone = hasNationalPhoneDigits(value) ? value : ''
+
+        onUpdate(draft.line, { phone: phone === '' ? null : phone })
       }}
     />
   )
