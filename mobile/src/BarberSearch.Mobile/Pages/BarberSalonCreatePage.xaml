@@ -534,7 +534,7 @@
                         <Entry
                             Keyboard="Telephone"
                             MaxLength="32"
-                            Placeholder="+79000000000"
+                            Placeholder="+7 900 000-00-00"
                             Text="{Binding PhoneNumber}">
                             <Entry.Behaviors>
                                 <behaviors:PhonePrefixBehavior />

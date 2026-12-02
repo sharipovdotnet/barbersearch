@@ -60,10 +60,14 @@ public static class BarberSalonCreateText
     public static string LongitudeRange => Loc.T("От -180 до 180.");
 
     /// <summary>
-    /// Сайт не начинается с <c>http://</c> или <c>https://</c> либо длиннее 2048 символов.
+    /// У сайта нет доменной зоны, чужая схема или адрес длиннее 2048 символов.
     /// </summary>
+    /// <remarks>
+    /// Схема необязательна: <c>example.ru</c> принимается и уходит на сервер как
+    /// <c>https://example.ru</c>. Поэтому текст говорит о зоне, а не о начале адреса.
+    /// </remarks>
     public static string WebsiteInvalid =>
-        Loc.T("Адрес сайта начинается с http:// или https://.");
+        Loc.T("Укажите сайт с доменной зоной, например example.ru.");
 
     /// <summary>
     /// Телефон длиннее 32 символов.

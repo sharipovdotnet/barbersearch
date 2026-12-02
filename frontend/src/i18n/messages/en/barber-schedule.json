@@ -203,6 +203,7 @@
   "Выберите часовой пояс из списка.": "Choose a time zone from the list.",
   "От {min} до {max}.": "From {min} to {max}.",
   "Адрес сайта начинается с http:// или https://.": "The website address must start with http:// or https://.",
+  "Укажите сайт с доменной зоной, например example.ru.": "Enter a website with a domain zone, for example example.ru.",
   "Не длиннее {max} символов.": "No longer than {max} characters.",
   "Для этого типа места каталог недоступен.": "The catalog is unavailable for this place type.",
   "Салон и студию нельзя скрыть из каталога.": "A salon or rental studio cannot be hidden from the catalog.",

@@ -200,7 +200,7 @@ describe('BarberBookingDialog', () => {
     await user.type(screen.getByLabelText(/Фамилия/), 'Смирнова')
     await user.type(
       screen.getByLabelText(/Телефон/),
-      '+7 999 111-22-33'
+      '9991112233'
     )
 
     await user.selectOptions(
@@ -222,7 +222,7 @@ describe('BarberBookingDialog', () => {
       customerId: null,
       guestFirstName: 'Анна',
       guestLastName: 'Смирнова',
-      guestPhone: '+7 999 111-22-33',
+      guestPhone: '+79991112233',
       barberServiceId: SERVICE.barberServiceId,
       salonId: SALON.salonId,
       startAt: SLOT.startAt,
@@ -230,6 +230,46 @@ describe('BarberBookingDialog', () => {
       customerNote: null,
     })
     expect(body.idempotencyKey).toEqual(expect.any(String))
+  })
+
+  it('не считает один префикс +7 телефоном гостя', async () => {
+    useFormHandlers()
+
+    const onCreated = vi.fn()
+    const user = userEvent.setup()
+
+    render(
+      <BarberBookingDialog
+        barberProfileId={PROFILE_ID}
+        onCreated={onCreated}
+      />
+    )
+
+    await user.click(screen.getByRole('button', { name: 'Записать клиента' }))
+    await screen.findByRole('dialog')
+
+    await user.click(
+      await screen.findByRole('radio', { name: 'Новый клиент' })
+    )
+    await user.type(screen.getByLabelText(/Имя/), 'Анна')
+
+    const phone = screen.getByLabelText(/Телефон/)
+
+    await user.click(phone)
+    expect(phone).toHaveValue('+7')
+
+    // Начало без национальных цифр — пустое поле, а не контакт.
+    await user.click(screen.getByLabelText(/Фамилия/))
+    expect(phone).toHaveValue('')
+
+    await user.selectOptions(
+      await screen.findByRole('combobox', { name: 'Услуга' }),
+      SERVICE.barberServiceId
+    )
+    await user.click(await screen.findByRole('radio', { name: /^10:00/ }))
+
+    expect(screen.getByRole('button', { name: 'Записать' })).toBeDisabled()
+    expect(onCreated).not.toHaveBeenCalled()
   })
 
   it('на пересечение времени показывает русский текст и перечитывает слоты', async () => {

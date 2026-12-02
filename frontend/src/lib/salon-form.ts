@@ -234,8 +234,10 @@ export function validateSalonForm(values: SalonFormValues): SalonFormErrors {
 
   const website = values.websiteUrl.trim()
 
-  if (website !== '' && !isHttpUrl(website)) {
-    errors.websiteUrl = t('Адрес сайта начинается с http:// или https://.')
+  if (website !== '' && !isWebsiteAddress(website)) {
+    errors.websiteUrl = t(
+      'Укажите сайт с доменной зоной, например example.ru.'
+    )
   }
 
   const phone = values.phoneNumber.trim()
@@ -285,12 +287,12 @@ export function salonLocationInput(
 
 export function salonContactInput(values: SalonFormValues): SalonContactInput {
   return {
-    // Один префикс `+79` — пустое поле: телефон необязателен, и сервер не должен
+    // Один префикс `+7` — пустое поле: телефон необязателен, и сервер не должен
     // получить недонабранный номер.
     phoneNumber: hasNationalPhoneDigits(values.phoneNumber)
       ? optional(values.phoneNumber)
       : null,
-    websiteUrl: optional(values.websiteUrl),
+    websiteUrl: optional(normalizeWebsiteUrl(values.websiteUrl)),
   }
 }
 
@@ -314,18 +316,100 @@ function optional(value: string): string | null {
   return trimmed === '' ? null : trimmed
 }
 
-function isHttpUrl(value: string): boolean {
-  if (value.length > MAX_URL_LENGTH) {
+/**
+ * Проверяет необязательный сайт: протокол не требуется, но доменная зона обязательна.
+ *
+ * Человек вводит `example.ru`, `www.example.com` или готовый адрес со схемой; сервер
+ * по-прежнему принимает только абсолютный `http(s)`, поэтому {@link normalizeWebsiteUrl}
+ * дописывает `https://` перед отправкой. Хост без точки (`example`), без зоны (`example.`)
+ * и с чужой схемой (`ftp://…`) не проходят.
+ */
+export function isWebsiteAddress(value: string): boolean {
+  const trimmed = value.trim()
+
+  if (trimmed === '' || trimmed.length > MAX_URL_LENGTH) {
     return false
   }
 
-  try {
-    const url = new URL(value)
-
-    return url.protocol === 'http:' || url.protocol === 'https:'
-  } catch {
+  if (/\s/u.test(trimmed) || trimmed.includes('@')) {
     return false
   }
+
+  const withoutScheme = stripScheme(trimmed)
+
+  if (withoutScheme === null) {
+    return false
+  }
+
+  const host = withoutScheme.split(/[/?#]/u, 1)[0] ?? ''
+
+  return isDomainHost(host)
+}
+
+/** Адрес для сервера: без схемы получает `https://`, пустое значение остаётся пустым. */
+export function normalizeWebsiteUrl(value: string): string {
+  const trimmed = value.trim()
+
+  if (trimmed === '') {
+    return ''
+  }
+
+  return /^[a-z][a-z0-9+.-]*:\/\//iu.test(trimmed)
+    ? trimmed
+    : `https://${trimmed}`
+}
+
+/** Снимает `http(s)://`; `null` — схема чужая, и такой адрес не принимается. */
+function stripScheme(value: string): string | null {
+  const match = /^([a-z][a-z0-9+.-]*):\/\//iu.exec(value)
+
+  if (match === null) {
+    return value
+  }
+
+  const scheme = match[1]?.toLowerCase() ?? ''
+
+  return scheme === 'http' || scheme === 'https'
+    ? value.slice(match[0].length)
+    : null
+}
+
+/**
+ * Домен: минимум две метки, каждая без ведущего и хвостового дефиса, а зона — буквы
+ * (кириллица тоже подходит) или punycode `xn--`.
+ */
+function isDomainHost(host: string): boolean {
+  if (host === '' || host.length > 253) {
+    return false
+  }
+
+  const labels = host.split('.')
+
+  if (labels.length < 2) {
+    return false
+  }
+
+  for (const label of labels) {
+    if (
+      label.length === 0 ||
+      label.length > 63 ||
+      label.startsWith('-') ||
+      label.endsWith('-') ||
+      !/^[\p{L}\p{N}-]+$/u.test(label)
+    ) {
+      return false
+    }
+  }
+
+  const zone = labels[labels.length - 1] ?? ''
+
+  if (zone.length < 2) {
+    return false
+  }
+
+  return zone.startsWith('xn--')
+    ? /^xn--[a-z0-9-]+$/iu.test(zone)
+    : /^\p{L}+$/u.test(zone)
 }
 
 /** Коды серверных ошибок, которые показываются у конкретного поля формы. */

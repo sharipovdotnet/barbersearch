@@ -363,8 +363,8 @@ describe('BarberSalonsPage', () => {
     await user.type(within(dialog).getByLabelText('Страна'), 'Россия')
     await user.type(within(dialog).getByLabelText('Широта'), '55.75')
     await user.type(within(dialog).getByLabelText('Долгота'), '37.62')
-    // Поле уже содержит начало +79: пользователь дописывает национальную часть.
-    await user.type(within(dialog).getByLabelText('Телефон'), '990000000')
+    // Поле уже содержит начало +7: пользователь дописывает национальную часть.
+    await user.type(within(dialog).getByLabelText('Телефон'), '9990000000')
 
     await user.click(
       within(dialog).getByRole('button', { name: 'Отправить на проверку' })
@@ -524,7 +524,10 @@ describe('BarberSalonsPage', () => {
     expect(within(dialog).getByLabelText('Сайт')).toHaveValue(SALON.websiteUrl)
 
     await user.clear(within(dialog).getByLabelText('Телефон'))
-    await user.type(within(dialog).getByLabelText('Телефон'), '990000001')
+    await user.type(
+      within(dialog).getByLabelText('Телефон'),
+      '9990000001'
+    )
     await user.click(within(dialog).getByRole('button', { name: 'Сохранить' }))
 
     await waitFor(() => {

@@ -151,7 +151,7 @@ export function ProfileForm({ profile }: { profile: MyProfile }) {
       return
     }
 
-    // Один префикс `+79` — это пустое поле, а не номер: телефон необязателен.
+    // Один префикс `+7` — это пустое поле, а не номер: телефон необязателен.
     const phoneNumber = hasNationalPhoneDigits(trimmed.phoneNumber)
       ? trimmed.phoneNumber
       : null

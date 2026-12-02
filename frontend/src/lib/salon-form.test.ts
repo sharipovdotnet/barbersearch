@@ -3,6 +3,8 @@ import { describe, expect, it } from 'vitest'
 import { ApiError } from '@/lib/api'
 import {
   emptySalonForm,
+  isWebsiteAddress,
+  normalizeWebsiteUrl,
   salonContactInput,
   salonCreateInput,
   salonFieldErrors,
@@ -19,8 +21,8 @@ import { problemDetails } from '@/test/msw/handlers'
  * Общая форма салона: правила полей и сборка тел запросов.
  *
  * Проверяем то, что одинаково важно обоим входам — админскому каталогу и кабинету
- * барбера: обязательные поля, диапазоны координат, сайт `http(s)`, телефон до 32
- * символов и отсутствие выдуманного лимита названия.
+ * барбера: обязательные поля, диапазоны координат, доменная зона сайта, телефон до
+ * 32 символов и отсутствие выдуманного лимита названия.
  */
 
 function validForm(overrides: Partial<SalonFormValues> = {}): SalonFormValues {
@@ -73,19 +75,75 @@ describe('validateSalonForm', () => {
     ).toBe('От -90 до 90.')
   })
 
-  it('принимает только http(s) и телефон не длиннее 32 символов', () => {
+  it('принимает сайт с доменной зоной и объясняет её отсутствие', () => {
+    for (const website of [
+      'example.ru',
+      'www.example.com',
+      'https://example.ru',
+      'http://example.ru/path',
+      'пример.рф',
+    ]) {
+      expect(
+        validateSalonForm(validForm({ websiteUrl: website }))
+      ).toStrictEqual({})
+    }
+
+    for (const website of [
+      'example',
+      'example.',
+      '.ru',
+      'example.c',
+      'ftp://example.ru',
+      'example .ru',
+      'https://user@example.ru',
+    ]) {
+      expect(
+        validateSalonForm(validForm({ websiteUrl: website })).websiteUrl
+      ).toBe('Укажите сайт с доменной зоной, например example.ru.')
+    }
+
     expect(
-      validateSalonForm(validForm({ websiteUrl: 'ftp://example.com' }))
-        .websiteUrl
-    ).toBe('Адрес сайта начинается с http:// или https://.')
-    expect(
-      validateSalonForm(validForm({ websiteUrl: 'https://example.com' }))
-    ).toStrictEqual({})
-    expect(validateSalonForm(validForm({ phoneNumber: '1'.repeat(33) })))
-      .toMatchObject({ phoneNumber: 'Не длиннее 32 символов.' })
+      validateSalonForm(validForm({ phoneNumber: '1'.repeat(33) }))
+    ).toMatchObject({ phoneNumber: 'Не длиннее 32 символов.' })
   })
 
-  it('требует российский мобильный, если номер начат, и пропускает только +79', () => {
+  it('проверяет доменную зону без схемы и с http(s)', () => {
+    for (const website of [
+      'example.ru',
+      'www.example.com',
+      'https://example.ru',
+      'http://example.ru/path',
+      'пример.рф',
+    ]) {
+      expect(isWebsiteAddress(website)).toBe(true)
+    }
+
+    for (const website of [
+      'example',
+      'example.',
+      '.ru',
+      'example.c',
+      'ftp://example.ru',
+      'example .ru',
+      'https://user@example.ru',
+    ]) {
+      expect(isWebsiteAddress(website)).toBe(false)
+    }
+  })
+
+  it('дописывает https:// сайту без схемы и не трогает готовый адрес', () => {
+    expect(normalizeWebsiteUrl('example.ru')).toBe('https://example.ru')
+    expect(normalizeWebsiteUrl('  example.ru  ')).toBe('https://example.ru')
+    expect(normalizeWebsiteUrl('https://example.ru')).toBe(
+      'https://example.ru'
+    )
+    expect(normalizeWebsiteUrl('http://example.ru/path')).toBe(
+      'http://example.ru/path'
+    )
+    expect(normalizeWebsiteUrl('   ')).toBe('')
+  })
+
+  it('требует российский мобильный, если номер начат, и пропускает только +7', () => {
     expect(
       validateSalonForm(validForm({ phoneNumber: '+7999123' })).phoneNumber
     ).toBe(
@@ -96,8 +154,14 @@ describe('validateSalonForm', () => {
     ).toBeDefined()
     // Один префикс — пустое поле: телефон необязателен.
     expect(
-      validateSalonForm(validForm({ phoneNumber: '+79' })).phoneNumber
+      validateSalonForm(validForm({ phoneNumber: '+7' })).phoneNumber
     ).toBeUndefined()
+    // «+79» — уже начатый номер, которого не хватает: это опечатка.
+    expect(
+      validateSalonForm(validForm({ phoneNumber: '+79' })).phoneNumber
+    ).toBe(
+      'Похоже, в номере опечатка. Нужен российский мобильный номер, например +7 900 000-00-00.'
+    )
     expect(
       validateSalonForm(validForm({ phoneNumber: '+7 999 123-45-67' }))
         .phoneNumber
@@ -267,10 +331,19 @@ describe('тела запросов', () => {
     })
   })
 
-  it('не отправляет один префикс +79 как телефон', () => {
+  it('не отправляет один префикс +7 как телефон', () => {
     expect(
-      salonContactInput(validForm({ phoneNumber: '+79' }))
+      salonContactInput(validForm({ phoneNumber: '+7' }))
     ).toStrictEqual({ phoneNumber: null, websiteUrl: null })
+  })
+
+  it('отправляет сайт без схемы с https://, а готовый адрес не меняет', () => {
+    expect(
+      salonContactInput(validForm({ websiteUrl: 'example.ru' }))
+    ).toStrictEqual({ phoneNumber: null, websiteUrl: 'https://example.ru' })
+    expect(
+      salonContactInput(validForm({ websiteUrl: 'https://example.ru' }))
+    ).toStrictEqual({ phoneNumber: null, websiteUrl: 'https://example.ru' })
   })
 
   it('отправляет тип места и флаг каталога, нормализуя Home/Mobile', () => {

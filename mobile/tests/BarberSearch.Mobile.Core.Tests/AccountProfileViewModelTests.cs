@@ -160,7 +160,8 @@ public sealed class AccountProfileViewModelTests
         harness.ViewModel.PhoneNumber = input;
 
         // То же поле, что в «Записать клиента»: набранная национальная часть получает +7,
-        // а нестираемое начало +79 и курсор держит PhonePrefixBehavior.
+        // а нестираемое начало +7 и курсор держит PhonePrefixBehavior. Девятку первой
+        // цифры мобильного человек набирает сам.
         Assert.Equal(expected, harness.ViewModel.PhoneNumber);
     }
 
@@ -213,7 +214,7 @@ public sealed class AccountProfileViewModelTests
 
         await harness.ViewModel.SaveCommand.ExecuteAsync(null);
 
-        // Один +79 без цифр национальной части — это пустое необязательное поле, а не
+        // Одно начало +7 без цифр национальной части — это пустое необязательное поле, а не
         // неполный номер: человеку не нужно стирать начало вручную.
         var request = Assert.Single(harness.AccountApi.UpdateRequests);
         Assert.Null(request.PhoneNumber);
@@ -228,7 +229,7 @@ public sealed class AccountProfileViewModelTests
         harness.AccountApi.Profile = () => Task.FromResult(ProfileOf(phoneNumber: null));
         await harness.ViewModel.InitializeAsync();
 
-        // Фокус на пустом поле показывает +79: это состояние поля, а не правка, иначе
+        // Фокус на пустом поле показывает +7: это состояние поля, а не правка, иначе
         // «Сохранить» просыпалась бы у нетронутой формы.
         harness.ViewModel.PhoneNumber = PhoneInput.MobilePrefix;
 

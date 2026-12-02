@@ -3,6 +3,7 @@ import { Check, Loader2, Plus, TriangleAlert } from 'lucide-react'
 
 import { BarberSlotChangeNotice } from '@/components/barber/barber-slot-change-notice'
 import { BarberSlotOptions } from '@/components/barber/barber-slot-options'
+import { PhoneInput } from '@/components/phone-input'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -52,6 +53,7 @@ import {
   formatSalonDate,
   formatTime,
 } from '@/lib/format'
+import { hasNationalPhoneDigits } from '@/lib/phone'
 import { cn } from '@/lib/utils'
 import { useI18n } from '@/i18n'
 
@@ -322,8 +324,10 @@ function BarberBookingForm({
   const guestFirstNameValue = guestFirstName.trim()
   const guestLastNameValue = guestLastName.trim()
   const guestPhoneValue = guestPhone.trim()
+  // Один префикс `+7` — ещё не телефон: поле в фокусе показывает начало, но
+  // контактов для записи нет, пока не набрана хотя бы одна цифра.
   const hasGuestContacts =
-    guestFirstNameValue !== '' && guestPhoneValue !== ''
+    guestFirstNameValue !== '' && hasNationalPhoneDigits(guestPhone)
   const hasClient =
     clientMode === 'registered' ? client !== null : hasGuestContacts
 
@@ -907,18 +911,15 @@ function GuestFields({
             {t('— обязательно')}
           </span>
         </Label>
-        <Input
+        <PhoneInput
           id="barber-guest-phone"
-          type="tel"
           value={phone}
-          autoComplete="tel"
-          inputMode="tel"
+          onValueChange={onPhoneChange}
           maxLength={MAX_GUEST_PHONE_LENGTH}
           placeholder="+7 900 000-00-00"
           disabled={disabled}
           required
           aria-required="true"
-          onChange={(event) => onPhoneChange(event.target.value)}
         />
       </div>
 

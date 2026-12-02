@@ -379,10 +379,12 @@ public sealed class BarberSalonCreateViewModelTests
     }
 
     [Theory]
-    [InlineData("example.com")]
-    [InlineData("ftp://example.com")]
-    [InlineData("http://")]
-    public async Task SubmitAsync_WebsiteWithoutHttpScheme_ShowsWebsiteError(string website)
+    [InlineData("example")]
+    [InlineData(".ru")]
+    [InlineData("example.c")]
+    [InlineData("ftp://example.ru")]
+    [InlineData("example .ru")]
+    public async Task SubmitAsync_WebsiteWithoutDomainZone_ShowsWebsiteError(string website)
     {
         var harness = new Harness();
 
@@ -391,7 +393,9 @@ public sealed class BarberSalonCreateViewModelTests
 
         await harness.ViewModel.SubmitCommand.ExecuteAsync(null);
 
-        Assert.Equal("Адрес сайта начинается с http:// или https://.", harness.ViewModel.WebsiteError);
+        Assert.Equal(
+            "Укажите сайт с доменной зоной, например example.ru.",
+            harness.ViewModel.WebsiteError);
         Assert.Empty(harness.Salons.Requests);
     }
 
@@ -405,8 +409,29 @@ public sealed class BarberSalonCreateViewModelTests
 
         await harness.ViewModel.SubmitCommand.ExecuteAsync(null);
 
-        Assert.Equal("Адрес сайта начинается с http:// или https://.", harness.ViewModel.WebsiteError);
+        Assert.Equal(
+            "Укажите сайт с доменной зоной, например example.ru.",
+            harness.ViewModel.WebsiteError);
         Assert.Empty(harness.Salons.Requests);
+    }
+
+    [Theory]
+    [InlineData("example.ru", "https://example.ru")]
+    [InlineData("https://example.ru", "https://example.ru")]
+    [InlineData("  example.ru  ", "https://example.ru")]
+    public async Task SubmitAsync_WebsiteWithoutScheme_IsAcceptedAndSentWithHttps(
+        string website,
+        string expected)
+    {
+        var harness = new Harness();
+
+        harness.FillValid();
+        harness.ViewModel.WebsiteUrl = website;
+
+        await harness.ViewModel.SubmitCommand.ExecuteAsync(null);
+
+        Assert.Null(harness.ViewModel.WebsiteError);
+        Assert.Equal(expected, Assert.Single(harness.Salons.Requests).WebsiteUrl);
     }
 
     [Fact]
@@ -474,7 +499,7 @@ public sealed class BarberSalonCreateViewModelTests
         var harness = new Harness();
 
         harness.FillValid();
-        harness.ViewModel.PhoneNumber = "+79";
+        harness.ViewModel.PhoneNumber = "+7";
 
         await harness.ViewModel.SubmitCommand.ExecuteAsync(null);
 
@@ -709,7 +734,7 @@ public sealed class BarberSalonCreateViewModelTests
         await harness.ViewModel.SubmitCommand.ExecuteAsync(null);
 
         Assert.Equal(
-            "Адрес сайта начинается с http:// или https://.",
+            "Укажите сайт с доменной зоной, например example.ru.",
             harness.ViewModel.WebsiteError);
         Assert.Equal("Выберите часовой пояс из списка.", harness.ViewModel.TimeZoneError);
         Assert.Null(harness.ViewModel.FormError);

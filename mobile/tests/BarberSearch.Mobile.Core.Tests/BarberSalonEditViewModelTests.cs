@@ -59,7 +59,7 @@ public sealed class BarberSalonEditViewModelTests
         "Похоже, в номере опечатка. Нужен российский мобильный номер, например +7 900 000-00-00.";
 
     private const string WebsiteInvalidText =
-        "Адрес сайта начинается с http:// или https://.";
+        "Укажите сайт с доменной зоной, например example.ru.";
 
     private const string WebsiteServerInvalidText =
         "Сайт должен быть адресом http(s) не длиннее 2048 символов.";
@@ -234,6 +234,27 @@ public sealed class BarberSalonEditViewModelTests
     }
 
     /// <summary>
+    /// Сайт без схемы принимается, а на сервер уходит абсолютным: <c>https://</c> дописывается
+    /// перед отправкой, потому что сервер понимает только <c>http(s)</c>-адрес.
+    /// </summary>
+    [Fact]
+    public async Task SaveAsync_WebsiteWithoutScheme_IsSentWithHttps()
+    {
+        var harness = new Harness();
+        var viewModel = harness.ViewModel;
+
+        viewModel.WebsiteUrl = "example.ru";
+
+        await viewModel.SaveCommand.ExecuteAsync(null);
+
+        Assert.Equal(LocationThenContacts, harness.Api.Calls);
+        Assert.Equal(
+            "https://example.ru",
+            Assert.Single(harness.Api.ContactRequests).Request.WebsiteUrl);
+        Assert.Null(viewModel.WebsiteError);
+    }
+
+    /// <summary>
     /// Координаты не редактируются, поэтому уходят ровно те, что пришли в карточке: и
     /// настоящая точка, и <c>0, 0</c> у салона без координат.
     /// </summary>
@@ -349,13 +370,16 @@ public sealed class BarberSalonEditViewModelTests
     }
 
     /// <summary>
-    /// Сайт без схемы или с чужой схемой блокирует оба запроса и объясняет причину под полем:
-    /// проверка та же, что у создания салона и у веба.
+    /// Сайт без доменной зоны или с чужой схемой блокирует оба запроса и объясняет причину
+    /// под полем: проверка та же, что у создания салона.
     /// </summary>
     /// <param name="website">Недопустимый адрес сайта.</param>
     [Theory]
-    [InlineData("hairo.example")]
-    [InlineData("ftp://hairo.example")]
+    [InlineData("example")]
+    [InlineData(".ru")]
+    [InlineData("example.c")]
+    [InlineData("ftp://example.ru")]
+    [InlineData("example .ru")]
     public async Task SaveAsync_InvalidWebsite_BlocksRequestsAndShowsFieldError(string website)
     {
         var harness = new Harness();
@@ -374,7 +398,7 @@ public sealed class BarberSalonEditViewModelTests
     }
 
     /// <summary>
-    /// Один префикс <c>+79</c> без цифр национальной части — ещё не номер: правка проходит,
+    /// Одно начало <c>+7</c> без цифр национальной части — ещё не номер: правка проходит,
     /// а телефон уходит как <c>null</c>, как его понимает веб.
     /// </summary>
     [Fact]
@@ -385,7 +409,7 @@ public sealed class BarberSalonEditViewModelTests
         string? saved = null;
 
         viewModel.Saved += (_, text) => saved = text;
-        viewModel.PhoneNumber = "+79";
+        viewModel.PhoneNumber = "+7";
 
         await viewModel.SaveCommand.ExecuteAsync(null);
 
@@ -452,7 +476,7 @@ public sealed class BarberSalonEditViewModelTests
         var viewModel = harness.ViewModel;
 
         viewModel.PhoneNumber = "+7 999 12";
-        viewModel.WebsiteUrl = "hairo.example";
+        viewModel.WebsiteUrl = "hairo";
 
         await viewModel.SaveCommand.ExecuteAsync(null);
 
