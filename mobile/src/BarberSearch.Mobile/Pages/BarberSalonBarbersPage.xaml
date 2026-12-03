@@ -10,28 +10,28 @@
     Title="{loc:Translate Key='Мастера салона'}">
 
     <!--
-        Состав салона владельцем: прикреплённые мастера и открепление.
+        Состав салона владельцем: поиск и добавление мастера, прикреплённые мастера и
+        открепление.
 
         Это страница Shell поверх кабинета, а не модальное окно веба (SalonBarbersDialog):
         возврат (системный жест или кнопка «назад») и есть закрытие, а раздел «Салоны»
         остаётся под страницей и перечитывает список на Pop. Диалогов в MAUI нет, и
         отдельный «Готово» внизу дублировал бы системный возврат.
 
+        Первая карточка — добавление, вторая — состав: тот же порядок, что в веб-диалоге
+        после PR #229 (поиск стоит над составом, чтобы при длинном списке он не уезжал под
+        него). На телефоне карточки разделены отступом, а не линией-разделителем: линия
+        читалась бы как граница раздела одной формы.
+
         Состав — рабочий список, а не витрина: выключенный профиль и неподтверждённый
         мастер здесь видны, иначе владелец не понял бы, почему мастер не появляется в
         поиске. Владельца салона убрать нельзя, поэтому у его строки нет кнопки
         «Открепить» (CanDetach), а не заблокированной кнопки.
 
-        Веб-диалог делится на две половины — состав и поиск кандидатов, — а на телефоне
-        остаётся только первая. Прикрепление мастера — работа веба: на телефоне человек
-        читает, кто уже работает в салоне, и убирает лишних. Поиск без поля ввода был бы
-        пустой карточкой, поэтому его карточки здесь нет вовсе, и §5 AGENT.md записывает
-        это решение как осознанное расхождение с вебом.
-
-        Команда открепления живёт во ViewModel страницы, а строки — в её коллекции,
-        поэтому шаблон строки ищет ViewModel по дереву (RelativeSource AncestorType):
-        x:DataType шаблона — SalonBarberItem, и без источника привязки команда взялась бы
-        у самой строки, которой она не принадлежит.
+        Команды добавления и открепления живут во ViewModel страницы, а строки — в её
+        коллекциях, поэтому шаблон строки ищет ViewModel по дереву (RelativeSource
+        AncestorType): x:DataType шаблона — SalonBarberItem, и без источника привязки
+        команды взялись бы у самой строки, которой они не принадлежат.
     -->
     <ScrollView>
         <VerticalStackLayout Padding="16" Spacing="16">
@@ -47,12 +47,232 @@
                 LineBreakMode="WordWrap"
                 Text="{Binding SalonName}" />
 
-            <!-- Состав салона: чтение, ошибка, пусто или строки. -->
+            <!--
+                Добавление мастера: поиск кандидатов по имени или email, отдельная
+                карточка. Это другое чтение, чем состав, — у него своя ошибка, свой
+                индикатор и своя подсказка. Смешивать его с составом значило бы гасить
+                список отказом поиска.
+
+                Веб ищет с трёх символов и с паузой 300 мс; на телефоне те же границы,
+                но пауза важнее: клавиатура отправляет каждое нажатие, и запрос на
+                каждую букву стоил бы батареи и лимита. Поле — обычный Entry, а не
+                карточка с иконкой: на телефоне подпись и подсказка уже объясняют, что
+                искать можно и по имени, и по email.
+            -->
             <Border
                 Padding="16"
                 Stroke="{AppThemeBinding Light={StaticResource Border}, Dark={StaticResource BorderDark}}"
                 StrokeShape="RoundRectangle 10">
                 <VerticalStackLayout Spacing="12">
+
+                    <Label
+                        FontFamily="GeistSemiBold"
+                        FontSize="16"
+                        Text="{loc:Translate Key='Добавить мастера'}" />
+
+                    <Label
+                        FontSize="12"
+                        LineBreakMode="WordWrap"
+                        Text="{loc:Translate Key='Найдите мастера по имени или email. Минимум 3 символа.'}"
+                        TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
+
+                    <!--
+                        Поле поиска. MaxLength — граница сервера (100 символов), а не
+                        украшение: длиннее он отвечает 400, и подсказка сказала бы
+                        «3 символа» про строку в сотни знаков. ReturnType Search даёт
+                        клавиатуре кнопку поиска, хотя запрос идёт сам после паузы.
+                    -->
+                    <VerticalStackLayout Spacing="4">
+                        <Label
+                            FontSize="12"
+                            Text="{loc:Translate Key='Поиск мастера'}"
+                            TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
+                        <Entry
+                            MaxLength="{x:Static vm:BarberSalonBarbersViewModel.MaximumCandidateSearchLength}"
+                            Placeholder="{loc:Translate Key='Имя или email'}"
+                            ReturnType="Search"
+                            Text="{Binding SearchText}" />
+                    </VerticalStackLayout>
+
+                    <!--
+                        Подсказка под полем: пустая строка, «мало символов» или «ничего
+                        не найдено». Пустая подсказка скрыта — человек ещё ничего не
+                        вводил, и упрекать его не в чем.
+                    -->
+                    <Label
+                        FontSize="12"
+                        LineBreakMode="WordWrap"
+                        Text="{Binding CandidatesHint}"
+                        TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}">
+                        <Label.Triggers>
+                            <Trigger
+                                Property="Text"
+                                TargetType="Label"
+                                Value="">
+                                <Setter Property="IsVisible" Value="False" />
+                            </Trigger>
+                        </Label.Triggers>
+                    </Label>
+
+                    <!-- Поиск в полёте, включая паузу перед запросом. -->
+                    <ActivityIndicator
+                        HorizontalOptions="Center"
+                        IsRunning="{Binding IsLoadingCandidates}"
+                        IsVisible="{Binding IsLoadingCandidates}" />
+
+                    <!--
+                        Поиск не ответил: причина отдельно от ошибки чтения состава.
+                        Повтор есть и у цикла, но кнопка нужна, когда попытки уже
+                        исчерпаны или человек вернулся на страницу после сбоя сети.
+                    -->
+                    <VerticalStackLayout IsVisible="{Binding HasCandidatesError}" Spacing="8">
+                        <Label
+                            FontSize="12"
+                            LineBreakMode="WordWrap"
+                            Text="{Binding CandidatesError}"
+                            TextColor="{AppThemeBinding Light={StaticResource Destructive}, Dark={StaticResource DestructiveDark}}" />
+                        <Button
+                            BackgroundColor="{AppThemeBinding Light={StaticResource Secondary}, Dark={StaticResource SecondaryDark}}"
+                            Command="{Binding RetryCandidatesCommand}"
+                            HorizontalOptions="Start"
+                            MinimumHeightRequest="44"
+                            MinimumWidthRequest="44"
+                            Text="{loc:Translate Key='Повторить'}"
+                            TextColor="{AppThemeBinding Light={StaticResource SecondaryForeground}, Dark={StaticResource SecondaryForegroundDark}}" />
+                    </VerticalStackLayout>
+
+                    <!--
+                        Найденные кандидаты: прикреплённых сервер в подсказке не отдаёт,
+                        поэтому «Владелец» здесь не встречается. Строка повторяет состав,
+                        но действие у неё одно — «Добавить»; кнопка стоит отдельной
+                        строкой, чтобы длинное имя не делило ширину с ней на узком экране.
+                    -->
+                    <VerticalStackLayout
+                        BindableLayout.ItemsSource="{Binding Candidates}"
+                        IsVisible="{Binding HasCandidates}"
+                        Spacing="8">
+                        <BindableLayout.ItemTemplate>
+                            <DataTemplate x:DataType="vm:SalonBarberItem">
+                                <Border
+                                    Padding="12"
+                                    Stroke="{AppThemeBinding Light={StaticResource Border}, Dark={StaticResource BorderDark}}"
+                                    StrokeShape="RoundRectangle 10">
+                                    <VerticalStackLayout Spacing="8">
+
+                                        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
+                                            <Image
+                                                HeightRequest="18"
+                                                Source="{AppThemeBinding Light=users_light.png, Dark=users_dark.png}"
+                                                VerticalOptions="Center"
+                                                WidthRequest="18" />
+                                            <Label
+                                                Grid.Column="1"
+                                                FontFamily="GeistSemiBold"
+                                                FontSize="16"
+                                                LineBreakMode="WordWrap"
+                                                Text="{Binding DisplayName}" />
+                                        </Grid>
+
+                                        <Label
+                                            FontSize="14"
+                                            LineBreakMode="WordWrap"
+                                            Text="{Binding Email}"
+                                            TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
+
+                                        <!--
+                                            Неподтверждённый кандидат: сервер прикрепить
+                                            его не даст. Выключенных в подсказке нет, но
+                                            StatusText общий с составом и оставляет
+                                            строку честной, если сервер когда-нибудь
+                                            вернёт такое.
+                                        -->
+                                        <Border
+                                            Padding="8,2"
+                                            BackgroundColor="Transparent"
+                                            HorizontalOptions="Start"
+                                            Stroke="{AppThemeBinding Light={StaticResource Border}, Dark={StaticResource BorderDark}}"
+                                            StrokeShape="RoundRectangle 8">
+                                            <Border.Triggers>
+                                                <DataTrigger
+                                                    Binding="{Binding StatusText}"
+                                                    TargetType="Border"
+                                                    Value="">
+                                                    <Setter Property="IsVisible" Value="False" />
+                                                </DataTrigger>
+                                            </Border.Triggers>
+                                            <Label
+                                                FontSize="12"
+                                                LineBreakMode="NoWrap"
+                                                Text="{Binding StatusText}"
+                                                TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
+                                        </Border>
+
+                                        <!--
+                                            Добавление — главное действие строки: 44 pt,
+                                            чтобы палец попадал с первого раза. Повторное
+                                            нажатие отсекает IsBusy во ViewModel, поэтому
+                                            второй запрос не уходит.
+                                        -->
+                                        <Button
+                                            Command="{Binding AttachCommand, Source={RelativeSource AncestorType={x:Type vm:BarberSalonBarbersViewModel}}}"
+                                            CommandParameter="{Binding .}"
+                                            HorizontalOptions="Start"
+                                            MinimumHeightRequest="44"
+                                            MinimumWidthRequest="44"
+                                            SemanticProperties.Description="{Binding DisplayName}"
+                                            Text="{loc:Translate Key='Добавить'}" />
+                                    </VerticalStackLayout>
+                                </Border>
+                            </DataTemplate>
+                        </BindableLayout.ItemTemplate>
+                    </VerticalStackLayout>
+
+                </VerticalStackLayout>
+            </Border>
+
+            <!--
+                Ошибка добавления или открепления: баннер стоит между карточками, потому
+                что действие может прийти из любой из них, а после добавления он должен
+                быть виден рядом с полем поиска, а не под длинным составом. Кнопка
+                «Закрыть» убирает причину, не перечитывая ни состав, ни поиск.
+            -->
+            <Border
+                Padding="12"
+                IsVisible="{Binding HasActionError}"
+                Stroke="{AppThemeBinding Light={StaticResource Border}, Dark={StaticResource BorderDark}}"
+                StrokeShape="RoundRectangle 10">
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                    <Label
+                        LineBreakMode="WordWrap"
+                        Text="{Binding ActionError}"
+                        TextColor="{AppThemeBinding Light={StaticResource Destructive}, Dark={StaticResource DestructiveDark}}"
+                        VerticalOptions="Center" />
+                    <Button
+                        Grid.Column="1"
+                        BackgroundColor="{AppThemeBinding Light={StaticResource Secondary}, Dark={StaticResource SecondaryDark}}"
+                        Command="{Binding DismissActionErrorCommand}"
+                        MinimumHeightRequest="44"
+                        MinimumWidthRequest="44"
+                        Text="{loc:Translate Key='Закрыть'}"
+                        TextColor="{AppThemeBinding Light={StaticResource SecondaryForeground}, Dark={StaticResource SecondaryForegroundDark}}" />
+                </Grid>
+            </Border>
+
+            <!--
+                Состав салона: чтение, ошибка, пусто или строки. Заголовок называет
+                половину так же, как веб-диалог, и отличает список от карточки поиска
+                выше.
+            -->
+            <Border
+                Padding="16"
+                Stroke="{AppThemeBinding Light={StaticResource Border}, Dark={StaticResource BorderDark}}"
+                StrokeShape="RoundRectangle 10">
+                <VerticalStackLayout Spacing="12">
+
+                    <Label
+                        FontFamily="GeistSemiBold"
+                        FontSize="16"
+                        Text="{loc:Translate Key='Работают в салоне'}" />
 
                     <!-- Первое чтение состава: список ещё неизвестен, показываем индикатор. -->
                     <VerticalStackLayout
@@ -236,33 +456,6 @@
                     </VerticalStackLayout>
 
                 </VerticalStackLayout>
-            </Border>
-
-            <!--
-                Ошибка открепления: баннер стоит под карточкой состава, потому что действие
-                приходит из её строк. Кнопка «Закрыть» убирает причину, не перечитывая
-                состав.
-            -->
-            <Border
-                Padding="12"
-                IsVisible="{Binding HasActionError}"
-                Stroke="{AppThemeBinding Light={StaticResource Border}, Dark={StaticResource BorderDark}}"
-                StrokeShape="RoundRectangle 10">
-                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-                    <Label
-                        LineBreakMode="WordWrap"
-                        Text="{Binding ActionError}"
-                        TextColor="{AppThemeBinding Light={StaticResource Destructive}, Dark={StaticResource DestructiveDark}}"
-                        VerticalOptions="Center" />
-                    <Button
-                        Grid.Column="1"
-                        BackgroundColor="{AppThemeBinding Light={StaticResource Secondary}, Dark={StaticResource SecondaryDark}}"
-                        Command="{Binding DismissActionErrorCommand}"
-                        MinimumHeightRequest="44"
-                        MinimumWidthRequest="44"
-                        Text="{loc:Translate Key='Закрыть'}"
-                        TextColor="{AppThemeBinding Light={StaticResource SecondaryForeground}, Dark={StaticResource SecondaryForegroundDark}}" />
-                </Grid>
             </Border>
 
         </VerticalStackLayout>
