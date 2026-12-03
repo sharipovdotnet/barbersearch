@@ -8,13 +8,17 @@ import {
   fetchBarberSchedule,
   formatScheduleDate,
   localDateToUtcIso,
+  parseSalonWorkingHours,
+  parseScheduleKind,
   readScheduleConflicts,
   removeScheduleException,
   removeTimeOff,
   replaceWorkingSchedules,
   setScheduleException,
   weeklyDaysToInput,
+  WEEK_ORDER,
   type BarberSchedule,
+  type BarberScheduleDay,
   type ScheduleConflict,
 } from '@/lib/barber-schedule'
 import { problemDetails } from '@/test/msw/handlers'
@@ -43,6 +47,8 @@ const SCHEDULE: BarberSchedule = {
       city: 'Екатеринбург',
       timeZoneId: 'Asia/Yekaterinburg',
       isPrimary: true,
+      kind: 'Salon',
+      workingHours: [],
       weekly: WEEK.map(([dayOfWeek, isDayOff, startTime, endTime]) => ({
         dayOfWeek,
         isDayOff,
@@ -72,6 +78,16 @@ const SCHEDULE: BarberSchedule = {
 
 function serveSchedule(body: JsonBodyType) {
   server.use(http.get(SCHEDULE_URL, () => HttpResponse.json(body)))
+}
+
+/** Полная неделя часов салона: будни 10:00–20:00, суббота 11:00–18:00, вс — выходной. */
+function workingWeek(): BarberScheduleDay[] {
+  return WEEK_ORDER.map((dayOfWeek) => ({
+    dayOfWeek,
+    isDayOff: dayOfWeek === 'Sunday',
+    startTime: dayOfWeek === 'Saturday' ? '11:00:00' : '10:00:00',
+    endTime: dayOfWeek === 'Saturday' ? '18:00:00' : '20:00:00',
+  }))
 }
 
 describe('fetchBarberSchedule', () => {
@@ -111,6 +127,109 @@ describe('fetchBarberSchedule', () => {
     await expect(fetchBarberSchedule(PROFILE_ID)).rejects.toThrow(
       'Сервер вернул неожиданный ответ.'
     )
+  })
+
+  it('достраивает kind и часы, которых нет в ответе старого сервера', async () => {
+    const { kind, workingHours, ...legacySalon } = SCHEDULE.salons[0]
+
+    expect(kind).toBe('Salon')
+    expect(workingHours).toStrictEqual([])
+
+    serveSchedule({ ...SCHEDULE, salons: [legacySalon] })
+
+    const schedule = await fetchBarberSchedule(PROFILE_ID)
+
+    expect(schedule.salons[0].kind).toBe('SoloStudio')
+    expect(schedule.salons[0].workingHours).toStrictEqual([])
+    expect(schedule.salons[0].weekly).toHaveLength(7)
+  })
+
+  it('не падает на неизвестном kind и битых часах салона', async () => {
+    serveSchedule({
+      ...SCHEDULE,
+      salons: [
+        {
+          ...SCHEDULE.salons[0],
+          kind: 'Penthouse',
+          workingHours: 'closed',
+        },
+      ],
+    })
+
+    const schedule = await fetchBarberSchedule(PROFILE_ID)
+
+    expect(schedule.salons[0].kind).toBe('SoloStudio')
+    expect(schedule.salons[0].workingHours).toStrictEqual([])
+  })
+
+  it('сохраняет полную неделю часов салона', async () => {
+    const hours = workingWeek()
+
+    serveSchedule({
+      ...SCHEDULE,
+      salons: [{ ...SCHEDULE.salons[0], workingHours: hours }],
+    })
+
+    const schedule = await fetchBarberSchedule(PROFILE_ID)
+
+    expect(schedule.salons[0].workingHours).toStrictEqual(hours)
+  })
+})
+
+describe('parseScheduleKind', () => {
+  it('принимает известный тип места', () => {
+    expect(parseScheduleKind('RentalStudio')).toBe('RentalStudio')
+    expect(parseScheduleKind('Home')).toBe('Home')
+  })
+
+  it('отсутствующий и неизвестный тип считает мягким', () => {
+    expect(parseScheduleKind(undefined)).toBe('SoloStudio')
+    expect(parseScheduleKind(null)).toBe('SoloStudio')
+    expect(parseScheduleKind('Penthouse')).toBe('SoloStudio')
+    expect(parseScheduleKind(4)).toBe('SoloStudio')
+  })
+})
+
+describe('parseSalonWorkingHours', () => {
+  it('на null, не-массиве и пустом списке отдаёт пустые часы', () => {
+    expect(parseSalonWorkingHours(null)).toStrictEqual([])
+    expect(parseSalonWorkingHours([])).toStrictEqual([])
+    expect(parseSalonWorkingHours('10:00–20:00')).toStrictEqual([])
+  })
+
+  it('на шести днях не строит рамку', () => {
+    expect(parseSalonWorkingHours(workingWeek().slice(0, 6))).toStrictEqual([])
+  })
+
+  it('на неизвестном дне, повторе или битом времени не строит рамку', () => {
+    const unknownDay = workingWeek().map((day, index) =>
+      index === 0 ? { ...day, dayOfWeek: 'Funday' } : day
+    )
+    const brokenTime = workingWeek().map((day, index) =>
+      index === 1 ? { ...day, startTime: '25:00:00' } : day
+    )
+    const duplicate = workingWeek()
+    duplicate[6] = { ...duplicate[0] }
+
+    expect(parseSalonWorkingHours(unknownDay)).toStrictEqual([])
+    expect(parseSalonWorkingHours(brokenTime)).toStrictEqual([])
+    expect(parseSalonWorkingHours(duplicate)).toStrictEqual([])
+  })
+
+  it('возвращает полную неделю в порядке WEEK_ORDER', () => {
+    const parsed = parseSalonWorkingHours([...workingWeek()].reverse())
+
+    expect(parsed.map((day) => day.dayOfWeek)).toStrictEqual([...WEEK_ORDER])
+  })
+
+  it('принимает время без секунд', () => {
+    const hours = workingWeek().map((day) => ({
+      ...day,
+      startTime: '10:00',
+      endTime: '20:00',
+    }))
+
+    expect(parseSalonWorkingHours(hours)).toHaveLength(7)
   })
 })
 
@@ -326,6 +445,20 @@ describe('describeScheduleError', () => {
 
     expect(describeScheduleError(error, fallback)).toBe(
       'Расписание не сохранено: попробуйте ещё раз.'
+    )
+  })
+
+  it('объясняет выход за часы работы салона', () => {
+    const error = new ApiError(
+      409,
+      problemDetails(409, {
+        errorCodes: ['barberSchedule.outsideSalonHours'],
+      }),
+      'Conflict.'
+    )
+
+    expect(describeScheduleError(error, fallback)).toBe(
+      'Расписание выходит за часы работы салона. Поправьте отмеченные дни.'
     )
   })
 

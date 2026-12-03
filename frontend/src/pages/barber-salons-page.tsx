@@ -13,6 +13,7 @@ import { BarberSalonCard } from '@/components/barber/barber-salon-card'
 import { BarberSalonDialog } from '@/components/barber/barber-salon-dialog'
 import { SalonPickerDialog } from '@/components/barber/barber-salon-picker-dialog'
 import { SalonBarbersDialog } from '@/components/barber/salon-barbers-dialog'
+import { SalonHoursDialog } from '@/components/salon/salon-hours-dialog'
 import { SessionUnavailable } from '@/components/session-unavailable'
 import { Button } from '@/components/ui/button'
 import {
@@ -118,6 +119,7 @@ function BarberSalonsScreen({
   const [managingSalon, setManagingSalon] = useState<BarberSalonSummary | null>(
     null
   )
+  const [hoursSalon, setHoursSalon] = useState<BarberSalonSummary | null>(null)
 
   function handleAttached() {
     setAnnouncement(t('Салон добавлен.'))
@@ -127,6 +129,12 @@ function BarberSalonsScreen({
   function handleSaved(message: string) {
     setIsCreateOpen(false)
     setEditing(null)
+    setAnnouncement(message)
+    reload()
+  }
+
+  function handleHoursSaved(message: string) {
+    setHoursSalon(null)
     setAnnouncement(message)
     reload()
   }
@@ -192,6 +200,7 @@ function BarberSalonsScreen({
       {announcement && (
         <div
           role="status"
+          aria-live="polite"
           className="flex items-start justify-between gap-3 rounded-lg border bg-muted/50 px-3 py-2 text-sm"
         >
           <p>{announcement}</p>
@@ -305,6 +314,10 @@ function BarberSalonsScreen({
                   setAnnouncement(null)
                   setEditing({ salon, focus })
                 }}
+                onEditHours={() => {
+                  setAnnouncement(null)
+                  setHoursSalon(salon)
+                }}
                 onManageBarbers={() => {
                   setAnnouncement(null)
                   setManagingSalon(salon)
@@ -339,6 +352,14 @@ function BarberSalonsScreen({
         <SalonBarbersDialog
           salon={managingSalon}
           onClose={() => setManagingSalon(null)}
+        />
+      )}
+
+      {hoursSalon && (
+        <SalonHoursDialog
+          salon={hoursSalon}
+          onClose={() => setHoursSalon(null)}
+          onSaved={handleHoursSaved}
         />
       )}
     </div>

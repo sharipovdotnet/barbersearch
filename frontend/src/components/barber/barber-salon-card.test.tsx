@@ -4,8 +4,55 @@ import { describe, expect, it, vi } from 'vitest'
 
 import { BarberSalonCard } from '@/components/barber/barber-salon-card'
 import type { BarberSalonSummary } from '@/lib/barber-salons'
+import type { BarberScheduleDay } from '@/lib/barber-schedule'
 
 const OWNER_ID = '33333333-3333-4333-8333-333333333333'
+
+/** Полная неделя часов: с ней действие «Часы работы» доступно владельцу. */
+const WORKING_HOURS: BarberScheduleDay[] = [
+  {
+    dayOfWeek: 'Monday',
+    isDayOff: false,
+    startTime: '10:00:00',
+    endTime: '20:00:00',
+  },
+  {
+    dayOfWeek: 'Tuesday',
+    isDayOff: false,
+    startTime: '10:00:00',
+    endTime: '20:00:00',
+  },
+  {
+    dayOfWeek: 'Wednesday',
+    isDayOff: false,
+    startTime: '10:00:00',
+    endTime: '20:00:00',
+  },
+  {
+    dayOfWeek: 'Thursday',
+    isDayOff: false,
+    startTime: '10:00:00',
+    endTime: '20:00:00',
+  },
+  {
+    dayOfWeek: 'Friday',
+    isDayOff: false,
+    startTime: '10:00:00',
+    endTime: '20:00:00',
+  },
+  {
+    dayOfWeek: 'Saturday',
+    isDayOff: true,
+    startTime: '00:00:00',
+    endTime: '00:00:00',
+  },
+  {
+    dayOfWeek: 'Sunday',
+    isDayOff: true,
+    startTime: '00:00:00',
+    endTime: '00:00:00',
+  },
+]
 
 const BASE: BarberSalonSummary = {
   salonId: '22222222-2222-4222-8222-222222222222',
@@ -13,6 +60,7 @@ const BASE: BarberSalonSummary = {
   city: 'Екатеринбург',
   address: 'ул. Ленина, 1',
   timeZoneId: 'Asia/Yekaterinburg',
+  workingHours: WORKING_HOURS,
   kind: 'Salon',
   isListed: true,
   isPrimary: true,
@@ -38,6 +86,7 @@ describe('BarberSalonCard', () => {
         salon={BASE}
         canEdit
         onEdit={() => {}}
+        onEditHours={() => {}}
         onManageBarbers={() => {}}
       />
     )
@@ -61,6 +110,9 @@ describe('BarberSalonCard', () => {
       screen.getByRole('button', { name: 'Изменить контакты' })
     ).toBeInTheDocument()
     expect(
+      screen.getByRole('button', { name: 'Часы работы' })
+    ).toBeInTheDocument()
+    expect(
       screen.queryByRole('button', { name: /Выключить|Включить/ })
     ).not.toBeInTheDocument()
   })
@@ -71,6 +123,7 @@ describe('BarberSalonCard', () => {
         salon={{ ...BASE, moderationStatus: 'Pending', rejectionReason: null }}
         canEdit
         onEdit={() => {}}
+        onEditHours={() => {}}
         onManageBarbers={() => {}}
       />
     )
@@ -98,6 +151,7 @@ describe('BarberSalonCard', () => {
         }}
         canEdit
         onEdit={() => {}}
+        onEditHours={() => {}}
         onManageBarbers={() => {}}
       />
     )
@@ -120,6 +174,7 @@ describe('BarberSalonCard', () => {
         }}
         canEdit={false}
         onEdit={() => {}}
+        onEditHours={() => {}}
         onManageBarbers={() => {}}
       />
     )
@@ -138,6 +193,7 @@ describe('BarberSalonCard', () => {
         salon={{ ...BASE, ownerUserId: null }}
         canEdit={false}
         onEdit={() => {}}
+        onEditHours={() => {}}
         onManageBarbers={() => {}}
       />
     )
@@ -152,6 +208,45 @@ describe('BarberSalonCard', () => {
     expect(
       screen.queryByRole('button', { name: 'Изменить контакты' })
     ).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: 'Часы работы' })
+    ).not.toBeInTheDocument()
+  })
+
+  it('старый бэкенд без workingHours не показывает «Часы работы»', () => {
+    render(
+      <BarberSalonCard
+        salon={{ ...BASE, workingHours: null }}
+        canEdit
+        onEdit={() => {}}
+        onEditHours={() => {}}
+        onManageBarbers={() => {}}
+      />
+    )
+
+    expect(
+      screen.queryByRole('button', { name: 'Часы работы' })
+    ).not.toBeInTheDocument()
+    // Остальные действия владельца остаются на месте.
+    expect(
+      screen.getByRole('button', { name: 'Изменить адрес' })
+    ).toBeInTheDocument()
+  })
+
+  it('часы не заданы (пустой список) — действие остаётся: его можно заполнить', () => {
+    render(
+      <BarberSalonCard
+        salon={{ ...BASE, workingHours: [] }}
+        canEdit
+        onEdit={() => {}}
+        onEditHours={() => {}}
+        onManageBarbers={() => {}}
+      />
+    )
+
+    expect(
+      screen.getByRole('button', { name: 'Часы работы' })
+    ).toBeInTheDocument()
   })
 
   it('каждая кнопка правки просит свою группу полей', async () => {
@@ -163,6 +258,7 @@ describe('BarberSalonCard', () => {
         salon={BASE}
         canEdit
         onEdit={onEdit}
+        onEditHours={() => {}}
         onManageBarbers={() => {}}
       />
     )
@@ -190,6 +286,7 @@ describe('BarberSalonCard', () => {
         salon={BASE}
         canEdit
         onEdit={() => {}}
+        onEditHours={() => {}}
         onManageBarbers={onManageBarbers}
       />
     )
@@ -197,5 +294,24 @@ describe('BarberSalonCard', () => {
     await user.click(screen.getByRole('button', { name: 'Мастера салона' }))
 
     expect(onManageBarbers).toHaveBeenCalledTimes(1)
+  })
+
+  it('кнопка часов работы передаёт управление родителю', async () => {
+    const user = userEvent.setup()
+    const onEditHours = vi.fn()
+
+    render(
+      <BarberSalonCard
+        salon={BASE}
+        canEdit
+        onEdit={() => {}}
+        onEditHours={onEditHours}
+        onManageBarbers={() => {}}
+      />
+    )
+
+    await user.click(screen.getByRole('button', { name: 'Часы работы' }))
+
+    expect(onEditHours).toHaveBeenCalledTimes(1)
   })
 })

@@ -27,6 +27,50 @@ const SALON = {
   city: 'Екатеринбург',
   address: 'ул. Ленина, 1',
   timeZoneId: 'Asia/Yekaterinburg',
+  workingHours: [
+    {
+      dayOfWeek: 'Monday',
+      isDayOff: false,
+      startTime: '10:00:00',
+      endTime: '20:00:00',
+    },
+    {
+      dayOfWeek: 'Tuesday',
+      isDayOff: false,
+      startTime: '10:00:00',
+      endTime: '20:00:00',
+    },
+    {
+      dayOfWeek: 'Wednesday',
+      isDayOff: false,
+      startTime: '10:00:00',
+      endTime: '20:00:00',
+    },
+    {
+      dayOfWeek: 'Thursday',
+      isDayOff: false,
+      startTime: '10:00:00',
+      endTime: '20:00:00',
+    },
+    {
+      dayOfWeek: 'Friday',
+      isDayOff: false,
+      startTime: '10:00:00',
+      endTime: '20:00:00',
+    },
+    {
+      dayOfWeek: 'Saturday',
+      isDayOff: true,
+      startTime: '00:00:00',
+      endTime: '00:00:00',
+    },
+    {
+      dayOfWeek: 'Sunday',
+      isDayOff: true,
+      startTime: '00:00:00',
+      endTime: '00:00:00',
+    },
+  ],
   kind: 'Salon',
   isListed: true,
   isPrimary: true,
@@ -186,6 +230,9 @@ describe('BarberSalonsPage', () => {
     expect(within(salonCard!).getByText(/Asia\/Yekaterinburg/)).toBeInTheDocument()
     expect(
       within(salonCard!).getByRole('button', { name: 'Мастера салона' })
+    ).toBeInTheDocument()
+    expect(
+      within(salonCard!).getByRole('button', { name: 'Часы работы' })
     ).toBeInTheDocument()
 
     const nav = screen.getByRole('navigation', {
@@ -565,5 +612,127 @@ describe('BarberSalonsPage', () => {
       expect(listCalls).toBe(2)
     })
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
+  it('владелец открывает часы работы и видит объявление о вышедших за рамку', async () => {
+    const user = userEvent.setup()
+    let listCalls = 0
+    let body: unknown = null
+
+    server.use(
+      http.get(LIST_URL, () => {
+        listCalls += 1
+
+        return HttpResponse.json([SALON])
+      }),
+      http.put(
+        `/api/salons/${SALON_ID}/working-hours`,
+        async ({ request }) => {
+          body = await request.json()
+
+          return HttpResponse.json({
+            affected: [
+              {
+                barberProfileId: PROFILE_ID,
+                displayName: SALON_BARBER.displayName,
+                days: ['Monday', 'Wednesday'],
+              },
+            ],
+          })
+        }
+      )
+    )
+
+    renderPage()
+
+    const card = (await screen.findByText(SALON.name)).closest('li')
+
+    expect(card).not.toBeNull()
+    await user.click(
+      within(card!).getByRole('button', { name: 'Часы работы' })
+    )
+
+    const dialog = screen.getByRole('dialog')
+
+    expect(
+      within(dialog).getByRole('heading', { name: 'Часы работы' })
+    ).toBeInTheDocument()
+    expect(
+      within(dialog).getByLabelText('Начало работы, Понедельник')
+    ).toHaveValue('10:00')
+
+    await user.click(within(dialog).getByRole('button', { name: 'Сохранить' }))
+
+    expect(
+      await screen.findByText(
+        'Часы сохранены. За новую рамку вышли: Тимур Барберов (пн, ср). Попросите их поправить график.'
+      )
+    ).toBeInTheDocument()
+
+    await waitFor(() => {
+      expect(listCalls).toBe(2)
+    })
+
+    expect((body as { days?: unknown[] } | null)?.days).toHaveLength(7)
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
+  it('Esc закрывает часы работы и возвращает фокус на кнопку', async () => {
+    const user = userEvent.setup()
+
+    mockSalons([SALON])
+
+    renderPage()
+
+    const card = (await screen.findByText(SALON.name)).closest('li')
+
+    expect(card).not.toBeNull()
+
+    const trigger = within(card!).getByRole('button', { name: 'Часы работы' })
+
+    await user.click(trigger)
+
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
+
+    await user.keyboard('{Escape}')
+
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    })
+    expect(trigger).toHaveFocus()
+  })
+
+  it('старый бэкенд без поля workingHours не показывает «Часы работы»', async () => {
+    // Именно отсутствие поля, а не `null`: явный `null` сервер присылает, когда часы
+    // ещё не заданы, и тогда действие нужно, чтобы их заполнить.
+    const { workingHours: removedHours, ...oldSalon } = SALON
+
+    expect(removedHours).toHaveLength(7)
+    mockSalons([oldSalon])
+
+    renderPage()
+
+    const card = (await screen.findByText(SALON.name)).closest('li')
+
+    expect(card).not.toBeNull()
+    expect(
+      within(card!).queryByRole('button', { name: 'Часы работы' })
+    ).not.toBeInTheDocument()
+    expect(
+      within(card!).getByRole('button', { name: 'Изменить адрес' })
+    ).toBeInTheDocument()
+  })
+
+  it('явный null в ответе значит «часы не заданы»: действие остаётся', async () => {
+    mockSalons([{ ...SALON, workingHours: null }])
+
+    renderPage()
+
+    const card = (await screen.findByText(SALON.name)).closest('li')
+
+    expect(card).not.toBeNull()
+    expect(
+      within(card!).getByRole('button', { name: 'Часы работы' })
+    ).toBeInTheDocument()
   })
 })

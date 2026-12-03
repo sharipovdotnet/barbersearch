@@ -113,5 +113,11 @@
   "Визит перенесён на {when}.": "The visit has been moved to {when}.",
   "Клиент перенёс запись на {when}.": "The client moved the booking to {when}.",
   "Изменить цену визита {when}": "Change the visit price for {when}",
-  "Администратор изменил цену визита ({name}, {when}): {from} → {to}.": "The administrator changed the visit price ({name}, {when}): {from} → {to}."
+  "Администратор изменил цену визита ({name}, {when}): {from} → {to}.": "The administrator changed the visit price ({name}, {when}): {from} → {to}.",
+  "Часы работы": "Working hours",
+  "Салон «{name}»: задайте часы, в которые работают мастера. Время — в поясе салона {timeZoneId}.": "Salon «{name}»: set the hours when barbers work. Times are in the salon time zone {timeZoneId}.",
+  "Часы работы сохранены.": "Working hours saved.",
+  "Часы сохранены. За новую рамку вышли: {barbers}. Попросите их поправить график.": "Hours saved. These barbers now fall outside the new frame: {barbers}. Ask them to fix their schedule.",
+  "{name} ({days})": "{name} ({days})",
+  "Не удалось сохранить часы работы.": "Could not save the working hours."
 }

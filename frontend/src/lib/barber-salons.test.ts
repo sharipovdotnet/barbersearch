@@ -8,7 +8,9 @@ import {
   describeSalonAttachError,
   fetchBarberProfileSalons,
   isSalonAttachStale,
+  replaceSalonWorkingHours,
 } from '@/lib/barber-salons'
+import type { BarberScheduleDay } from '@/lib/barber-schedule'
 import { problemDetails } from '@/test/msw/handlers'
 import { countRequests } from '@/test/msw/requests'
 import { server } from '@/test/msw/server'
@@ -19,12 +21,58 @@ const LIST_URL = `/api/barber-profiles/${PROFILE_ID}/salons`
 
 const OWNER_ID = '33333333-3333-4333-8333-333333333333'
 
+const WORKING_HOURS: BarberScheduleDay[] = [
+  {
+    dayOfWeek: 'Monday',
+    isDayOff: false,
+    startTime: '10:00:00',
+    endTime: '20:00:00',
+  },
+  {
+    dayOfWeek: 'Tuesday',
+    isDayOff: false,
+    startTime: '10:00:00',
+    endTime: '20:00:00',
+  },
+  {
+    dayOfWeek: 'Wednesday',
+    isDayOff: false,
+    startTime: '10:00:00',
+    endTime: '20:00:00',
+  },
+  {
+    dayOfWeek: 'Thursday',
+    isDayOff: false,
+    startTime: '10:00:00',
+    endTime: '20:00:00',
+  },
+  {
+    dayOfWeek: 'Friday',
+    isDayOff: false,
+    startTime: '10:00:00',
+    endTime: '20:00:00',
+  },
+  {
+    dayOfWeek: 'Saturday',
+    isDayOff: true,
+    startTime: '00:00:00',
+    endTime: '00:00:00',
+  },
+  {
+    dayOfWeek: 'Sunday',
+    isDayOff: true,
+    startTime: '00:00:00',
+    endTime: '00:00:00',
+  },
+]
+
 const SUMMARY = {
   salonId: SALON_ID,
   name: 'Барбершоп на Ленина',
   city: 'Екатеринбург',
   address: 'ул. Ленина, 1',
   timeZoneId: 'Asia/Yekaterinburg',
+  workingHours: WORKING_HOURS,
   kind: 'Salon',
   isListed: true,
   isPrimary: true,
@@ -87,6 +135,97 @@ describe('fetchBarberProfileSalons', () => {
     await expect(fetchBarberProfileSalons(PROFILE_ID)).rejects.toBeInstanceOf(
       ApiError
     )
+  })
+
+  it('без workingHours в ответе прячет экран часов: null', async () => {
+    const { workingHours: _hours, ...withoutHours } = SUMMARY
+
+    server.use(http.get(LIST_URL, () => HttpResponse.json([withoutHours])))
+
+    const [salon] = await fetchBarberProfileSalons(PROFILE_ID)
+
+    expect(_hours).toHaveLength(7)
+    expect(salon?.workingHours).toBeNull()
+  })
+
+  it('null и [] значат «часы не заданы», а не старый сервер', async () => {
+    server.use(
+      http.get(LIST_URL, () =>
+        HttpResponse.json([
+          { ...SUMMARY, workingHours: null },
+          { ...SUMMARY, salonId: '44444444-4444-4444-8444-444444444444', workingHours: [] },
+        ])
+      )
+    )
+
+    const salons = await fetchBarberProfileSalons(PROFILE_ID)
+
+    expect(salons.map((salon) => salon.workingHours)).toStrictEqual([[], []])
+  })
+
+  it('неполную или битую неделю считает незаданными часами', async () => {
+    server.use(
+      http.get(LIST_URL, () =>
+        HttpResponse.json([
+          { ...SUMMARY, workingHours: WORKING_HOURS.slice(0, 6) },
+          {
+            ...SUMMARY,
+            salonId: '44444444-4444-4444-8444-444444444444',
+            workingHours: [
+              ...WORKING_HOURS.slice(0, 6),
+              { ...WORKING_HOURS[6], startTime: '25:00:00' },
+            ],
+          },
+        ])
+      )
+    )
+
+    const salons = await fetchBarberProfileSalons(PROFILE_ID)
+
+    expect(salons.map((salon) => salon.workingHours)).toStrictEqual([[], []])
+  })
+})
+
+describe('replaceSalonWorkingHours', () => {
+  it('отправляет PUT с семью днями и возвращает список вышедших за рамку', async () => {
+    const csrfCalls = countRequests('/api/auth/csrf')
+    const affected = [
+      {
+        barberProfileId: PROFILE_ID,
+        displayName: 'Иван Петров',
+        days: ['Tuesday', 'Friday'],
+      },
+    ]
+    let body: unknown = null
+
+    server.use(
+      http.put(`/api/salons/${SALON_ID}/working-hours`, async ({ request }) => {
+        body = await request.json()
+
+        return HttpResponse.json({ affected })
+      })
+    )
+
+    await expect(
+      replaceSalonWorkingHours(SALON_ID, WORKING_HOURS)
+    ).resolves.toStrictEqual({ affected })
+
+    expect(body).toStrictEqual({ days: WORKING_HOURS })
+    expect(csrfCalls()).toBe(1)
+  })
+
+  it('битый affected становится ApiError', async () => {
+    server.use(
+      http.put(`/api/salons/${SALON_ID}/working-hours`, () =>
+        HttpResponse.json({
+          affected: [{ barberProfileId: PROFILE_ID, displayName: 'Иван' }],
+        })
+      )
+    )
+
+    await expect(
+      replaceSalonWorkingHours(SALON_ID, WORKING_HOURS)
+    ).rejects.toBeInstanceOf(ApiError)
   })
 })
 

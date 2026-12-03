@@ -25,6 +25,8 @@ const SALON: BarberSalonSummary = {
   city: 'Екатеринбург',
   address: 'ул. Ленина, 1',
   timeZoneId: 'Asia/Yekaterinburg',
+  // Составу салона часы работы не нужны: диалог их не читает.
+  workingHours: null,
   kind: 'Salon',
   isListed: true,
   isPrimary: true,

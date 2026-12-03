@@ -18,6 +18,8 @@ const SALON: BarberScheduleSalon = {
   city: 'Екатеринбург',
   timeZoneId: 'Asia/Yekaterinburg',
   isPrimary: true,
+  kind: 'Salon',
+  workingHours: [],
   weekly: [
     { dayOfWeek: 'Monday', isDayOff: false, startTime: '10:00:00', endTime: '20:00:00' },
     { dayOfWeek: 'Tuesday', isDayOff: false, startTime: '10:00:00', endTime: '20:00:00' },
