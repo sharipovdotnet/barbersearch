@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using BarberSearch.Contracts.Addresses.SuggestAddresses;
 using BarberSearch.Contracts.Addresses.SuggestCities;
 using BarberSearch.Contracts.Salons.UpdateSalonContactInfo;
@@ -14,7 +15,7 @@ using DomainPhoneNumber = BarberSearch.Domain.Common.ValueObjects.PhoneNumber;
 namespace BarberSearch.Mobile.Core.ViewModels.Barber;
 
 /// <summary>
-/// Форма «Изменить данные» карточки салона в кабинете мастера: адрес и контакты.
+/// Форма «Изменить данные» карточки салона в кабинете мастера: адрес, контакты и часы работы.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -24,17 +25,26 @@ namespace BarberSearch.Mobile.Core.ViewModels.Barber;
 /// отдельные сценарии, и веб тоже показывает их только для чтения.
 /// </para>
 /// <para>
-/// Запросов два, потому что и на сервере их два: <c>PUT api/salons/{id}/location</c>
-/// (адрес, город, страна, часовой пояс и координаты) и <c>PUT api/salons/{id}/contact-info</c>
-/// (телефон и сайт). Порядок тот же, что в вебе: сначала адрес, затем контакты. Если не
-/// прошёл адрес, контакты не отправляются вовсе — иначе телефон и сайт сохранились бы при
-/// старом адресе, и человек не понял бы, какая половина формы применилась.
+/// Запросов три, потому что и на сервере их три: <c>PUT api/salons/{id}/location</c>
+/// (адрес, город, страна, часовой пояс и координаты), <c>PUT api/salons/{id}/contact-info</c>
+/// (телефон и сайт) и <c>PUT|DELETE api/salons/{id}/working-hours</c> (рамка графика). Порядок
+/// тот же, что в вебе: сначала адрес, затем контакты, затем часы. Если не прошёл адрес,
+/// дальше ничего не отправляется вовсе — иначе телефон и сайт сохранились бы при старом
+/// адресе, и человек не понял бы, какая половина формы применилась.
+/// </para>
+/// <para>
+/// Часы — единственная часть, которую видит только владелец (<see cref="IsHoursVisible"/>):
+/// рамку задаёт он, привязанному мастеру сервер ответил бы <c>403</c>. Секция
+/// <see cref="Hours"/> сама решает, писать ли её: пустой ответ «часов нет» показывает шаблон,
+/// но не записывает его без правки дня, а сразу после «Сбросить часы» запись пропускается,
+/// чтобы сохранение контактов не вернуло снятую рамку.
 /// </para>
 /// <para>
 /// Если адрес сохранён, а контакты нет, страница остаётся открытой и <see cref="Saved"/>
 /// не поднимается: первый запрос уже применён, и объявление «Данные салона сохранены.»
-/// было бы неправдой — тот же приём у веба в <c>onContactsFailed</c>. Список раздела
-/// перечитается сам, когда страница закроется.
+/// было бы неправдой — тот же приём у веба в <c>onContactsFailed</c>. Так же и с часами:
+/// их отказ остаётся причиной в секции, а адрес и контакты к этому моменту уже применены.
+/// Список раздела перечитается сам, когда страница закроется.
 /// </para>
 /// <para>
 /// Координаты не редактируются и не показываются: интерактивной карты на телефоне нет, а
@@ -110,7 +120,7 @@ public sealed partial class BarberSalonEditViewModel : ObservableObject
     /// Экран берёт свежий экземпляр на каждый визит, а <see cref="Initialize"/> вызывается
     /// с выбранной карточкой: без неё адрес и контакты пришлось бы вводить заново.
     /// </remarks>
-    /// <param name="salonsApi">Запись адреса и контактов салона.</param>
+    /// <param name="salonsApi">Запись адреса, контактов и часов работы салона.</param>
     /// <param name="citySuggestions">Подсказки города (общий класс с фильтром «Поиск»).</param>
     /// <param name="addressSuggestions">Подсказки адреса внутри выбранного города.</param>
     public BarberSalonEditViewModel(
@@ -125,6 +135,11 @@ public sealed partial class BarberSalonEditViewModel : ObservableObject
         _salonsApi = salonsApi;
         CitySuggestions = citySuggestions;
         AddressSuggestions = addressSuggestions;
+
+        // Секция часов живёт столько же, сколько форма: строки, ошибки и объявление о
+        // мастерах за рамкой принадлежат одному визиту на страницу.
+        Hours = new SalonHoursViewModel(salonsApi);
+        Hours.PropertyChanged += OnHoursPropertyChanged;
 
         // Список нужен уже в конструкторе: привязка Picker читает его до Initialize,
         // а пояс устройства — единственное значение, которое известно без салона.
@@ -160,6 +175,40 @@ public sealed partial class BarberSalonEditViewModel : ObservableObject
     /// правке показывает то же поле только для чтения.
     /// </remarks>
     public string PlaceKindLine => BarberSalonText.PlaceKindLine(_kind, _isListed);
+
+    /// <summary>
+    /// Секция «Часы работы»: семь дней, проверка «конец позже начала» и запись рамки.
+    /// </summary>
+    /// <remarks>
+    /// Отдельный класс, а не поля формы: у секции своё чтение, своя ошибка и своё объявление,
+    /// а страница привязывается к ней как к части той же формы — второй
+    /// <c>BindingContext</c> здесь не заводится.
+    /// </remarks>
+    public SalonHoursViewModel Hours { get; }
+
+    /// <summary>
+    /// Секция часов видна только владельцу салона.
+    /// </summary>
+    /// <remarks>
+    /// Правка салона и так открывается владельцу, и сервер отвечает <c>403</c> остальным.
+    /// Флаг всё равно проверяется: карточка могла достаться другому аккаунту, и секция не
+    /// должна предлагать действие, которое закончится отказом.
+    /// </remarks>
+    [ObservableProperty]
+    private bool _isHoursVisible;
+
+    /// <summary>
+    /// Описание секции часов — слова диалога веба, с поясом салона ровно один раз.
+    /// </summary>
+    /// <remarks>
+    /// Пояс берётся из выбранного значения формы, а не из карточки: владелец может сменить его
+    /// в блоке адреса, и описание часов не должно показывать прежнюю зону. В строках дней
+    /// пояса нет: он один на салон.
+    /// </remarks>
+    public string HoursDescription => Loc.T(
+        "Салон «{0}»: задайте часы, в которые работают мастера. Время — в поясе салона {1}.",
+        SalonName,
+        SelectedTimeZone);
 
     /// <summary>
     /// Город.
@@ -256,6 +305,7 @@ public sealed partial class BarberSalonEditViewModel : ObservableObject
     /// </summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(SaveButtonText))]
+    [NotifyPropertyChangedFor(nameof(IsSaveEnabled))]
     private bool _isSaving;
 
     /// <summary>
@@ -278,6 +328,18 @@ public sealed partial class BarberSalonEditViewModel : ObservableObject
     public bool HasError => ErrorMessage is not null;
 
     /// <summary>
+    /// Кнопка сохранения доступна: форма не отправляется, часы не противоречат сами себе и не
+    /// снимаются прямо сейчас.
+    /// </summary>
+    /// <remarks>
+    /// Невалидный день блокирует всю страницу: адрес, контакты и часы уходят одной формой, и
+    /// сохранять её половину, пока вторая заведомо отклонена, нельзя. Чтение часов кнопку не
+    /// держит: форму адреса можно сохранить, не дожидаясь рамки, — секция в этот момент ещё не
+    /// показывает строки и запись часов пропускает.
+    /// </remarks>
+    public bool IsSaveEnabled => !IsSaving && Hours.IsValid && !Hours.IsBusy;
+
+    /// <summary>
     /// Подсказки города (тот же класс, что у фильтра «Поиск»).
     /// </summary>
     public CitySuggestions CitySuggestions { get; }
@@ -298,11 +360,18 @@ public sealed partial class BarberSalonEditViewModel : ObservableObject
     internal Task AddressQueryCompletion { get; private set; } = Task.CompletedTask;
 
     /// <summary>
+    /// Завершение чтения часов работы — тестам, чтобы не ждать сеть.
+    /// </summary>
+    internal Task HoursLoadCompletion { get; private set; } = Task.CompletedTask;
+
+    /// <summary>
     /// Правка сохранена: страница объявляет сообщение в разделе и закрывается.
     /// </summary>
     /// <remarks>
-    /// Аргумент — «Данные салона сохранены.». Событие не поднимается, если сохранился
-    /// только адрес: тогда страница остаётся открытой с причиной отказа контактов.
+    /// Аргумент — «Данные салона сохранены.» или объявление часов: «Часы работы сохранены.»
+    /// либо список мастеров, вышедших за новую рамку. Событие не поднимается, если сохранилась
+    /// только часть формы: тогда страница остаётся открытой с причиной отказа контактов или
+    /// часов.
     /// </remarks>
     public event EventHandler<string>? Saved;
 
@@ -321,6 +390,11 @@ public sealed partial class BarberSalonEditViewModel : ObservableObject
     /// полем сразу после входа читался бы как готовый ответ. Оба списка закрываются, а
     /// провайдер и снимок подсказки сбрасываются: город и адрес пришли из карточки, а не из
     /// подсказки, и ручная правка не должна снимать чужие значения.
+    /// </para>
+    /// <para>
+    /// Часы работы карточка не несёт, поэтому секция читает их отдельным <c>GET</c> сразу
+    /// после предзаполнения и только для владельца. Чтение идёт в фоне: страница показывает
+    /// адрес, не дожидаясь сети, а секция сама сменяет индикатор чтения на форму.
     /// </para>
     /// </remarks>
     /// <param name="salon">Карточка салона из раздела «Мои салоны».</param>
@@ -383,7 +457,27 @@ public sealed partial class BarberSalonEditViewModel : ObservableObject
         OnPropertyChanged(nameof(SalonName));
         OnPropertyChanged(nameof(PlaceKindLine));
         OnPropertyChanged(nameof(TimeZones));
+        OnPropertyChanged(nameof(HoursDescription));
+
+        // Часы читает только владелец: привязанному мастеру рамка недоступна, и запрос
+        // закончился бы <c>403</c>. Пустой ответ — законное «не заданы», а не отказ.
+        IsHoursVisible = salon.CanEdit;
+        HoursLoadCompletion = IsHoursVisible
+            ? LoadHoursAsync(salon.SalonId)
+            : Task.CompletedTask;
     }
+
+    /// <summary>
+    /// Читает часы салона после предзаполнения формы.
+    /// </summary>
+    /// <remarks>
+    /// Отказ не выходит наружу: причина остаётся в секции, а адрес и контакты открываются
+    /// как обычно. Завершение хранится в <see cref="HoursLoadCompletion"/> — тестам не нужно
+    /// ждать сеть, чтобы увидеть предзаполненные строки.
+    /// </remarks>
+    /// <param name="salonId">Идентификатор салона.</param>
+    /// <returns>Завершение чтения.</returns>
+    private Task LoadHoursAsync(Guid salonId) => Hours.LoadAsync(salonId);
 
     /// <summary>
     /// Выбирает город из подсказки: подставляет город и страну и запоминает провайдера.
@@ -462,7 +556,7 @@ public sealed partial class BarberSalonEditViewModel : ObservableObject
     }
 
     /// <summary>
-    /// Сохраняет адрес и контакты салона двумя запросами.
+    /// Сохраняет адрес, контакты и часы работы салона тремя запросами.
     /// </summary>
     /// <remarks>
     /// <para>
@@ -474,20 +568,27 @@ public sealed partial class BarberSalonEditViewModel : ObservableObject
     /// одно начало <c>+7</c> без цифр национальной части.
     /// </para>
     /// <para>
+    /// Часы идут последними и только когда секции есть что писать: она сама пропускает
+    /// запись, если часы не задавали или их только что сняли, и сама показывает причину
+    /// отказа. Кнопка сохранения погашена, пока день невалиден (<see cref="IsSaveEnabled"/>),
+    /// поэтому до отправки форма с заведомо отклонённой неделей не доходит.
+    /// </para>
+    /// <para>
     /// Запись не повторяется сама: после сбоя первого <c>PUT</c> неизвестно, применён ли он,
     /// и человек сам решает, отправить ли ещё раз. Отмена страницей ошибкой не считается.
     /// </para>
     /// <para>
-    /// Если упал адрес — контакты не отправляются. Если сохранён адрес, но упали контакты —
-    /// показывается причина отказа контактов, <see cref="Saved"/> не поднимается, а
+    /// Если упал адрес — дальше ничего не отправляется. Если сохранён адрес, но упали
+    /// контакты, показывается причина отказа контактов, <see cref="Saved"/> не поднимается, а
     /// <see cref="IsSaving"/> снимается: страница остаётся открытой и позволяет повторить.
+    /// Так же с часами: их причина остаётся в секции.
     /// </para>
     /// </remarks>
     /// <param name="cancellationToken">Токен отмены, который приходит из команды страницы.</param>
     [RelayCommand]
     private async Task SaveAsync(CancellationToken cancellationToken)
     {
-        if (IsSaving)
+        if (!IsSaveEnabled)
         {
             return;
         }
@@ -560,10 +661,39 @@ public sealed partial class BarberSalonEditViewModel : ObservableObject
                 return;
             }
 
+            // Часы — третья запись, уже после адреса и контактов, и только у владельца: секция
+            // сама решает, писать ли её (после «Сбросить часы» — нет), и сама держит причину
+            // отказа. Не владельцу секция не показывается, и запрос не уходит вовсе.
+            string? hoursMessage = null;
+
+            if (IsHoursVisible)
+            {
+                try
+                {
+                    hoursMessage = await Hours
+                        .SaveAsync(_salonId, cancellationToken)
+                        .ConfigureAwait(true);
+                }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                {
+                    // Экран ушёл: адрес и контакты уже сохранены, показывать причину некому.
+                    return;
+                }
+
+                if (Hours.HasError)
+                {
+                    // Адрес и контакты применены, часы — нет: страница остаётся открытой с
+                    // причиной в секции, чтобы владелец поправил день и повторил.
+                    return;
+                }
+            }
+
             // Флаг снимается до события: страница в обработчике уже закрывает форму.
             IsSaving = false;
 
-            Saved?.Invoke(this, BarberSalonText.EditSaved);
+            // Объявление часов важнее общего: если рамка записалась, владелец должен увидеть
+            // имена мастеров, вышедших за неё, а не «данные сохранены».
+            Saved?.Invoke(this, hoursMessage ?? BarberSalonText.EditSaved);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -574,7 +704,7 @@ public sealed partial class BarberSalonEditViewModel : ObservableObject
             ErrorMessage = BarberSalonText.EditError(exception);
 
             // Отказ адреса тоже может назвать контактное поле: обработка общая, чтобы код
-            // сервера не потерялся из-за того, какой из двух PUT его вернул.
+            // сервера не потерялся из-за того, какой из запросов его вернул.
             if (exception is BarberSearchApiException apiException)
             {
                 ApplyContactServerErrors(apiException);
@@ -684,10 +814,33 @@ public sealed partial class BarberSalonEditViewModel : ObservableObject
     partial void OnPostalCodeChanged(string? value) => ErrorMessage = null;
 
     /// <summary>
-    /// Часовой пояс изменился: прошлая причина отказа снимается.
+    /// Часовой пояс изменился: прошлая причина отказа снимается, описание часов обновляется.
     /// </summary>
+    /// <remarks>
+    /// Пояс подставляется в <see cref="HoursDescription"/>, поэтому смена зоны в блоке адреса
+    /// не должна оставлять в секции прежнюю. Сами часы не пересчитываются: время в форме —
+    /// локальное время салона, а не инстанты.
+    /// </remarks>
     /// <param name="value">Новый пояс.</param>
-    partial void OnSelectedTimeZoneChanged(string value) => ErrorMessage = null;
+    partial void OnSelectedTimeZoneChanged(string value)
+    {
+        ErrorMessage = null;
+        OnPropertyChanged(nameof(HoursDescription));
+    }
+
+    /// <summary>
+    /// Состояние секции часов изменилось: от него зависит доступность сохранения страницы.
+    /// </summary>
+    /// <param name="sender">Секция часов.</param>
+    /// <param name="e">Изменённое свойство.</param>
+    private void OnHoursPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is nameof(SalonHoursViewModel.IsValid)
+            or nameof(SalonHoursViewModel.IsBusy))
+        {
+            OnPropertyChanged(nameof(IsSaveEnabled));
+        }
+    }
 
     /// <summary>
     /// Проверяет необязательные контакты перед отправкой.

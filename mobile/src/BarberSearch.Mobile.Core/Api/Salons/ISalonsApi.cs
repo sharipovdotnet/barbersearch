@@ -1,13 +1,16 @@
+using BarberSearch.Contracts.BarberProfiles.BarberSchedule;
 using BarberSearch.Contracts.Salons.AddSalonBarber;
 using BarberSearch.Contracts.Salons.CreateSalon;
 using BarberSearch.Contracts.Salons.GetSalonBarbers;
 using BarberSearch.Contracts.Salons.UpdateSalonContactInfo;
 using BarberSearch.Contracts.Salons.UpdateSalonLocation;
+using BarberSearch.Contracts.Salons.UpdateSalonWorkingHours;
 
 namespace BarberSearch.Mobile.Core.Api.Salons;
 
 /// <summary>
-/// Салоны в кабинете мастера-владельца: создание, правка адреса и контактов, состав мастеров.
+/// Салоны в кабинете мастера-владельца: создание, правка адреса, контактов и часов работы,
+/// состав мастеров.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -24,12 +27,15 @@ namespace BarberSearch.Mobile.Core.Api.Salons;
 /// </para>
 /// <para>
 /// Модерации, активации и отклонения салона здесь нет: это админский сценарий, в мобильном
-/// кабинете мастера его не показывают. Расписание салона тоже не тут — слоты считаются по паре
-/// (барбер, салон) и живут в <see cref="Barber.IBarberScheduleApi"/>.
+/// кабинете мастера его не показывают. Недельное расписание мастера тоже не тут — слоты
+/// считаются по паре (барбер, салон) и живут в <see cref="Barber.IBarberScheduleApi"/>;
+/// здесь только рамка салона, которую задаёт владелец.
 /// </para>
 /// <para>
-/// Все записи отвечают <c>204</c> без тела, поэтому идентификатор салона или профиля клиент
-/// знает заранее, а после успеха экран перечитывает данные сам. Тело уходит через
+/// Все записи отвечают <c>204</c> без тела, кроме замены часов работы: её <c>PUT</c> возвращает
+/// мастеров, чьи графики вышли за новую рамку, и клиент показывает их владельцу текстом.
+/// Идентификатор салона или профиля остальные записи не возвращают — клиент знает его заранее,
+/// а после успеха экран перечитывает данные сам. Тело уходит через
 /// <see cref="ApiJson.Options"/>: сервер пишет и принимает camelCase, перечисления — строками.
 /// <c>X-CSRF-TOKEN</c> не отправляется: клиент Bearer, а не cookie.
 /// </para>
@@ -103,6 +109,76 @@ public interface ISalonsApi
     Task UpdateContactInfoAsync(
         Guid salonId,
         UpdateSalonContactInfoRequest request,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Читает часы работы салона — рамку, в которую должны попадать графики мастеров.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Пустой список — законный ответ «часы не заданы»: ограничений нет, и владельцу
+    /// показывают форму с шаблоном, а не прячут секцию. Семь дней приходят в порядке
+    /// Monday..Sunday, поэтому клиент их не сортирует. Время — локальное время салона,
+    /// а не UTC: в пояс телефона его не пересчитывают.
+    /// </para>
+    /// <para>
+    /// Чтение открыто и анонимно, как каталог, но мобильная правка вызывает его только для
+    /// своего салона: рамка нужна владельцу, который её задаёт.
+    /// </para>
+    /// </remarks>
+    /// <param name="salonId">Идентификатор салона.</param>
+    /// <param name="cancellationToken">Токен отмены.</param>
+    /// <returns>Семь дней недельного шаблона; пустой список, если часы не заданы.</returns>
+    /// <exception cref="BarberSearchApiException">Салон не найден или API ответил ошибкой.</exception>
+    /// <exception cref="InvalidOperationException">
+    /// Тело ответа не содержит <c>workingHours</c> — контракт нарушен.
+    /// </exception>
+    Task<IReadOnlyList<BarberScheduleDayResponse>> GetWorkingHoursAsync(
+        Guid salonId,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Заменяет часы работы салона целиком — ровно семь дней недели.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Сервер не отказывает графикам мастеров, вышедшим за новую рамку: он возвращает их
+    /// список, и экран показывает имена и дни текстом — владелец сам решает, кого просить
+    /// поправить график. Для выходного дня время пары — <see cref="TimeOnly.MinValue"/>:
+    /// сервер его не смотрит.
+    /// </para>
+    /// <para>
+    /// Ошибки: <c>400</c> — не семь дней, повтор дня или конец не позже начала, <c>403</c> —
+    /// салон чужой, <c>404</c> — салон не найден. Тело ответа — <c>{ affected: [...] }</c>.
+    /// </para>
+    /// </remarks>
+    /// <param name="salonId">Идентификатор салона.</param>
+    /// <param name="request">Семь дней недельного шаблона.</param>
+    /// <param name="cancellationToken">Токен отмены.</param>
+    /// <returns>Мастера, чьи графики вышли за новую рамку; пустой список — все внутри неё.</returns>
+    /// <exception cref="BarberSearchApiException">
+    /// Салон чужой или не найден, дни отклонены или API ответил ошибкой.
+    /// </exception>
+    /// <exception cref="InvalidOperationException">
+    /// В ответе нет поля <c>affected</c> — контракт нарушен.
+    /// </exception>
+    Task<IReadOnlyList<SalonHoursViolationResponse>> UpdateWorkingHoursAsync(
+        Guid salonId,
+        UpdateSalonWorkingHoursRequest request,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Снимает часы работы салона: рамки снова нет.
+    /// </summary>
+    /// <remarks>
+    /// Графики мастеров не меняются, а ограничение с них снимается. Повторное снятие
+    /// успешно: ноль строк и есть «не задано». Успех — <c>204</c> без тела.
+    /// </remarks>
+    /// <param name="salonId">Идентификатор салона.</param>
+    /// <param name="cancellationToken">Токен отмены.</param>
+    /// <exception cref="BarberSearchApiException">Салон чужой или не найден, API ответил ошибкой.</exception>
+    Task ClearWorkingHoursAsync(
+        Guid salonId,
         CancellationToken cancellationToken = default);
 
     /// <summary>

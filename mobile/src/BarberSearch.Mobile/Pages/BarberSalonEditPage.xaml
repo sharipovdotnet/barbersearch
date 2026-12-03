@@ -13,19 +13,19 @@
     Title="{loc:Translate Key='Правка салона'}">
 
     <!--
-        Правка данных салона владельцем: адрес и контакты в мобильной подаче.
+        Правка данных салона владельцем: адрес, контакты и часы работы в мобильной подаче.
 
         Заголовок и вводная строка повторяют диалог веба «Правка салона»: над формой сказано,
-        что меняются адрес и контакты, а название, тип места и владелец остаются прежними.
-        Тип места показан для чтения строкой «Салон · в каталоге. …»: в домене он задаётся при
-        создании, и веб на правке тоже не даёт его менять.
+        что меняются адрес, контакты и часы работы, а название, тип места и владелец остаются
+        прежними. Тип места показан для чтения строкой «Салон · в каталоге. …»: в домене он
+        задаётся при создании, и веб на правке тоже не даёт его менять.
 
         Это страница Shell поверх кабинета, а не модальное окно веба: возврат (системный
         жест или кнопка «назад») и есть отмена, поэтому отдельной кнопки «Отмена» нет.
-        В вебе здесь два диалога («Изменить адрес» и «Изменить контакты») и две кнопки;
-        на телефоне это один экран с теми же двумя блоками, но кнопка сохранения одна:
-        форма всё равно отправляет два PUT подряд, и второй кнопки «сохранить контакты»
-        рядом с первой человек не различил бы.
+        В вебе здесь три диалога («Изменить адрес», «Изменить контакты» и «Часы работы») и три
+        кнопки; на телефоне это один экран с теми же блоками, но кнопка сохранения одна:
+        форма всё равно отправляет записи подряд, и вторую кнопку «сохранить контакты» рядом
+        с первой человек не различил бы.
 
         Название показано строкой, а не полем ввода: переименования салона в домене нет,
         и веб на правке тоже отдаёт имя только для чтения. Координаты не показываются и
@@ -48,7 +48,7 @@
             <Label
                 FontSize="12"
                 LineBreakMode="WordWrap"
-                Text="{loc:Translate Key='Измените адрес и контакты. Название, тип места и владельца изменить нельзя.'}"
+                Text="{loc:Translate Key='Измените адрес, контакты и часы работы. Название, тип места и владельца изменить нельзя.'}"
                 TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
 
             <!--
@@ -297,6 +297,163 @@
             </Border>
 
             <!--
+                Часы работы салона: рамка, в которую должны попадать графики мастеров.
+                Секция видна только владельцу: рамку задаёт он, привязанному мастеру сервер
+                ответил бы 403. Пустой ответ «часов нет» показывает форму с шаблоном будней,
+                а не прячет секцию: владельцу как раз и нужно её заполнить. Но шаблон — только
+                предложение: пока владелец не поправил ни одного дня, страница его не пишет,
+                и сохранение адреса не сужает слоты мастеров. Часовой пояс один на салон и
+                подписан выше, в блоке адреса, — в строках дней он не повторяется.
+                «Сбросить часы» снимает рамку отдельным DELETE: пустая неделя значила бы
+                «салон закрыт всегда», а не «рамки нет».
+            -->
+            <Border
+                IsVisible="{Binding IsHoursVisible}"
+                Padding="16"
+                Stroke="{AppThemeBinding Light={StaticResource Border}, Dark={StaticResource BorderDark}}"
+                StrokeShape="RoundRectangle 10">
+                <VerticalStackLayout Spacing="12">
+                    <VerticalStackLayout Spacing="2">
+                        <Label
+                            FontFamily="GeistSemiBold"
+                            FontSize="16"
+                            Text="{loc:Translate Key='Часы работы'}" />
+                        <Label
+                            FontSize="12"
+                            LineBreakMode="WordWrap"
+                            Text="{Binding HoursDescription}"
+                            TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
+                    </VerticalStackLayout>
+
+                    <!-- Чтение сохранённых часов: форма ждёт, чтобы не показать шаблон вместо данных. -->
+                    <ActivityIndicator
+                        HorizontalOptions="Center"
+                        IsRunning="{Binding Hours.IsLoading}"
+                        IsVisible="{Binding Hours.IsLoading}" />
+
+                    <!--
+                        Отказ чтения: форма спрятана до «Повторить», иначе правка шаблона
+                        записалась бы поверх сохранённых часов, которых мы не прочитали.
+                    -->
+                    <VerticalStackLayout IsVisible="{Binding Hours.HasLoadError}" Spacing="8">
+                        <Label
+                            FontSize="12"
+                            LineBreakMode="WordWrap"
+                            Text="{Binding Hours.LoadError}"
+                            TextColor="{AppThemeBinding Light={StaticResource Destructive}, Dark={StaticResource DestructiveDark}}" />
+                        <Button
+                            BackgroundColor="{AppThemeBinding Light={StaticResource Secondary}, Dark={StaticResource SecondaryDark}}"
+                            Command="{Binding Hours.ReloadCommand}"
+                            HorizontalOptions="Start"
+                            Text="{loc:Translate Key='Повторить'}"
+                            TextColor="{AppThemeBinding Light={StaticResource SecondaryForeground}, Dark={StaticResource SecondaryForegroundDark}}" />
+                    </VerticalStackLayout>
+
+                    <VerticalStackLayout IsVisible="{Binding Hours.ShowForm}" Spacing="12">
+                        <!--
+                            Часы не заданы: шаблон будней — предложение. Он не записывается,
+                            пока владелец не поправит хотя бы один день, поэтому «Сохранить»
+                            без единой правки сохраняет только адрес и контакты.
+                        -->
+                        <Label
+                            FontSize="12"
+                            IsVisible="{Binding Hours.HasNoHours}"
+                            LineBreakMode="WordWrap"
+                            Text="{loc:Translate Key='Часы работы не заданы.'}"
+                            TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
+
+                        <!-- Семь строк: день, «Выходной» и два поля времени, как в вебе. -->
+                        <VerticalStackLayout BindableLayout.ItemsSource="{Binding Hours.Days}" Spacing="8">
+                            <BindableLayout.ItemTemplate>
+                                <DataTemplate x:DataType="vm:SalonHoursDayRow">
+                                    <Grid
+                                        ColumnDefinitions="*,Auto"
+                                        ColumnSpacing="8"
+                                        RowDefinitions="Auto,Auto,Auto"
+                                        RowSpacing="4">
+                                        <Label
+                                            FontSize="16"
+                                            Text="{Binding DayLabel}"
+                                            VerticalTextAlignment="Center" />
+                                        <HorizontalStackLayout
+                                            Grid.Column="1"
+                                            Spacing="8"
+                                            VerticalOptions="Center">
+                                            <Label
+                                                FontSize="12"
+                                                Text="{loc:Translate Key='Выходной'}"
+                                                TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}"
+                                                VerticalTextAlignment="Center" />
+                                            <Switch IsToggled="{Binding IsDayOff, Mode=TwoWay}" />
+                                        </HorizontalStackLayout>
+
+                                        <HorizontalStackLayout
+                                            Grid.Row="1"
+                                            Grid.ColumnSpan="2"
+                                            IsVisible="{Binding ShowTimes}"
+                                            Spacing="8">
+                                            <TimePicker
+                                                SemanticProperties.Description="{Binding StartTimeLabel}"
+                                                Time="{Binding StartTime, Mode=TwoWay}" />
+                                            <Label
+                                                Text="—"
+                                                TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}"
+                                                VerticalTextAlignment="Center" />
+                                            <TimePicker
+                                                SemanticProperties.Description="{Binding EndTimeLabel}"
+                                                Time="{Binding EndTime, Mode=TwoWay}" />
+                                        </HorizontalStackLayout>
+
+                                        <Label
+                                            Grid.Row="2"
+                                            Grid.ColumnSpan="2"
+                                            FontSize="12"
+                                            IsVisible="{Binding IsInvalid}"
+                                            LineBreakMode="WordWrap"
+                                            Text="{loc:Translate Key='Конец должен быть позже начала.'}"
+                                            TextColor="{AppThemeBinding Light={StaticResource Destructive}, Dark={StaticResource DestructiveDark}}" />
+                                    </Grid>
+                                </DataTemplate>
+                            </BindableLayout.ItemTemplate>
+                        </VerticalStackLayout>
+
+                        <!--
+                            Снимать есть что: рамка сохранена, запись не идёт. Снятие
+                            подтверждается диалогом: оно снимает ограничение со всех мастеров
+                            салона сразу, и случайное нажатие не должно это делать молча.
+                        -->
+                        <Button
+                            BackgroundColor="{AppThemeBinding Light={StaticResource Secondary}, Dark={StaticResource SecondaryDark}}"
+                            Clicked="OnClearHoursClicked"
+                            HorizontalOptions="Start"
+                            IsVisible="{Binding Hours.CanClear}"
+                            Text="{loc:Translate Key='Сбросить часы'}"
+                            TextColor="{AppThemeBinding Light={StaticResource SecondaryForeground}, Dark={StaticResource SecondaryForegroundDark}}" />
+
+                        <!--
+                            Результат снятия остаётся на странице текстом. Результат сохранения
+                            объявляет раздел «Мои салоны»: страница закрывается, и объявление
+                            живёт там, пока владелец его не закроет.
+                        -->
+                        <Label
+                            FontSize="12"
+                            IsVisible="{Binding Hours.HasStatus}"
+                            LineBreakMode="WordWrap"
+                            Text="{Binding Hours.StatusMessage}"
+                            TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
+
+                        <!-- Отказ записи или снятия: страница остаётся открытой. -->
+                        <Label
+                            FontSize="12"
+                            IsVisible="{Binding Hours.HasError}"
+                            LineBreakMode="WordWrap"
+                            Text="{Binding Hours.ErrorMessage}"
+                            TextColor="{AppThemeBinding Light={StaticResource Destructive}, Dark={StaticResource DestructiveDark}}" />
+                    </VerticalStackLayout>
+                </VerticalStackLayout>
+            </Border>
+
+            <!--
                 Общая ошибка формы: отказ адреса или контактов, который не назвал ни одного
                 поля. Если адрес уже сохранён, а упали контакты, страница остаётся открытой
                 с этой же причиной и не объявляет успех.
@@ -307,20 +464,15 @@
                 Text="{Binding ErrorMessage}"
                 TextColor="{AppThemeBinding Light={StaticResource Destructive}, Dark={StaticResource DestructiveDark}}" />
 
-            <!-- Отправка — запись: сама не повторяется, подпись меняется от состояния. -->
+            <!--
+                Отправка — запись: сама не повторяется, подпись меняется от состояния, а
+                невалидный день часов или идущее снятие гасят кнопку целиком (IsSaveEnabled).
+            -->
             <Button
                 Command="{Binding SaveCommand}"
                 HeightRequest="48"
-                Text="{Binding SaveButtonText}">
-                <Button.Triggers>
-                    <DataTrigger
-                        Binding="{Binding IsSaving}"
-                        TargetType="Button"
-                        Value="True">
-                        <Setter Property="IsEnabled" Value="False" />
-                    </DataTrigger>
-                </Button.Triggers>
-            </Button>
+                IsEnabled="{Binding IsSaveEnabled}"
+                Text="{Binding SaveButtonText}" />
 
             <ActivityIndicator
                 HorizontalOptions="Center"

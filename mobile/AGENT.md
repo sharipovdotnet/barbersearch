@@ -1535,6 +1535,39 @@ in Core owns both base addresses.
   edit and a city change clearing the suggested values, the blank-city hint, and the preserved
   coordinates.
 
+- **The salon's working hours arrive with the schedule, and the phone never counts slots.** The
+  frame is `BarberScheduleSalonResponse.WorkingHours` plus `Kind`, i.e. the same response the week
+  already comes in — no second request, no local arithmetic, and the server still trims the slots
+  it sells. The frame is hard only for `PlaceKind.Salon` and `RentalStudio`, the two kinds the
+  server answers `409 barberSchedule.outsideSalonHours` for; `SoloStudio`, `Home` and `Mobile` get
+  the same warning but keep saving allowed, because the client must not forbid more than the
+  server does. An unknown `kind` (an older server) counts as soft for the same reason. Weeks
+  without hours behave exactly as before: no frame block, no captions, `CanSave` unchanged. The
+  frame line collapses equal consecutive days («Салон: пн–пт 10:00–20:00, сб–вс — закрыт»), an
+  offending day is captioned with the boundary it breaks, and both strings carry
+  `SemanticProperties.Description` so the frame is not colour alone. Times are printed `HH:mm`
+  invariantly: `TimeOnly` in the device culture would read «10:00 AM» on an English phone. The
+  `409` is not a conflict with bookings — it goes into the ordinary error block with «Расписание
+  выходит за часы работы салона. Поправьте отмеченные дни.» and never opens the `force` dialog,
+  because repeating with `force` cannot change the answer.
+- **The owner sets the hours on «Изменить данные», and an address edit cannot invent a frame.**
+  The web keeps hours in a dialog of its own; the phone has one save button, so the section is
+  the third step of the page save (location → contacts → hours) and the `affected` masters are
+  announced as persistent text in the «Мои салоны» banner — «Часы сохранены. За новую рамку
+  вышли: Иван (вт, пт), Пётр (сб). Попросите их поправить график.» — because a toast would be
+  gone before the names are read. The section is visible only to the owner (`CanEdit`) and reads
+  its hours with a separate `GET`; empty hours show the web's Mon–Fri 10:00–20:00 template instead
+  of hiding the section, but the template is written only after the owner edits a day or when the
+  salon already had hours. That is the deliberate deviation from the web dialog: there the hours
+  form is opened on purpose, here it shares the save button, and writing the template on a plain
+  address change would silently narrow every barber's slots. Clearing is a confirmed `DELETE`
+  (the backend has it, the web has no such control) that resets the form and keeps hours
+  unwritten until the next day edit, so saving contacts cannot resurrect the removed frame. The
+  time zone is named once in the section description, not in each of the seven rows. Tests (2115
+  total) cover the frame rendering and both kind strengths, the vanished frame without hours, the
+  `outsideSalonHours` error path, the seven-day payload and its validation, the `affected` text,
+  `DELETE` and the owner-only visibility.
+
 ## 6. What the backend still lacks
 
 The mobile MVP is blocked by one backend change (`backend/`) that does not exist yet:

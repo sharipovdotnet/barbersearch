@@ -40,6 +40,10 @@ public sealed class BarberScheduleDayItem : ObservableObject
     private bool _isDayOff;
     private TimeSpan _startTime;
     private TimeSpan _endTime;
+    private BarberScheduleDayResponse? _salonDay;
+    private bool _salonWarningIsBlocking;
+    private bool _isOutsideSalon;
+    private string _salonWarningText = string.Empty;
 
     /// <summary>
     /// Создаёт день недели для редактора.
@@ -88,6 +92,8 @@ public sealed class BarberScheduleDayItem : ObservableObject
             OnPropertyChanged(nameof(DayOffText));
             OnPropertyChanged(nameof(IsInvalid));
             OnPropertyChanged(nameof(HoursText));
+
+            RefreshSalonFrame();
         }
     }
 
@@ -112,6 +118,8 @@ public sealed class BarberScheduleDayItem : ObservableObject
             {
                 OnPropertyChanged(nameof(IsInvalid));
                 OnPropertyChanged(nameof(HoursText));
+
+                RefreshSalonFrame();
             }
         }
     }
@@ -128,6 +136,8 @@ public sealed class BarberScheduleDayItem : ObservableObject
             {
                 OnPropertyChanged(nameof(IsInvalid));
                 OnPropertyChanged(nameof(HoursText));
+
+                RefreshSalonFrame();
             }
         }
     }
@@ -157,6 +167,91 @@ public sealed class BarberScheduleDayItem : ObservableObject
     public string HoursText => _isDayOff
         ? string.Empty
         : BarberScheduleText.TimeRange(ToTimeOnly(_startTime), ToTimeOnly(_endTime));
+
+    /// <summary>
+    /// День выходит за часы работы салона: салон закрыт или работает уже.
+    /// </summary>
+    public bool IsOutsideSalon => _isOutsideSalon;
+
+    /// <summary>
+    /// Почему день выходит за часы салона; пустая строка — день внутри рамки или рамки нет.
+    /// </summary>
+    public string SalonWarningText => _salonWarningText;
+
+    /// <summary>
+    /// Рамка жёсткая: такой день блокирует сохранение, а не только предупреждает.
+    /// </summary>
+    /// <remarks>
+    /// Задаётся салоном при сборке недели: жёсткая рамка — салон со штатом и студия аренды
+    /// (<c>409 barberSchedule.outsideSalonHours</c>), мягкая — кабинет, дом и выезд. Цвет
+    /// подписи выбирается по этому признаку, чтобы предупреждение не выглядело запретом.
+    /// </remarks>
+    public bool SalonWarningIsBlocking => _salonWarningIsBlocking;
+
+    /// <summary>
+    /// Привязывает день к часам салона и пересчитывает подпись.
+    /// </summary>
+    /// <remarks>
+    /// Вызывается пересборкой недели, а не на каждое чтение свойства: часы салона меняются
+    /// только вместе с ответом, а часы дня — через сеттеры, которые пересчитывают подпись сами.
+    /// </remarks>
+    /// <param name="salonDay">Тот же день в часах салона; <c>null</c> — рамки нет.</param>
+    /// <param name="isBlocking">Рамка жёсткая: день блокирует сохранение.</param>
+    internal void ApplySalonFrame(BarberScheduleDayResponse? salonDay, bool isBlocking)
+    {
+        _salonDay = salonDay;
+
+        if (_salonWarningIsBlocking != isBlocking)
+        {
+            _salonWarningIsBlocking = isBlocking;
+            OnPropertyChanged(nameof(SalonWarningIsBlocking));
+        }
+
+        RefreshSalonFrame();
+    }
+
+    /// <summary>
+    /// Пересчитывает, выходит ли текущий день за часы салона, и его подпись.
+    /// </summary>
+    /// <remarks>
+    /// Сравнение — чистая функция из <see cref="BarberScheduleText"/>: правила те же, что у
+    /// серверного стража часов, и проверяются без MAUI. Выходной день мастера не проверяется —
+    /// он и так не принимает, а его время на сервере — <c>00:00</c>.
+    /// </remarks>
+    private void RefreshSalonFrame()
+    {
+        var day = ToDayResponse();
+        var isOutside = BarberScheduleText.IsOutsideSalonHours(day, _salonDay);
+        var warning = isOutside
+            ? BarberScheduleText.SalonWarning(day, _salonDay)
+            : string.Empty;
+
+        if (_isOutsideSalon == isOutside
+            && string.Equals(_salonWarningText, warning, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        _isOutsideSalon = isOutside;
+        _salonWarningText = warning;
+
+        OnPropertyChanged(nameof(IsOutsideSalon));
+        OnPropertyChanged(nameof(SalonWarningText));
+    }
+
+    /// <summary>
+    /// Текущий день в форме ответа API — для сравнения с часами салона.
+    /// </summary>
+    /// <remarks>
+    /// Выходной отдаёт <c>00:00</c>, как сервер: его время не используется, а сравнение
+    /// с рамкой для выходного не выполняется вовсе.
+    /// </remarks>
+    /// <returns>Тот же день в контракте расписания.</returns>
+    internal BarberScheduleDayResponse ToDayResponse() => new(
+        DayOfWeek,
+        _isDayOff,
+        _isDayOff ? TimeOnly.MinValue : ToTimeOnly(_startTime),
+        _isDayOff ? TimeOnly.MinValue : ToTimeOnly(_endTime));
 
     /// <summary>
     /// Собирает день из ответа сервера; отсутствующий день считается выходным.

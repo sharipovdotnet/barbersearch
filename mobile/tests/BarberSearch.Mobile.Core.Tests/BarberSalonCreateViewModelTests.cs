@@ -1,6 +1,7 @@
 using System.Net;
 using BarberSearch.Contracts.Addresses.SuggestAddresses;
 using BarberSearch.Contracts.Addresses.SuggestCities;
+using BarberSearch.Contracts.BarberProfiles.BarberSchedule;
 using BarberSearch.Contracts.BarberProfiles.GetBarberProfile;
 using BarberSearch.Contracts.BarberProfiles.GetBarberSlots;
 using BarberSearch.Contracts.BarberProfiles.SearchBarbers;
@@ -12,6 +13,7 @@ using BarberSearch.Contracts.Salons.GetSalonBarbers;
 using BarberSearch.Contracts.Salons.GetSalonDirectory;
 using BarberSearch.Contracts.Salons.UpdateSalonContactInfo;
 using BarberSearch.Contracts.Salons.UpdateSalonLocation;
+using BarberSearch.Contracts.Salons.UpdateSalonWorkingHours;
 using BarberSearch.Contracts.Specializations.GetSpecializations;
 using BarberSearch.Domain.Salons;
 using BarberSearch.Mobile.Core.Api;
@@ -1315,6 +1317,22 @@ public sealed class BarberSalonCreateViewModelTests
             Guid barberProfileId,
             CancellationToken cancellationToken = default) =>
             throw new NotSupportedException("Форма создания не открепляет мастеров.");
+
+        public Task<IReadOnlyList<BarberScheduleDayResponse>> GetWorkingHoursAsync(
+            Guid salonId,
+            CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException("Форма создания не читает часы салона.");
+
+        public Task<IReadOnlyList<SalonHoursViolationResponse>> UpdateWorkingHoursAsync(
+            Guid salonId,
+            UpdateSalonWorkingHoursRequest request,
+            CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException("Форма создания не задаёт часы салона.");
+
+        public Task ClearWorkingHoursAsync(
+            Guid salonId,
+            CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException("Форма создания не снимает часы салона.");
     }
 
     /// <summary>

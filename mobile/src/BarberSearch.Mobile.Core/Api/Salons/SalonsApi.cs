@@ -1,15 +1,18 @@
 using System.Net.Http.Json;
+using BarberSearch.Contracts.BarberProfiles.BarberSchedule;
 using BarberSearch.Contracts.Common;
 using BarberSearch.Contracts.Salons.AddSalonBarber;
 using BarberSearch.Contracts.Salons.CreateSalon;
 using BarberSearch.Contracts.Salons.GetSalonBarbers;
 using BarberSearch.Contracts.Salons.UpdateSalonContactInfo;
 using BarberSearch.Contracts.Salons.UpdateSalonLocation;
+using BarberSearch.Contracts.Salons.UpdateSalonWorkingHours;
 
 namespace BarberSearch.Mobile.Core.Api.Salons;
 
 /// <summary>
-/// HTTP-клиент салонов мастера-владельца: создание, правка адреса и контактов, состав салона.
+/// HTTP-клиент салонов мастера-владельца: создание, правка адреса, контактов и часов работы,
+/// состав салона.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -19,10 +22,11 @@ namespace BarberSearch.Mobile.Core.Api.Salons;
 /// а числа в <c>kind</c> запрещены настройками JSON.
 /// </para>
 /// <para>
-/// Дочерние ресурсы адресуются через салон (<c>api/salons/{id}/...</c>): адрес, контакты и
-/// состав правятся только через агрегат-корень, и маршрут это отражает. Записи отвечают
-/// <c>204</c>, поэтому их тело не читается; <c>201</c> есть только у создания салона — там
-/// клиенту нужен идентификатор из ответа.
+/// Дочерние ресурсы адресуются через салон (<c>api/salons/{id}/...</c>): адрес, контакты,
+/// часы и состав правятся только через агрегат-корень, и маршрут это отражает. Записи
+/// отвечают <c>204</c> без тела, поэтому их ответ не читается; исключение — <c>PUT</c> часов
+/// работы, который возвращает затронутых мастеров. <c>201</c> есть только у создания салона —
+/// там клиенту нужен идентификатор из ответа.
 /// </para>
 /// </remarks>
 public sealed class SalonsApi : ISalonsApi
@@ -120,6 +124,73 @@ public sealed class SalonsApi : ISalonsApi
 
         using var response = await _httpClient
             .SendAsync(httpRequest, cancellationToken)
+            .ConfigureAwait(false);
+
+        await EnsureSuccessAsync(response, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<BarberScheduleDayResponse>> GetWorkingHoursAsync(
+        Guid salonId,
+        CancellationToken cancellationToken = default)
+    {
+        EnsureSalonId(salonId);
+
+        using var response = await _httpClient
+            .GetAsync(BuildSalonPath(salonId, "working-hours"), cancellationToken)
+            .ConfigureAwait(false);
+
+        await EnsureSuccessAsync(response, cancellationToken).ConfigureAwait(false);
+
+        var hours = await response.Content
+            .ReadFromJsonAsync<SalonWorkingHoursResponse>(ApiJson.Options, cancellationToken)
+            .ConfigureAwait(false);
+
+        // Пустой список — «часы не заданы», а отсутствие поля — уже другая история: клиент
+        // не должен принять потерю контракта за «ограничений нет» и показать форму по умолчанию.
+        return hours?.WorkingHours ?? throw new InvalidOperationException(
+            "The API returned an empty salon working hours response.");
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<SalonHoursViolationResponse>> UpdateWorkingHoursAsync(
+        Guid salonId,
+        UpdateSalonWorkingHoursRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        EnsureSalonId(salonId);
+        ArgumentNullException.ThrowIfNull(request);
+
+        using var httpRequest = new HttpRequestMessage(
+            HttpMethod.Put,
+            BuildSalonPath(salonId, "working-hours"))
+        {
+            Content = JsonContent.Create(request, options: ApiJson.Options),
+        };
+
+        using var response = await _httpClient
+            .SendAsync(httpRequest, cancellationToken)
+            .ConfigureAwait(false);
+
+        await EnsureSuccessAsync(response, cancellationToken).ConfigureAwait(false);
+
+        var update = await response.Content
+            .ReadFromJsonAsync<SalonWorkingHoursUpdateResponse>(ApiJson.Options, cancellationToken)
+            .ConfigureAwait(false);
+
+        return update?.Affected ?? throw new InvalidOperationException(
+            "The API returned an empty salon working hours response.");
+    }
+
+    /// <inheritdoc />
+    public async Task ClearWorkingHoursAsync(
+        Guid salonId,
+        CancellationToken cancellationToken = default)
+    {
+        EnsureSalonId(salonId);
+
+        using var response = await _httpClient
+            .DeleteAsync(BuildSalonPath(salonId, "working-hours"), cancellationToken)
             .ConfigureAwait(false);
 
         await EnsureSuccessAsync(response, cancellationToken).ConfigureAwait(false);

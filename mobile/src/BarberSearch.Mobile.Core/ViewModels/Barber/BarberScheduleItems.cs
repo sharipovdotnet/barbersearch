@@ -1,4 +1,5 @@
 using BarberSearch.Contracts.BarberProfiles.BarberSchedule;
+using BarberSearch.Domain.Salons;
 using BarberSearch.Mobile.Core.Formatting;
 using BarberSearch.Mobile.Core.Localization;
 
@@ -18,6 +19,11 @@ namespace BarberSearch.Mobile.Core.ViewModels.Barber;
 /// повторный <c>FindSystemTimeZoneById</c> на каждую строку списка — лишняя работа.
 /// Неизвестный пояс остаётся <c>null</c>, и время показывается в UTC.
 /// </para>
+/// <para>
+/// <see cref="WorkingHours"/> — рамка часов салона для недели мастера. Клиент не считает слоты
+/// и не угадывает часы: рамка приходит в ответе расписания тем же запросом, и без неё экран
+/// работает как раньше.
+/// </para>
 /// </remarks>
 public sealed class BarberScheduleSalonItem
 {
@@ -29,18 +35,24 @@ public sealed class BarberScheduleSalonItem
     /// <param name="city">Город салона.</param>
     /// <param name="timeZoneId">IANA-пояс салона.</param>
     /// <param name="isPrimary">Основной ли это салон профиля.</param>
+    /// <param name="kind">Вид места приёма: от него зависит строгость рамки.</param>
+    /// <param name="workingHours">Часы салона; <c>null</c> — не заданы.</param>
     public BarberScheduleSalonItem(
         Guid salonId,
         string name,
         string city,
         string timeZoneId,
-        bool isPrimary)
+        bool isPrimary,
+        PlaceKind kind = PlaceKind.SoloStudio,
+        IReadOnlyList<BarberScheduleDayResponse>? workingHours = null)
     {
         SalonId = salonId;
         Name = name;
         City = city;
         TimeZoneId = timeZoneId;
         IsPrimary = isPrimary;
+        Kind = kind;
+        WorkingHours = BarberScheduleText.SalonWorkingHours(workingHours);
         TimeZone = SalonClock.TryResolve(timeZoneId);
     }
 
@@ -49,7 +61,14 @@ public sealed class BarberScheduleSalonItem
     /// </summary>
     /// <param name="salon">Салон из ответа <c>GET api/barber-profiles/{id}/schedule</c>.</param>
     public BarberScheduleSalonItem(BarberScheduleSalonResponse salon)
-        : this(salon.SalonId, salon.Name, salon.City, salon.TimeZoneId, salon.IsPrimary)
+        : this(
+            salon.SalonId,
+            salon.Name,
+            salon.City,
+            salon.TimeZoneId,
+            salon.IsPrimary,
+            salon.Kind,
+            salon.WorkingHours)
     {
     }
 
@@ -77,6 +96,39 @@ public sealed class BarberScheduleSalonItem
     /// Основной салон профиля.
     /// </summary>
     public bool IsPrimary { get; }
+
+    /// <summary>
+    /// Вид места приёма: салон, студия аренды, кабинет, дом или выезд.
+    /// </summary>
+    /// <remarks>
+    /// Значение не нормализуется: незнакомый тип (старый сервер не прислал поле) просто не
+    /// попадает в жёсткие, и рамка становится предупреждением — см. <see cref="IsHardPlaceKind"/>.
+    /// </remarks>
+    public PlaceKind Kind { get; }
+
+    /// <summary>
+    /// Часы работы салона: семь дней, понедельник первый; пустой список — часы не заданы.
+    /// </summary>
+    /// <remarks>
+    /// Пустой список — это не только <c>null</c> в ответе, но и неполная неделя: рамку образует
+    /// только полный набор, иначе частичные часы молча ограничивали бы мастера.
+    /// </remarks>
+    public IReadOnlyList<BarberScheduleDayResponse> WorkingHours { get; }
+
+    /// <summary>
+    /// У салона заданы часы работы: рамку есть чем показать.
+    /// </summary>
+    public bool HasWorkingHours => WorkingHours.Count > 0;
+
+    /// <summary>
+    /// Рамка жёсткая — салон со штатом или студия аренды кресел.
+    /// </summary>
+    /// <remarks>
+    /// Только эти два типа сервер отклоняет с <c>409 barberSchedule.outsideSalonHours</c>.
+    /// Кабинет, приём на дому и выезд получают предупреждение, но сохранять график за рамкой
+    /// им можно: сервер такую правку принимает, и клиент не должен запрещать больше него.
+    /// </remarks>
+    public bool IsHardPlaceKind => Kind is PlaceKind.Salon or PlaceKind.RentalStudio;
 
     /// <summary>
     /// Разобранный пояс салона; <c>null</c>, если идентификатор неизвестен.

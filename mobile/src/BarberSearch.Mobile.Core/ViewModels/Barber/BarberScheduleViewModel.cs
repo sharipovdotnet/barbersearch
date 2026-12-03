@@ -44,6 +44,14 @@ namespace BarberSearch.Mobile.Core.ViewModels.Barber;
 /// (неделя, исключение, отпуск): он запоминает действие, которое надо повторить с
 /// <c>force</c>, поэтому подтверждение отправляет ровно тот же запрос, а не собранный заново.
 /// </para>
+/// <para>
+/// Часы работы салона приходят в том же ответе расписания и образуют рамку вокруг недели.
+/// Клиент не считает слоты и не запрашивает часы отдельно: он только сравнивает неделю
+/// мастера с рамкой, показывает причину у дня и не даёт отправить заведомо отклоняемую правку
+/// для салона и студии аренды. Отказ <c>409 barberSchedule.outsideSalonHours</c> — это не
+/// конфликт с записями, поэтому он идёт в обычный блок ошибки, без диалога «всё равно
+/// сохранить»: повтор с <c>force</c> ничего не изменит.
+/// </para>
 /// </remarks>
 public sealed partial class BarberScheduleViewModel : ObservableObject, IBarberCabinetSection
 {
@@ -321,6 +329,65 @@ public sealed partial class BarberScheduleViewModel : ObservableObject, IBarberC
     /// Все семь дней отмечены выходными: клиенты не увидят свободное время.
     /// </summary>
     public bool AllDaysOff => Days.Count == WEEK_LENGTH && Days.All(day => day.IsDayOff);
+
+    /// <summary>
+    /// У салона заданы часы работы: над неделей есть рамка.
+    /// </summary>
+    /// <remarks>
+    /// Без часов блок рамки не показывается вовсе: экран остаётся ровно таким, каким был до
+    /// среза, хотя <see cref="SalonFrameText"/> и тогда отвечает «Часы салона не заданы».
+    /// </remarks>
+    public bool HasSalonFrame => SelectedSalon?.HasWorkingHours == true;
+
+    /// <summary>
+    /// Часы салона строкой: «Салон: пн–пт 10:00–20:00, вс — закрыт».
+    /// </summary>
+    public string SalonFrameText =>
+        BarberScheduleText.SalonFrame(SelectedSalon?.WorkingHours);
+
+    /// <summary>
+    /// Рамка жёсткая и хотя бы один день за ней: сохранение недели запрещено.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Только <see cref="BarberScheduleSalonItem.IsHardPlaceKind"/>: салон со штатом и студия
+    /// аренды. Для кабинета, дома и выезда тот же день остаётся предупреждением — сервер такую
+    /// правку принимает и <c>409</c> не возвращает.
+    /// </para>
+    /// <para>
+    /// Без часов салона здесь всегда <c>false</c>: проверять нечего.
+    /// </para>
+    /// </remarks>
+    public bool IsBlockedBySalonHours =>
+        SelectedSalon?.IsHardPlaceKind == true && HasSalonViolation;
+
+    /// <summary>
+    /// День выходит за часы работы салона.
+    /// </summary>
+    /// <remarks>
+    /// Считается по текущим часам дня и рамке выбранного салона, а не по сохранённой подписи:
+    /// вопрос можно задать в любой момент, даже до пересборки недели.
+    /// </remarks>
+    /// <param name="day">День недели из <see cref="Days"/>.</param>
+    /// <returns><c>true</c>, если день за рамкой.</returns>
+    public bool IsDayOutsideSalon(BarberScheduleDayItem day)
+    {
+        ArgumentNullException.ThrowIfNull(day);
+
+        return BarberScheduleText.IsOutsideSalonHours(day.ToDayResponse(), SalonDayFor(day));
+    }
+
+    /// <summary>
+    /// Почему день выходит за часы салона; пустая строка — день внутри рамки.
+    /// </summary>
+    /// <param name="day">День недели из <see cref="Days"/>.</param>
+    /// <returns>Причина для подписи под днём.</returns>
+    public string SalonDayWarning(BarberScheduleDayItem day)
+    {
+        ArgumentNullException.ThrowIfNull(day);
+
+        return BarberScheduleText.SalonWarning(day.ToDayResponse(), SalonDayFor(day));
+    }
 
     /// <summary>
     /// Надпись на кнопке сохранения недели.
@@ -680,6 +747,20 @@ public sealed partial class BarberScheduleViewModel : ObservableObject, IBarberC
             salon => salon.SalonId == SelectedSalon?.SalonId);
 
     /// <summary>
+    /// Хотя бы один рабочий день мастера выходит за часы салона.
+    /// </summary>
+    private bool HasSalonViolation => Days.Any(day => day.IsOutsideSalon);
+
+    /// <summary>
+    /// Тот же день в часах выбранного салона; <c>null</c> — рамки нет.
+    /// </summary>
+    /// <param name="day">День недели из редактора.</param>
+    /// <returns>День салона или <c>null</c>.</returns>
+    private BarberScheduleDayResponse? SalonDayFor(BarberScheduleDayItem day) =>
+        SelectedSalon?.WorkingHours.FirstOrDefault(
+            salonDay => salonDay.DayOfWeek == day.DayOfWeek);
+
+    /// <summary>
     /// Подпись недели для сравнения с загруженной.
     /// </summary>
     private string CurrentSignature() => string.Join(
@@ -774,7 +855,7 @@ public sealed partial class BarberScheduleViewModel : ObservableObject, IBarberC
     /// <returns>Задача записи.</returns>
     private async Task SaveCoreAsync(bool force)
     {
-        if (SelectedSalon is not { } salon || IsSaving || HasInvalidHours)
+        if (SelectedSalon is not { } salon || IsSaving || HasInvalidHours || IsBlockedBySalonHours)
         {
             return;
         }
@@ -976,11 +1057,19 @@ public sealed partial class BarberScheduleViewModel : ObservableObject, IBarberC
         Exceptions.Clear();
 
         var source = SelectedSalonSource;
+        var salonHours = SelectedSalon?.WorkingHours;
+        var isHardPlace = SelectedSalon?.IsHardPlaceKind == true;
 
         foreach (var dayOfWeek in WeekOrder)
         {
             var response = source?.Weekly.FirstOrDefault(day => day.DayOfWeek == dayOfWeek);
             var item = BarberScheduleDayItem.From(dayOfWeek, response);
+
+            // Рамка привязывается до подписки на изменения: иначе начальная подпись дня
+            // дёргала бы пересчёт всего раздела на полупустом списке дней.
+            item.ApplySalonFrame(
+                salonHours?.FirstOrDefault(day => day.DayOfWeek == dayOfWeek),
+                isHardPlace);
 
             item.PropertyChanged += OnDayChanged;
 
@@ -1040,14 +1129,15 @@ public sealed partial class BarberScheduleViewModel : ObservableObject, IBarberC
     private void OnDayChanged(object? sender, PropertyChangedEventArgs e) => NotifyDerivedState();
 
     /// <summary>
-    /// Разрешает сохранение: есть салон, правки и нет невалидных часов.
+    /// Разрешает сохранение: есть салон, правки, нет невалидных часов и день не за жёсткой рамкой.
     /// </summary>
     private bool CanSave() =>
         SelectedSalon is not null
         && !IsFirstLoading
         && !IsSaving
         && IsDirty
-        && !HasInvalidHours;
+        && !HasInvalidHours
+        && !IsBlockedBySalonHours;
 
     /// <summary>
     /// Разрешает отмену правок: отменять нечего, если неделя совпадает с загруженной.
@@ -1422,6 +1512,9 @@ public sealed partial class BarberScheduleViewModel : ObservableObject, IBarberC
         OnPropertyChanged(nameof(IsDirty));
         OnPropertyChanged(nameof(HasInvalidHours));
         OnPropertyChanged(nameof(AllDaysOff));
+        OnPropertyChanged(nameof(HasSalonFrame));
+        OnPropertyChanged(nameof(SalonFrameText));
+        OnPropertyChanged(nameof(IsBlockedBySalonHours));
         OnPropertyChanged(nameof(SaveButtonText));
         OnPropertyChanged(nameof(ShowContent));
         OnPropertyChanged(nameof(ShowError));

@@ -1,5 +1,6 @@
 using System.Net;
 using BarberSearch.Contracts.BarberProfiles.BarberSchedule;
+using BarberSearch.Domain.Salons;
 using BarberSearch.Mobile.Core.Api;
 using BarberSearch.Mobile.Core.ViewModels.Barber;
 
@@ -529,6 +530,237 @@ public sealed class BarberScheduleViewModelTests
         Assert.False(viewModel.Days[0].IsDayOff);
         Assert.Equal(TimeSpan.FromHours(20), viewModel.Days[0].EndTime);
     }
+
+    [Fact]
+    public async Task ActivateAsync_SalonHoursSet_RendersCollapsedFrameAboveWeek()
+    {
+        var harness = new Harness(SalonSchedule(workingHours: MixedSalonHours()));
+
+        await harness.ViewModel.ActivateAsync();
+
+        var viewModel = harness.ViewModel;
+
+        Assert.True(viewModel.HasSalonFrame);
+        Assert.Equal(
+            "Салон: пн–пт 10:00–20:00, сб 11:00–18:00, вс — закрыт",
+            viewModel.SalonFrameText);
+        Assert.False(viewModel.IsBlockedBySalonHours);
+        Assert.All(viewModel.Days, day => Assert.False(day.IsOutsideSalon));
+    }
+
+    [Fact]
+    public async Task DayOutsideSalon_HardSalonFrame_MarksDayAndBlocksSave()
+    {
+        var harness = new Harness(SalonSchedule(workingHours: WeekdaySalonHours()));
+
+        await harness.ViewModel.ActivateAsync();
+
+        var viewModel = harness.ViewModel;
+        var monday = viewModel.Days[0];
+
+        monday.EndTime = TimeSpan.FromHours(21);
+
+        // Рамка видна и внутри неё: одинаковые подряд выходные сворачиваются в «сб–вс».
+        Assert.Equal(
+            "Салон: пн–пт 10:00–20:00, сб–вс — закрыт",
+            viewModel.SalonFrameText);
+        Assert.True(viewModel.IsDirty);
+        Assert.True(viewModel.IsDayOutsideSalon(monday));
+        Assert.Equal("Салон закрывается в 20:00", viewModel.SalonDayWarning(monday));
+        Assert.Equal("Салон закрывается в 20:00", monday.SalonWarningText);
+        Assert.True(monday.SalonWarningIsBlocking);
+        Assert.True(viewModel.IsBlockedBySalonHours);
+        Assert.False(viewModel.SaveCommand.CanExecute(null));
+    }
+
+    [Fact]
+    public async Task SalonWarning_OutsideDay_NamesTheBrokenBoundary()
+    {
+        var harness = new Harness(SalonSchedule(workingHours: WeekdaySalonHours()));
+
+        await harness.ViewModel.ActivateAsync();
+
+        var viewModel = harness.ViewModel;
+        var monday = viewModel.Days[0];
+
+        monday.StartTime = TimeSpan.FromHours(9);
+
+        Assert.Equal("Салон открывается в 10:00", monday.SalonWarningText);
+
+        monday.StartTime = TimeSpan.FromHours(10);
+        monday.EndTime = TimeSpan.FromHours(21);
+
+        Assert.Equal("Салон закрывается в 20:00", monday.SalonWarningText);
+
+        // Обе границы сразу — две строки: на узком экране они переносятся, а не теряются.
+        monday.StartTime = TimeSpan.FromHours(8);
+
+        Assert.Equal(
+            string.Concat("Салон открывается в 10:00", '\n', "Салон закрывается в 20:00"),
+            monday.SalonWarningText);
+
+        // Выходной салона важнее времён: в воскресенье он не работает вовсе.
+        var sunday = viewModel.Days[6];
+
+        sunday.IsWorking = true;
+
+        Assert.Equal("Салон в этот день не работает", sunday.SalonWarningText);
+        Assert.True(viewModel.IsBlockedBySalonHours);
+    }
+
+    [Fact]
+    public async Task CanSave_HomeOutsideSalonFrame_StaysAllowedAsWarning()
+    {
+        var harness = new Harness(SalonSchedule(PlaceKind.Home, WeekdaySalonHours()));
+
+        await harness.ViewModel.ActivateAsync();
+
+        var viewModel = harness.ViewModel;
+        var monday = viewModel.Days[0];
+
+        monday.EndTime = TimeSpan.FromHours(21);
+
+        Assert.True(monday.IsOutsideSalon);
+        Assert.False(monday.SalonWarningIsBlocking);
+        Assert.False(viewModel.IsBlockedBySalonHours);
+        Assert.True(viewModel.SaveCommand.CanExecute(null));
+
+        await viewModel.SaveCommand.ExecuteAsync(null);
+
+        // Мягкая рамка — предупреждение: сервер правку принимает, повтор с force не нужен.
+        var write = Assert.Single(harness.Api.WeekWrites);
+
+        Assert.False(write.Force);
+    }
+
+    [Fact]
+    public async Task ActivateAsync_NoSalonHours_KeepsWeekUnframed()
+    {
+        var harness = new Harness();
+
+        await harness.ViewModel.ActivateAsync();
+
+        var viewModel = harness.ViewModel;
+
+        Assert.False(viewModel.HasSalonFrame);
+        Assert.Equal("Часы салона не заданы", viewModel.SalonFrameText);
+        Assert.All(
+            viewModel.Days,
+            day =>
+            {
+                Assert.False(day.IsOutsideSalon);
+                Assert.Equal(string.Empty, day.SalonWarningText);
+            });
+        Assert.False(viewModel.IsBlockedBySalonHours);
+
+        viewModel.Days[0].EndTime = TimeSpan.FromHours(21);
+
+        // Без часов поведение прежнее: день сохранения не блокирует, рамки на экране нет.
+        Assert.True(viewModel.SaveCommand.CanExecute(null));
+    }
+
+    [Fact]
+    public async Task CanSave_UnknownPlaceKind_TreatedAsSoft()
+    {
+        var harness = new Harness(
+            SalonSchedule((PlaceKind)99, WeekdaySalonHours()));
+
+        await harness.ViewModel.ActivateAsync();
+
+        var viewModel = harness.ViewModel;
+        var monday = viewModel.Days[0];
+
+        monday.EndTime = TimeSpan.FromHours(21);
+
+        // Незнакомый тип — не повод запрещать правку: сервер сам ответит отказом.
+        Assert.True(monday.IsOutsideSalon);
+        Assert.False(viewModel.IsBlockedBySalonHours);
+        Assert.True(viewModel.SaveCommand.CanExecute(null));
+    }
+
+    [Fact]
+    public async Task SaveAsync_OutsideSalonHours_ShowsMessageWithoutConflictPrompt()
+    {
+        var harness = new Harness(SalonSchedule(PlaceKind.Home, WeekdaySalonHours()));
+
+        await harness.ViewModel.ActivateAsync();
+
+        var viewModel = harness.ViewModel;
+
+        viewModel.Days[0].EndTime = TimeSpan.FromHours(21);
+
+        harness.Api.Replace = (_, _, _, _) => Task.FromException(
+            BarberCabinetApiError.Create(
+                HttpStatusCode.Conflict,
+                "barberSchedule.outsideSalonHours"));
+
+        await viewModel.SaveCommand.ExecuteAsync(null);
+
+        Assert.Equal(
+            "Расписание выходит за часы работы салона. Поправьте отмеченные дни.",
+            viewModel.SaveError);
+        Assert.False(viewModel.IsConflictPromptVisible);
+        Assert.Empty(viewModel.Conflicts);
+        Assert.Null(viewModel.ConflictError);
+        Assert.False(viewModel.IsSaving);
+
+        // Это отказ, а не конфликт: повторной записи с force нет.
+        Assert.Single(harness.Api.WeekWrites);
+    }
+
+    /// <summary>
+    /// Часы салона, совпадающие с неделей по умолчанию: будни 10:00–20:00, выходные закрыты.
+    /// </summary>
+    /// <returns>Семь дней, понедельник первый.</returns>
+    private static IReadOnlyList<BarberScheduleDayResponse> WeekdaySalonHours() =>
+    [
+        BarberCabinetData.Day(DayOfWeek.Monday),
+        BarberCabinetData.Day(DayOfWeek.Tuesday),
+        BarberCabinetData.Day(DayOfWeek.Wednesday),
+        BarberCabinetData.Day(DayOfWeek.Thursday),
+        BarberCabinetData.Day(DayOfWeek.Friday),
+        BarberCabinetData.Day(DayOfWeek.Saturday, isDayOff: true),
+        BarberCabinetData.Day(DayOfWeek.Sunday, isDayOff: true),
+    ];
+
+    /// <summary>
+    /// Часы салона с рабочей субботой: проверяется свёртка одинаковых подряд дней.
+    /// </summary>
+    /// <returns>Семь дней, понедельник первый.</returns>
+    private static IReadOnlyList<BarberScheduleDayResponse> MixedSalonHours() =>
+    [
+        BarberCabinetData.Day(DayOfWeek.Monday),
+        BarberCabinetData.Day(DayOfWeek.Tuesday),
+        BarberCabinetData.Day(DayOfWeek.Wednesday),
+        BarberCabinetData.Day(DayOfWeek.Thursday),
+        BarberCabinetData.Day(DayOfWeek.Friday),
+        BarberCabinetData.Day(DayOfWeek.Saturday, startHour: 11, endHour: 18),
+        BarberCabinetData.Day(DayOfWeek.Sunday, isDayOff: true),
+    ];
+
+    /// <summary>
+    /// Расписание с одним салоном заданного типа и часов.
+    /// </summary>
+    /// <param name="kind">Вид места приёма; по умолчанию салон со штатом.</param>
+    /// <param name="workingHours">Часы салона; <c>null</c> — не заданы.</param>
+    /// <returns>Ответ расписания для раздела.</returns>
+    private static BarberScheduleResponse SalonSchedule(
+        PlaceKind kind = PlaceKind.Salon,
+        IReadOnlyList<BarberScheduleDayResponse>? workingHours = null) =>
+        BarberCabinetData.Schedule(
+            salons:
+            [
+                new BarberScheduleSalonResponse(
+                    BarberCabinetFixtures.SalonId,
+                    "Hairo",
+                    "Москва",
+                    BarberCabinetFixtures.Moscow,
+                    true,
+                    BarberCabinetData.Week(),
+                    [],
+                    kind,
+                    workingHours),
+            ]);
 
     /// <summary>
     /// Собранный раздел: подменённый клиент, часы и цикл повтора без настоящих пауз.
