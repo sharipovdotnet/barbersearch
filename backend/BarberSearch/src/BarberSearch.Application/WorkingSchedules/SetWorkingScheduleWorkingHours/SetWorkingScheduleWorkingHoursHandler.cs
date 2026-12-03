@@ -6,6 +6,8 @@ using BarberSearch.Application.Common;
 using BarberSearch.Application.Salons;
 using BarberSearch.Contracts.Common;
 using BarberSearch.Domain;
+using BarberSearch.Domain.Salons;
+using BarberSearch.Domain.WorkingSchedules;
 using CSharpFunctionalExtensions;
 using Microsoft.Extensions.Logging;
 using Shared;
@@ -24,6 +26,12 @@ namespace BarberSearch.Application.WorkingSchedules.SetWorkingScheduleWorkingHou
 /// Проверка конфликтов идёт только если часы реально меняются: повторная отправка тех же
 /// значений не даёт <c>409</c>. Под блокировкой барбера, агрегат читается с исключениями
 /// и отпусками, брони — уже после проверки прав. При <c>force</c> брони не читаются.
+/// </para>
+/// <para>
+/// Рамка часов салона проверяется всегда и до ветки <c>force</c>: <c>force</c> подтверждает
+/// конфликт с существующими записями, а не выход за часы салона, поэтому часы за рамкой
+/// не сохраняются и при <c>force = true</c>. Невалидный интервал гард пропускает, и домен
+/// отвечает прежним <c>400</c>.
 /// </para>
 /// </remarks>
 public class SetWorkingScheduleWorkingHoursHandler
@@ -123,11 +131,33 @@ public class SetWorkingScheduleWorkingHoursHandler
         // подменять ошибку запроса на 409.
         var validRange = command.EndTime > command.StartTime;
 
+        // Часы салона нужны и гарду, и проверке конфликтов (пояс салона): читаем агрегат
+        // один раз здесь, а не внутри CheckConflictsAsync. Гард пропускает невалидный
+        // интервал как null, поэтому 400 от домена сохраняется.
+        var placeResult = await _salons.GetByIdAsync(salon.SalonId, cancellationToken);
+        if (placeResult.IsFailure)
+        {
+            return placeResult.Error;
+        }
+
+        var place = placeResult.Value;
+
+        // Рамка — до ветки force: force подтверждает конфликт с записями, а не выход за часы.
+        var outsideHours = SalonHoursGuard.Check(
+            place.Kind,
+            [new WorkingDaySchedule(schedule.DayOfWeek, IsDayOff: false, command.StartTime, command.EndTime)],
+            place.WorkingHours);
+        if (outsideHours is not null)
+        {
+            return outsideHours;
+        }
+
         if (!command.Force && changed && validRange)
         {
             var check = await CheckConflictsAsync(
                 profile.Id,
                 salon,
+                place,
                 schedule.DayOfWeek,
                 command,
                 cancellationToken);
@@ -162,17 +192,12 @@ public class SetWorkingScheduleWorkingHoursHandler
     private async Task<Result<ScheduleWriteOutcome, Failure>> CheckConflictsAsync(
         Guid barberProfileId,
         BarberSalon salon,
+        Salon place,
         DayOfWeek dayOfWeek,
         SetWorkingScheduleWorkingHoursCommand command,
         CancellationToken cancellationToken)
     {
-        var salonResult = await _salons.GetByIdAsync(salon.SalonId, cancellationToken);
-        if (salonResult.IsFailure)
-        {
-            return salonResult.Error;
-        }
-
-        var timeZoneId = salonResult.Value.TimeZoneId;
+        var timeZoneId = place.TimeZoneId;
         var now = _timeProvider.GetUtcNow();
         var today = ScheduleWindowFactory.Today(now, timeZoneId);
         var excluded = salon.ScheduleExceptions

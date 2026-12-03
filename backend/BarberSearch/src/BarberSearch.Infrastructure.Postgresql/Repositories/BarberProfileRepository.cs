@@ -226,6 +226,60 @@ public sealed class BarberProfileRepository : RepositoryBase<BarberProfile>, IBa
                     salon.IsListed))
             .ToListAsync(cancellationToken);
 
+        if (rows.Count == 0)
+        {
+            return rows;
+        }
+
+        // Часы салона читаются вторым запросом сразу на все салоны профиля: их один-два,
+        // поэтому N+1 нет, а группировка в SQL дала бы хрупкую трансляцию. В контракт
+        // уходит семь дней Monday..Sunday; всё, что не полная неделя, — `null` («не задано»).
+        var salonIds = rows.Select(row => row.SalonId).Distinct().ToArray();
+
+        var hoursRows = await Context.SalonWorkingHours
+            .AsNoTracking()
+            .Where(hours => salonIds.Contains(hours.SalonId))
+            .Select(hours => new
+            {
+                hours.SalonId,
+                hours.DayOfWeek,
+                hours.IsDayOff,
+                hours.StartTime,
+                hours.EndTime
+            })
+            .ToListAsync(cancellationToken);
+
+        var hoursBySalon = new Dictionary<Guid, SalonHoursRow[]>(salonIds.Length);
+
+        foreach (var group in hoursRows.GroupBy(hours => hours.SalonId))
+        {
+            var salonHours = group
+                .Select(hours => new SalonHoursRow(
+                    hours.DayOfWeek,
+                    hours.IsDayOff,
+                    hours.StartTime,
+                    hours.EndTime))
+                .ToArray();
+
+            // Решение #1: набор не из нуля и не из семи строк — повреждённые данные,
+            // читаются как «не задано», но молчать о них нельзя.
+            if (salonHours.Length is not 0 and not Constants.DAYS_IN_WEEK)
+            {
+                LogCorruptedSalonHours(group.Key, salonHours.Length);
+            }
+
+            hoursBySalon[group.Key] = salonHours;
+        }
+
+        rows = rows
+            .Select(row => row with
+            {
+                WorkingHours = hoursBySalon.TryGetValue(row.SalonId, out var salonHours)
+                    ? SalonHoursFrame.ToScheduleDays(salonHours)
+                    : null
+            })
+            .ToList();
+
         return rows;
     }
 
@@ -1699,6 +1753,42 @@ public sealed class BarberProfileRepository : RepositoryBase<BarberProfile>, IBa
         var startTime = dateOverride?.StartTime ?? schedule?.StartTime ?? default;
         var endTime = dateOverride?.EndTime ?? schedule?.EndTime ?? default;
 
+        // Часы салона — рамка поверх уже посчитанного окна мастера (решение #2). Это
+        // единственное место, где считается окно дня, поэтому подрезка здесь автоматически
+        // доезжает до сетки слотов и до обеих проверок записи (SlotGrid.Fit/BusyInterval).
+        // Ноль строк — «не задано»: салоны, жившие до среза, работают ровно как раньше.
+        var salonHours = await BuildSalonHoursQuery(Context, salonLink.SalonId)
+            .ToArrayAsync(cancellationToken);
+
+        var frame = SalonHoursFrame.Apply(
+            date.DayOfWeek,
+            isWorkingDay,
+            startTime,
+            endTime,
+            salonHours);
+
+        switch (frame.Outcome)
+        {
+            case SalonHoursFrameOutcome.Corrupted:
+                LogCorruptedSalonHours(salonLink.SalonId, salonHours.Length);
+                break;
+
+            // Семь строк, но нужного дня нет: слоты не блокируем, дырка в справочнике
+            // не должна отменять рабочий день мастера, но в логе она обязана остаться.
+            case SalonHoursFrameOutcome.DayMissing:
+                _logger.LogError(
+                    "Salon {SalonId} has no working-hours row for {DayOfWeek}. "
+                    + "The salon working-hours frame is ignored for {Date}.",
+                    salonLink.SalonId,
+                    date.DayOfWeek,
+                    date);
+                break;
+        }
+
+        isWorkingDay = frame.IsWorkingDay;
+        startTime = frame.StartTime;
+        endTime = frame.EndTime;
+
         var durationMinutes = Constants.DEFAULT_SLOT_DURATION_MINUTES;
         Guid? barberServiceId = null;
         Guid? requestedHairServiceId = null;
@@ -1755,6 +1845,49 @@ public sealed class BarberProfileRepository : RepositoryBase<BarberProfile>, IBa
             timeOffs,
             bufferMinutes);
     }
+
+    /// <summary>
+    /// Читает часы выбранного салона для рамки слотов одним запросом.
+    /// </summary>
+    /// <remarks>
+    /// Все дни салона приходят одной выборкой по <c>salon_id</c> — уникальный индекс
+    /// <c>ux_salon_working_hours_salon_id_day_of_week</c> делает её дешёвой; N+1 нет,
+    /// потому что на один расчёт окна читается ровно один салон. Проекция — только четыре
+    /// нужных колонки, сущность агрегата целиком не материализуется.
+    /// </remarks>
+    /// <param name="context">Контекст базы данных.</param>
+    /// <param name="salonId">Салон, чьи часы читаем.</param>
+    /// <returns>Запрос строк часов салона.</returns>
+    internal static IQueryable<SalonHoursRow> BuildSalonHoursQuery(
+        ApplicationDbContext context,
+        Guid salonId)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+
+        return context.SalonWorkingHours
+            .AsNoTracking()
+            .Where(hours => hours.SalonId == salonId)
+            .Select(hours => new SalonHoursRow(
+                hours.DayOfWeek,
+                hours.IsDayOff,
+                hours.StartTime,
+                hours.EndTime));
+    }
+
+    /// <summary>
+    /// Пишет <c>LogError</c> о повреждённом наборе часов салона.
+    /// </summary>
+    /// <remarks>
+    /// Решение #1: набор, в котором строк не ноль и не семь, читается как «не задано».
+    /// Слоты из-за дырки в справочнике не роняем, но и не молчим.
+    /// </remarks>
+    private void LogCorruptedSalonHours(Guid salonId, int rowCount)
+        => _logger.LogError(
+            "Salon {SalonId} has {RowCount} working-hours rows; expected 0 or {ExpectedCount}. "
+            + "The salon working hours are read as not set.",
+            salonId,
+            rowCount,
+            Constants.DAYS_IN_WEEK);
 
     /// <summary>
     /// Строит чтение пары «услуга барбера» по услуге справочника.

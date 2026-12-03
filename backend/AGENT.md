@@ -4,8 +4,8 @@
 > Code state: **15 projects**. The slice history (R-01…R-54 and later stages) lives in the
 > commit and PR history. §9.13 lists the open minor issues only; the closed history is in
 > `CODE-REVIEW.md`.
-> Tests: **725 domain + 1230 application + 466 infrastructure** unit tests, all green locally
-> (2026-11-30); the whole integration project **373 tests** is green on a local PostgreSQL 16
+> Tests: **754 domain + 1291 application + 488 infrastructure** unit tests, all green locally
+> (2026-12-03); the whole integration project **380 tests** is green on a local PostgreSQL 16
 > via `BARBERSEARCH_TEST_POSTGRES` (the VSTest testhost cannot open its parent process handle
 > in this sandbox, so `dotnet test` runs with `-p:BaseOutputPath=<temp>`, §5.2).
 > `dotnet ef migrations has-pending-model-changes` reports no pending changes.
@@ -576,8 +576,8 @@ dotnet exec XunitRunner.dll <absolute path to BarberSearch.Application.UnitTests
 dotnet exec XunitRunner.dll <absolute path to BarberSearch.Infrastructure.UnitTests.dll>
 ```
 
-Актуальный baseline на 2026-11-30 (срез «избранные барберы»): domain **725**,
-application **1230**, infrastructure **466**, integration **373** — всего **2794**, все зелёные
+Актуальный baseline на 2026-12-03 (срез «часы работы салона»): domain **754**,
+application **1291**, infrastructure **488**, integration **380** — всего **2913**, все зелёные
 на локальной PostgreSQL.
 История прогонов по срезам и
 негативные проверки живут в описании PR: отдельного `HANDOFF.md` в репозитории нет.
@@ -662,7 +662,8 @@ BarberProfile (AR)   ← owns everything below
  ├─ * BarberService ──► HairServiceId   (child; Price, DurationMinutes, IsActive)
  └─ * BarberSpecialization ─► SpecializationId
 
-Salon (AR)                   — standalone, no child collection
+Salon (AR)                   — * SalonWorkingHours (child; DayOfWeek + TimeOnly, or IsDayOff):
+                               7 rows = weekly frame for barber schedules, 0 rows = not set
 HairService (AR) ──► SpecializationId  — standalone, no child collection; belongs to one
                                Specialization (plain Id, FK Restrict), its category comes from it
 Specialization (AR)          — standalone, no child collection; exactly one ServiceCategory
@@ -684,6 +685,17 @@ AR = `AggregateRoot`, which derives from `Entity`.
 (`Salon.IsListed`, §7.3/§7.4). Связь «барбер × место × расписание» не меняется: `BarberSalon`,
 `WorkingSchedule` и `Booking.SalonId` про вид места не знают, а `Booking.SalonId` остаётся
 обязательным.
+
+**Часы работы салона — дочерняя сущность `Salon`, 0 или 7 строк; рамка для графика мастера.**
+`SalonWorkingHours` (`DayOfWeek`, `StartTime`, `EndTime`, `IsDayOff`) задаётся только через
+агрегат: `ReplaceWorkingHours` (ровно 7 дней, обновление по дню недели — идентификаторы
+стабильны) и `ClearWorkingHours`. 0 строк — «не задано», ограничений нет; 7 строк — рамка;
+другое количество — повреждённые данные (читаются как «не задано», расчёт слотов не падает).
+Рамка режется дважды: `409 barberSchedule.outsideSalonHours` на записи графика мастера
+(жёстко для `Salon`/`RentalStudio`, мягко — только подрезка слотов — для `SoloStudio`/`Home`/
+`Mobile`) и пересечением в контексте слотов на чтении, включая уже сохранённые графики и
+смену часов «вниз». Смена часов салона графиками мастеров не блокируется: ответ перечисляет
+тех, кто вылез за новую рамку. Праздники и исключения салона — фаза 2.
 
 **Cross-aggregate navigation properties: zero.** A child entity carries a navigation only to
 its own aggregate root (`PortfolioPhoto.BarberProfile`, `TimeOff.BarberProfile`,
@@ -1060,16 +1072,16 @@ The rules below were pushed to the application layer because the aggregate canno
 | Слой | Статус |
 |---|---|
 | Solution | ✅ 15 проектов; Debug/Release — 0 ошибок, 0 предупреждений |
-| Domain | ✅ 30 типов; бизнес-правила без исключений (§7.5); domain events открыты (§12.6) |
-| Tests | ✅ 725 domain + 1230 application + 466 infrastructure + 373 integration (2794 total); unit-проекты зелёные локально (2026-11-30), integration — локально на PostgreSQL (`BARBERSEARCH_TEST_POSTGRES`) или в CI |
-| Application | ✅ 170 обработчиков (124 command + 46 query), 22 абстракции репозиториев, `AddApplication()`; валидация в домене, кроме `IPasswordPolicy` (R-10) |
-| Contracts | ✅ 53 request-записи; response-DTO и `PagedResponse<T>`; публичные коды — `ApiErrorCodes` (R-28) |
-| Infrastructure | ✅ 27 конфигураций, 22 репозитория, `IUnitOfWork`, 27 таблиц; 5 FK `NOT VALID`, `ex_bookings_no_overlap`, `ex_barber_salons_primary_per_profile`, `citext`/`ux_specializations_name`, `xmin` у 16 сущностей, `audit_log` (R-34) с allowlist из девяти типов — `User`, `BarberProfile`, `PortfolioPhoto` (`portfolio_photo`), `BarberService` (`barber_service`), `Review`, `Salon`, `HairService`, `Specialization`, `Booking` (у брони `Status`/`BarberNote`/`CancellationReason`/`StartAt`/`EndAt`/`Price`, создание не пишется; у фото портфолио — профиль, `url`, подпись, порядок, публикация, блокировка и `moderationStatus`, создание пишется, до десяти кадров на профиль; у `User` — `Email` (скалярное свойство с конвертером `Email.Value ↔ string`, а не owned-тип: иначе EF теряет снимок старого адреса при замене инстанса, D4) и `AvatarUrl`/`AvatarModerationStatus` вместе с прежним `IsAvatarBlocked`; у салона пишутся `ModerationStatus`, а также `Kind`/`IsListed` — они задаются при создании и попадают в `values` строки `salon.created`, но не `OwnerUserId`/`RejectionReason`; у профиля — `Bio`/`LatePolicy` (#96; `displayName` не пишется: owned-тип, EF теряет снимок старого значения при замене инстанса), у прайса — профиль, услуга каталога, цена, длительность и `isActive`, создание пишется); `barber_requests` в allowlist **не входит** (смена роли уже пишется как `user.updated`, а город/«о себе» — PII); `bookings.*` без FK сознательно; `email_outbox` (§19) без FK и без аудита; `push_device_tokens` и `push_notifications` — обе с FK на `users` `ON DELETE CASCADE`, без аудита (§20) |
-| Web | ✅ 34 контроллера / 166 endpoint (152 доменных + 14 auth); `ApiController` + `FailureProblemDetails`; cookie + JWT, security stamp, политики, rate limiting (§17); сжатие и таймаут 30 с (R-14); `RefreshTokenCleanupService` (R-50), `EmailVerificationTokenCleanupService`, `PasswordResetTokenCleanupService`, `ReminderDispatchService` (воркер напоминаний барберу), `EmailDispatchService` (воркер outbox, §19) и `PushDispatchService` (воркер push, §20); Serilog — единственный провайдер логирования, консоль + файл `logs/barbersearch-.log` (§18) |
+| Domain | ✅ 31 тип; бизнес-правила без исключений (§7.5); domain events открыты (§12.6) |
+| Tests | ✅ 754 domain + 1291 application + 488 infrastructure + 380 integration (2913 total); unit-проекты зелёные локально (2026-12-03), integration — локально на PostgreSQL (`BARBERSEARCH_TEST_POSTGRES`) или в CI |
+| Application | ✅ 173 обработчика (126 command + 47 query), 22 абстракции репозиториев, `AddApplication()`; валидация в домене, кроме `IPasswordPolicy` (R-10) |
+| Contracts | ✅ 55 request-записей; response-DTO и `PagedResponse<T>`; публичные коды — `ApiErrorCodes` (R-28) |
+| Infrastructure | ✅ 28 конфигураций, 22 репозитория, `IUnitOfWork`, 28 таблиц; 5 FK `NOT VALID`, `ex_bookings_no_overlap`, `ex_barber_salons_primary_per_profile`, `citext`/`ux_specializations_name`, `xmin` у 16 сущностей, `audit_log` (R-34) с allowlist из девяти типов — `User`, `BarberProfile`, `PortfolioPhoto` (`portfolio_photo`), `BarberService` (`barber_service`), `Review`, `Salon`, `HairService`, `Specialization`, `Booking` (у брони `Status`/`BarberNote`/`CancellationReason`/`StartAt`/`EndAt`/`Price`, создание не пишется; у фото портфолио — профиль, `url`, подпись, порядок, публикация, блокировка и `moderationStatus`, создание пишется, до десяти кадров на профиль; у `User` — `Email` (скалярное свойство с конвертером `Email.Value ↔ string`, а не owned-тип: иначе EF теряет снимок старого адреса при замене инстанса, D4) и `AvatarUrl`/`AvatarModerationStatus` вместе с прежним `IsAvatarBlocked`; у салона пишутся `ModerationStatus`, а также `Kind`/`IsListed` — они задаются при создании и попадают в `values` строки `salon.created`, но не `OwnerUserId`/`RejectionReason`; у профиля — `Bio`/`LatePolicy` (#96; `displayName` не пишется: owned-тип, EF теряет снимок старого значения при замене инстанса), у прайса — профиль, услуга каталога, цена, длительность и `isActive`, создание пишется); `barber_requests` в allowlist **не входит** (смена роли уже пишется как `user.updated`, а город/«о себе» — PII); `bookings.*` без FK сознательно; `email_outbox` (§19) без FK и без аудита; `push_device_tokens` и `push_notifications` — обе с FK на `users` `ON DELETE CASCADE`, без аудита (§20) |
+| Web | ✅ 34 контроллера / 169 endpoint (155 доменных + 14 auth); `ApiController` + `FailureProblemDetails`; cookie + JWT, security stamp, политики, rate limiting (§17); сжатие и таймаут 30 с (R-14); `RefreshTokenCleanupService` (R-50), `EmailVerificationTokenCleanupService`, `PasswordResetTokenCleanupService`, `ReminderDispatchService` (воркер напоминаний барберу), `EmailDispatchService` (воркер outbox, §19) и `PushDispatchService` (воркер push, §20); Serilog — единственный провайдер логирования, консоль + файл `logs/barbersearch-.log` (§18) |
 | Swagger / health | ✅ `AddOpenApi` + `UseSwaggerUI`; `/health/live`, `/health/ready` |
 | Ops | ✅ `Dockerfile`/`Dockerfile.migrations`, `docker-compose.yml`, `Directory.Build.props`, `global.json`, `.editorconfig`, CI (`.github/workflows/backend-ci.yml`: build, tests, migrations model check, образы `barbersearch-api`/`barbersearch-migrations` в GHCR + efbundle на main), deploy workflow (`.github/workflows/deploy.yml` — Environment с approval, `deploy/release.sh`); фактический выкат — отдельный шаг оператора (`DEPLOY.md`) |
 
-**Миграции (37):** `InitialCreate`, `AddRefreshTokens`, `AddSecurityStamp`,
+**Миграции (38):** `InitialCreate`, `AddRefreshTokens`, `AddSecurityStamp`,
 `AddReadIndexes`, `AddSearchKeysetIndex`, `AddCrossAggregateForeignKeys`, `NormalizeUserEmail`,
 `AddOptimisticConcurrency`, `DeferrablePrimarySalonConstraint`, `AddUrlLengthLimits`,
 `AddUserLockout`, `AddAuditLog`, `AddReviewModerationIndex`,
@@ -1080,7 +1092,23 @@ The rules below were pushed to the application layer because the aggregate canno
 `AddBarberAdditionalServices`, `AddSalonPlaceKind`, `AddBarberNotifications`,
 `AddEmailVerificationTokens`, `AddPasswordResetTokens`, `AddEmailOutbox`,
 `AddReviewModerationUpdatedAtIndex`, `AddPortfolioPhotoBlocked`, `AddUserAvatarBlocked`,
-`AddEmailChangeTokens`, `AddPhotoModeration`, `AddPushNotifications`.
+`AddEmailChangeTokens`, `AddPhotoModeration`, `AddPushNotifications`,
+`AddSalonWorkingHours`.
+
+**`AddSalonWorkingHours` (2026-12-03).** Adds `salon_working_hours` — the salon's weekly hours, a
+child table of `salons` (`day_of_week`, `start_time`, `end_time`, `is_day_off`, `created_at`,
+`updated_at`, `xmin`), FK `ON DELETE CASCADE`, unique `(salon_id, day_of_week)`, checks
+`ck_salon_working_hours_day_of_week` (0..6) and `ck_salon_working_hours_time_range`
+(`is_day_off OR end_time > start_time`). Seven rows = the frame for barber schedules; zero rows =
+not set. No backfill: an empty table describes every existing salon. Endpoints:
+`GET|PUT|DELETE api/salons/{salonId}/working-hours` — `GET` is anonymous under the reads rate
+limit; `PUT`/`DELETE` are for the salon owner or an administrator (another user's salon → `403`),
+and `PUT` never blocks because of barber schedules: the response lists the barbers whose schedules
+fell outside the new frame. `GET api/barber-profiles/{id}/schedule` returns `kind` and
+`workingHours` per salon, `GET api/barber-profiles/{id}/salons` returns `workingHours`
+(`null` = not set). A barber schedule outside the frame → `409 barberSchedule.outsideSalonHours`
+(hard for `Salon`/`RentalStudio`, soft — slots are only clipped — for `SoloStudio`/`Home`/`Mobile`),
+and saved slots are clipped by the frame on read.
 
 **`AddGuestBookings` (2026-11-06, issue #50).** Makes `bookings.user_id` nullable and adds the
 guest contact snapshot `guest_first_name` / `guest_last_name` (`varchar(100)`) and

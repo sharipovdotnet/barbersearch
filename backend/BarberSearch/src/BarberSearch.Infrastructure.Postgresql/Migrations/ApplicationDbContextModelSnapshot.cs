@@ -1582,6 +1582,61 @@ namespace BarberSearch.Infrastructure.Postgresql.Migrations
                         });
                 });
 
+            modelBuilder.Entity("BarberSearch.Domain.Salons.SalonWorkingHours", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<int>("DayOfWeek")
+                        .HasColumnType("integer")
+                        .HasColumnName("day_of_week");
+
+                    b.Property<TimeOnly>("EndTime")
+                        .HasColumnType("time without time zone")
+                        .HasColumnName("end_time");
+
+                    b.Property<bool>("IsDayOff")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_day_off");
+
+                    b.Property<Guid>("SalonId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("salon_id");
+
+                    b.Property<TimeOnly>("StartTime")
+                        .HasColumnType("time without time zone")
+                        .HasColumnName("start_time");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<uint>("xmin")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id")
+                        .HasName("pk_salon_working_hours");
+
+                    b.HasIndex("SalonId", "DayOfWeek")
+                        .IsUnique()
+                        .HasDatabaseName("ux_salon_working_hours_salon_id_day_of_week");
+
+                    b.ToTable("salon_working_hours", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_salon_working_hours_day_of_week", "day_of_week BETWEEN 0 AND 6");
+
+                            t.HasCheckConstraint("ck_salon_working_hours_time_range", "is_day_off OR end_time > start_time");
+                        });
+                });
+
             modelBuilder.Entity("BarberSearch.Domain.Specializations.Specialization", b =>
                 {
                     b.Property<Guid>("Id")
@@ -2323,6 +2378,18 @@ namespace BarberSearch.Infrastructure.Postgresql.Migrations
                         .HasConstraintName("fk_salons_users_reviewed_by_user_id");
                 });
 
+            modelBuilder.Entity("BarberSearch.Domain.Salons.SalonWorkingHours", b =>
+                {
+                    b.HasOne("BarberSearch.Domain.Salons.Salon", "Salon")
+                        .WithMany("WorkingHours")
+                        .HasForeignKey("SalonId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_salon_working_hours_salon_id");
+
+                    b.Navigation("Salon");
+                });
+
             modelBuilder.Entity("BarberSearch.Domain.TimeOffs.TimeOff", b =>
                 {
                     b.HasOne("BarberSearch.Domain.BarberProfiles.BarberProfile", "BarberProfile")
@@ -2411,6 +2478,11 @@ namespace BarberSearch.Infrastructure.Postgresql.Migrations
                     b.Navigation("ScheduleExceptions");
 
                     b.Navigation("WorkingSchedules");
+                });
+
+            modelBuilder.Entity("BarberSearch.Domain.Salons.Salon", b =>
+                {
+                    b.Navigation("WorkingHours");
                 });
 
             modelBuilder.Entity("BarberSearch.Domain.Users.User", b =>

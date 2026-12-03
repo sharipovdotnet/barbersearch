@@ -1,5 +1,6 @@
 using BarberSearch.Domain.Common;
 using BarberSearch.Domain.Common.ValueObjects;
+using BarberSearch.Domain.WorkingSchedules;
 using CSharpFunctionalExtensions;
 using Shared;
 
@@ -18,6 +19,8 @@ namespace BarberSearch.Domain.Salons;
 /// </remarks>
 public class Salon : AggregateRoot
 {
+    private readonly List<SalonWorkingHours> _workingHours = [];
+
     public string Name { get; private set; } = null!;
 
     public string Address { get; private set; } = null!;
@@ -119,6 +122,16 @@ public class Salon : AggregateRoot
     /// </summary>
     public Guid? ReviewedByUserId { get; private set; }
 
+    /// <summary>
+    /// Часы работы салона — рамка для графиков мастеров. Ноль строк — «не задано»
+    /// (ограничений нет), семь строк — рамка задана.
+    /// </summary>
+    /// <remarks>
+    /// Другое количество строк — повреждённые данные: потребители читают такой набор
+    /// как «не задано» и не роняют расчёт слотов.
+    /// </remarks>
+    public IReadOnlyCollection<SalonWorkingHours> WorkingHours => _workingHours.AsReadOnly();
+
     private const string ADDRESS_ERROR_CODE = "salon.address";
     private const string CITY_ERROR_CODE = "salon.city";
     private const string COUNTRY_ERROR_CODE = "salon.country";
@@ -132,6 +145,9 @@ public class Salon : AggregateRoot
     private const string KIND_UNKNOWN_CODE = "salon.kind.unknown";
     private const string TYPE_UNKNOWN_CODE = "salon.type.unknown";
     private const string LISTED_KIND_CODE = "salon.isListed.kind";
+    private const string WORKING_HOURS_DAYS_CODE = "salon.replaceWorkingHours.days";
+    private const string WORKING_HOURS_DUPLICATE_DAY_CODE = "salon.replaceWorkingHours.duplicateDay";
+    private const string WORKING_HOURS_TIME_RANGE_CODE = "salon.replaceWorkingHours.timeRange";
 
     private Salon()
     {
@@ -532,6 +548,105 @@ public class Salon : AggregateRoot
 
         return DomainErrors.Ok();
     }
+
+    /// <summary>
+    /// Заменяет часы работы салона целиком: ровно семь дней, у каждого — часы или выходной.
+    /// </summary>
+    /// <remarks>
+    /// Существующие строки обновляются по дню недели, а не удаляются и создаются заново:
+    /// идентификаторы часов остаются стабильными, а EF Core не пытается вставить новую
+    /// строку раньше, чем удалить старую с тем же уникальным днём.
+    /// <para>
+    /// Смена часов не блокируется графиками мастеров: уже сохранённые графики не отменяются,
+    /// их подрезает чтение слотов, а список вылезших мастеров считает Application.
+    /// </para>
+    /// </remarks>
+    public UnitResult<Failure> ReplaceWorkingHours(
+        IReadOnlyCollection<WorkingDaySchedule> days)
+    {
+        ArgumentNullException.ThrowIfNull(days);
+
+        var errors = DomainErrors.Collect();
+
+        if (days.Count != Constants.DAYS_IN_WEEK)
+        {
+            errors.Add(Error.Validation(
+                WORKING_HOURS_DAYS_CODE,
+                $"Salon working hours must contain exactly {Constants.DAYS_IN_WEEK} days.",
+                nameof(days)));
+        }
+
+        if (days
+            .GroupBy(day => day.DayOfWeek)
+            .Any(group => group.Count() > 1))
+        {
+            errors.Add(Error.Validation(
+                WORKING_HOURS_DUPLICATE_DAY_CODE,
+                "Salon working hours cannot contain the same day of week twice.",
+                nameof(days)));
+        }
+
+        foreach (var day in days.Where(day => !day.IsDayOff))
+        {
+            if (day.EndTime <= day.StartTime)
+            {
+                errors.Add(Error.Validation(
+                    WORKING_HOURS_TIME_RANGE_CODE,
+                    DomainMessages.WORKING_SCHEDULE_END_TIME_NOT_AFTER_START,
+                    nameof(day.EndTime)));
+            }
+        }
+
+        if (errors.Count != 0)
+        {
+            return new Failure(errors);
+        }
+
+        foreach (var day in days)
+        {
+            var existing = _workingHours
+                .FirstOrDefault(hours => hours.DayOfWeek == day.DayOfWeek);
+
+            if (existing is null)
+            {
+                _workingHours.Add(SalonWorkingHours.Create(
+                    Id,
+                    day.DayOfWeek,
+                    day.IsDayOff ? TimeOnly.MinValue : day.StartTime,
+                    day.IsDayOff ? TimeOnly.MinValue : day.EndTime,
+                    day.IsDayOff));
+            }
+            else if (day.IsDayOff)
+            {
+                existing.SetDayOff();
+            }
+            else
+            {
+                existing.SetWorkingHours(day.StartTime, day.EndTime);
+            }
+        }
+
+        MarkUpdated();
+
+        return DomainErrors.Ok();
+    }
+
+    /// <summary>
+    /// Снимает рамку: часов у салона не остаётся, ограничений для мастеров нет.
+    /// </summary>
+    public UnitResult<Failure> ClearWorkingHours()
+    {
+        _workingHours.Clear();
+
+        MarkUpdated();
+
+        return DomainErrors.Ok();
+    }
+
+    /// <summary>
+    /// Задана ли рамка. <c>false</c> — ограничений нет.
+    /// </summary>
+    public bool HasWorkingHours => _workingHours.Count > 0;
 
     private static void ValidateRequired(
         string? value,

@@ -4,6 +4,7 @@ using BarberSearch.Contracts.Common;
 using BarberSearch.Contracts.Salons.Admin;
 using BarberSearch.Contracts.Salons.GetSalonDirectory;
 using BarberSearch.Domain.Salons;
+using BarberSearch.Domain.WorkingSchedules;
 using BarberSearch.Infrastructure.Postgresql.Audit;
 using CSharpFunctionalExtensions;
 using Microsoft.EntityFrameworkCore;
@@ -183,7 +184,10 @@ public sealed class SalonRepository : RepositoryBase<Salon>, ISalonRepository
         Guid id,
         CancellationToken cancellationToken = default)
     {
+        // Часы читаются вместе с агрегатом: запись часов сохраняет весь граф, и пустой
+        // набор в памяти стёр бы рамку. Один Include коллекции — один SQL, split не нужен.
         var salon = await Context.Salons
+            .Include(x => x.WorkingHours)
             .FirstOrDefaultAsync(x => x.Id == id, cancellationToken);
 
         if (salon is null)
@@ -209,10 +213,86 @@ public sealed class SalonRepository : RepositoryBase<Salon>, ISalonRepository
 
         var salons = await Context.Salons
             .AsNoTracking()
+            .Include(x => x.WorkingHours)
             .Where(salon => idList.Contains(salon.Id))
             .ToListAsync(cancellationToken);
 
         return Result.Success<IReadOnlyList<Salon>, Failure>(salons);
+    }
+
+    /// <summary>
+    /// Недельные графики мастеров, прикреплённых к салону.
+    /// </summary>
+    /// <remarks>
+    /// Два плоских чтения вместо джойна двух агрегатов: связи <c>barber_salons</c> вместе
+    /// с профилями, затем строки <c>working_schedules</c> по идентификаторам связей;
+    /// склейка и группировка — в C#. Мастеров в салоне десятки, декартово произведение
+    /// «профиль × день» здесь дешевле Include пяти коллекций агрегата профиля.
+    /// <para>
+    /// Профили не фильтруются по активности и подтверждённости: выключенный мастер с
+    /// сохранённым графиком всё равно вылезает за рамку, и владелец должен это видеть.
+    /// </para>
+    /// </remarks>
+    public async Task<Result<IReadOnlyList<BarberScheduleSnapshot>, Failure>>
+        GetBarberSchedulesForSalonAsync(
+            Guid salonId,
+            CancellationToken cancellationToken = default)
+    {
+        var links = await (
+                from link in Context.BarberSalons.AsNoTracking()
+                join profile in Context.BarberProfiles.AsNoTracking()
+                    on link.BarberProfileId equals profile.Id
+                where link.SalonId == salonId
+                orderby profile.DisplayName.Value, profile.Id
+                select new
+                {
+                    BarberSalonId = link.Id,
+                    BarberProfileId = profile.Id,
+                    DisplayName = profile.DisplayName.Value
+                })
+            .ToListAsync(cancellationToken);
+
+        if (links.Count == 0)
+        {
+            return Result.Success<IReadOnlyList<BarberScheduleSnapshot>, Failure>([]);
+        }
+
+        var linkIds = links.Select(link => link.BarberSalonId).ToArray();
+
+        var schedules = await Context.WorkingSchedules
+            .AsNoTracking()
+            .Where(schedule => linkIds.Contains(schedule.BarberSalonId))
+            .Select(schedule => new
+            {
+                schedule.BarberSalonId,
+                schedule.DayOfWeek,
+                schedule.IsDayOff,
+                schedule.StartTime,
+                schedule.EndTime
+            })
+            .ToListAsync(cancellationToken);
+
+        var schedulesByLink = schedules
+            .GroupBy(schedule => schedule.BarberSalonId)
+            .ToDictionary(
+                group => group.Key,
+                group => group
+                    .Select(schedule => new WorkingDaySchedule(
+                        schedule.DayOfWeek,
+                        schedule.IsDayOff,
+                        schedule.StartTime,
+                        schedule.EndTime))
+                    .OrderBy(day => day.DayOfWeek)
+                    .ToList());
+
+        var rows = links
+            .Select(link => new BarberScheduleSnapshot(
+                link.BarberProfileId,
+                link.DisplayName,
+                schedulesByLink.TryGetValue(link.BarberSalonId, out var days) ? days : []))
+            .ToList();
+
+        return Result.Success<IReadOnlyList<BarberScheduleSnapshot>, Failure>(rows);
     }
 
     public async Task<Result<IReadOnlyList<Salon>, Failure>> GetByCityAsync(
