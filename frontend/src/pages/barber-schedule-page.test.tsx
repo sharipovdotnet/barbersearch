@@ -40,6 +40,8 @@ const SCHEDULE: BarberSchedule = {
       city: 'Екатеринбург',
       timeZoneId: 'Asia/Yekaterinburg',
       isPrimary: true,
+      kind: 'Salon',
+      workingHours: [],
       weekly: WEEK.map(([dayOfWeek, isDayOff, startTime, endTime]) => ({
         dayOfWeek,
         isDayOff,

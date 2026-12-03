@@ -5,6 +5,7 @@ import { addDays } from '@/lib/barber-slots'
 import type { BookingStatus } from '@/lib/bookings'
 import { mutateWithCsrf } from '@/lib/csrf'
 import { describeApiFailure } from '@/lib/errors'
+import { isPlaceKind, type PlaceKind } from '@/lib/place-kind'
 import { isBarberSchedule, isScheduleConflicts } from '@/lib/response-guards'
 
 /**
@@ -38,6 +39,14 @@ export type BarberScheduleSalon = {
   city: string
   timeZoneId: string
   isPrimary: boolean
+  /** Тип места: от него зависит, блокирует ли рамка часов сохранение. */
+  kind: PlaceKind
+  /**
+   * Часы работы салона: семь дней или пустой массив, если они не заданы.
+   *
+   * Неполная неделя тоже даёт пустой массив: рамку образует только полный набор.
+   */
+  workingHours: BarberScheduleDay[]
   /** Всегда семь дней, понедельник первый. */
   weekly: BarberScheduleDay[]
   exceptions: BarberScheduleException[]
@@ -139,6 +148,93 @@ export const WEEK_ORDER: readonly DayOfWeek[] = [
   'Sunday',
 ]
 
+/** `TimeOnly` из API: секунды необязательны, часы и минуты — обязательны. */
+const SCHEDULE_TIME_PATTERN = /^([01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?$/
+
+function isSalonWorkingDay(value: unknown): value is BarberScheduleDay {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    'dayOfWeek' in value &&
+    WEEK_ORDER.includes(value.dayOfWeek as DayOfWeek) &&
+    'isDayOff' in value &&
+    typeof value.isDayOff === 'boolean' &&
+    'startTime' in value &&
+    typeof value.startTime === 'string' &&
+    SCHEDULE_TIME_PATTERN.test(value.startTime) &&
+    'endTime' in value &&
+    typeof value.endTime === 'string' &&
+    SCHEDULE_TIME_PATTERN.test(value.endTime)
+  )
+}
+
+/**
+ * Тип места из ответа салона. Неизвестное значение считается мягким.
+ *
+ * Рамка часов блокирует сохранение только для `Salon`/`RentalStudio`. Если старый
+ * сервер не прислал `kind` или прислал новое имя, безопаснее не запрещать
+ * сохранение: сервер всё равно проверит график сам.
+ */
+export function parseScheduleKind(value: unknown): PlaceKind {
+  return isPlaceKind(value) ? value : 'SoloStudio'
+}
+
+/**
+ * Часы работы салона из ответа API.
+ *
+ * Рамка существует только при полной неделе: сервер присылает либо семь разных
+ * дней, либо `null`/`[]` — «часы не заданы». Шесть дней, дубликат или битое время
+ * дают пустой массив: частичная неделя не должна молча ограничивать мастера.
+ */
+export function parseSalonWorkingHours(value: unknown): BarberScheduleDay[] {
+  if (!Array.isArray(value) || value.length !== WEEK_ORDER.length) {
+    return []
+  }
+
+  const byDay = new Map<DayOfWeek, BarberScheduleDay>()
+
+  for (const entry of value) {
+    if (!isSalonWorkingDay(entry) || byDay.has(entry.dayOfWeek)) {
+      return []
+    }
+
+    byDay.set(entry.dayOfWeek, {
+      dayOfWeek: entry.dayOfWeek,
+      isDayOff: entry.isDayOff,
+      startTime: entry.startTime,
+      endTime: entry.endTime,
+    })
+  }
+
+  if (byDay.size !== WEEK_ORDER.length) {
+    return []
+  }
+
+  return WEEK_ORDER.map((dayOfWeek) => byDay.get(dayOfWeek)).filter(
+    (day): day is BarberScheduleDay => day !== undefined
+  )
+}
+
+/**
+ * Достраивает поля, которых может не быть в ответе старого сервера.
+ *
+ * `kind` и `workingHours` появились вместе с часами салона. Без них экран не должен
+ * падать: отсутствующий тип считается мягким, а неполная неделя — «часы не заданы».
+ */
+export function normalizeBarberSchedule(
+  schedule: BarberSchedule
+): BarberSchedule {
+  return {
+    ...schedule,
+    salons: schedule.salons.map((salon) => ({
+      ...salon,
+      kind: parseScheduleKind(salon.kind),
+      workingHours: parseSalonWorkingHours(salon.workingHours),
+    })),
+  }
+}
+
+
 export const DAY_LABELS: Record<DayOfWeek, string> = {
   Monday: 'Понедельник',
   Tuesday: 'Вторник',
@@ -162,15 +258,20 @@ export const DAY_SHORT_LABELS: Record<DayOfWeek, string> = {
 export const DEFAULT_START_TIME = '10:00:00'
 export const DEFAULT_END_TIME = '20:00:00'
 
-export function fetchBarberSchedule(
+export async function fetchBarberSchedule(
   barberProfileId: string,
   signal?: AbortSignal
 ): Promise<BarberSchedule> {
-  return apiRequest<BarberSchedule>(
+  const schedule = await apiRequest<BarberSchedule>(
     `/barber-profiles/${barberProfileId}/schedule`,
     signal ? { signal } : {},
     { validate: isBarberSchedule }
   )
+
+  // Старый сервер не присылает `kind`/`workingHours`: без нормализации карточка
+  // недели упала бы на `undefined`, хотя расписание рабочее. Достраиваем значения
+  // мягким типом и пустыми часами — экран остаётся прежним.
+  return normalizeBarberSchedule(schedule)
 }
 
 /**
@@ -475,6 +576,10 @@ export function describeScheduleError(error: unknown, fallback: string): string 
 
   if (error.hasCode('barberProfile.addTimeOff.period')) {
     return t('Конец периода должен быть позже начала.')
+  }
+
+  if (error.hasCode('barberSchedule.outsideSalonHours')) {
+    return t('Расписание выходит за часы работы салона. Поправьте отмеченные дни.')
   }
 
   // Код блокировки появляется, когда параллельная запись держит advisory-блокировку

@@ -80,7 +80,11 @@ import type {
   ScheduleConflict,
 } from '@/lib/barber-schedule'
 import type { BarberSearchItem } from '@/lib/barber-search'
-import type { BarberSalonSummary } from '@/lib/barber-salons'
+import type {
+  BarberSalonSummary,
+  SalonHoursAffected,
+  SalonHoursUpdate,
+} from '@/lib/barber-salons'
 import type { BarberSlot, BarberSlots } from '@/lib/barber-slots'
 import type { SalonBarber } from '@/lib/salon-barbers'
 import type { Booking, BookingStatus } from '@/lib/bookings'
@@ -652,11 +656,45 @@ export function isBarberSalonSummary(
     isNullableString(value.websiteUrl) &&
     isNullable(isNonEmptyString)(value.ownerUserId) &&
     isSalonModerationStatus(value.moderationStatus) &&
-    isNullableString(value.rejectionReason)
+    isNullableString(value.rejectionReason) &&
+    // `workingHours` появились вместе с часами салона. Старый сервер поле не
+    // присылает, а битое значение не должно ронять весь список «Мои салоны»:
+    // форму часов разбирает `normalizeBarberSalonSummary` в `barber-salons.ts`.
+    (value.workingHours === undefined ||
+      value.workingHours === null ||
+      Array.isArray(value.workingHours))
   )
 }
 
 export const isBarberSalonSummaryList = isArrayOf(isBarberSalonSummary)
+
+/** Строка `affected` ответа `PUT api/salons/{id}/working-hours`. */
+function isSalonHoursAffected(value: unknown): value is SalonHoursAffected {
+  return (
+    isRecord(value) &&
+    isNonEmptyString(value.barberProfileId) &&
+    isString(value.displayName) &&
+    Array.isArray(value.days) &&
+    value.days.every(isDayOfWeek)
+  )
+}
+
+/**
+ * Ответ `PUT api/salons/{id}/working-hours`.
+ *
+ * `affected` — мастера, чей график вышел за новую рамку. Пустой список — норма:
+ * тогда экран объявляет только «Сохранено». Строки проверяются строго: из них
+ * собирается текст объявления, и `undefined` вместо имени показал бы «undefined».
+ */
+export function isSalonWorkingHoursUpdate(
+  value: unknown
+): value is SalonHoursUpdate {
+  return (
+    isRecord(value) &&
+    Array.isArray(value.affected) &&
+    value.affected.every(isSalonHoursAffected)
+  )
+}
 
 /** Барбер в составе салона: профиль, владелец профиля, имя, email и два статуса. */
 export function isSalonBarber(value: unknown): value is SalonBarber {
@@ -851,6 +889,9 @@ function isScheduleException(
 }
 
 function isScheduleSalon(value: unknown): value is BarberScheduleSalon {
+  // `kind` и `workingHours` появились позже остальных полей. Старый сервер их не
+  // присылает, а битое значение не должно ронять всю страницу расписания: рамку
+  // часов проверяет `normalizeBarberSchedule` в `barber-schedule.ts`.
   return (
     isRecord(value) &&
     isNonEmptyString(value.salonId) &&

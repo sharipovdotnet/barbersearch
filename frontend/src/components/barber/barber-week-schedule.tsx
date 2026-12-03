@@ -23,9 +23,11 @@ import {
   toTimeInputValue,
   weekdayTemplate,
   weeklyDaysToInput,
+  type BarberScheduleDay,
   type BarberScheduleSalon,
   type WorkingDayInput,
 } from '@/lib/barber-schedule'
+import { formatSalonHours } from '@/lib/salon-hours'
 import { cn } from '@/lib/utils'
 
 type Props = {
@@ -33,6 +35,41 @@ type Props = {
   salon: BarberScheduleSalon
   /** Вызывается после `204`; родитель перечитывает расписание. */
   onSaved: (message: string) => void
+}
+
+/** Нарушения рамки часов салона для одного дня мастера. */
+type SalonHoursViolation = 'dayOff' | 'opensEarlier' | 'closesLater'
+
+/**
+ * Сравнение рабочего дня мастера с тем же днём салона.
+ *
+ * Выходной салона важнее времён: если салон в этот день закрыт, показывать
+ * «открывается» и «закрывается» нечего. Неполные или отсутствующие часы салона
+ * ограничений не дают — рамки просто нет.
+ */
+function salonHoursViolations(
+  day: WorkingDayInput,
+  salonDay: BarberScheduleDay | undefined
+): SalonHoursViolation[] {
+  if (day.isDayOff || salonDay === undefined) {
+    return []
+  }
+
+  if (salonDay.isDayOff) {
+    return ['dayOff']
+  }
+
+  const violations: SalonHoursViolation[] = []
+
+  if (toTimeInputValue(day.startTime) < toTimeInputValue(salonDay.startTime)) {
+    violations.push('opensEarlier')
+  }
+
+  if (toTimeInputValue(day.endTime) > toTimeInputValue(salonDay.endTime)) {
+    violations.push('closesLater')
+  }
+
+  return violations
 }
 
 /**
@@ -61,6 +98,41 @@ export function BarberWeekSchedule({ barberProfileId, salon, onSaved }: Props) {
   )
   const isAllDaysOff = days.every((day) => day.isDayOff)
 
+  // Часы салона приходят полной неделей; пустой список означает «не заданы».
+  const salonHoursByDay = new Map(
+    salon.workingHours.map((day) => [day.dayOfWeek, day] as const)
+  )
+  const hasSalonHours = salon.workingHours.length > 0
+  const isHardSalonKind =
+    salon.kind === 'Salon' || salon.kind === 'RentalStudio'
+  const hasSalonViolation = days.some(
+    (day) =>
+      salonHoursViolations(day, salonHoursByDay.get(day.dayOfWeek)).length > 0
+  )
+  const isSaveBlocked =
+    hasInvalidHours || (isHardSalonKind && hasSalonViolation)
+
+  function salonViolationText(
+    violation: SalonHoursViolation,
+    salonDay: BarberScheduleDay | undefined
+  ): string {
+    if (violation === 'dayOff') {
+      return t('Салон в этот день не работает')
+    }
+
+    if (salonDay === undefined) {
+      return ''
+    }
+
+    return violation === 'opensEarlier'
+      ? t('Салон открывается в {time}', {
+          time: toTimeInputValue(salonDay.startTime),
+        })
+      : t('Салон закрывается в {time}', {
+          time: toTimeInputValue(salonDay.endTime),
+        })
+  }
+
   function updateDay(dayOfWeek: WorkingDayInput['dayOfWeek'], patch: Partial<WorkingDayInput>) {
     write.clearError()
     setDays((current) =>
@@ -71,7 +143,7 @@ export function BarberWeekSchedule({ barberProfileId, salon, onSaved }: Props) {
   }
 
   function handleSave() {
-    if (write.isSaving || !isDirty || hasInvalidHours) {
+    if (write.isSaving || !isDirty || isSaveBlocked) {
       return
     }
 
@@ -86,7 +158,7 @@ export function BarberWeekSchedule({ barberProfileId, salon, onSaved }: Props) {
         <CardTitle>{t('Недельное расписание')}</CardTitle>
         <CardDescription>
           {t(
-            'Обычные рабочие часы салона «{name}». Время — в поясе салона',
+            'Ваши часы в салоне «{name}». Время — в поясе салона',
             { name: salon.name }
           )}{' '}
           <span className="whitespace-nowrap">{salon.timeZoneId}</span>.
@@ -109,15 +181,36 @@ export function BarberWeekSchedule({ barberProfileId, salon, onSaved }: Props) {
           </Button>
         </div>
 
+        {hasSalonHours ? (
+          <p className="text-sm text-muted-foreground">
+            {t('Салон «{name}»: {hours}', {
+              name: salon.name,
+              hours: formatSalonHours(salon.workingHours),
+            })}
+          </p>
+        ) : (
+          <p className="text-sm text-muted-foreground">
+            {t('Часы салона не заданы. Попросите владельца салона их заполнить.')}
+          </p>
+        )}
+
         <div className="divide-y rounded-lg border">
           {days.map((day) => {
             const label = DAY_LABELS[day.dayOfWeek]
             const isInvalid = !day.isDayOff && day.endTime <= day.startTime
+            const salonDay = salonHoursByDay.get(day.dayOfWeek)
+            const violations = salonHoursViolations(day, salonDay)
+            const isOutsideSalon = violations.length > 0
 
             return (
               <div
                 key={day.dayOfWeek}
-                className="grid gap-2 p-3 sm:grid-cols-[9rem_minmax(0,1fr)] sm:items-center sm:gap-4"
+                className={cn(
+                  'grid gap-2 p-3 sm:grid-cols-[9rem_minmax(0,1fr)] sm:gap-4',
+                  isOutsideSalon ? 'sm:items-start' : 'sm:items-center',
+                  isOutsideSalon
+                    && (isHardSalonKind ? 'bg-destructive/5' : 'bg-muted/60')
+                )}
               >
                 <div className="flex items-center gap-2">
                   <Checkbox
@@ -177,6 +270,23 @@ export function BarberWeekSchedule({ barberProfileId, salon, onSaved }: Props) {
                     )}
                   </div>
                 )}
+
+                {isOutsideSalon && (
+                  <div className="space-y-1 text-xs sm:col-span-2">
+                    {violations.map((violation) => (
+                      <p
+                        key={violation}
+                        className={
+                          isHardSalonKind
+                            ? 'text-destructive'
+                            : 'text-muted-foreground'
+                        }
+                      >
+                        {salonViolationText(violation, salonDay)}
+                      </p>
+                    ))}
+                  </div>
+                )}
               </div>
             )
           })}
@@ -205,12 +315,20 @@ export function BarberWeekSchedule({ barberProfileId, salon, onSaved }: Props) {
           </p>
         )}
 
+        {isHardSalonKind && hasSalonViolation && (
+          <p className="text-sm text-destructive">
+            {t(
+              'Расписание выходит за часы работы салона. Поправьте отмеченные дни.'
+            )}
+          </p>
+        )}
+
         <div className="flex flex-wrap items-center gap-2">
           <Button
             ref={saveRef}
             type="button"
             className="h-11 sm:h-8"
-            disabled={!isDirty || hasInvalidHours || write.isSaving}
+            disabled={!isDirty || isSaveBlocked || write.isSaving}
             aria-busy={write.isSaving}
             onClick={handleSave}
           >

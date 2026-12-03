@@ -1,9 +1,18 @@
 import { t } from '@/i18n'
 import { ApiError, apiRequest } from '@/lib/api'
+import type { DayOfWeek } from '@/lib/barber-profile-labels'
+import {
+  parseSalonWorkingHours,
+  type BarberScheduleDay,
+} from '@/lib/barber-schedule'
 import { mutateWithCsrf } from '@/lib/csrf'
 import { describeApiFailure } from '@/lib/errors'
 import type { PlaceKind } from '@/lib/place-kind'
-import { isCreatedId, isBarberSalonSummaryList } from '@/lib/response-guards'
+import {
+  isCreatedId,
+  isBarberSalonSummaryList,
+  isSalonWorkingHoursUpdate,
+} from '@/lib/response-guards'
 import type { SalonInput } from '@/lib/salon-form'
 import type { SalonModerationStatus } from '@/lib/salon-moderation'
 
@@ -23,6 +32,11 @@ export type BarberSalonSummary = {
   city: string
   address: string
   timeZoneId: string
+  /**
+   * Часы работы салона: `null` — старый сервер поля не прислал, экран часов
+   * недоступен; `[]` — часы ещё не заданы, форма начинается с будней.
+   */
+  workingHours: BarberScheduleDay[] | null
   /** Тип места; от него зависят бейдж и подпись в «Моих салонах». */
   kind: PlaceKind
   /** `false` — скрытое место: в каталог не попадает и не проходит модерацию. */
@@ -53,7 +67,59 @@ export function fetchBarberProfileSalons(
     `/barber-profiles/${barberProfileId}/salons`,
     signal ? { signal } : {},
     { validate: isBarberSalonSummaryList }
-  )
+  ).then((salons) => salons.map(normalizeBarberSalonSummary))
+}
+
+/**
+ * Приводит строку «Моих салонов» к предсказуемым часам работы.
+ *
+ * Отсутствие `workingHours` — это старый сервер, а не «часов нет»: экран без данных
+ * хуже отсутствующего действия, поэтому карточка скрывает «Часы работы» при `null`.
+ * Присланный, но неполный или битый список — «часы не заданы» (`[]`): частичная
+ * неделя не должна молча служить рамкой для графиков мастеров.
+ */
+export function normalizeBarberSalonSummary(
+  salon: BarberSalonSummary
+): BarberSalonSummary {
+  // Guard списка намеренно терпит отсутствие поля, поэтому тип строки его обещает,
+  // хотя в рантайме его может не быть. Форму решает `parseSalonWorkingHours`.
+  const workingHours = (salon as { workingHours?: unknown }).workingHours
+
+  return {
+    ...salon,
+    workingHours:
+      workingHours === undefined ? null : parseSalonWorkingHours(workingHours),
+  }
+}
+
+/** Мастер, чей сохранённый график вышел за новую рамку часов салона. */
+export type SalonHoursAffected = {
+  barberProfileId: string
+  displayName: string
+  /** Дни, в которые график мастера больше не помещается. */
+  days: DayOfWeek[]
+}
+
+/** Ответ `PUT /api/salons/{id}/working-hours`. */
+export type SalonHoursUpdate = {
+  affected: SalonHoursAffected[]
+}
+
+/**
+ * Полная замена часов работы салона: ровно семь дней.
+ *
+ * Ответ несёт мастеров, чьи графики вышли за новую рамку: сервер не отказывает
+ * в сохранении, а просит владельца попросить их поправить часы.
+ */
+export function replaceSalonWorkingHours(
+  salonId: string,
+  days: readonly BarberScheduleDay[]
+): Promise<SalonHoursUpdate> {
+  return mutateWithCsrf<SalonHoursUpdate>(`/salons/${salonId}/working-hours`, {
+    method: 'PUT',
+    body: JSON.stringify({ days }),
+    validate: isSalonWorkingHoursUpdate,
+  })
 }
 
 export type CreateOwnSalonResult = {

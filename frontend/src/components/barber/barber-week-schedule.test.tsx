@@ -4,7 +4,10 @@ import { http, HttpResponse } from 'msw'
 import { describe, expect, it, vi } from 'vitest'
 
 import { BarberWeekSchedule } from '@/components/barber/barber-week-schedule'
-import type { BarberScheduleSalon } from '@/lib/barber-schedule'
+import type {
+  BarberScheduleDay,
+  BarberScheduleSalon,
+} from '@/lib/barber-schedule'
 import { problemDetails } from '@/test/msw/handlers'
 import { server } from '@/test/msw/server'
 
@@ -18,6 +21,9 @@ const SALON: BarberScheduleSalon = {
   city: 'Екатеринбург',
   timeZoneId: 'Asia/Yekaterinburg',
   isPrimary: true,
+  kind: 'Salon',
+  // Часы не заданы: рамки нет, поведение прежнее.
+  workingHours: [],
   weekly: [
     { dayOfWeek: 'Monday', isDayOff: false, startTime: '10:00:00', endTime: '20:00:00' },
     { dayOfWeek: 'Tuesday', isDayOff: true, startTime: '00:00:00', endTime: '00:00:00' },
@@ -28,6 +34,44 @@ const SALON: BarberScheduleSalon = {
     { dayOfWeek: 'Sunday', isDayOff: true, startTime: '00:00:00', endTime: '00:00:00' },
   ],
   exceptions: [],
+}
+
+/** Полная неделя салона: будни 10:00–20:00, суббота 11:00–18:00, вс — выходной. */
+const SALON_HOURS: BarberScheduleDay[] = [
+  { dayOfWeek: 'Monday', isDayOff: false, startTime: '10:00:00', endTime: '20:00:00' },
+  { dayOfWeek: 'Tuesday', isDayOff: false, startTime: '10:00:00', endTime: '20:00:00' },
+  { dayOfWeek: 'Wednesday', isDayOff: false, startTime: '10:00:00', endTime: '20:00:00' },
+  { dayOfWeek: 'Thursday', isDayOff: false, startTime: '10:00:00', endTime: '20:00:00' },
+  { dayOfWeek: 'Friday', isDayOff: false, startTime: '10:00:00', endTime: '20:00:00' },
+  { dayOfWeek: 'Saturday', isDayOff: false, startTime: '11:00:00', endTime: '18:00:00' },
+  { dayOfWeek: 'Sunday', isDayOff: true, startTime: '00:00:00', endTime: '00:00:00' },
+]
+
+const FRAME_SALON: BarberScheduleSalon = {
+  ...SALON,
+  kind: 'Salon',
+  workingHours: SALON_HOURS,
+}
+
+function renderSchedule(salon: BarberScheduleSalon) {
+  const onSaved = vi.fn()
+
+  render(
+    <BarberWeekSchedule
+      barberProfileId={PROFILE_ID}
+      salon={salon}
+      onSaved={onSaved}
+    />
+  )
+}
+
+/** Классы строки дня: подсветка рамки — единственный визуальный признак. */
+function scheduleRowClasses(dayLabel: string): string {
+  return (
+    screen
+      .getByLabelText(`Начало работы, ${dayLabel}`)
+      .closest<HTMLElement>('div.grid')?.className ?? ''
+  )
 }
 
 const CONFLICT = {
@@ -140,6 +184,127 @@ describe('BarberWeekSchedule, конфликт сохранения', () => {
     expect(onSaved).not.toHaveBeenCalled()
     expect(screen.getByLabelText('Окончание работы, Понедельник')).toHaveValue(
       '18:00'
+    )
+  })
+})
+
+describe('BarberWeekSchedule, рамка часов салона', () => {
+  it('показывает свёрнутые часы салона над строками', () => {
+    renderSchedule(FRAME_SALON)
+
+    expect(
+      screen.getByText(
+        'Салон «Барбершоп на Ленина»: '
+          + 'пн–пт 10:00–20:00, сб 11:00–18:00, вс — закрыт'
+      )
+    ).toBeInTheDocument()
+  })
+
+  it('подсвечивает день за рамкой и блокирует сохранение для салона', () => {
+    renderSchedule(FRAME_SALON)
+
+    fireEvent.change(screen.getByLabelText('Начало работы, Понедельник'), {
+      target: { value: '09:00' },
+    })
+    fireEvent.change(screen.getByLabelText('Окончание работы, Понедельник'), {
+      target: { value: '21:00' },
+    })
+
+    expect(screen.getByText('Салон открывается в 10:00')).toBeInTheDocument()
+    expect(screen.getByText('Салон закрывается в 20:00')).toBeInTheDocument()
+    expect(scheduleRowClasses('Понедельник')).toContain('bg-destructive/5')
+    expect(
+      screen.getByText(
+        'Расписание выходит за часы работы салона. Поправьте отмеченные дни.'
+      )
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole('button', { name: 'Сохранить расписание' })
+    ).toBeDisabled()
+  })
+
+  it('для мягкого типа места оставляет сохранение доступным', () => {
+    renderSchedule({ ...FRAME_SALON, kind: 'Home' })
+
+    fireEvent.change(screen.getByLabelText('Окончание работы, Понедельник'), {
+      target: { value: '21:00' },
+    })
+
+    expect(screen.getByText('Салон закрывается в 20:00')).toBeInTheDocument()
+    expect(scheduleRowClasses('Понедельник')).toContain('bg-muted/60')
+    expect(
+      screen.getByRole('button', { name: 'Сохранить расписание' })
+    ).toBeEnabled()
+    expect(
+      screen.queryByText(
+        'Расписание выходит за часы работы салона. Поправьте отмеченные дни.'
+      )
+    ).not.toBeInTheDocument()
+  })
+
+  it('без часов салона работает как раньше', () => {
+    renderSchedule(SALON)
+
+    expect(
+      screen.getByText(
+        'Часы салона не заданы. Попросите владельца салона их заполнить.'
+      )
+    ).toBeInTheDocument()
+
+    fireEvent.change(screen.getByLabelText('Окончание работы, Понедельник'), {
+      target: { value: '21:00' },
+    })
+
+    expect(screen.queryByText('Салон закрывается в 20:00')).not.toBeInTheDocument()
+    expect(
+      screen.queryByText(
+        'Расписание выходит за часы работы салона. Поправьте отмеченные дни.'
+      )
+    ).not.toBeInTheDocument()
+    expect(
+      screen.getByRole('button', { name: 'Сохранить расписание' })
+    ).toBeEnabled()
+  })
+
+  it('отмечает рабочий день мастера в выходной салона', () => {
+    const sundayWorker: BarberScheduleSalon = {
+      ...FRAME_SALON,
+      weekly: FRAME_SALON.weekly.map((day) =>
+        day.dayOfWeek === 'Sunday'
+          ? { ...day, isDayOff: false, startTime: '10:00:00', endTime: '20:00:00' }
+          : day
+      ),
+    }
+
+    renderSchedule(sundayWorker)
+
+    expect(screen.getByText('Салон в этот день не работает')).toBeInTheDocument()
+    expect(scheduleRowClasses('Воскресенье')).toContain('bg-destructive/5')
+  })
+
+  it('на 409 outsideSalonHours показывает серверный текст в alert', async () => {
+    server.use(
+      http.put(ENDPOINT, () =>
+        HttpResponse.json(
+          problemDetails(409, {
+            errorCodes: ['barberSchedule.outsideSalonHours'],
+          }),
+          { status: 409 }
+        )
+      )
+    )
+
+    renderSchedule(SALON)
+
+    fireEvent.change(screen.getByLabelText('Окончание работы, Понедельник'), {
+      target: { value: '18:00' },
+    })
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Сохранить расписание' })
+    )
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Расписание выходит за часы работы салона. Поправьте отмеченные дни.'
     )
   })
 })

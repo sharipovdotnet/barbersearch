@@ -22,12 +22,15 @@ export function BarberSalonCard({
   salon,
   canEdit,
   onEdit,
+  onEditHours,
   onManageBarbers,
 }: {
   salon: BarberSalonSummary
   /** `ownerUserId === user.id`: чужой салон правит только администратор. */
   canEdit: boolean
   onEdit: (focus: 'location' | 'contacts') => void
+  /** Часы работы салона; при `workingHours === null` действия нет. */
+  onEditHours: () => void
   /** Состав салона: владелец прикрепляет и открепляет других барберов. */
   onManageBarbers: () => void
 }) {
@@ -89,6 +92,17 @@ export function BarberSalonCard({
             >
               {t('Мастера салона')}
             </Button>
+            {salon.workingHours !== null && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-11 sm:h-8"
+                onClick={onEditHours}
+              >
+                {t('Часы работы')}
+              </Button>
+            )}
             <Button
               type="button"
               variant="outline"
