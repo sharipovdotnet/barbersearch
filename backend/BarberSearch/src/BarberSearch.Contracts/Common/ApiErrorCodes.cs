@@ -472,6 +472,16 @@ public static class ApiErrorCodes
         public const string Conflict = "barberSchedule.conflict";
 
         /// <summary>
+        /// График мастера выходит за часы работы салона; <c>409</c>.
+        /// </summary>
+        /// <remarks>
+        /// Префикс <c>barberSchedule.</c> сохраняется намеренно: это ответ на запись графика
+        /// мастера, а не на правку салона. Мягкий режим (<c>SoloStudio</c>, <c>Home</c>,
+        /// <c>Mobile</c>) этот код не возвращает — рамка там только режет слоты.
+        /// </remarks>
+        public const string OutsideSalonHours = "barberSchedule.outsideSalonHours";
+
+        /// <summary>
         /// Истёк <c>lock_timeout</c> ожидания advisory-блокировки барбера; <c>409</c>.
         /// </summary>
         /// <remarks>

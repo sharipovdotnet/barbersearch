@@ -76,6 +76,24 @@ public interface ISalonRepository
         CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Недельные графики мастеров, прикреплённых к салону.
+    /// </summary>
+    /// <remarks>
+    /// Читаются строки <c>barber_salons</c> → <c>barber_profiles</c> → <c>working_schedules</c>,
+    /// а дни собираются в C#: мастеров в салоне десятки, SQL-джойн двух агрегатов ради
+    /// списка затронутых не нужен. Порядок — по отображаемому имени и идентификатору
+    /// профиля, чтобы ответ на смену часов салона был детерминированным.
+    /// </remarks>
+    /// <param name="salonId">Идентификатор салона.</param>
+    /// <param name="cancellationToken">Токен отмены.</param>
+    /// <returns>
+    /// Снимки графиков; пустой список — к салону не прикреплён ни один мастер.
+    /// </returns>
+    Task<Result<IReadOnlyList<BarberScheduleSnapshot>, Failure>> GetBarberSchedulesForSalonAsync(
+        Guid salonId,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Публичный каталог активных салонов: фильтр по городу и поиск по названию и адресу.
     /// </summary>
     /// <remarks>

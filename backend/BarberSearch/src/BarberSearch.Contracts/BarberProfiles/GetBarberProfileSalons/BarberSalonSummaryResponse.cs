@@ -1,3 +1,4 @@
+using BarberSearch.Contracts.BarberProfiles.BarberSchedule;
 using BarberSearch.Domain.Salons;
 
 namespace BarberSearch.Contracts.BarberProfiles.GetBarberProfileSalons;
@@ -45,6 +46,11 @@ namespace BarberSearch.Contracts.BarberProfiles.GetBarberProfileSalons;
 /// Показывается ли место в каталоге. Скрытое место активно и не ждёт проверки, поэтому
 /// без флага кабинет не отличил бы «не в каталоге» от «на проверке».
 /// </param>
+/// <param name="WorkingHours">
+/// Часы работы салона или <c>null</c>, если они не заданы. Время — локальное время салона;
+/// ноль строк — «не задано», ограничений для мастера нет. Значение по умолчанию обязательно:
+/// на контракте собирается мобильное приложение, которое ещё не знает об этом поле.
+/// </param>
 public record BarberSalonSummaryResponse(
     Guid SalonId,
     string Name,
@@ -62,4 +68,5 @@ public record BarberSalonSummaryResponse(
     SalonModerationStatus ModerationStatus,
     string? RejectionReason,
     PlaceKind Kind,
-    bool IsListed);
+    bool IsListed,
+    IReadOnlyList<BarberScheduleDayResponse>? WorkingHours = null);

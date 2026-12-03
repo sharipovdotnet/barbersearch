@@ -6,6 +6,7 @@ using BarberSearch.Application.Common;
 using BarberSearch.Application.Salons;
 using BarberSearch.Contracts.Common;
 using BarberSearch.Domain;
+using BarberSearch.Domain.Salons;
 using BarberSearch.Domain.WorkingSchedules;
 using CSharpFunctionalExtensions;
 using Microsoft.Extensions.Logging;
@@ -27,6 +28,11 @@ namespace BarberSearch.Application.BarberSalons.ReplaceWorkingSchedules;
 /// агрегат с исключениями и отпусками, и только после этого читаются брони. Проверяются
 /// <b>только изменённые</b> дни недели: иначе «унаследованный» визит вне часов запретил бы
 /// любую правку расписания навсегда. При <c>force</c> брони не читаются вовсе.
+/// </para>
+/// <para>
+/// Рамка часов салона проверяется всегда и до ветки <c>force</c>: <c>force</c> подтверждает
+/// конфликт с существующими записями, а не выход за часы салона, поэтому график за рамкой
+/// не сохраняется и при <c>force = true</c>.
 /// </para>
 /// </remarks>
 public class ReplaceWorkingSchedulesHandler
@@ -105,9 +111,26 @@ public class ReplaceWorkingSchedulesHandler
 
         var salon = salonResult.Value;
 
+        // Часы салона нужны и гарду, и проверке конфликтов (пояс салона): читаем агрегат
+        // один раз здесь, а не внутри CheckConflictsAsync.
+        var placeResult = await _salons.GetByIdAsync(salon.SalonId, cancellationToken);
+        if (placeResult.IsFailure)
+        {
+            return placeResult.Error;
+        }
+
+        var place = placeResult.Value;
+
+        // Рамка — до ветки force: force подтверждает конфликт с записями, а не выход за часы.
+        var outsideHours = SalonHoursGuard.Check(place.Kind, command.Days, place.WorkingHours);
+        if (outsideHours is not null)
+        {
+            return outsideHours;
+        }
+
         if (!command.Force)
         {
-            var check = await CheckConflictsAsync(salon, command, cancellationToken);
+            var check = await CheckConflictsAsync(salon, place, command, cancellationToken);
             if (check.IsFailure)
             {
                 return check.Error;
@@ -147,6 +170,7 @@ public class ReplaceWorkingSchedulesHandler
     /// </remarks>
     private async Task<Result<ScheduleWriteOutcome, Failure>> CheckConflictsAsync(
         BarberSalon salon,
+        Salon place,
         ReplaceWorkingSchedulesCommand command,
         CancellationToken cancellationToken)
     {
@@ -164,13 +188,7 @@ public class ReplaceWorkingSchedulesHandler
             return ScheduleWriteOutcome.Saved;
         }
 
-        var salonResult = await _salons.GetByIdAsync(salon.SalonId, cancellationToken);
-        if (salonResult.IsFailure)
-        {
-            return salonResult.Error;
-        }
-
-        var timeZoneId = salonResult.Value.TimeZoneId;
+        var timeZoneId = place.TimeZoneId;
         var now = _timeProvider.GetUtcNow();
         var today = ScheduleWindowFactory.Today(now, timeZoneId);
         var excluded = salon.ScheduleExceptions

@@ -1,3 +1,4 @@
+using System.Reflection;
 using BarberSearch.Application.BarberProfiles.GetBarberSchedule;
 using BarberSearch.Application.BarberSalons.RemoveScheduleException;
 using BarberSearch.Application.BarberSalons.ReplaceWorkingSchedules;
@@ -164,6 +165,73 @@ public class BarberScheduleTests
     }
 
     [Fact]
+    public async Task GetSchedule_MapsHealthySalonWorkingHoursMondayToSunday()
+    {
+        var (profile, _, repository, salons, ownerId) = CreateOwner();
+        var salon = Assert.Single(salons.Salons);
+        Assert.True(salon.ReplaceWorkingHours(
+            Week(new TimeOnly(10, 0), new TimeOnly(20, 0), DayOfWeek.Sunday)).IsSuccess);
+
+        var handler = new GetBarberScheduleHandler(
+            repository,
+            salons,
+            new FakeCurrentUser(ownerId),
+            new FakeTimeProvider(new DateTimeOffset(2026, 11, 10, 0, 0, 0, TimeSpan.Zero)),
+            NullLogger<GetBarberScheduleHandler>.Instance);
+
+        var result = await handler.Handle(
+            new GetBarberScheduleQuery(profile.Id, null, null),
+            CancellationToken.None);
+
+        Assert.True(result.IsSuccess);
+
+        var responseSalon = Assert.Single(result.Value.Salons);
+        Assert.Equal(PlaceKind.Salon, responseSalon.Kind);
+
+        var workingHours = responseSalon.WorkingHours;
+        Assert.NotNull(workingHours);
+        Assert.Equal(7, workingHours.Count);
+        Assert.Equal(DayOfWeek.Monday, workingHours[0].DayOfWeek);
+        Assert.Equal(DayOfWeek.Sunday, workingHours[6].DayOfWeek);
+        Assert.False(workingHours[0].IsDayOff);
+        Assert.Equal(new TimeOnly(10, 0), workingHours[0].StartTime);
+        Assert.Equal(new TimeOnly(20, 0), workingHours[0].EndTime);
+        Assert.True(workingHours[6].IsDayOff);
+        Assert.Equal(TimeOnly.MinValue, workingHours[6].StartTime);
+        Assert.Equal(TimeOnly.MinValue, workingHours[6].EndTime);
+    }
+
+    [Fact]
+    public async Task GetSchedule_ReadsCorruptedSalonWorkingHoursAsNotSet()
+    {
+        var (profile, _, repository, salons, ownerId) = CreateOwner();
+        var salon = Assert.Single(salons.Salons);
+        Assert.True(salon.ReplaceWorkingHours(
+            Week(new TimeOnly(10, 0), new TimeOnly(20, 0))).IsSuccess);
+        RemoveWorkingHour(salon, DayOfWeek.Friday);
+
+        var handler = new GetBarberScheduleHandler(
+            repository,
+            salons,
+            new FakeCurrentUser(ownerId),
+            new FakeTimeProvider(new DateTimeOffset(2026, 11, 10, 0, 0, 0, TimeSpan.Zero)),
+            NullLogger<GetBarberScheduleHandler>.Instance);
+
+        var result = await handler.Handle(
+            new GetBarberScheduleQuery(profile.Id, null, null),
+            CancellationToken.None);
+
+        Assert.True(result.IsSuccess);
+
+        var responseSalon = Assert.Single(result.Value.Salons);
+
+        // Шесть строк — повреждённые данные: рамка читается как «не задано»,
+        // ровно как её читают слоты и гард записи графика.
+        Assert.Equal(6, salon.WorkingHours.Count);
+        Assert.Null(responseSalon.WorkingHours);
+    }
+
+    [Fact]
     public async Task ReplaceWorkingSchedules_LoadsTheScheduleAndUpdatesTheWeek()
     {
         var (profile, salon, repository, salons, ownerId) = CreateOwner();
@@ -247,5 +315,21 @@ public class BarberScheduleTests
         Assert.True(result.IsSuccess);
         Assert.Equal(["schedule"], repository.LoadCalls);
         Assert.Empty(salon.ScheduleExceptions);
+    }
+
+    /// <summary>
+    /// Убирает строку часов из агрегата в обход домена: публичного способа получить
+    /// повреждённый набор нет, а повреждённые данные нужно проверить.
+    /// </summary>
+    private static void RemoveWorkingHour(Salon salon, DayOfWeek day)
+    {
+        var field = typeof(Salon).GetField(
+            "_workingHours",
+            BindingFlags.NonPublic | BindingFlags.Instance);
+
+        Assert.NotNull(field);
+
+        var hours = Assert.IsType<List<SalonWorkingHours>>(field.GetValue(salon));
+        hours.RemoveAll(row => row.DayOfWeek == day);
     }
 }

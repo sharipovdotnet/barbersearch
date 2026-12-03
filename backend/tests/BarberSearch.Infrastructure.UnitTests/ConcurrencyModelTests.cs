@@ -50,6 +50,7 @@ public class ConcurrencyModelTests
             typeof(Review),
             typeof(BarberRequest),
             typeof(Salon),
+            typeof(SalonWorkingHours),
             typeof(HairService),
             typeof(Specialization),
             typeof(ScheduleOverride)

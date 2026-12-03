@@ -156,7 +156,8 @@ internal static class BarberCabinetData
             timeZoneId,
             isPrimary,
             weekly ?? Week(),
-            exceptions ?? []);
+            exceptions ?? [],
+            PlaceKind.Salon);
 
     /// <summary>
     /// Ответ расписания.

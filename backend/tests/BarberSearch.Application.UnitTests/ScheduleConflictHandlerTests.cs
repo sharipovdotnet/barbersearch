@@ -78,6 +78,121 @@ public class ScheduleConflictHandlerTests
     }
 
     [Fact]
+    public async Task ReplaceWorkingSchedules_OutsideSalonHours_ReturnsConflictAndDoesNotPersist()
+    {
+        var harness = CreateHarness(
+            salonHours: Week(new TimeOnly(10, 0), new TimeOnly(20, 0)));
+
+        var result = await harness.ReplaceWeekAsync(new TimeOnly(10, 0), new TimeOnly(21, 0));
+
+        Assert.True(result.IsFailure);
+        Assert.Equal(
+            ApiErrorCodes.Schedule.OutsideSalonHours,
+            Assert.Single(result.Error.Errors).Code);
+        Assert.Equal(0, harness.Profiles.UpdateCallCount);
+        Assert.Equal(0, harness.Bookings.GetActiveForScheduleCalls);
+
+        // Агрегат не тронут: понедельник остался прежним.
+        Assert.Equal(
+            new TimeOnly(20, 0),
+            harness.Salon.WorkingSchedules
+                .Single(day => day.DayOfWeek == DayOfWeek.Monday).EndTime);
+    }
+
+    [Theory]
+    [InlineData(10)]
+    [InlineData(11)]
+    public async Task ReplaceWorkingSchedules_InsideSalonHours_Saves(int startHour)
+    {
+        var harness = CreateHarness(
+            salonHours: Week(new TimeOnly(10, 0), new TimeOnly(20, 0)));
+        var endHour = startHour == 10 ? 20 : 19;
+
+        var result = await harness.ReplaceWeekAsync(
+            new TimeOnly(startHour, 0),
+            new TimeOnly(endHour, 0));
+
+        Assert.True(result.IsSuccess);
+        Assert.Empty(result.Value.Conflicts);
+        Assert.Equal(1, harness.Profiles.UpdateCallCount);
+        Assert.Equal(
+            new TimeOnly(endHour, 0),
+            harness.Salon.WorkingSchedules
+                .Single(day => day.DayOfWeek == DayOfWeek.Monday).EndTime);
+    }
+
+    [Fact]
+    public async Task ReplaceWorkingSchedules_BarberWorksOnSalonDayOff_ReturnsConflict()
+    {
+        var harness = CreateHarness(
+            salonHours: Week(
+                new TimeOnly(10, 0),
+                new TimeOnly(20, 0),
+                dayOff: DayOfWeek.Sunday));
+
+        var result = await harness.ReplaceWeekAsync(new TimeOnly(10, 0), new TimeOnly(20, 0));
+
+        Assert.True(result.IsFailure);
+        var error = Assert.Single(result.Error.Errors);
+        Assert.Equal(ApiErrorCodes.Schedule.OutsideSalonHours, error.Code);
+        Assert.Contains("Sunday is a day off in the salon", error.Message);
+        Assert.Equal(0, harness.Profiles.UpdateCallCount);
+    }
+
+    [Fact]
+    public async Task ReplaceWorkingSchedules_Force_DoesNotBypassSalonHours()
+    {
+        var harness = CreateHarness(
+            salonHours: Week(new TimeOnly(10, 0), new TimeOnly(20, 0)));
+
+        var result = await harness.ReplaceWeekAsync(
+            new TimeOnly(10, 0),
+            new TimeOnly(21, 0),
+            force: true);
+
+        Assert.True(result.IsFailure);
+        Assert.Equal(
+            ApiErrorCodes.Schedule.OutsideSalonHours,
+            Assert.Single(result.Error.Errors).Code);
+        Assert.Equal(0, harness.Profiles.UpdateCallCount);
+        Assert.Equal(
+            new TimeOnly(20, 0),
+            harness.Salon.WorkingSchedules
+                .Single(day => day.DayOfWeek == DayOfWeek.Monday).EndTime);
+    }
+
+    [Fact]
+    public async Task ReplaceWorkingSchedules_SoftKind_SavesOutsideTheFrame()
+    {
+        var harness = CreateHarness(
+            PlaceKind.Home,
+            Week(new TimeOnly(10, 0), new TimeOnly(20, 0)));
+
+        // Дом — мягкая рамка: график за часами «салона» сохраняется без 409.
+        var result = await harness.ReplaceWeekAsync(new TimeOnly(10, 0), new TimeOnly(22, 0));
+
+        Assert.True(result.IsSuccess);
+        Assert.Empty(result.Value.Conflicts);
+        Assert.Equal(1, harness.Profiles.UpdateCallCount);
+        Assert.Equal(
+            new TimeOnly(22, 0),
+            harness.Salon.WorkingSchedules
+                .Single(day => day.DayOfWeek == DayOfWeek.Monday).EndTime);
+    }
+
+    [Fact]
+    public async Task ReplaceWorkingSchedules_NoSalonHours_SavesAsBefore()
+    {
+        var harness = CreateHarness();
+
+        var result = await harness.ReplaceWeekAsync(new TimeOnly(8, 0), new TimeOnly(23, 0));
+
+        Assert.True(result.IsSuccess);
+        Assert.Empty(result.Value.Conflicts);
+        Assert.Equal(1, harness.Profiles.UpdateCallCount);
+    }
+
+    [Fact]
     public async Task SetWorkingHours_Conflict_BlocksAndDoesNotPersist()
     {
         var harness = CreateHarness();
@@ -106,6 +221,54 @@ public class ScheduleConflictHandlerTests
         Assert.Single(result.Value.Conflicts);
         Assert.Equal(0, harness.Profiles.UpdateCallCount);
         Assert.Equal(new TimeOnly(10, 0), monday.StartTime);
+    }
+
+    [Fact]
+    public async Task SetWorkingHours_OutsideSalonHours_ReturnsConflictAndDoesNotPersist()
+    {
+        var harness = CreateHarness(
+            salonHours: Week(new TimeOnly(10, 0), new TimeOnly(20, 0)));
+        var monday = harness.Salon.WorkingSchedules
+            .Single(day => day.DayOfWeek == DayOfWeek.Monday);
+
+        var result = await harness.SetHoursAsync(new TimeOnly(10, 0), new TimeOnly(21, 0));
+
+        Assert.True(result.IsFailure);
+        Assert.Equal(
+            ApiErrorCodes.Schedule.OutsideSalonHours,
+            Assert.Single(result.Error.Errors).Code);
+        Assert.Equal(0, harness.Profiles.UpdateCallCount);
+        Assert.Equal(new TimeOnly(20, 0), monday.EndTime);
+    }
+
+    [Fact]
+    public async Task SetWorkingHours_Force_DoesNotBypassSalonHours()
+    {
+        var harness = CreateHarness(
+            salonHours: Week(new TimeOnly(10, 0), new TimeOnly(20, 0)));
+
+        var result = await harness.SetHoursAsync(
+            new TimeOnly(10, 0),
+            new TimeOnly(21, 0),
+            force: true);
+
+        Assert.True(result.IsFailure);
+        Assert.Equal(
+            ApiErrorCodes.Schedule.OutsideSalonHours,
+            Assert.Single(result.Error.Errors).Code);
+        Assert.Equal(0, harness.Profiles.UpdateCallCount);
+    }
+
+    [Fact]
+    public async Task SetWorkingHours_NoSalonHours_SavesAsBefore()
+    {
+        var harness = CreateHarness();
+
+        var result = await harness.SetHoursAsync(new TimeOnly(9, 0), new TimeOnly(22, 0));
+
+        Assert.True(result.IsSuccess);
+        Assert.Empty(result.Value.Conflicts);
+        Assert.Equal(1, harness.Profiles.UpdateCallCount);
     }
 
     [Fact]
@@ -245,11 +408,19 @@ public class ScheduleConflictHandlerTests
         Assert.Equal(0, harness.Profiles.UpdateCallCount);
     }
 
-    private static Harness CreateHarness()
+    private static Harness CreateHarness(
+        PlaceKind kind = PlaceKind.Salon,
+        WorkingDaySchedule[]? salonHours = null)
     {
         var ownerId = Guid.CreateVersion7();
         var profile = CreateProfile(ownerId);
-        var salon = CreateSalon();
+        var salon = CreateSalon(kind);
+
+        if (salonHours is not null)
+        {
+            Assert.True(salon.ReplaceWorkingHours(salonHours).IsSuccess);
+        }
+
         profile.AddSalon(salon.Id, isPrimary: true);
 
         var salonRepository = new FakeSalonRepository();
@@ -290,7 +461,7 @@ public class ScheduleConflictHandlerTests
             null,
             null).Value;
 
-    private static Salon CreateSalon()
+    private static Salon CreateSalon(PlaceKind kind = PlaceKind.Salon)
         => Salon.Create(
             "Barbershop",
             "Lenina, 1",
@@ -298,19 +469,33 @@ public class ScheduleConflictHandlerTests
             "Russia",
             "Asia/Yekaterinburg",
             56.83,
-            60.60).Value;
+            60.60,
+            kind: kind,
+            isListed: kind is not (PlaceKind.Home or PlaceKind.Mobile)).Value;
 
-    private static IReadOnlyList<WorkingDaySchedule> Week(TimeOnly start, TimeOnly end)
+    private static WorkingDaySchedule[] Week(
+        TimeOnly start,
+        TimeOnly end,
+        DayOfWeek? dayOff = null)
         =>
         [
-            new WorkingDaySchedule(DayOfWeek.Monday, false, start, end),
-            new WorkingDaySchedule(DayOfWeek.Tuesday, false, start, end),
-            new WorkingDaySchedule(DayOfWeek.Wednesday, false, start, end),
-            new WorkingDaySchedule(DayOfWeek.Thursday, false, start, end),
-            new WorkingDaySchedule(DayOfWeek.Friday, false, start, end),
-            new WorkingDaySchedule(DayOfWeek.Saturday, false, start, end),
-            new WorkingDaySchedule(DayOfWeek.Sunday, false, start, end)
+            Day(DayOfWeek.Monday, start, end, dayOff),
+            Day(DayOfWeek.Tuesday, start, end, dayOff),
+            Day(DayOfWeek.Wednesday, start, end, dayOff),
+            Day(DayOfWeek.Thursday, start, end, dayOff),
+            Day(DayOfWeek.Friday, start, end, dayOff),
+            Day(DayOfWeek.Saturday, start, end, dayOff),
+            Day(DayOfWeek.Sunday, start, end, dayOff)
         ];
+
+    private static WorkingDaySchedule Day(
+        DayOfWeek day,
+        TimeOnly start,
+        TimeOnly end,
+        DayOfWeek? dayOff)
+        => day == dayOff
+            ? new WorkingDaySchedule(day, IsDayOff: true, TimeOnly.MinValue, TimeOnly.MinValue)
+            : new WorkingDaySchedule(day, IsDayOff: false, start, end);
 
     private sealed record Harness(
         BarberProfile Profile,
@@ -359,6 +544,34 @@ public class ScheduleConflictHandlerTests
                     Profile.Id,
                     Salon.SalonId,
                     Week(start, end),
+                    force),
+                CancellationToken.None);
+        }
+
+        public Task<Result<ScheduleWriteOutcome, Failure>> SetHoursAsync(
+            TimeOnly start,
+            TimeOnly end,
+            bool force = false)
+        {
+            var handler = new SetWorkingScheduleWorkingHoursHandler(
+                Profiles,
+                Bookings,
+                Salons,
+                UnitOfWork,
+                NullLogger<SetWorkingScheduleWorkingHoursHandler>.Instance,
+                CurrentUser,
+                Time);
+
+            var monday = Salon.WorkingSchedules
+                .Single(day => day.DayOfWeek == DayOfWeek.Monday);
+
+            return handler.Handle(
+                new SetWorkingScheduleWorkingHoursCommand(
+                    Profile.Id,
+                    Salon.SalonId,
+                    monday.Id,
+                    start,
+                    end,
                     force),
                 CancellationToken.None);
         }

@@ -38,7 +38,8 @@ public sealed class BarberSalonListReadTests
         "moderationStatus",
         "rejectionReason",
         "kind",
-        "isListed"
+        "isListed",
+        "workingHours"
     ];
 
     private static readonly string[] OTHER_SALON_NAMES =

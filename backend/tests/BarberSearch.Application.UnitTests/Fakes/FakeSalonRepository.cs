@@ -29,6 +29,7 @@ public sealed class FakeSalonRepository : ISalonRepository, IFakeTransactionPart
     private readonly HashSet<Guid> _existingIds = [];
     private readonly Dictionary<Guid, Salon> _salons = [];
     private readonly List<AdminSalonResponse> _adminRows = [];
+    private readonly Dictionary<Guid, List<BarberScheduleSnapshot>> _barberSchedules = [];
     private Dictionary<Guid, Salon>? _snapshot;
     private HashSet<Guid>? _existingIdsSnapshot;
 
@@ -74,6 +75,12 @@ public sealed class FakeSalonRepository : ISalonRepository, IFakeTransactionPart
     /// </summary>
     public int GetByIdCalls { get; private set; }
 
+    /// <summary>Сколько раз обработчик читал графики мастеров салона.</summary>
+    public int GetBarberSchedulesCalls { get; private set; }
+
+    /// <summary>Подмена ошибки чтения графиков мастеров салона.</summary>
+    public Failure? GetBarberSchedulesFailure { get; set; }
+
     /// <summary>Салоны, сохранённые через <see cref="AddAsync"/> или <see cref="UpdateAsync"/>.</summary>
     public IReadOnlyCollection<Salon> Salons => _salons.Values;
 
@@ -92,6 +99,21 @@ public sealed class FakeSalonRepository : ISalonRepository, IFakeTransactionPart
     }
 
     public void AddAdminRow(AdminSalonResponse row) => _adminRows.Add(row);
+
+    /// <summary>
+    /// Снимок графика мастера, прикреплённого к салону: обработчик сравнивает его с часами
+    /// салона при смене рамки.
+    /// </summary>
+    public void AddBarberSchedule(Guid salonId, BarberScheduleSnapshot schedule)
+    {
+        if (!_barberSchedules.TryGetValue(salonId, out var rows))
+        {
+            rows = [];
+            _barberSchedules[salonId] = rows;
+        }
+
+        rows.Add(schedule);
+    }
 
     public void BeginTransaction()
     {
@@ -261,6 +283,23 @@ public sealed class FakeSalonRepository : ISalonRepository, IFakeTransactionPart
                 .Where(_salons.ContainsKey)
                 .Select(id => _salons[id])
                 .ToList());
+
+    public Task<Result<IReadOnlyList<BarberScheduleSnapshot>, Failure>>
+        GetBarberSchedulesForSalonAsync(
+            Guid salonId,
+            CancellationToken cancellationToken = default)
+    {
+        GetBarberSchedulesCalls++;
+
+        if (GetBarberSchedulesFailure is { } failure)
+        {
+            return Task.FromResult<Result<IReadOnlyList<BarberScheduleSnapshot>, Failure>>(
+                failure);
+        }
+
+        return Task.FromResult<Result<IReadOnlyList<BarberScheduleSnapshot>, Failure>>(
+            _barberSchedules.TryGetValue(salonId, out var rows) ? rows : []);
+    }
 
     public Task<Result<IReadOnlyList<Salon>, Failure>> GetByCityAsync(
         string city,

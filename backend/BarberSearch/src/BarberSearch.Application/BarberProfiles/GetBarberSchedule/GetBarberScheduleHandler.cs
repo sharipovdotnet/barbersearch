@@ -130,7 +130,7 @@ public class GetBarberScheduleHandler
         return new BarberScheduleResponse(profile.Id, salons, timeOffs);
     }
 
-    private static BarberScheduleSalonResponse ToSalonResponse(
+    private BarberScheduleSalonResponse ToSalonResponse(
         BarberSalon barberSalon,
         Salon salon,
         DateOnly from,
@@ -177,6 +177,44 @@ public class GetBarberScheduleHandler
             salon.TimeZoneId,
             barberSalon.IsPrimary,
             weekly,
-            exceptions);
+            exceptions,
+            salon.Kind,
+            ToWorkingHours(salon));
+    }
+
+    /// <summary>
+    /// Часы работы салона для контракта: семь дней в порядке Monday..Sunday.
+    /// </summary>
+    /// <remarks>
+    /// <c>null</c> — часы не заданы (ограничений нет), это не то же самое, что пустой список.
+    /// Повреждённый набор (не полная неделя из семи разных дней) читается так же, как его
+    /// читают слоты и гард, — «не задано», с записью в журнал: обрезанную рамку отдавать
+    /// нельзя, иначе клиент покажет мастеру неверные ограничения. Порядок строк в агрегате
+    /// не гарантирован, поэтому дни раскладываются по неделе, как у <c>Weekly</c>.
+    /// </remarks>
+    private List<BarberScheduleDayResponse>? ToWorkingHours(Salon salon)
+    {
+        if (!salon.HasWorkingHours)
+        {
+            return null;
+        }
+
+        if (!SalonHoursWeek.TryGetWeek(salon.WorkingHours, out var week))
+        {
+            _logger.LogError(
+                "Salon {SalonId} has a damaged working hours set: {Rows} rows. Reading it as not set.",
+                salon.Id,
+                salon.WorkingHours.Count);
+
+            return null;
+        }
+
+        return week
+            .Select(day => new BarberScheduleDayResponse(
+                day.DayOfWeek,
+                day.IsDayOff,
+                day.StartTime,
+                day.EndTime))
+            .ToList();
     }
 }

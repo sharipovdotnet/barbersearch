@@ -12,6 +12,7 @@ using BarberSearch.Application.Salons.RemoveSalonBarber;
 using BarberSearch.Application.Salons.SearchSalonBarberCandidates;
 using BarberSearch.Application.Salons.UpdateSalonContactInfo;
 using BarberSearch.Application.Salons.UpdateSalonLocation;
+using BarberSearch.Application.Salons.UpdateSalonWorkingHours;
 using BarberSearch.Contracts.Common;
 using BarberSearch.Contracts.Salons.AddSalonBarber;
 using BarberSearch.Contracts.Salons.CreateSalon;
@@ -20,6 +21,8 @@ using BarberSearch.Contracts.Salons.GetSalonDirectory;
 using BarberSearch.Contracts.Salons.RejectSalon;
 using BarberSearch.Contracts.Salons.UpdateSalonContactInfo;
 using BarberSearch.Contracts.Salons.UpdateSalonLocation;
+using BarberSearch.Contracts.Salons.UpdateSalonWorkingHours;
+using BarberSearch.Domain.WorkingSchedules;
 using BarberSearch.Web.Auth;
 using BarberSearch.Web.Common;
 using BarberSearch.Web.Deployment;
@@ -148,6 +151,85 @@ public class SalonsController : ApiController
         CancellationToken cancellationToken)
         => ToActionResult(await handler.Handle(
             new UpdateSalonContactInfoCommand(salonId, request.PhoneNumber, request.WebsiteUrl),
+            cancellationToken));
+
+    /// <summary>
+    /// Возвращает часы работы салона: рамку для графиков мастеров.
+    /// </summary>
+    /// <remarks>
+    /// Чтение открыто анонимно, как каталог: часы не чувствительны, а публичная карточка
+    /// покажет их в следующей фазе. Время — локальное время салона, а не UTC.
+    /// Пустой массив — часы не заданы, ограничений нет; это не «салон всегда закрыт»:
+    /// выходной конкретного дня приходит строкой с <c>isDayOff = true</c>. Ответ с семью
+    /// днями упорядочен Monday..Sunday. Неизвестный салон — <c>404 salon.notFound</c>.
+    /// </remarks>
+    /// <param name="salonId">Идентификатор салона.</param>
+    /// <param name="handler">Обработчик запроса.</param>
+    /// <param name="cancellationToken">Токен отмены.</param>
+    [AllowAnonymous]
+    [EnableRateLimiting(RateLimitSettings.ReadsPolicyName)]
+    [HttpGet("{salonId:guid}/working-hours")]
+    public async Task<ActionResult<SalonWorkingHoursResponse>> GetWorkingHours(
+        Guid salonId,
+        [FromServices] IQueryHandler<SalonWorkingHoursResponse, GetSalonWorkingHoursQuery> handler,
+        CancellationToken cancellationToken)
+        => ToActionResult(await handler.Handle(
+            new GetSalonWorkingHoursQuery(salonId),
+            cancellationToken));
+
+    /// <summary>
+    /// Заменяет часы работы салона целиком: семь дней недельного шаблона.
+    /// </summary>
+    /// <remarks>
+    /// Правка доступна администратору и владельцу салона; чужой салон — <c>403
+    /// auth.forbidden</c>, аноним — <c>401</c>. Уже сохранённые графики мастеров <b>не
+    /// отменяются</b>: ответ перечисляет мастеров, чьи графики вышли за новую рамку, чтобы
+    /// кабинет показал владельцу, кого затронула правка. Смена часов из-за мастеров не
+    /// блокируется, а чтение слотов дополнительно подрезает их по новой рамке.
+    /// Невалидный набор дней (не семь, дубликат дня, конец не позже начала) — <c>400</c>;
+    /// неизвестный салон — <c>404 salon.notFound</c>. Время — локальное время салона.
+    /// </remarks>
+    /// <param name="salonId">Идентификатор салона.</param>
+    /// <param name="request">Семь дней недельного шаблона.</param>
+    /// <param name="handler">Обработчик команды.</param>
+    /// <param name="cancellationToken">Токен отмены.</param>
+    [Authorize]
+    [HttpPut("{salonId:guid}/working-hours")]
+    public async Task<ActionResult<SalonWorkingHoursUpdateResponse>> ReplaceWorkingHours(
+        Guid salonId,
+        [FromBody] UpdateSalonWorkingHoursRequest request,
+        [FromServices] ICommandHandler<SalonWorkingHoursUpdateResponse, UpdateSalonWorkingHoursCommand> handler,
+        CancellationToken cancellationToken)
+        => ToActionResult(await handler.Handle(
+            new UpdateSalonWorkingHoursCommand(
+                salonId,
+                [.. (request.Days ?? []).Select(day => new WorkingDaySchedule(
+                    day.DayOfWeek,
+                    day.IsDayOff,
+                    day.StartTime,
+                    day.EndTime))]),
+            cancellationToken));
+
+    /// <summary>
+    /// Снимает часы работы салона: рамки снова нет, ограничений для мастеров нет.
+    /// </summary>
+    /// <remarks>
+    /// Доступно администратору и владельцу салона; чужой салон — <c>403 auth.forbidden</c>,
+    /// аноним — <c>401</c>. Уже сохранённые графики мастеров не отменяются. Ответ — <c>204</c>;
+    /// повторное снятие успешно (ноль строк — и есть «не задано»). Неизвестный салон —
+    /// <c>404 salon.notFound</c>.
+    /// </remarks>
+    /// <param name="salonId">Идентификатор салона.</param>
+    /// <param name="handler">Обработчик команды.</param>
+    /// <param name="cancellationToken">Токен отмены.</param>
+    [Authorize]
+    [HttpDelete("{salonId:guid}/working-hours")]
+    public async Task<ActionResult> ClearWorkingHours(
+        Guid salonId,
+        [FromServices] ICommandHandler<ClearSalonWorkingHoursCommand> handler,
+        CancellationToken cancellationToken)
+        => ToActionResult(await handler.Handle(
+            new ClearSalonWorkingHoursCommand(salonId),
             cancellationToken));
 
     /// <summary>

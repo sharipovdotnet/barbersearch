@@ -14,8 +14,11 @@ using BarberSearch.Application.PortfolioPhotos.UnpublishPortfolioPhoto;
 using BarberSearch.Application.UnitTests.Fakes;
 using BarberSearch.Contracts.BarberProfiles.FindBarberProfileSalon;
 using BarberSearch.Contracts.BarberProfiles.UpdateBarberProfile;
+using BarberSearch.Contracts.Common;
 using BarberSearch.Domain.BarberProfiles;
 using BarberSearch.Domain.BarberProfiles.Enums;
+using BarberSearch.Domain.Salons;
+using BarberSearch.Domain.WorkingSchedules;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
@@ -334,17 +337,20 @@ public class BarberProfileNarrowReadTests
     public async Task AddWorkingSchedule_LoadsSalonsAndSchedules()
     {
         var (profile, repository, ownerId) = CreateOwner();
-        var salonId = Guid.CreateVersion7();
-        profile.AddSalon(salonId);
+        var salon = CreateSalon();
+        profile.AddSalon(salon.Id);
+        var salons = new FakeSalonRepository();
+        salons.AddSalon(salon);
         var handler = new AddBarberSalonWorkingScheduleHandler(
             repository,
+            salons,
             NullLogger<AddBarberSalonWorkingScheduleHandler>.Instance,
             new FakeCurrentUser(ownerId));
 
         var result = await handler.Handle(
             new AddBarberSalonWorkingScheduleCommand(
                 profile.Id,
-                salonId,
+                salon.Id,
                 DayOfWeek.Monday,
                 new TimeOnly(9, 0),
                 new TimeOnly(18, 0)),
@@ -352,9 +358,66 @@ public class BarberProfileNarrowReadTests
 
         Assert.True(result.IsSuccess);
         Assert.Equal(["salons+schedules"], repository.LoadCalls);
-        var salon = Assert.Single(profile.Salons);
-        Assert.Single(salon.WorkingSchedules);
+        Assert.Equal(1, salons.GetByIdCalls);
+        var link = Assert.Single(profile.Salons);
+        Assert.Single(link.WorkingSchedules);
     }
+
+    [Fact]
+    public async Task AddWorkingSchedule_OutsideSalonHours_ReturnsConflictAndDoesNotSave()
+    {
+        var (profile, repository, ownerId) = CreateOwner();
+        var salon = CreateSalon();
+        Assert.True(
+            salon.ReplaceWorkingHours(Week(new TimeOnly(10, 0), new TimeOnly(20, 0)))
+                .IsSuccess);
+        profile.AddSalon(salon.Id);
+        var salons = new FakeSalonRepository();
+        salons.AddSalon(salon);
+        var handler = new AddBarberSalonWorkingScheduleHandler(
+            repository,
+            salons,
+            NullLogger<AddBarberSalonWorkingScheduleHandler>.Instance,
+            new FakeCurrentUser(ownerId));
+
+        var result = await handler.Handle(
+            new AddBarberSalonWorkingScheduleCommand(
+                profile.Id,
+                salon.Id,
+                DayOfWeek.Monday,
+                new TimeOnly(10, 0),
+                new TimeOnly(21, 0)),
+            CancellationToken.None);
+
+        Assert.True(result.IsFailure);
+        Assert.Equal(
+            ApiErrorCodes.Schedule.OutsideSalonHours,
+            Assert.Single(result.Error.Errors).Code);
+        Assert.Equal(0, repository.UpdateCallCount);
+        Assert.Empty(Assert.Single(profile.Salons).WorkingSchedules);
+    }
+
+    private static Salon CreateSalon()
+        => Salon.Create(
+            "Barbershop",
+            "Lenina, 1",
+            "Yekaterinburg",
+            "Russia",
+            "Asia/Yekaterinburg",
+            56.83,
+            60.60).Value;
+
+    private static WorkingDaySchedule[] Week(TimeOnly start, TimeOnly end)
+        =>
+        [
+            new WorkingDaySchedule(DayOfWeek.Monday, IsDayOff: false, start, end),
+            new WorkingDaySchedule(DayOfWeek.Tuesday, IsDayOff: false, start, end),
+            new WorkingDaySchedule(DayOfWeek.Wednesday, IsDayOff: false, start, end),
+            new WorkingDaySchedule(DayOfWeek.Thursday, IsDayOff: false, start, end),
+            new WorkingDaySchedule(DayOfWeek.Friday, IsDayOff: false, start, end),
+            new WorkingDaySchedule(DayOfWeek.Saturday, IsDayOff: false, start, end),
+            new WorkingDaySchedule(DayOfWeek.Sunday, IsDayOff: false, start, end)
+        ];
 
     [Fact]
     public async Task FindSalon_LoadsOwnerAndOneSalon()
