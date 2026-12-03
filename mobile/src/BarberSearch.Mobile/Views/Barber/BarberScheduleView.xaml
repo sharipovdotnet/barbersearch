@@ -211,13 +211,32 @@
                                 Text="{loc:Translate Key='Заполнить будни'}"
                                 TextColor="{AppThemeBinding Light={StaticResource SecondaryForeground}, Dark={StaticResource SecondaryForegroundDark}}" />
 
+                            <!--
+                                Рамка часов салона: видна только когда владелец салона их задал.
+                                Строка остаётся на экране и внутри рамки — мастер должен видеть
+                                ограничение до того, как выйдет за него, а не после отказа сервера.
+                            -->
+                            <Border
+                                Padding="12"
+                                BackgroundColor="{AppThemeBinding Light={StaticResource Muted}, Dark={StaticResource MutedDark}}"
+                                IsVisible="{Binding HasSalonFrame}"
+                                Stroke="Transparent"
+                                StrokeShape="RoundRectangle 10">
+                                <Label
+                                    FontSize="12"
+                                    LineBreakMode="WordWrap"
+                                    SemanticProperties.Description="{Binding SalonFrameText}"
+                                    Text="{Binding SalonFrameText}"
+                                    TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
+                            </Border>
+
                             <VerticalStackLayout BindableLayout.ItemsSource="{Binding Days}" Spacing="8">
                                 <BindableLayout.ItemTemplate>
                                     <DataTemplate x:DataType="vm:BarberScheduleDayItem">
                                         <Grid
                                             ColumnDefinitions="*,Auto"
                                             ColumnSpacing="8"
-                                            RowDefinitions="Auto,Auto,Auto"
+                                            RowDefinitions="Auto,Auto,Auto,Auto"
                                             RowSpacing="4">
 
                                             <Label
@@ -266,6 +285,32 @@
                                                 LineBreakMode="WordWrap"
                                                 Text="{loc:Translate Key='Конец должен быть позже начала.'}"
                                                 TextColor="{AppThemeBinding Light={StaticResource Destructive}, Dark={StaticResource DestructiveDark}}" />
+
+                                            <!--
+                                                День выходит за часы салона. Для салона и студии
+                                                аренды это запрет (destructive), для кабинета, дома
+                                                и выезда — предупреждение тем же токеном, что и
+                                                пояснение: цвет не несёт смысла один, текст читает
+                                                и скринридер.
+                                            -->
+                                            <Label
+                                                Grid.Row="3"
+                                                Grid.ColumnSpan="2"
+                                                FontSize="12"
+                                                IsVisible="{Binding IsOutsideSalon}"
+                                                LineBreakMode="WordWrap"
+                                                SemanticProperties.Description="{Binding SalonWarningText}"
+                                                Text="{Binding SalonWarningText}"
+                                                TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}">
+                                                <Label.Triggers>
+                                                    <DataTrigger
+                                                        Binding="{Binding SalonWarningIsBlocking}"
+                                                        TargetType="Label"
+                                                        Value="True">
+                                                        <Setter Property="TextColor" Value="{AppThemeBinding Light={StaticResource Destructive}, Dark={StaticResource DestructiveDark}}" />
+                                                    </DataTrigger>
+                                                </Label.Triggers>
+                                            </Label>
                                         </Grid>
                                     </DataTemplate>
                                 </BindableLayout.ItemTemplate>
@@ -298,6 +343,13 @@
                                     </DataTrigger>
                                 </Label.Triggers>
                             </Label>
+
+                            <Label
+                                FontSize="12"
+                                IsVisible="{Binding IsBlockedBySalonHours}"
+                                LineBreakMode="WordWrap"
+                                Text="{loc:Translate Key='Расписание выходит за часы работы салона. Поправьте отмеченные дни.'}"
+                                TextColor="{AppThemeBinding Light={StaticResource Destructive}, Dark={StaticResource DestructiveDark}}" />
 
                             <Label
                                 FontSize="12"

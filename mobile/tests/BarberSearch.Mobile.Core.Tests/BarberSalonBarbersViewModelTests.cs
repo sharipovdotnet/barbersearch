@@ -1,8 +1,10 @@
 using System.Net;
+using BarberSearch.Contracts.BarberProfiles.BarberSchedule;
 using BarberSearch.Contracts.Salons.CreateSalon;
 using BarberSearch.Contracts.Salons.GetSalonBarbers;
 using BarberSearch.Contracts.Salons.UpdateSalonContactInfo;
 using BarberSearch.Contracts.Salons.UpdateSalonLocation;
+using BarberSearch.Contracts.Salons.UpdateSalonWorkingHours;
 using BarberSearch.Mobile.Core.Api;
 using BarberSearch.Mobile.Core.Api.Salons;
 using BarberSearch.Mobile.Core.Formatting;
@@ -987,5 +989,21 @@ public sealed class BarberSalonBarbersViewModelTests
             UpdateSalonContactInfoRequest request,
             CancellationToken cancellationToken = default) =>
             throw new NotSupportedException("Страница состава не правит контакты салона.");
+
+        public Task<IReadOnlyList<BarberScheduleDayResponse>> GetWorkingHoursAsync(
+            Guid salonId,
+            CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException("Страница состава не читает часы салона.");
+
+        public Task<IReadOnlyList<SalonHoursViolationResponse>> UpdateWorkingHoursAsync(
+            Guid salonId,
+            UpdateSalonWorkingHoursRequest request,
+            CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException("Страница состава не задаёт часы салона.");
+
+        public Task ClearWorkingHoursAsync(
+            Guid salonId,
+            CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException("Страница состава не снимает часы салона.");
     }
 }

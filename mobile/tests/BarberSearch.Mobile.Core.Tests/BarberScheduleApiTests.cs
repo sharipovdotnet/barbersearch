@@ -5,6 +5,7 @@ using BarberSearch.Contracts.BarberProfiles.AddBarberProfileTimeOff;
 using BarberSearch.Contracts.BarberSalons.ReplaceWorkingSchedules;
 using BarberSearch.Contracts.BarberSalons.SetScheduleException;
 using BarberSearch.Domain.Bookings;
+using BarberSearch.Domain.Salons;
 using BarberSearch.Mobile.Core.Api;
 using BarberSearch.Mobile.Core.Api.Barber;
 
@@ -57,6 +58,15 @@ public sealed class BarberScheduleApiTests
         Assert.False(monday.IsDayOff);
         Assert.Equal(new TimeOnly(10, 0), monday.StartTime);
         Assert.Equal(new TimeOnly(20, 0), monday.EndTime);
+
+        // Часы салона и его вид места приходят тем же ответом: без них рамка недели пуста,
+        // и проверка «часы не заданы» на клиенте стала бы ложно-зелёной.
+        Assert.Equal(PlaceKind.Salon, salon.Kind);
+        Assert.NotNull(salon.WorkingHours);
+        Assert.Equal(7, salon.WorkingHours.Count);
+        Assert.Equal(DayOfWeek.Monday, salon.WorkingHours[0].DayOfWeek);
+        Assert.Equal(new TimeOnly(10, 0), salon.WorkingHours[0].StartTime);
+        Assert.True(salon.WorkingHours[5].IsDayOff);
 
         // Выходной приходит с MinValue во времени; смотреть на часы нужно только при IsDayOff = false.
         var exception = Assert.Single(salon.Exceptions);
@@ -402,6 +412,16 @@ public sealed class BarberScheduleApiTests
               "city": "Москва",
               "timeZoneId": "Europe/Moscow",
               "isPrimary": true,
+              "kind": "Salon",
+              "workingHours": [
+                { "dayOfWeek": "Monday", "isDayOff": false, "startTime": "10:00:00", "endTime": "20:00:00" },
+                { "dayOfWeek": "Tuesday", "isDayOff": false, "startTime": "10:00:00", "endTime": "20:00:00" },
+                { "dayOfWeek": "Wednesday", "isDayOff": false, "startTime": "10:00:00", "endTime": "20:00:00" },
+                { "dayOfWeek": "Thursday", "isDayOff": false, "startTime": "10:00:00", "endTime": "20:00:00" },
+                { "dayOfWeek": "Friday", "isDayOff": false, "startTime": "10:00:00", "endTime": "20:00:00" },
+                { "dayOfWeek": "Saturday", "isDayOff": true, "startTime": "00:00:00", "endTime": "00:00:00" },
+                { "dayOfWeek": "Sunday", "isDayOff": true, "startTime": "00:00:00", "endTime": "00:00:00" }
+              ],
               "weekly": [
                 { "dayOfWeek": "Monday", "isDayOff": false, "startTime": "10:00:00", "endTime": "20:00:00" }
               ],

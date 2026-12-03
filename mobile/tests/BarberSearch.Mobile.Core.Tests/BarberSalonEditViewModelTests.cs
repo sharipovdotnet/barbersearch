@@ -1,6 +1,7 @@
 using System.Net;
 using BarberSearch.Contracts.Addresses.SuggestAddresses;
 using BarberSearch.Contracts.Addresses.SuggestCities;
+using BarberSearch.Contracts.BarberProfiles.BarberSchedule;
 using BarberSearch.Contracts.BarberProfiles.GetBarberProfile;
 using BarberSearch.Contracts.BarberProfiles.GetBarberProfileSalons;
 using BarberSearch.Contracts.BarberProfiles.GetBarberSlots;
@@ -12,6 +13,7 @@ using BarberSearch.Contracts.Salons.GetSalonBarbers;
 using BarberSearch.Contracts.Salons.GetSalonDirectory;
 using BarberSearch.Contracts.Salons.UpdateSalonContactInfo;
 using BarberSearch.Contracts.Salons.UpdateSalonLocation;
+using BarberSearch.Contracts.Salons.UpdateSalonWorkingHours;
 using BarberSearch.Contracts.Specializations.GetSpecializations;
 using BarberSearch.Domain.Salons;
 using BarberSearch.Mobile.Core.Api;
@@ -89,6 +91,12 @@ public sealed class BarberSalonEditViewModelTests
     /// Полный порядок запросов правки: сначала адрес, затем контакты.
     /// </summary>
     private static readonly string[] LocationThenContacts = ["location", "contacts"];
+
+    /// <summary>
+    /// Порядок у владельца с часами: адрес, контакты, затем часы работы.
+    /// </summary>
+    private static readonly string[] LocationThenContactsAndHours =
+        ["location", "contacts", "hours"];
 
     /// <summary>
     /// Порядок при отказе адреса: контакты не отправляются.
@@ -195,6 +203,162 @@ public sealed class BarberSalonEditViewModelTests
         var harness = new Harness(Salon(timeZoneId: "   "));
 
         Assert.Equal(ExpectedDeviceTimeZone, harness.ViewModel.SelectedTimeZone);
+    }
+
+    /// <summary>
+    /// Секция часов видна владельцу и сразу читает сохранённые часы: карточка «Мои салоны»
+    /// их не несёт, поэтому нужен отдельный <c>GET</c>.
+    /// </summary>
+    [Fact]
+    public async Task Initialize_Owner_ShowsHoursSectionAndLoadsHours()
+    {
+        var harness = new Harness(Salon(canEdit: true));
+
+        await harness.ViewModel.HoursLoadCompletion;
+
+        Assert.True(harness.ViewModel.IsHoursVisible);
+        Assert.True(harness.ViewModel.Hours.ShowForm);
+        Assert.False(harness.ViewModel.Hours.HasHours);
+        Assert.Equal(
+            BarberCabinetFixtures.SalonId,
+            Assert.Single(harness.Api.WorkingHoursRequests));
+    }
+
+    /// <summary>
+    /// Не владельцу секция не показывается и запрос не уходит: рамку задаёт владелец, и
+    /// сервер ответил бы <c>403</c>.
+    /// </summary>
+    [Fact]
+    public void Initialize_NonOwner_HidesHoursSectionAndSkipsRequest()
+    {
+        var harness = new Harness(Salon(canEdit: false));
+
+        Assert.False(harness.ViewModel.IsHoursVisible);
+        Assert.Empty(harness.Api.WorkingHoursRequests);
+    }
+
+    /// <summary>
+    /// Невалидный день часов гасит кнопку сохранения всей страницы: адрес, контакты и часы
+    /// уходят одной формой, и сохранить её половину нельзя.
+    /// </summary>
+    [Fact]
+    public async Task SaveAsync_InvalidHours_BlocksWholeSave()
+    {
+        var harness = new Harness(Salon(canEdit: true));
+        var viewModel = harness.ViewModel;
+        var monday = viewModel.Hours.Days[0];
+
+        monday.EndTime = monday.StartTime;
+
+        Assert.False(viewModel.IsSaveEnabled);
+
+        await viewModel.SaveCommand.ExecuteAsync(null);
+
+        Assert.Empty(harness.Api.Calls);
+    }
+
+    /// <summary>
+    /// У владельца сохранение идёт тремя записями, а объявление часов с мастерами за новой
+    /// рамкой заменяет общее «данные сохранены»: владелец должен увидеть имена и дни.
+    /// </summary>
+    [Fact]
+    public async Task SaveAsync_OwnerWithChangedHours_SendsHoursAndAnnouncesAffected()
+    {
+        var harness = new Harness(Salon(canEdit: true));
+        var viewModel = harness.ViewModel;
+        string? saved = null;
+
+        viewModel.Saved += (_, text) => saved = text;
+
+        harness.Api.UpdateWorkingHours = (_, _, _) =>
+            Task.FromResult<IReadOnlyList<SalonHoursViolationResponse>>(
+            [
+                new(
+                    Guid.Parse("9e100000-0000-4000-8000-0000000000a1"),
+                    "Иван",
+                    [DayOfWeek.Tuesday, DayOfWeek.Friday]),
+            ]);
+
+        viewModel.Hours.Days[0].StartTime = new TimeSpan(9, 0, 0);
+
+        await viewModel.SaveCommand.ExecuteAsync(null);
+
+        Assert.Equal(LocationThenContactsAndHours, harness.Api.Calls);
+
+        var hours = Assert.Single(harness.Api.WorkingHoursUpdates);
+
+        Assert.Equal(BarberCabinetFixtures.SalonId, hours.SalonId);
+        Assert.Equal(7, hours.Request.Days.Count);
+        Assert.Equal(
+            "Часы сохранены. За новую рамку вышли: Иван (вт, пт). Попросите их поправить график.",
+            saved);
+        Assert.Null(viewModel.ErrorMessage);
+        Assert.False(viewModel.IsSaving);
+    }
+
+    /// <summary>
+    /// Часов у салона нет и владелец их не трогал — сохранение контактов не должно молча
+    /// записывать шаблон и сужать слоты мастеров: уходят ровно адрес и контакты.
+    /// </summary>
+    [Fact]
+    public async Task SaveAsync_OwnerWithHoursNotSetAndUntouched_SendsLocationThenContactsOnly()
+    {
+        var harness = new Harness(Salon(canEdit: true));
+
+        await harness.ViewModel.SaveCommand.ExecuteAsync(null);
+
+        Assert.Equal(LocationThenContacts, harness.Api.Calls);
+        Assert.Empty(harness.Api.WorkingHoursUpdates);
+    }
+
+    /// <summary>
+    /// Часы уже заданы — страница пишет их при сохранении, даже если владелец правил только
+    /// адрес: в форме видна сохранённая рамка, и «Сохранить» сохраняет форму.
+    /// </summary>
+    [Fact]
+    public async Task SaveAsync_OwnerWithSavedHours_SendsHoursOnPageSave()
+    {
+        var harness = new Harness(Salon(canEdit: true));
+
+        harness.Api.WorkingHours = (_, _) =>
+            Task.FromResult<IReadOnlyList<BarberScheduleDayResponse>>(HoursWeek());
+
+        await harness.ViewModel.Hours.LoadAsync(BarberCabinetFixtures.SalonId);
+
+        await harness.ViewModel.SaveCommand.ExecuteAsync(null);
+
+        Assert.Equal(LocationThenContactsAndHours, harness.Api.Calls);
+        Assert.Equal(7, Assert.Single(harness.Api.WorkingHoursUpdates).Request.Days.Count);
+    }
+
+    /// <summary>
+    /// Отказ часов не притворяется успехом: адрес и контакты уже сохранены, страница остаётся
+    /// открытой с причиной в секции, а объявление не поднимается. Повтор отправит все три
+    /// записи снова — так же, как после отказа контактов.
+    /// </summary>
+    [Fact]
+    public async Task SaveAsync_HoursFail_KeepsPageOpenWithHoursReason()
+    {
+        var harness = new Harness(Salon(canEdit: true));
+        var viewModel = harness.ViewModel;
+        string? saved = null;
+
+        viewModel.Saved += (_, text) => saved = text;
+
+        harness.Api.UpdateWorkingHours = (_, _, _) =>
+            Task.FromException<IReadOnlyList<SalonHoursViolationResponse>>(
+                BarberCabinetApiError.Create(HttpStatusCode.Forbidden));
+
+        viewModel.Hours.Days[0].StartTime = new TimeSpan(9, 0, 0);
+
+        await viewModel.SaveCommand.ExecuteAsync(null);
+
+        Assert.Equal(LocationThenContactsAndHours, harness.Api.Calls);
+        Assert.Null(saved);
+        Assert.True(viewModel.Hours.HasError);
+        Assert.Equal("Нет доступа к салону.", viewModel.Hours.ErrorMessage);
+        Assert.Null(viewModel.ErrorMessage);
+        Assert.False(viewModel.IsSaving);
     }
 
     [Fact]
@@ -862,6 +1026,21 @@ public sealed class BarberSalonEditViewModelTests
     }
 
     /// <summary>
+    /// Сохранённые часы салона: будни 10:00–20:00, выходные — суббота и воскресенье.
+    /// </summary>
+    /// <returns>Семь дней недельного шаблона.</returns>
+    private static IReadOnlyList<BarberScheduleDayResponse> HoursWeek() =>
+    [
+        new(DayOfWeek.Monday, false, new TimeOnly(10, 0), new TimeOnly(20, 0)),
+        new(DayOfWeek.Tuesday, false, new TimeOnly(10, 0), new TimeOnly(20, 0)),
+        new(DayOfWeek.Wednesday, false, new TimeOnly(10, 0), new TimeOnly(20, 0)),
+        new(DayOfWeek.Thursday, false, new TimeOnly(10, 0), new TimeOnly(20, 0)),
+        new(DayOfWeek.Friday, false, new TimeOnly(10, 0), new TimeOnly(20, 0)),
+        new(DayOfWeek.Saturday, true, TimeOnly.MinValue, TimeOnly.MinValue),
+        new(DayOfWeek.Sunday, true, TimeOnly.MinValue, TimeOnly.MinValue),
+    ];
+
+    /// <summary>
     /// Салона из ответа «Мои салоны»: по умолчанию — полный набор полей в Екатеринбурге.
     /// </summary>
     /// <param name="timeZoneId">Пояс салона.</param>
@@ -872,6 +1051,7 @@ public sealed class BarberSalonEditViewModelTests
     /// <param name="postalCode">Почтовый индекс; <c>null</c> — не указан.</param>
     /// <param name="kind">Вид места приёма.</param>
     /// <param name="isListed">Место показано в каталоге.</param>
+    /// <param name="canEdit">Салон принадлежит текущему аккаунту.</param>
     /// <returns>Строка списка «Мои салоны».</returns>
     private static BarberSalonItem Salon(
         string timeZoneId = "Europe/Moscow",
@@ -881,7 +1061,8 @@ public sealed class BarberSalonEditViewModelTests
         string? websiteUrl = "https://hairo.example",
         string? postalCode = "620000",
         PlaceKind kind = PlaceKind.Salon,
-        bool isListed = true) =>
+        bool isListed = true,
+        bool canEdit = false) =>
         new(new BarberSalonSummaryResponse(
             BarberCabinetFixtures.SalonId,
             "Hairo",
@@ -899,7 +1080,8 @@ public sealed class BarberSalonEditViewModelTests
             SalonModerationStatus.Active,
             null,
             kind,
-            isListed));
+            isListed),
+            canEdit);
 
     /// <summary>
     /// Собранная форма: подменённые клиенты, подсказки без паузы и карточка салона.
@@ -951,11 +1133,30 @@ public sealed class BarberSalonEditViewModelTests
         public Func<Guid, UpdateSalonContactInfoRequest, CancellationToken, Task> UpdateContacts { get; set; } =
             static (_, _, _) => Task.CompletedTask;
 
+        public Func<Guid, CancellationToken, Task<IReadOnlyList<BarberScheduleDayResponse>>> WorkingHours { get; set; } =
+            static (_, _) => Task.FromResult<IReadOnlyList<BarberScheduleDayResponse>>([]);
+
+        public Func<
+            Guid,
+            UpdateSalonWorkingHoursRequest,
+            CancellationToken,
+            Task<IReadOnlyList<SalonHoursViolationResponse>>> UpdateWorkingHours { get; set; } =
+            static (_, _, _) => Task.FromResult<IReadOnlyList<SalonHoursViolationResponse>>([]);
+
+        public Func<Guid, CancellationToken, Task> ClearWorkingHours { get; set; } =
+            static (_, _) => Task.CompletedTask;
+
         public List<string> Calls { get; } = [];
 
         public List<(Guid SalonId, UpdateSalonLocationRequest Request)> LocationRequests { get; } = [];
 
         public List<(Guid SalonId, UpdateSalonContactInfoRequest Request)> ContactRequests { get; } = [];
+
+        public List<Guid> WorkingHoursRequests { get; } = [];
+
+        public List<(Guid SalonId, UpdateSalonWorkingHoursRequest Request)> WorkingHoursUpdates { get; } = [];
+
+        public List<Guid> WorkingHoursClears { get; } = [];
 
         public async Task UpdateLocationAsync(
             Guid salonId,
@@ -977,6 +1178,36 @@ public sealed class BarberSalonEditViewModelTests
             ContactRequests.Add((salonId, request));
 
             await UpdateContacts(salonId, request, cancellationToken);
+        }
+
+        public async Task<IReadOnlyList<BarberScheduleDayResponse>> GetWorkingHoursAsync(
+            Guid salonId,
+            CancellationToken cancellationToken = default)
+        {
+            WorkingHoursRequests.Add(salonId);
+
+            return await WorkingHours(salonId, cancellationToken);
+        }
+
+        public async Task<IReadOnlyList<SalonHoursViolationResponse>> UpdateWorkingHoursAsync(
+            Guid salonId,
+            UpdateSalonWorkingHoursRequest request,
+            CancellationToken cancellationToken = default)
+        {
+            Calls.Add("hours");
+            WorkingHoursUpdates.Add((salonId, request));
+
+            return await UpdateWorkingHours(salonId, request, cancellationToken);
+        }
+
+        public async Task ClearWorkingHoursAsync(
+            Guid salonId,
+            CancellationToken cancellationToken = default)
+        {
+            Calls.Add("clear-hours");
+            WorkingHoursClears.Add(salonId);
+
+            await ClearWorkingHours(salonId, cancellationToken);
         }
 
         public Task<Guid> CreateOwnAsync(

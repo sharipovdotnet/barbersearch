@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Net;
+using BarberSearch.Contracts.BarberProfiles.BarberSchedule;
 using BarberSearch.Domain.Bookings;
 using BarberSearch.Mobile.Core.Api;
 using BarberSearch.Mobile.Core.Localization;
@@ -55,6 +56,11 @@ public static class BarberScheduleText
     public const int ReasonMaxLength = 500;
 
     /// <summary>
+    /// Длина недели: рамку образует только полный набор дней.
+    /// </summary>
+    private const int WeekLength = 7;
+
+    /// <summary>
     /// Русские подписи дней недели; порядок задаётся вызывающим кодом, а не словарём.
     /// </summary>
     private static readonly Dictionary<DayOfWeek, string> Weekdays = new()
@@ -66,6 +72,24 @@ public static class BarberScheduleText
         [DayOfWeek.Friday] = "Пятница",
         [DayOfWeek.Saturday] = "Суббота",
         [DayOfWeek.Sunday] = "Воскресенье",
+    };
+
+    /// <summary>
+    /// Короткие подписи дней для строки рамки: «пн», «вт»…
+    /// </summary>
+    /// <remarks>
+    /// Строчные, как в вебе: рамка — это одна строка внутри подписи, а не заголовок дня.
+    /// Литералы русские, как и остальные тексты этого среза; культура здесь ничего не решает.
+    /// </remarks>
+    private static readonly Dictionary<DayOfWeek, string> ShortWeekdays = new()
+    {
+        [DayOfWeek.Monday] = "пн",
+        [DayOfWeek.Tuesday] = "вт",
+        [DayOfWeek.Wednesday] = "ср",
+        [DayOfWeek.Thursday] = "чт",
+        [DayOfWeek.Friday] = "пт",
+        [DayOfWeek.Saturday] = "сб",
+        [DayOfWeek.Sunday] = "вс",
     };
 
     /// <summary>
@@ -139,6 +163,162 @@ public static class BarberScheduleText
         start.ToString("HH:mm", CultureInfo.InvariantCulture),
         "–",
         end.ToString("HH:mm", CultureInfo.InvariantCulture));
+
+    /// <summary>
+    /// Часы салона в порядке недели; пустой список — «часы не заданы».
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Рамка существует только при полной неделе: сервер присылает либо семь разных дней, либо
+    /// <c>null</c>. Шесть дней, повтор дня или неизвестное значение дали бы частичную рамку,
+    /// которая молча ограничивала бы мастера, поэтому такой ответ сводится к пустому списку —
+    /// ровно как <c>parseSalonWorkingHours</c> в вебе.
+    /// </para>
+    /// <para>
+    /// Порядок — понедельник первый: строка рамки не должна зависеть от порядка ответа.
+    /// </para>
+    /// </remarks>
+    /// <param name="hours">Часы салона из ответа API; <c>null</c> — не заданы.</param>
+    /// <returns>Семь дней, понедельник первый, или пустой список.</returns>
+    public static IReadOnlyList<BarberScheduleDayResponse> SalonWorkingHours(
+        IReadOnlyList<BarberScheduleDayResponse>? hours)
+    {
+        if (hours is null || hours.Count != WeekLength)
+        {
+            return [];
+        }
+
+        var byDay = new Dictionary<DayOfWeek, BarberScheduleDayResponse>(WeekLength);
+
+        foreach (var day in hours)
+        {
+            if (day is null || WeekIndex(day.DayOfWeek) < 0 || byDay.ContainsKey(day.DayOfWeek))
+            {
+                return [];
+            }
+
+            byDay[day.DayOfWeek] = day;
+        }
+
+        return byDay.Count == WeekLength
+            ? [.. hours.OrderBy(day => WeekIndex(day.DayOfWeek))]
+            : [];
+    }
+
+    /// <summary>
+    /// Рамка часов салона одной строкой: «Салон: пн–пт 10:00–20:00, вс — закрыт».
+    /// </summary>
+    /// <remarks>
+    /// Одинаковые подряд идущие дни сворачиваются в интервал, поэтому неделя читается как
+    /// расписание, а не как семь повторов. Выходной день показывает «закрыт», а не часы:
+    /// время выходного на сервере — <c>00:00</c>, и печатать его нельзя.
+    /// </remarks>
+    /// <param name="workingHours">Часы салона; <c>null</c> или неполная неделя — не заданы.</param>
+    /// <returns>Строка рамки или «Часы салона не заданы».</returns>
+    public static string SalonFrame(IReadOnlyList<BarberScheduleDayResponse>? workingHours)
+    {
+        var hours = SalonWorkingHours(workingHours);
+
+        if (hours.Count != WeekLength)
+        {
+            return "Часы салона не заданы";
+        }
+
+        var groups = new List<string>(WeekLength);
+        var index = 0;
+
+        while (index < hours.Count)
+        {
+            var first = hours[index];
+            var end = index + 1;
+
+            while (end < hours.Count && HasSameSalonHours(first, hours[end]))
+            {
+                end++;
+            }
+
+            groups.Add(SalonFrameGroup(hours, index, end));
+            index = end;
+        }
+
+        return string.Concat("Салон: ", string.Join(", ", groups));
+    }
+
+    /// <summary>
+    /// День мастера выходит за часы работы салона.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Правило то же, что у серверного <c>SalonHoursGuard</c>: касание границ — норма, выходной
+    /// салона при рабочем дне мастера — нарушение, выходной мастера — нет: в закрытый день он
+    /// и так не принимает.
+    /// </para>
+    /// <para>
+    /// Выходной салона важнее времён: показывать «открывается» и «закрывается» в день, когда
+    /// салон не работает, нечего.
+    /// </para>
+    /// </remarks>
+    /// <param name="day">День мастера из редактора.</param>
+    /// <param name="salonDay">Тот же день в часах салона; <c>null</c> — рамки нет.</param>
+    /// <returns><c>true</c>, если день за рамкой.</returns>
+    public static bool IsOutsideSalonHours(
+        BarberScheduleDayResponse? day,
+        BarberScheduleDayResponse? salonDay)
+    {
+        if (day is null || salonDay is null || day.IsDayOff)
+        {
+            return false;
+        }
+
+        return salonDay.IsDayOff
+            || day.StartTime < salonDay.StartTime
+            || day.EndTime > salonDay.EndTime;
+    }
+
+    /// <summary>
+    /// Почему день мастера выходит за часы салона; пустая строка — день внутри рамки.
+    /// </summary>
+    /// <remarks>
+    /// Как в вебе, причин может быть две — раннее открытие и позднее закрытие. Они печатаются
+    /// двумя строками: на узком экране подпись переносится, и человеку видно обе границы сразу,
+    /// а не по одной после каждой правки. Время — только <c>HH:mm</c> в инвариантной культуре:
+    /// часовой пояс салона тут не пересчитывается, а культура телефона не должна менять вид.
+    /// </remarks>
+    /// <param name="day">День мастера из редактора.</param>
+    /// <param name="salonDay">Тот же день в часах салона; <c>null</c> — рамки нет.</param>
+    /// <returns>Причина или пустая строка.</returns>
+    public static string SalonWarning(
+        BarberScheduleDayResponse? day,
+        BarberScheduleDayResponse? salonDay)
+    {
+        if (day is null || salonDay is null || !IsOutsideSalonHours(day, salonDay))
+        {
+            return string.Empty;
+        }
+
+        if (salonDay.IsDayOff)
+        {
+            return "Салон в этот день не работает";
+        }
+
+        var warnings = new List<string>(2);
+
+        if (day.StartTime < salonDay.StartTime)
+        {
+            warnings.Add(string.Concat(
+                "Салон открывается в ",
+                Clock(salonDay.StartTime)));
+        }
+
+        if (day.EndTime > salonDay.EndTime)
+        {
+            warnings.Add(string.Concat(
+                "Салон закрывается в ",
+                Clock(salonDay.EndTime)));
+        }
+
+        return string.Join('\n', warnings);
+    }
 
     /// <summary>
     /// Период отпуска: «15–17 ноября 2026» или «15 ноября — 2 декабря 2026».
@@ -347,6 +527,11 @@ public static class BarberScheduleText
         ["barberProfile.addTimeOff.overlap"] = "Этот период пересекается с другим отпуском.",
         ["barberProfile.addTimeOff.period"] = "Конец периода должен быть позже начала.",
         ["barberSchedule.lockTimeout"] = "Расписание не сохранено: попробуйте ещё раз.",
+
+        // Это отказ, а не конфликт с записями: сервер не принимает график за часами салона,
+        // и повтор с force ничего не изменит — диалог «всё равно сохранить» здесь не нужен.
+        ["barberSchedule.outsideSalonHours"] =
+            "Расписание выходит за часы работы салона. Поправьте отмеченные дни.",
     };
 
     /// <summary>
@@ -364,6 +549,79 @@ public static class BarberScheduleText
             HttpStatusCode.NotFound => NotFoundValue,
             _ => fallback,
         };
+
+    /// <summary>
+    /// Один день времени: «10:00».
+    /// </summary>
+    /// <remarks>
+    /// Только <c>HH:mm</c> и только инвариантная культура: <see cref="TimeOnly"/> в текущей
+    /// культуре дал бы «10:00 AM» на английском телефоне, а рамка салона — не то место, где
+    /// меняется формат времени.
+    /// </remarks>
+    /// <param name="time">Время суток.</param>
+    /// <returns>Часы и минуты через двоеточие.</returns>
+    private static string Clock(TimeOnly time) =>
+        time.ToString("HH:mm", CultureInfo.InvariantCulture);
+
+    /// <summary>
+    /// Место дня в неделе: понедельник — 0, воскресенье — 6.
+    /// </summary>
+    /// <remarks>
+    /// <see cref="DayOfWeek"/> начинается с воскресенья, а рамка и редактор — с понедельника.
+    /// Неизвестное значение получает <c>-1</c> и отбрасывает всю неделю.
+    /// </remarks>
+    /// <param name="dayOfWeek">День недели из ответа.</param>
+    /// <returns>Индекс дня или <c>-1</c>.</returns>
+    private static int WeekIndex(DayOfWeek dayOfWeek) => dayOfWeek switch
+    {
+        DayOfWeek.Monday => 0,
+        DayOfWeek.Tuesday => 1,
+        DayOfWeek.Wednesday => 2,
+        DayOfWeek.Thursday => 3,
+        DayOfWeek.Friday => 4,
+        DayOfWeek.Saturday => 5,
+        DayOfWeek.Sunday => 6,
+        _ => -1,
+    };
+
+    /// <summary>
+    /// Два дня салона задают одни и те же часы: их можно свернуть в интервал.
+    /// </summary>
+    /// <param name="left">Первый день.</param>
+    /// <param name="right">Следующий день.</param>
+    /// <returns><c>true</c>, если часы совпадают.</returns>
+    private static bool HasSameSalonHours(
+        BarberScheduleDayResponse left,
+        BarberScheduleDayResponse right) =>
+        left.IsDayOff == right.IsDayOff
+        && left.StartTime == right.StartTime
+        && left.EndTime == right.EndTime;
+
+    /// <summary>
+    /// Одна группа часов в строке рамки: «пн–пт 10:00–20:00» или «вс — закрыт».
+    /// </summary>
+    /// <param name="hours">Неделя салона в порядке дней.</param>
+    /// <param name="start">Первый день группы.</param>
+    /// <param name="end">День после последнего в группе.</param>
+    /// <returns>Подпись группы.</returns>
+    private static string SalonFrameGroup(
+        IReadOnlyList<BarberScheduleDayResponse> hours,
+        int start,
+        int end)
+    {
+        var first = hours[start];
+        var last = hours[end - 1];
+        var range = start == end - 1
+            ? ShortWeekdays[first.DayOfWeek]
+            : string.Concat(
+                ShortWeekdays[first.DayOfWeek],
+                "–",
+                ShortWeekdays[last.DayOfWeek]);
+
+        return first.IsDayOff
+            ? string.Concat(range, " — закрыт")
+            : string.Concat(range, " ", TimeRange(first.StartTime, first.EndTime));
+    }
 
     /// <summary>
     /// Переводит инстант в пояс салона; неизвестный пояс — UTC.
