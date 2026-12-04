@@ -13,6 +13,7 @@ using BarberSearch.Domain.Notifications;
 using BarberSearch.Domain.PasswordResets;
 using BarberSearch.Domain.PortfolioPhotos;
 using BarberSearch.Domain.Push;
+using BarberSearch.Domain.QuickSignIn;
 using BarberSearch.Domain.RefreshTokens;
 using BarberSearch.Domain.Reviews;
 using BarberSearch.Domain.Salons;
@@ -76,6 +77,9 @@ public class ApplicationDbContext : DbContext
     // Push-напоминания клиенту и токены его устройств
     public DbSet<PushNotification> PushNotifications => Set<PushNotification>();
     public DbSet<PushDeviceToken> PushDeviceTokens => Set<PushDeviceToken>();
+
+    // Вход по 4-значному коду: привязки устройств
+    public DbSet<QuickSignInDevice> QuickSignInDevices => Set<QuickSignInDevice>();
 
     // Идемпотентность вебхука Telegram (инфраструктурная таблица)
     public DbSet<TelegramUpdate> TelegramUpdates => Set<TelegramUpdate>();

@@ -372,7 +372,7 @@ public class AuthController : ApiController
             return FailureProblemDetails.CreateResult(refresh.Error);
         }
 
-        return Ok(CreateTokenResponse(result.Value, refresh.Value, issuer, timeProvider));
+        return Ok(TokenResponseFactory.Create(result.Value, refresh.Value, issuer, timeProvider));
     }
 
     /// <summary>
@@ -510,7 +510,7 @@ public class AuthController : ApiController
 
         if (fromBody)
         {
-            return Ok(CreateTokenResponse(result.Value.User, issued, issuer, timeProvider));
+            return Ok(TokenResponseFactory.Create(result.Value.User, issued, issuer, timeProvider));
         }
 
         // Ветка не зависит от формы тела: наличие rememberMe не делает клиента внешним.
@@ -675,24 +675,6 @@ public class AuthController : ApiController
         var tokens = antiforgery.GetAndStoreTokens(HttpContext);
 
         return Ok(new CsrfResponse(tokens.RequestToken!));
-    }
-
-    private static TokenResponse CreateTokenResponse(
-        AuthenticatedUser user,
-        IssuedRefreshToken refresh,
-        JwtTokenIssuer issuer,
-        TimeProvider timeProvider)
-    {
-        var access = issuer.Issue(user);
-        var refreshSeconds = (int)Math.Max(
-            0,
-            Math.Round((refresh.ExpiresAt - timeProvider.GetUtcNow()).TotalSeconds));
-
-        return access with
-        {
-            RefreshToken = refresh.Token,
-            RefreshTokenExpiresInSeconds = refreshSeconds
-        };
     }
 
     private bool IsBearerRequest()

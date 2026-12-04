@@ -11,6 +11,7 @@ using BarberSearch.Application.HairServices;
 using BarberSearch.Application.Notifications;
 using BarberSearch.Application.PasswordResets;
 using BarberSearch.Application.Push;
+using BarberSearch.Application.QuickSignIn;
 using BarberSearch.Application.RefreshTokens;
 using BarberSearch.Application.Reviews;
 using BarberSearch.Application.Salons;
@@ -99,6 +100,7 @@ public static class DependencyInjection
         services.AddScoped<IReminderSourceRepository, ReminderSourceRepository>();
         services.AddScoped<IPushNotificationRepository, PushNotificationRepository>();
         services.AddScoped<IPushDeviceTokenRepository, PushDeviceTokenRepository>();
+        services.AddScoped<IQuickSignInDeviceRepository, QuickSignInDeviceRepository>();
         services.AddScoped<IPushSourceRepository, PushSourceRepository>();
         services.AddScoped<ITelegramUpdateRepository, TelegramUpdateRepository>();
         services.AddScoped<IUnitOfWork, UnitOfWork>();

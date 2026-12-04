@@ -153,6 +153,16 @@ public sealed class TestApp : IAsyncDisposable
     };
 
     /// <summary>
+    /// Перец к 4-значному коду входа: приложение без него не стартует, поэтому тестовый хост
+    /// получает его по умолчанию.
+    /// </summary>
+    /// <remarks>
+    /// Значение — тестовое и в репозитории секретом не является. Тест «без перца хост
+    /// не стартует» перекрывает его пустой строкой через аргумент <c>configuration</c>.
+    /// </remarks>
+    private const string PIN_PEPPER = "integration-test-pin-pepper-0123456789";
+
+    /// <summary>
     /// Очищает базу и поднимает новый хост с собственной конфигурацией.
     /// </summary>
     /// <remarks>
@@ -191,9 +201,11 @@ public sealed class TestApp : IAsyncDisposable
             Guid.NewGuid().ToString("N"));
 
         // Сначала значения по умолчанию для outbox, затем конфигурация теста: она важнее.
+        // Перец кода входа обязателен для старта хоста, поэтому он тоже в значениях по умолчанию.
         var effectiveConfiguration = new Dictionary<string, string?>(EmailOutboxDefaults, StringComparer.Ordinal)
         {
-            ["Storage__RootPath"] = storageRootPath
+            ["Storage__RootPath"] = storageRootPath,
+            ["App__PinPepper"] = PIN_PEPPER
         };
 
         if (configuration is not null)

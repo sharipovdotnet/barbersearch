@@ -30,6 +30,10 @@ env:
   # Строка подключения одна на все шаги: миграции, seed, API и psql.
   PGPASSWORD: postgres
   ConnectionStrings__Postgres: 'Host=localhost;Port=5432;Database=barbersearch_e2e;Username=postgres;Password=postgres'
+  # Перец серверной проверки 4-значного кода входа: приложение без него не стартует
+  # (backend/AGENT.md §17, срез 24). Стенд одноразовый, значение фиксированное и секретом
+  # не является; в проде оно приходит из переменной окружения App__PinPepper.
+  App__PinPepper: 'e2e-pin-pepper-0123456789abcdef0123456789'
 
 jobs:
   e2e:

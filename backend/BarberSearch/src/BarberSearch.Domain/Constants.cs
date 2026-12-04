@@ -191,4 +191,14 @@ public static class Constants
     // Срок жизни кода привязки Telegram и длина самого кода (base32, 32 символа).
     public const int TELEGRAM_LINK_CODE_LIFETIME_MINUTES = 10;
     public const int TELEGRAM_LINK_CODE_LENGTH = 32;
+
+    // Вход по 4-значному коду: длина кода, предел неудачных попыток на привязку, предел
+    // активных привязок у пользователя и длина ключа устройства в байтах. Перец короче
+    // 32 символов не принимается: 10 000 вариантов кода подбираются офлайн, и без перца
+    // дамп таблицы давал бы готовые привязки.
+    public const int QUICK_SIGN_IN_PIN_LENGTH = 4;
+    public const int MAX_QUICK_SIGN_IN_ATTEMPTS = 3;
+    public const int MAX_ACTIVE_QUICK_SIGN_IN_DEVICES = 5;
+    public const int QUICK_SIGN_IN_DEVICE_KEY_BYTES = 32;
+    public const int PIN_PEPPER_MIN_LENGTH = 32;
 }

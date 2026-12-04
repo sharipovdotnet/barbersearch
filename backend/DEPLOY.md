@@ -414,6 +414,7 @@ chmod 600 deploy/.env.production
 ```bash
 cd /opt/barbersearch/backend
 openssl rand -base64 48      # Auth__SigningKey: минимум 32 символа, печатать без кавычек
+openssl rand -base64 48      # App__PinPepper: минимум 32 символа, только в env-файле
 openssl rand -hex 24         # POSTGRES_PASSWORD
 ```
 
@@ -460,6 +461,7 @@ docker compose -f deploy/compose.prod.yml --env-file deploy/.env.production conf
 | Переменная | Обяз. | Пример | Если неверно |
 |---|---|---|---|
 | `Auth__SigningKey` | да | результат `openssl rand -base64 48` | пусто/короче 32 символов — падение на старте; смена без `PreviousSigningKeys` — все выданные bearer-токены перестают проверяться |
+| `App__PinPepper` | да | результат `openssl rand -base64 48` | пусто/короче 32 символов — падение на старте; смена — все привязки устройств для входа по 4-значному коду инвалидируются (клиент регистрирует устройство заново). В базе его нет: дамп без перца бесполезен |
 | `Auth__PreviousSigningKeys__0` | только на время ротации | предыдущий ключ | при отсутствии ротации строки быть не должно (пустая — падение с «contains an empty key»); при ротации без неё — обрыв сессий у мобильных клиентов |
 | `Auth__CookieSameSite` | нет | `Lax` | `None` без `Cors__AllowedOrigins__0` — падение на старте; в same-origin топологии оставьте `Lax` |
 | `Cors__AllowedOrigins__0` | только cross-origin | `https://app.barbersearch.example` | `*` запрещён (политика включает credentials); в single-origin не задаётся |
@@ -644,7 +646,8 @@ chmod 600 deploy/.env.production
    интерполирует весь файл, даже сервисы выключенного профиля `tools` (§6a.6);
 2. `DOMAIN` и `ACME_EMAIL`;
 3. `POSTGRES_PASSWORD` **и** тот же пароль внутри `ConnectionStrings__Postgres`;
-4. `Auth__SigningKey` (`openssl rand -base64 48`);
+4. `Auth__SigningKey` (`openssl rand -base64 48`) и `App__PinPepper` (`openssl rand -base64 48`,
+   отдельное значение: перец не связан с ключом подписи);
 5. `AllowedHosts` = `DOMAIN`, `App__PublicUrl=https://<DOMAIN>`;
 6. блок `Email__*` и `EmailOutbox__Enabled=true`;
 7. блок `Storage__S3__*` с реальными ключами и именем бакета;
@@ -790,6 +793,7 @@ compose интерполирует весь файл, включая серви�
 $env:ASPNETCORE_ENVIRONMENT='Development'
 $env:ConnectionStrings__Postgres='Host=localhost;Port=5432;Database=barbersearch;Username=postgres;Password=unused-here'
 $env:Auth__SigningKey=('x'*48)
+$env:App__PinPepper=('y'*48)
 $env:DataProtection__KeysPath="$env:TEMP\bs-dp-keys"
 $env:Storage__RootPath="$env:TEMP\bs-photos"
 dotnet ef migrations script --idempotent --project BarberSearch/src/BarberSearch.Infrastructure.Postgresql --startup-project BarberSearch/src/BarberSearch.Web --output deploy/generated/migrations.sql
@@ -801,6 +805,7 @@ dotnet ef migrations script --idempotent --project BarberSearch/src/BarberSearch
 export ASPNETCORE_ENVIRONMENT=Development
 export ConnectionStrings__Postgres='Host=localhost;Port=5432;Database=barbersearch;Username=postgres;Password=unused-here'
 export Auth__SigningKey="$(printf 'x%.0s' {1..48})"
+export App__PinPepper="$(printf 'y%.0s' {1..48})"
 export DataProtection__KeysPath="$HOME/.cache/bs-dp-keys"
 export Storage__RootPath="$HOME/.cache/bs-photos"
 dotnet ef migrations script --idempotent \
@@ -2367,6 +2372,7 @@ docker logs --tail 100 barbersearch-api
 | Сообщение (фрагмент) | Что чинить |
 |---|---|
 | `Auth:SigningKey is not configured` / `must be at least 32 characters long` | `Auth__SigningKey` |
+| `App:PinPepper is required and must be at least 32 characters long` | `App__PinPepper` (значение в сообщение не печатается) |
 | `Auth:PreviousSigningKeys contains an empty key` | удалить пустую строку `Auth__PreviousSigningKeys__0` |
 | `AllowedHosts is not configured for Production` / `AllowedHosts='*' is not allowed` | `AllowedHosts` = `DOMAIN` |
 | `DataProtection:KeysPath ... is not writable` | владелец/права `/srv/barbersearch/data-protection` (1654:1654, 700) |

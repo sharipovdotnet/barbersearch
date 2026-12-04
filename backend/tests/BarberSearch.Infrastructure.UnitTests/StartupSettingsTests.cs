@@ -19,6 +19,83 @@ namespace BarberSearch.Infrastructure.UnitTests;
 /// </remarks>
 public class StartupSettingsTests
 {
+    /// <summary>
+    /// Перец кода входа для тестов: значение обязательное, но проверяется не здесь.
+    /// </summary>
+    private const string PIN_PEPPER = "startup-settings-tests-pin-pepper-0123456789";
+
+    [Fact]
+    public void Load_WithoutPinPepper_Throws()
+    {
+        var keysPath = CreateKeysPath();
+
+        try
+        {
+            var builder = CreateBuilder(
+                Environments.Development,
+                new Dictionary<string, string?> { ["App:PinPepper"] = string.Empty },
+                keysPath);
+
+            var exception = Assert.Throws<InvalidOperationException>(
+                () => StartupSettings.Load(builder.Configuration, builder.Environment));
+
+            Assert.Contains("App:PinPepper", exception.Message, StringComparison.Ordinal);
+            Assert.Contains(
+                "at least",
+                exception.Message,
+                StringComparison.Ordinal);
+        }
+        finally
+        {
+            DeleteKeysPath(keysPath);
+        }
+    }
+
+    [Fact]
+    public void Load_WithShortPinPepper_ThrowsWithoutPrintingTheValue()
+    {
+        var keysPath = CreateKeysPath();
+        const string SENTINEL = "too-short-pepper-sentinel";
+
+        try
+        {
+            var builder = CreateBuilder(
+                Environments.Development,
+                new Dictionary<string, string?> { ["App:PinPepper"] = SENTINEL },
+                keysPath);
+
+            var exception = Assert.Throws<InvalidOperationException>(
+                () => StartupSettings.Load(builder.Configuration, builder.Environment));
+
+            Assert.Contains("App:PinPepper", exception.Message, StringComparison.Ordinal);
+            // Значение секрета в сообщение не попадает — иначе оно утекло бы в лог старта.
+            Assert.DoesNotContain(SENTINEL, exception.Message, StringComparison.Ordinal);
+        }
+        finally
+        {
+            DeleteKeysPath(keysPath);
+        }
+    }
+
+    [Fact]
+    public void Load_WithPinPepper_ReadsValue()
+    {
+        var keysPath = CreateKeysPath();
+
+        try
+        {
+            var builder = CreateBuilder(Environments.Development, [], keysPath);
+
+            var settings = StartupSettings.Load(builder.Configuration, builder.Environment);
+
+            Assert.Equal(PIN_PEPPER, settings.PinPepper);
+        }
+        finally
+        {
+            DeleteKeysPath(keysPath);
+        }
+    }
+
     [Fact]
     public void Load_InProduction_RejectsWildcardAllowedHosts()
     {
@@ -154,7 +231,9 @@ public class StartupSettingsTests
             ["Auth:CookieHours"] = "8",
             ["Auth:CookieSameSite"] = "Lax",
             ["Auth:ClockSkewSeconds"] = "30",
-            ["DataProtection:KeysPath"] = keysPath
+            ["DataProtection:KeysPath"] = keysPath,
+            // Перец кода входа обязателен: без него StartupSettings.Load бросает исключение.
+            ["App:PinPepper"] = PIN_PEPPER
         };
 
         foreach (var (key, value) in overrides)

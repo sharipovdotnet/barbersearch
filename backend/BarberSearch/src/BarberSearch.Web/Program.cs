@@ -1,5 +1,6 @@
 using System.Globalization;
 using BarberSearch.Application.Notifications;
+using BarberSearch.Application.QuickSignIn;
 using BarberSearch.Infrastructure.Email;
 using BarberSearch.Infrastructure.Geocoding;
 using BarberSearch.Infrastructure.Push;
@@ -61,6 +62,11 @@ try
     builder.Services.AddSingleton(
         builder.Configuration.GetSection(AppOptions.SECTION).Get<AppOptions>()
         ?? new AppOptions());
+
+    // Перец к 4-значному коду входа: значение уже проверено StartupSettings (длина не короче
+    // PIN_PEPPER_MIN_LENGTH), поэтому здесь только регистрация. Приложение без перца
+    // не стартует, а сам перец не попадает ни в лог, ни в ответы.
+    builder.Services.AddSingleton<IPinPepper>(new PinPepper(startup.PinPepper));
 
     // Почта: пустая секция — нормальное состояние (письма не уходят, регистрация работает).
     // Адрес App:PublicUrl проверяется в обработчике запроса письма, а не здесь.
