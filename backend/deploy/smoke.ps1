@@ -115,6 +115,7 @@ $managedEnvironmentKeys = @(
     'AllowedHosts',
     'ConnectionStrings__Postgres',
     'Auth__SigningKey',
+    'App__PinPepper',
     'Auth__CookieSameSite',
     'DataProtection__KeysPath',
     'ForwardedHeaders__Enabled',
@@ -382,6 +383,8 @@ function New-BaseEnvironment {
         'AllowedHosts' = 'localhost;127.0.0.1;api.barbersearch.test'
         'ConnectionStrings__Postgres' = $connection
         'Auth__SigningKey' = $script:signingKey
+        # Перец кода входа обязателен: без него приложение не стартует (срез 24).
+        'App__PinPepper' = $script:pinPepper
         'DataProtection__KeysPath' = $keysPath
         'ForwardedHeaders__Enabled' = 'true'
         'ForwardedHeaders__KnownProxies__0' = '127.0.0.1'
@@ -504,6 +507,9 @@ try {
     New-Item -ItemType Directory -Force -Path $keysPath | Out-Null
 
     $script:signingKey = [Guid]::NewGuid().ToString('N') + [Guid]::NewGuid().ToString('N')
+
+    # Перец кода входа: приложение без него не стартует, поэтому стенд задаёт его всегда.
+    $script:pinPepper = [Guid]::NewGuid().ToString('N') + [Guid]::NewGuid().ToString('N')
 
     $baseEnvironment = New-BaseEnvironment -EnvironmentName 'Development'
 
@@ -901,6 +907,13 @@ try {
     $shortKey['ASPNETCORE_URLS'] = "http://127.0.0.1:$failPort"
     Assert-StartupFails -Name 'signing-key-short' -Environment $shortKey `
         -Expected 'at least 32 characters'
+
+    # Перец кода входа: приложение без него стартовать не должно (срез 24).
+    $missingPepper = New-BaseEnvironment -EnvironmentName 'Development'
+    $missingPepper.Remove('App__PinPepper')
+    $missingPepper['ASPNETCORE_URLS'] = "http://127.0.0.1:$failPort"
+    Assert-StartupFails -Name 'pin-pepper-missing' -Environment $missingPepper `
+        -Expected 'App:PinPepper is required'
 
     $wildcardCors = New-BaseEnvironment -EnvironmentName 'Development'
     $wildcardCors['Cors__AllowedOrigins__0'] = '*'

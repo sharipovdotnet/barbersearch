@@ -179,7 +179,9 @@ public class PushStartupSettingsTests
             ["Auth:CookieHours"] = "8",
             ["Auth:CookieSameSite"] = "Lax",
             ["Auth:ClockSkewSeconds"] = "30",
-            ["DataProtection:KeysPath"] = keysPath
+            ["DataProtection:KeysPath"] = keysPath,
+            // Перец кода входа обязателен для StartupSettings.Load; сам push его не читает.
+            ["App:PinPepper"] = "push-startup-settings-tests-pin-pepper-0123456789"
         };
 
         foreach (var (key, value) in overrides)

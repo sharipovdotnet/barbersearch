@@ -260,7 +260,9 @@ public class AddressSuggestionsStartupSettingsTests
             ["Auth:ClockSkewSeconds"] = "30",
             ["DataProtection:KeysPath"] = keysPath,
             // Host filtering требуется только в Production; Development значение не читает.
-            ["AllowedHosts"] = "api.barbersearch.test"
+            ["AllowedHosts"] = "api.barbersearch.test",
+            // Перец кода входа обязателен для StartupSettings.Load; подсказки его не читают.
+            ["App:PinPepper"] = "address-suggestions-tests-pin-pepper-0123456789"
         };
 
         foreach (var (key, value) in overrides)

@@ -373,6 +373,7 @@ docker build -t barbersearch-api:local -f Dockerfile .
 # вместе с контейнером. Каталог создан в образе и принадлежит $APP_UID.
 docker run --rm -p 18080:8080 `
   -e Auth__SigningKey='<at least 32 characters>' `
+  -e App__PinPepper='<at least 32 characters>' `
   -e DataProtection__KeysPath=/tmp/keys `
   -e ConnectionStrings__Postgres="Host=host.docker.internal;Port=5432;Database=barbersearch;Username=postgres;Password=$env:POSTGRES_PASSWORD" `
   -v barbersearch-photos:/app/App_Data/photos `
@@ -384,6 +385,7 @@ curl.exe -fsS http://127.0.0.1:18080/health/live
 # EnsureBucket=true удобен для локального стенда; в проде бакет создаётся заранее.
 docker run --rm -p 18080:8080 `
   -e Auth__SigningKey='<at least 32 characters>' `
+  -e App__PinPepper='<at least 32 characters>' `
   -e DataProtection__KeysPath=/tmp/keys `
   -e ConnectionStrings__Postgres="Host=host.docker.internal;Port=5432;Database=barbersearch;Username=postgres;Password=$env:POSTGRES_PASSWORD" `
   -e Storage__Provider=S3 `
@@ -576,8 +578,8 @@ dotnet exec XunitRunner.dll <absolute path to BarberSearch.Application.UnitTests
 dotnet exec XunitRunner.dll <absolute path to BarberSearch.Infrastructure.UnitTests.dll>
 ```
 
-Актуальный baseline на 2026-12-03 (срез «часы работы салона»): domain **754**,
-application **1291**, infrastructure **488**, integration **380** — всего **2913**, все зелёные
+Актуальный baseline на 2026-12-04 (срез «вход по 4-значному коду»): domain **769**,
+application **1318**, infrastructure **491**, integration **398** — всего **2976**, все зелёные
 на локальной PostgreSQL.
 История прогонов по срезам и
 негативные проверки живут в описании PR: отдельного `HANDOFF.md` в репозитории нет.

@@ -215,6 +215,8 @@ try {
     $env:ConnectionStrings__Postgres = New-PostgresConnectionString `
         -MaximumPoolSize 20 -TimeoutSeconds 15 -CommandTimeoutSeconds 60
     $env:Auth__SigningKey = [Guid]::NewGuid().ToString('N') + [Guid]::NewGuid().ToString('N')
+    # Перец кода входа обязателен для старта (срез 24); стенд быстрый вход не использует.
+    $env:App__PinPepper = [Guid]::NewGuid().ToString('N') + [Guid]::NewGuid().ToString('N')
     $env:DataProtection__KeysPath = Join-Path $generated 'data-protection-keys'
 
     $app = Start-Process -FilePath 'dotnet' `

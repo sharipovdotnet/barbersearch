@@ -205,6 +205,9 @@ try {
         }
 
         $env:Auth__SigningKey = $signingKey
+        # Перец кода входа обязателен для старта (срез 24). Нагрузочный стенд быстрый вход
+        # не использует, поэтому значение эфемерное.
+        $env:App__PinPepper = [Guid]::NewGuid().ToString('N') + [Guid]::NewGuid().ToString('N')
         $env:DataProtection__KeysPath = Join-Path $generated 'data-protection-keys'
 
         $webProject = Join-Path $root 'BarberSearch/src/BarberSearch.Web'
