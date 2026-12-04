@@ -1,4 +1,5 @@
 using BarberSearch.Mobile.Core.Auth;
+using BarberSearch.Mobile.Core.Localization;
 using BarberSearch.Mobile.Core.Navigation;
 using BarberSearch.Mobile.Core.ViewModels;
 using BarberSearch.Mobile.Theming;
@@ -32,6 +33,16 @@ public partial class ProfilePage : ContentPage
     private IDisposable? _visibility;
 
     /// <summary>
+    /// Флаг одного перехода на страницу задания кода: двойной тап не открывает вторую.
+    /// </summary>
+    private bool _isOpeningPinSetup;
+
+    /// <summary>
+    /// Флаг открытого подтверждения выхода: второй тап не показывает второй диалог.
+    /// </summary>
+    private bool _isConfirmingLogout;
+
+    /// <summary>
     /// Создаёт экран и подписывается на завершение сессии и переходы в разделы.
     /// </summary>
     /// <param name="viewModel">Состояние экрана.</param>
@@ -56,6 +67,7 @@ public partial class ProfilePage : ContentPage
         _viewModel.ReviewsRequested += OnReviewsRequested;
         _viewModel.FavoritesRequested += OnFavoritesRequested;
         _viewModel.SecurityRequested += OnSecurityRequested;
+        _viewModel.PinSetupRequested += OnPinSetupRequested;
         _viewModel.RegisterRequested += OnRegisterRequested;
         _viewModel.ForgotPasswordRequested += OnForgotPasswordRequested;
         _viewModel.BarberRequestRequested += OnBarberRequestRequested;
@@ -157,6 +169,79 @@ public partial class ProfilePage : ContentPage
         _viewModel.StopAutoRetry();
 
         await Shell.Current.GoToAsync(SecurityPage.Route);
+    }
+
+    /// <summary>
+    /// Открывает страницу задания кода из предложения восстановить быстрый вход.
+    /// </summary>
+    /// <remarks>
+    /// Владелец — этот же экземпляр «Профиля»: страница сохраняет код через него, поэтому
+    /// возврат сразу гасит предложение и не ждёт повторного чтения. Один переход за раз:
+    /// событие могло прийти от двойного нажатия.
+    /// </remarks>
+    private async void OnPinSetupRequested(object? sender, EventArgs e)
+    {
+        if (_isOpeningPinSetup)
+        {
+            return;
+        }
+
+        _isOpeningPinSetup = true;
+
+        try
+        {
+            _viewModel.StopAutoRetry();
+
+            await Shell.Current.GoToAsync(
+                PinSetupPage.Route,
+                new Dictionary<string, object> { ["owner"] = _viewModel });
+        }
+        finally
+        {
+            _isOpeningPinSetup = false;
+        }
+    }
+
+    /// <summary>
+    /// Выходит из аккаунта, предупредив, что быстрый вход будет отключён.
+    /// </summary>
+    /// <remarks>
+    /// Диалог спрашивает страница, а не ViewModel: <c>DisplayAlertAsync</c> — платформенный
+    /// вызов, а Core про MAUI не знает. Предупреждение нужно только когда привязка жива:
+    /// без неё выход ничего не теряет и лишний диалог был бы шумом.
+    /// </remarks>
+    private async void OnLogoutTapped(object? sender, TappedEventArgs e)
+    {
+        if (_viewModel.IsSigningOut || _isConfirmingLogout)
+        {
+            return;
+        }
+
+        if (_viewModel.HasQuickSignInBinding)
+        {
+            _isConfirmingLogout = true;
+
+            try
+            {
+                var accepted = await DisplayAlertAsync(
+                    Loc.T("Выйти из аккаунта?"),
+                    Loc.T(
+                        "Быстрый вход по биометрии или коду будет отключён. После входа его нужно будет включить снова."),
+                    Loc.T("Выйти"),
+                    Loc.T("Отмена"));
+
+                if (!accepted)
+                {
+                    return;
+                }
+            }
+            finally
+            {
+                _isConfirmingLogout = false;
+            }
+        }
+
+        await _viewModel.LogoutCommand.ExecuteAsync(null);
     }
 
     /// <summary>

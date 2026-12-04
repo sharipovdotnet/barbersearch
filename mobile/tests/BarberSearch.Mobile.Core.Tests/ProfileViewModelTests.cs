@@ -1450,6 +1450,326 @@ public sealed class ProfileViewModelTests
     }
 
     [Fact]
+    public async Task InitializeAsync_RememberedBiometrics_OffersToRestore()
+    {
+        var rig = new QuickSignInRig();
+        await rig.SignInAsync();
+
+        var accountId = Guid.CreateVersion7();
+        var intent = new FakeQuickSignInIntentStore
+        {
+            Intent = new QuickSignInIntent
+            {
+                Mode = QuickSignInMode.Biometrics,
+                AccountId = accountId,
+                Email = UserEmail,
+            },
+        };
+
+        var accountApi = new FakeAccountApi
+        {
+            Profile = () => Task.FromResult(ProfileOf(accountId)),
+        };
+
+        var viewModel = CreateViewModel(
+            rig.Session,
+            accountApi: accountApi,
+            quickSignIn: rig.Service,
+            quickSignInIntent: intent);
+
+        await viewModel.InitializeAsync();
+
+        // Привязки после выхода нет, тумблер «Безопасности» честно выключен. Предложение —
+        // единственное место, где человек может вернуть режим одним нажатием.
+        Assert.True(viewModel.ShowQuickSignInRestoreOffer);
+        Assert.Equal(QuickSignInText.RestoreTitle, viewModel.QuickSignInRestoreTitle);
+        Assert.Equal(
+            QuickSignInText.RestoreOffer(BiometryKind.Fingerprint),
+            viewModel.QuickSignInRestoreText);
+        Assert.Equal(QuickSignInText.RestoreAction, viewModel.QuickSignInRestoreActionText);
+        Assert.True(viewModel.CanRestoreQuickSignIn);
+    }
+
+    [Fact]
+    public async Task InitializeAsync_RememberedForAnotherAccount_ClearsWithoutOffer()
+    {
+        var rig = new QuickSignInRig();
+        await rig.SignInAsync();
+
+        var intent = new FakeQuickSignInIntentStore
+        {
+            Intent = new QuickSignInIntent
+            {
+                Mode = QuickSignInMode.Biometrics,
+                AccountId = Guid.CreateVersion7(),
+                Email = UserEmail,
+            },
+        };
+
+        var accountApi = new FakeAccountApi
+        {
+            Profile = () => Task.FromResult(ProfileOf(Guid.CreateVersion7())),
+        };
+
+        var viewModel = CreateViewModel(
+            rig.Session,
+            accountApi: accountApi,
+            quickSignIn: rig.Service,
+            quickSignInIntent: intent);
+
+        await viewModel.InitializeAsync();
+
+        // Предложение относится к человеку, а не к телефону: чужой аккаунт его не получает,
+        // и запись стирается, чтобы она не всплыла позже.
+        Assert.False(viewModel.ShowQuickSignInRestoreOffer);
+        Assert.Null(intent.Intent);
+        Assert.Equal(1, intent.Clears);
+    }
+
+    [Fact]
+    public async Task DismissQuickSignInRestore_ClearsIntentAndHidesOffer()
+    {
+        var rig = new QuickSignInRig();
+        await rig.SignInAsync();
+
+        var accountId = Guid.CreateVersion7();
+        var intent = new FakeQuickSignInIntentStore
+        {
+            Intent = new QuickSignInIntent
+            {
+                Mode = QuickSignInMode.Biometrics,
+                AccountId = accountId,
+            },
+        };
+
+        var accountApi = new FakeAccountApi
+        {
+            Profile = () => Task.FromResult(ProfileOf(accountId)),
+        };
+
+        var viewModel = CreateViewModel(
+            rig.Session,
+            accountApi: accountApi,
+            quickSignIn: rig.Service,
+            quickSignInIntent: intent);
+
+        await viewModel.InitializeAsync();
+        Assert.True(viewModel.ShowQuickSignInRestoreOffer);
+
+        viewModel.DismissQuickSignInRestoreCommand.Execute(null);
+
+        Assert.False(viewModel.ShowQuickSignInRestoreOffer);
+        Assert.Null(intent.Intent);
+        Assert.Equal(1, intent.Clears);
+    }
+
+    [Fact]
+    public async Task RestoreQuickSignIn_Biometrics_EnablesAndKeepsIntentForNextLogout()
+    {
+        var rig = new QuickSignInRig();
+        await rig.SignInAsync();
+
+        var accountId = Guid.CreateVersion7();
+        var intent = new FakeQuickSignInIntentStore
+        {
+            Intent = new QuickSignInIntent
+            {
+                Mode = QuickSignInMode.Biometrics,
+                AccountId = accountId,
+            },
+        };
+
+        var accountApi = new FakeAccountApi
+        {
+            Profile = () => Task.FromResult(ProfileOf(accountId)),
+        };
+
+        var viewModel = CreateViewModel(
+            rig.Session,
+            accountApi: accountApi,
+            quickSignIn: rig.Service,
+            quickSignInIntent: intent);
+
+        await viewModel.InitializeAsync();
+
+        await viewModel.RestoreQuickSignInCommand.ExecuteAsync(null);
+
+        Assert.True(rig.Service.HasSealedSession);
+        Assert.False(viewModel.ShowQuickSignInRestoreOffer);
+
+        // Выбор остаётся: человек по-прежнему хочет быстрый вход, и следующий выход снова
+        // оставит предложение. Стирает его только отказ или ручное выключение.
+        Assert.NotNull(intent.Intent);
+        Assert.Equal(0, intent.Clears);
+    }
+
+    [Fact]
+    public async Task LogoutAsync_RememberedMode_SurvivesToNextLogin()
+    {
+        var rig = new QuickSignInRig();
+        await rig.SignInAsync();
+
+        var accountId = Guid.CreateVersion7();
+        var intent = new FakeQuickSignInIntentStore
+        {
+            Intent = new QuickSignInIntent
+            {
+                Mode = QuickSignInMode.Biometrics,
+                AccountId = accountId,
+            },
+        };
+
+        var accountApi = new FakeAccountApi
+        {
+            Profile = () => Task.FromResult(ProfileOf(accountId)),
+        };
+
+        var viewModel = CreateViewModel(
+            rig.Session,
+            accountApi: accountApi,
+            quickSignIn: rig.Service,
+            quickSignInIntent: intent);
+
+        await viewModel.InitializeAsync();
+        Assert.True(viewModel.ShowQuickSignInRestoreOffer);
+
+        await viewModel.LogoutCommand.ExecuteAsync(null);
+
+        // Привязка умерла, а память о выборе — нет: иначе после повторного входа предложение
+        // не из чего было бы построить.
+        Assert.False(rig.Service.HasSealedSession);
+        Assert.NotNull(intent.Intent);
+        Assert.Equal(0, intent.Clears);
+        Assert.False(viewModel.ShowQuickSignInRestoreOffer);
+        Assert.True(viewModel.IsFormVisible);
+    }
+
+    [Fact]
+    public async Task InitializeAsync_RememberedModeButBindingAlive_HidesOffer()
+    {
+        var rig = new QuickSignInRig();
+        rig.EnableWithoutDialog();
+        await rig.SignInAsync();
+
+        var accountId = Guid.CreateVersion7();
+        var intent = new FakeQuickSignInIntentStore
+        {
+            Intent = new QuickSignInIntent
+            {
+                Mode = QuickSignInMode.Biometrics,
+                AccountId = accountId,
+            },
+        };
+
+        var accountApi = new FakeAccountApi
+        {
+            Profile = () => Task.FromResult(ProfileOf(accountId)),
+        };
+
+        var viewModel = CreateViewModel(
+            rig.Session,
+            accountApi: accountApi,
+            quickSignIn: rig.Service,
+            quickSignInIntent: intent);
+
+        await viewModel.InitializeAsync();
+
+        // Уже включено — предлагать нечего; карточка не должна спорить с тумблером
+        // «Безопасности», который показывает живой быстрый вход.
+        Assert.False(viewModel.ShowQuickSignInRestoreOffer);
+    }
+
+    [Fact]
+    public async Task InitializeAsync_RememberedPin_OffersPinSetupAndSavesCode()
+    {
+        var pinRig = new PinSignInRig();
+        await pinRig.SignInAsync();
+
+        var accountId = Guid.CreateVersion7();
+        var intent = new FakeQuickSignInIntentStore
+        {
+            Intent = new QuickSignInIntent
+            {
+                Mode = QuickSignInMode.Pin,
+                AccountId = accountId,
+                Email = UserEmail,
+            },
+        };
+
+        var accountApi = new FakeAccountApi
+        {
+            Profile = () => Task.FromResult(ProfileOf(accountId)),
+        };
+
+        var viewModel = CreateViewModel(
+            pinRig.Session,
+            accountApi: accountApi,
+            quickSignIn: new QuickSignInRig().Service,
+            pinSignIn: pinRig.Service,
+            quickSignInIntent: intent);
+
+        await viewModel.InitializeAsync();
+
+        Assert.True(viewModel.ShowQuickSignInRestoreOffer);
+        Assert.Equal(PinSignInText.RestoreTitle, viewModel.QuickSignInRestoreTitle);
+        Assert.Equal(PinSignInText.RestoreOffer, viewModel.QuickSignInRestoreText);
+        Assert.Equal(PinSignInText.RestoreAction, viewModel.QuickSignInRestoreActionText);
+
+        var requested = 0;
+        viewModel.PinSetupRequested += (_, _) => requested++;
+
+        await viewModel.RestoreQuickSignInCommand.ExecuteAsync(null);
+        Assert.Equal(1, requested);
+
+        var result = await viewModel.SetPinAsync("1234");
+
+        // Старый код восстановить нельзя: страница задания регистрирует новый, и только
+        // после успеха предложение гаснет.
+        Assert.IsType<PinEnableResult.Success>(result);
+        Assert.True(pinRig.Service.HasBinding);
+        Assert.False(viewModel.ShowQuickSignInRestoreOffer);
+    }
+
+    [Fact]
+    public async Task UsePassword_RememberedMode_IsCleared()
+    {
+        var rig = new QuickSignInRig();
+        rig.EnableWithoutDialog();
+
+        var accountId = Guid.CreateVersion7();
+        var intent = new FakeQuickSignInIntentStore
+        {
+            Intent = new QuickSignInIntent
+            {
+                Mode = QuickSignInMode.Biometrics,
+                AccountId = accountId,
+            },
+        };
+
+        var accountApi = new FakeAccountApi
+        {
+            Profile = () => Task.FromResult(ProfileOf(accountId)),
+        };
+
+        var viewModel = CreateViewModel(
+            rig.Session,
+            accountApi: accountApi,
+            quickSignIn: rig.Service,
+            quickSignInIntent: intent);
+
+        await viewModel.InitializeAsync();
+        Assert.True(viewModel.IsBiometricLockVisible);
+
+        await viewModel.UsePasswordCommand.ExecuteAsync(null);
+
+        // «Войти по паролю» на карточке — осознанный отказ от быстрого входа: предложение
+        // включать его после следующего входа противоречило бы выбору человека.
+        Assert.Null(intent.Intent);
+        Assert.Equal(1, intent.Clears);
+        Assert.False(rig.Service.HasSealedSession);
+    }
+
+    [Fact]
     public async Task InitializeAsync_PinBinding_ShowsPinCardInsteadOfFormOrHub()
     {
         var (rig, viewModel) = await CreatePinLockedViewModelAsync();
@@ -1753,7 +2073,8 @@ public sealed class ProfileViewModelTests
         IBarberRequestsApi? barberRequestsApi = null,
         AutoRetryLoop? barberRequestRetry = null,
         QuickSignInService? quickSignIn = null,
-        PinSignInService? pinSignIn = null) =>
+        PinSignInService? pinSignIn = null,
+        IQuickSignInIntentStore? quickSignInIntent = null) =>
         new(
             authApi ?? new FakeAuthApi(),
             accountApi ?? new FakeAccountApi(),
@@ -1765,7 +2086,8 @@ public sealed class ProfileViewModelTests
             // Свежий стенд на каждый экран: без сервиса карточка запечатанной сессии не может
             // появиться, а общий экземпляр протащил бы настройки между тестами.
             quickSignIn: quickSignIn ?? new QuickSignInRig().Service,
-            pinSignIn: pinSignIn);
+            pinSignIn: pinSignIn,
+            quickSignInIntent: quickSignInIntent);
 
     /// <summary>
     /// Цикл с мгновенной паузой: секунды расписания в тесте не тратятся.

@@ -143,4 +143,39 @@ public static class QuickSignInText
     /// Подтверждение идёт прямо сейчас.
     /// </summary>
     public static string Checking => Loc.T("Проверяем…");
+
+    /// <summary>
+    /// Заголовок карточки «быстрый вход был включён» на «Профиле».
+    /// </summary>
+    public static string RestoreTitle => Loc.T("Быстрый вход был включён");
+
+    /// <summary>
+    /// Предложение включить биометрию снова после выхода.
+    /// </summary>
+    /// <param name="kind">Вид биометрии телефона.</param>
+    /// <returns>Готовая фраза для карточки «Профиля».</returns>
+    public static string RestoreOffer(BiometryKind kind) => kind switch
+    {
+        BiometryKind.Face => Loc.T(
+            "Вы включали быстрый вход по Face ID. После выхода он отключён — включите снова."),
+        BiometryKind.Fingerprint => Loc.T(
+            "Вы включали быстрый вход по отпечатку пальца. После выхода он отключён — включите снова."),
+        _ => Loc.T(
+            "Вы включали быстрый вход по биометрии. После выхода он отключён — включите снова."),
+    };
+
+    /// <summary>
+    /// Кнопка предложения: включить режим снова.
+    /// </summary>
+    public static string RestoreAction => Loc.T("Включить");
+
+    /// <summary>
+    /// Кнопка предложения, пока идёт системный диалог.
+    /// </summary>
+    public static string RestoreBusy => Loc.T("Включаем…");
+
+    /// <summary>
+    /// Отказ от предложения: больше не спрашивать.
+    /// </summary>
+    public static string RestoreDismiss => Loc.T("Не сейчас");
 }

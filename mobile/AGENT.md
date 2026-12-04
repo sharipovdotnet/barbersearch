@@ -1616,6 +1616,22 @@ in Core owns both base addresses.
   on the store's double cleanup would leave `Enabled` true without a key. A platform that became
   unavailable (biometry removed, key invalidated) shows the reason on the card and offers the
   password instead of the button; it never crashes the screen.
+- **Logout still forgets the binding, but remembers the choice.** «Выйти» keeps its security
+  meaning: `_pinSignIn.DisableAsync` revokes the server binding and deletes the device key,
+  `_quickSignIn.ForgetAsync` deletes the sealed blob and its settings, and `POST logout` revokes
+  the refresh token — so nobody holding the phone can reopen the account with a fingerprint or
+  the old code. What survives is a non-secret `QuickSignInIntent` (`mode`, `accountId`, `email`)
+  in `Preferences` under `barbersearch.quicksignin.intent`, written by `SecurityViewModel` only
+  after a successful enable and cleared on manual disable, «Войти по паролю», a password change,
+  a three-attempt block and «Не сейчас». After the next password sign-in to the same account,
+  `ProfileViewModel` refreshes both services (which removes torn bindings), checks that no binding
+  is already alive, and offers one card: biometrics re-enables with the system dialog, PIN opens
+  `pin-setup` because the old code was revoked and cannot be restored. The two buttons are
+  «Включить»/«Задать код» and «Не сейчас»; the offer never turns the «Безопасность» switch on by
+  itself, and a different account clears the record instead of seeing a stranger's offer. The
+  logout row asks for confirmation only while a binding is alive, naming the consequence
+  explicitly. `ProfileViewModel` doubles as `IPinSetupOwner` for this one path, so the code page
+  updates the same instance and the offer disappears without a reload.
 - **«Безопасность» owns the switch, and it reads the binding, not the flag.** The «Быстрый вход
   по биометрии» card sits above «Пароль» with the same border and padding, a `Switch` and a
   status line. `NoHardware` hides the card entirely — a setting that cannot exist is not shown,

@@ -147,6 +147,10 @@ public static class MauiProgram
         // Keystore/Keychain через порт Core. Сервис синглтон: состояние привязки и счётчик
         // неудач должны быть одни на всё приложение.
         builder.Services.AddSingleton<IQuickSignInSettingsStore, PreferencesQuickSignInSettingsStore>();
+
+        // Память о выборе режима переживает «Выйти», хотя сама привязка — нет: после входа
+        // по паролю «Профиль» предлагает включить тот же способ одной кнопкой.
+        builder.Services.AddSingleton<IQuickSignInIntentStore, PreferencesQuickSignInIntentStore>();
         builder.Services.AddSingleton<ISealedBlobStore, SecureStorageSealedBlobStore>();
 #if ANDROID
         builder.Services.AddSingleton<ISessionKeyProvider, KeystoreSessionKeyProvider>();
