@@ -16,7 +16,7 @@ import {
   FieldGroup,
   FieldLabel,
 } from '@/components/ui/field'
-import { Input } from '@/components/ui/input'
+import { PasswordInput } from '@/components/password-input'
 import { t, useI18n } from '@/i18n'
 import { ApiError } from '@/lib/api'
 import {
@@ -204,10 +204,9 @@ function PasswordForm({
             <FieldLabel htmlFor="password-current">
               {t('Текущий пароль')}
             </FieldLabel>
-            <Input
+            <PasswordInput
               id="password-current"
               name="current"
-              type="password"
               autoComplete="current-password"
               value={values.current}
               disabled={isPending}
@@ -220,10 +219,9 @@ function PasswordForm({
 
           <Field data-invalid={Boolean(errors.next)}>
             <FieldLabel htmlFor="password-new">{t('Новый пароль')}</FieldLabel>
-            <Input
+            <PasswordInput
               id="password-new"
               name="newPassword"
-              type="password"
               autoComplete="new-password"
               value={values.next}
               disabled={isPending}
@@ -238,10 +236,9 @@ function PasswordForm({
             <FieldLabel htmlFor="password-confirm">
               {t('Повторите пароль')}
             </FieldLabel>
-            <Input
+            <PasswordInput
               id="password-confirm"
               name="confirmPassword"
-              type="password"
               autoComplete="new-password"
               value={values.confirm}
               disabled={isPending}

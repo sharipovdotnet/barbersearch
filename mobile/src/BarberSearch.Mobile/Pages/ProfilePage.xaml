@@ -95,9 +95,8 @@
 
                 <VerticalStackLayout Spacing="4">
                     <Label FontSize="16" Text="{loc:Translate Key='Пароль'}" />
-                    <Entry
+                    <controls:PasswordEntry
                         IsEnabled="{Binding IsFormEnabled}"
-                        IsPassword="True"
                         MinimumHeightRequest="44"
                         ReturnCommand="{Binding LoginCommand}"
                         Text="{Binding Password}" />

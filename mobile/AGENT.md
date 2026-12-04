@@ -1911,6 +1911,18 @@ The port is done: this is the state to keep, not a plan.
   `Primary` tile with the mark and «Вход в Hairo» — so the form does not start on a bare line of
   text. The empty-state icon is the deliberate divergence from the web, recorded here rather than
   left silent.
+- **A password field carries its own show/hide eye.** `Controls/PasswordEntry` wraps the global
+  `Entry` style (44 pt, transparent background, Geist) and lays two 44 pt `ImageButton`s over its
+  right edge in one `Grid`: `eye` while the password is hidden and `eye-off` while it is shown, so
+  a tap toggles `IsPassword`, returns focus to the field and keeps the keyboard up. The Entry keeps
+  the full width — the text is held off the eye by a 44 dp native right inset (Android
+  `EditText.SetPadding`, iOS transparent `UITextField.RightView`), not by a margin, so the
+  underline stays as long as the other fields'. The marks are
+  baked theme pairs like the hub icons — `eye_light`/`eye_dark` and `eye_off_light`/`eye_off_dark`,
+  18 pt with stroke 2 in #171717 / #FAFAFA — and the button's `SemanticProperties.Description`
+  switches between «Показать пароль» and «Скрыть пароль» from the English catalog, via
+  `Core/Formatting/PasswordVisibilityText`. «Профиль», «Регистрация», «Безопасность» and
+  «Личные данные» use the control instead of `Entry IsPassword="True"`.
 - **Values are the web's `oklch`, converted to sRGB hex.** MAUI does not parse `oklch()`, so the
   hex is a lossless transcription, checked by contrast rather than by eye: `--destructive` `#CE0000`
   still gives 5.79:1 on white, as `index.css` records for issue #34. Translucent tokens keep their

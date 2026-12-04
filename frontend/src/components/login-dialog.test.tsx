@@ -426,4 +426,30 @@ describe('LoginDialog', () => {
     // Ошибка не выкидывает фокус из диалога: пользователь продолжает ввод.
     expect(dialog.contains(document.activeElement)).toBe(true)
   })
+
+  it('кнопка «Показать пароль» переключает тип поля, не сбрасывая значение', async () => {
+    const user = userEvent.setup()
+
+    renderDialog()
+    const dialog = await openDialog(user)
+
+    await user.type(
+      within(dialog).getByLabelText('Email'),
+      'client@barbersearch.test'
+    )
+    await user.type(within(dialog).getByLabelText('Пароль'), 'secret-pass')
+
+    const password = within(dialog).getByLabelText('Пароль')
+    expect(password).toHaveAttribute('type', 'password')
+
+    await user.click(
+      within(dialog).getByRole('button', { name: 'Показать пароль' })
+    )
+
+    expect(password).toHaveAttribute('type', 'text')
+    expect(password).toHaveValue('secret-pass')
+    expect(
+      within(dialog).getByRole('button', { name: 'Скрыть пароль' })
+    ).toHaveAttribute('aria-pressed', 'true')
+  })
 })

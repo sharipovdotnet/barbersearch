@@ -26,7 +26,9 @@ export class LoginDialog {
   }
 
   get password(): Locator {
-    return this.dialog.getByLabel('Пароль')
+    // `exact`: кнопка-глаз внутри поля называется «Показать пароль», и без
+    // точного совпадения локатор находит и input, и кнопку.
+    return this.dialog.getByLabel('Пароль', { exact: true })
   }
 
   get submit(): Locator {
