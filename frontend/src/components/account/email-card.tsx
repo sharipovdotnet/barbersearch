@@ -23,6 +23,7 @@ import {
   FieldLabel,
 } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
+import { PasswordInput } from '@/components/password-input'
 import { t, useI18n } from '@/i18n'
 import {
   describeEmailChangeFailure,
@@ -310,11 +311,10 @@ export function EmailCard({ profile }: { profile: MyProfile }) {
                 <FieldLabel htmlFor="email-change-password">
                   {t('Текущий пароль')}
                 </FieldLabel>
-                <Input
+                <PasswordInput
                   ref={currentPasswordRef}
                   id="email-change-password"
                   name="currentPassword"
-                  type="password"
                   autoComplete="current-password"
                   value={values.currentPassword}
                   disabled={isPending}

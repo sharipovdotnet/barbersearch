@@ -296,6 +296,7 @@ frontend/                              ← workspace root, NOT the git root
     │   │   ├── how-it-works.tsx        the three booking steps
     │   │   └── search-form.tsx         controlled filters on one panel; additional service uses input + datalist; establishment type is a chip radio group that becomes five equal segments at `lg`
     │   ├── login-dialog.tsx           ← dialog, validation, server error mapping, register link
+    │   ├── password-input.tsx         ← password field with an eye toggle: text/password, focus and caret kept
     │   ├── register-form.tsx          ← registration form, field/server errors, auto sign-in
     │   ├── refresh-status.tsx         ← «Обновлено в HH:MM» + «Обновить» for the polling cabinets
     │   ├── review-stars.tsx           ← shared five stars with a text alternative
@@ -723,6 +724,19 @@ checked, the row shows «Студия колористики · Салон», th
 has horizontal scroll. `npm run test:e2e` was **not** rerun (the owner keeps `frontend/e2e/**` for a
 separate agent): the create flows keep sending `Barbershop` exactly as the server default did, and
 no spec selects the two radio groups by label.
+
+**Verification snapshot, 2026-12-05 (password visibility toggle).** `npm run lint` — 0 warnings /
+0 errors (579 files, 116 rules); `npm test` — 1946 tests in 168 files, green; `npm run build` —
+`tsc -b` + vite, 2709 modules, entry `index-*.js` 393.56 kB (gzip 129.03 kB), CSS
+`index-*.css` 93.50 kB (gzip 15.83 kB); `npm run check:i18n -- --strict` — 1831 `t()` strings,
+2156 translations, 0 missing, 0 conflicts, 0 visible Russian strings in JSX (428 outside `t()`,
+325 translated keys unused). The new `components/password-input.tsx` wraps `Input`, renders the
+eye button inside the field and keeps the value, focus and caret; it replaces every
+`type="password"` in the login, registration, reset-password, change-password and email-change
+forms (the admin create-user field stays a visible `type="text"` on purpose, because its
+generated password is handed over to the user). `npm run test:e2e` was **not** rerun (the owner
+keeps `frontend/e2e/**` for a separate agent); the eye button adds one labelled control inside
+existing fields, so the E2E locators are unaffected.
 
 ### 5.1 API proxy
 

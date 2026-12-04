@@ -3,6 +3,7 @@
     x:Class="BarberSearch.Mobile.Pages.RegisterPage"
     xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
     xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+    xmlns:controls="clr-namespace:BarberSearch.Mobile.Controls"
     xmlns:loc="clr-namespace:BarberSearch.Mobile.Localization"
     xmlns:vm="clr-namespace:BarberSearch.Mobile.Core.ViewModels;assembly=BarberSearch.Mobile.Core"
     x:DataType="vm:RegisterViewModel"
@@ -58,9 +59,8 @@
                     TextColor="{AppThemeBinding Light={StaticResource Destructive}, Dark={StaticResource DestructiveDark}}" />
 
                 <Label Text="{loc:Translate Key='Пароль'}" />
-                <Entry
+                <controls:PasswordEntry
                     IsEnabled="{Binding IsFormEnabled}"
-                    IsPassword="True"
                     Text="{Binding Password}" />
                 <Label
                     FontSize="12"
@@ -75,9 +75,8 @@
                     TextColor="{AppThemeBinding Light={StaticResource Destructive}, Dark={StaticResource DestructiveDark}}" />
 
                 <Label Text="{loc:Translate Key='Повтор пароля'}" />
-                <Entry
+                <controls:PasswordEntry
                     IsEnabled="{Binding IsFormEnabled}"
-                    IsPassword="True"
                     Text="{Binding PasswordRepeat}" />
                 <Label
                     FontSize="12"

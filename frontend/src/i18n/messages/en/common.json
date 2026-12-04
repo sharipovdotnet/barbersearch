@@ -105,5 +105,7 @@
   "Не удалось изменить цену визита.": "Could not change the visit price.",
   "Не удалось изменить цену визита. Попробуйте ещё раз.": "Could not change the visit price. Try again.",
   "Бронь уже изменилась — обновите карточку.": "The booking has already changed — refresh the card.",
+  "Показать пароль": "Show password",
+  "Скрыть пароль": "Hide password",
   "BarberSearch — поиск мастеров и онлайн-запись в салоны.": "BarberSearch — find barbers and book appointments online."
 }

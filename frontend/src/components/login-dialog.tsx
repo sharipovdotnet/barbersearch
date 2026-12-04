@@ -20,6 +20,7 @@ import {
   FieldLabel,
 } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
+import { PasswordInput } from '@/components/password-input'
 import { t, useI18n } from '@/i18n'
 import { FORGOT_PASSWORD_PATH } from '@/lib/password-reset-path'
 import { REGISTER_PATH } from '@/lib/register-path'
@@ -137,10 +138,9 @@ function LoginForm({
 
         <Field data-invalid={Boolean(errors.password)}>
           <FieldLabel htmlFor="login-password">{t('Пароль')}</FieldLabel>
-          <Input
+          <PasswordInput
             id="login-password"
             name="password"
-            type="password"
             autoComplete="current-password"
             value={password}
             disabled={isPending}

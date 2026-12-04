@@ -3,6 +3,7 @@
     x:Class="BarberSearch.Mobile.Pages.SecurityPage"
     xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
     xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+    xmlns:controls="clr-namespace:BarberSearch.Mobile.Controls"
     xmlns:fmt="clr-namespace:BarberSearch.Mobile.Core.Formatting;assembly=BarberSearch.Mobile.Core"
     xmlns:loc="clr-namespace:BarberSearch.Mobile.Localization"
     xmlns:vm="clr-namespace:BarberSearch.Mobile.Core.ViewModels;assembly=BarberSearch.Mobile.Core"
@@ -189,7 +190,7 @@
 
                         <VerticalStackLayout IsVisible="{Binding IsPasswordFormOpen}" Spacing="8">
                             <Label Text="{loc:Translate Key='Текущий пароль'}" />
-                            <Entry IsPassword="True" Text="{Binding CurrentPassword}" />
+                            <controls:PasswordEntry Text="{Binding CurrentPassword}" />
                             <Label
                                 FontSize="12"
                                 IsVisible="{Binding HasCurrentPasswordError}"
@@ -198,7 +199,7 @@
                                 TextColor="{AppThemeBinding Light={StaticResource Destructive}, Dark={StaticResource DestructiveDark}}" />
 
                             <Label Text="{loc:Translate Key='Новый пароль'}" />
-                            <Entry IsPassword="True" Text="{Binding NewPassword}" />
+                            <controls:PasswordEntry Text="{Binding NewPassword}" />
                             <Label
                                 FontSize="12"
                                 IsVisible="{Binding HasNewPasswordError}"
@@ -207,7 +208,7 @@
                                 TextColor="{AppThemeBinding Light={StaticResource Destructive}, Dark={StaticResource DestructiveDark}}" />
 
                             <Label Text="{loc:Translate Key='Повторите пароль'}" />
-                            <Entry IsPassword="True" Text="{Binding ConfirmPassword}" />
+                            <controls:PasswordEntry Text="{Binding ConfirmPassword}" />
                             <Label
                                 FontSize="12"
                                 IsVisible="{Binding HasConfirmPasswordError}"

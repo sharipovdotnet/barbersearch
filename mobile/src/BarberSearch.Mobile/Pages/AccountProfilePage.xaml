@@ -4,6 +4,7 @@
     xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
     xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
     xmlns:behaviors="clr-namespace:BarberSearch.Mobile.Behaviors"
+    xmlns:controls="clr-namespace:BarberSearch.Mobile.Controls"
     xmlns:loc="clr-namespace:BarberSearch.Mobile.Localization"
     xmlns:vm="clr-namespace:BarberSearch.Mobile.Core.ViewModels;assembly=BarberSearch.Mobile.Core"
     x:DataType="vm:AccountProfileViewModel"
@@ -143,7 +144,7 @@
                                 TextColor="{AppThemeBinding Light={StaticResource Destructive}, Dark={StaticResource DestructiveDark}}" />
 
                             <Label Text="{loc:Translate Key='Текущий пароль'}" />
-                            <Entry IsPassword="True" Text="{Binding EmailCurrentPassword}" />
+                            <controls:PasswordEntry Text="{Binding EmailCurrentPassword}" />
                             <Label
                                 FontSize="12"
                                 IsVisible="{Binding HasEmailPasswordError}"

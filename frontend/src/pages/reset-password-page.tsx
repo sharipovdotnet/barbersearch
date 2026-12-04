@@ -27,7 +27,7 @@ import {
   FieldGroup,
   FieldLabel,
 } from '@/components/ui/field'
-import { Input } from '@/components/ui/input'
+import { PasswordInput } from '@/components/password-input'
 import { useSession } from '@/hooks/use-session'
 import { t, useI18n } from '@/i18n'
 import { ApiError } from '@/lib/api'
@@ -207,11 +207,10 @@ export function ResetPasswordPage() {
                   <FieldLabel htmlFor="reset-password-new">
                     {t('Новый пароль')}
                   </FieldLabel>
-                  <Input
+                  <PasswordInput
                     ref={passwordRef}
                     id="reset-password-new"
                     name="newPassword"
-                    type="password"
                     autoComplete="new-password"
                     value={values.password}
                     disabled={isPending}
@@ -241,11 +240,10 @@ export function ResetPasswordPage() {
                   <FieldLabel htmlFor="reset-password-confirm">
                     {t('Повторите пароль')}
                   </FieldLabel>
-                  <Input
+                  <PasswordInput
                     ref={confirmRef}
                     id="reset-password-confirm"
                     name="confirmPassword"
-                    type="password"
                     autoComplete="new-password"
                     value={values.confirm}
                     disabled={isPending}

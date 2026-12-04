@@ -13,6 +13,7 @@ import {
   FieldLabel,
 } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
+import { PasswordInput } from '@/components/password-input'
 import { useSession } from '@/hooks/use-session'
 import { getLocale, localeTag, t, useI18n } from '@/i18n'
 import { ApiError } from '@/lib/api'
@@ -441,11 +442,10 @@ export function RegisterForm() {
 
         <Field data-invalid={Boolean(errors.password)}>
           <FieldLabel htmlFor="register-password">{t('Пароль')}</FieldLabel>
-          <Input
+          <PasswordInput
             ref={passwordRef}
             id="register-password"
             name="password"
-            type="password"
             autoComplete="new-password"
             value={password}
             disabled={isPending}
@@ -477,11 +477,10 @@ export function RegisterForm() {
           <FieldLabel htmlFor="register-password-repeat">
             {t('Повтор пароля')}
           </FieldLabel>
-          <Input
+          <PasswordInput
             ref={passwordRepeatRef}
             id="register-password-repeat"
             name="passwordRepeat"
-            type="password"
             autoComplete="new-password"
             value={passwordRepeat}
             disabled={isPending}
