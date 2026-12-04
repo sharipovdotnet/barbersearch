@@ -109,6 +109,62 @@
                     </VerticalStackLayout>
                 </Border>
 
+                <!--
+                    Карточка «Код-пароль»: второй способ быстрого входа, тот же Border, отступы
+                    16 и радиус 10, что у биометрии. Тумблер читает HasBinding, а не флаг
+                    «включено»: разорванная привязка обязана выглядеть выключенной. Включение
+                    открывает страницу задания кода — кода ещё нет, и регистрировать нечего.
+                -->
+                <Border
+                    IsVisible="{Binding ShowPinCard}"
+                    Padding="16"
+                    Stroke="{AppThemeBinding Light={StaticResource Border}, Dark={StaticResource BorderDark}}"
+                    StrokeShape="RoundRectangle 10">
+                    <VerticalStackLayout Spacing="8">
+                        <Label
+                            FontFamily="GeistSemiBold"
+                            FontSize="16"
+                            Text="{x:Static fmt:PinSignInText.Title}" />
+                        <Label
+                            FontSize="12"
+                            LineBreakMode="WordWrap"
+                            Text="{x:Static fmt:PinSignInText.Description}"
+                            TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
+
+                        <Grid
+                            ColumnDefinitions="*,Auto"
+                            ColumnSpacing="12"
+                            MinimumHeightRequest="44">
+                            <Label
+                                FontSize="16"
+                                Text="{x:Static fmt:PinSignInText.SignInReason}"
+                                VerticalTextAlignment="Center" />
+                            <Switch
+                                Grid.Column="1"
+                                IsEnabled="{Binding CanTogglePin}"
+                                IsToggled="{Binding PinCodeEnabled, Mode=OneWay}"
+                                SemanticProperties.Description="{x:Static fmt:PinSignInText.Title}"
+                                Toggled="OnPinCodeToggled"
+                                VerticalOptions="Center" />
+                        </Grid>
+
+                        <!-- Второй вход в ту же страницу: задать код, а когда он уже есть —
+                             сменить его. Тумблер включает код, кнопка ведёт к смене. -->
+                        <Button
+                            Command="{Binding OpenPinSetupCommand}"
+                            HorizontalOptions="Start"
+                            MinimumHeightRequest="44"
+                            Text="{Binding PinButtonText}" />
+
+                        <Label
+                            FontSize="12"
+                            IsVisible="{Binding HasPinStatus}"
+                            LineBreakMode="WordWrap"
+                            Text="{Binding PinStatus}"
+                            TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
+                    </VerticalStackLayout>
+                </Border>
+
                 <!-- Карточка «Пароль»: раскрывающаяся форма вместо модального диалога. -->
                 <Border
                     Padding="16"

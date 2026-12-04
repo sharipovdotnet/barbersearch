@@ -1585,23 +1585,24 @@ in Core owns both base addresses.
   failed tag is `null` plus cleanup, never an exception — the same rule
   `SecureStorageTokenStore` already follows for a lost encryption key.
 - **Three failed confirmations, not five.** `QuickSignInPolicy.MaxAttempts = 3` is one constant
-  shared with the coming PIN slice, and the counter lives in `QuickSignInSettings.FailedAttempts`
-  so a restart cannot reset the rule. A wrong fingerprint or face and a system biometric lockout
-  spend an attempt; the negative button, a system cancel and a dead key do not —
-  `ISessionKeyProvider.LastFailure` carries the reason, because a bare `null` cannot express the
-  difference. The third failure deletes the blob, turns the flag off and leaves `BlockedNotice`
-  for the sign-in form. The honest price is that two wrong touches in a row send a person to the
-  password: that is deliberate in favour of a closed session, and the password is always
-  reachable — the card carries «Войти по паролю» and the «Профиль» form is unchanged in every
-  state.
+  shared with the 4-digit code slice, whose counter lives on the server, while the biometric
+  counter lives in `QuickSignInSettings.FailedAttempts` so a restart cannot reset the rule. A
+  wrong fingerprint or face and a system biometric lockout spend an attempt; the negative
+  button, a system cancel and a dead key do not — `ISessionKeyProvider.LastFailure` carries the
+  reason, because a bare `null` cannot express the difference. The third failure deletes the
+  blob, turns the flag off and leaves `BlockedNotice` for the sign-in form. The honest price is
+  that two wrong touches in a row send a person to the password: that is deliberate in favour
+  of a closed session, and the password is always reachable — the card carries «Войти по
+  паролю» and the «Профиль» form is unchanged in every state.
 - **What biometric sign-in does not protect against.** It protects the session on this phone, not
   the account. A rooted or jailbroken device and USB debugging let whoever executes code as the
   app read the session after one successful confirmation, exactly like the app itself. A person
   who adds their own fingerprint or face to the system invalidates the Keystore/Keychain key; the
   app detects that and demands the password, which is correct, but it is not protection from that
-  person. The 4-digit PIN of the next slice gives no such protection at all — 10,000 variants —
-  and needs a server-side check, which is why that part is planned on the backend. None of this
-  makes biometrics a substitute for the server's session lifetime or for password hygiene.
+  person. The 4-digit code gives no such protection at all — 10,000 variants — which is why it
+  is checked on the server and keeps no pair on the phone; a different trade, not a stronger
+  biometric. None of this makes biometrics a substitute for the server's session lifetime or
+  for password hygiene.
 - **«Профиль» gains a fourth state: the sealed-session card.** `IsLockedVisible` = not signed in,
   not loading and `QuickSignIn.HasSealedSession`, and the three blocks (form, hub, card) are
   mutually exclusive. The card shows the initials and «Вы вошли как …» from the settings captured
@@ -1624,16 +1625,119 @@ in Core owns both base addresses.
   and the switch returns to its previous position on failure; the position comes from
   `HasSealedSession` (`Enabled && blob`), so a torn binding — enabled flag without a blob — reads
   as off rather than promising a sign-in that cannot happen.
+- **The 4-digit code is checked on the server, and the pair never touches the disk.** Ten
+  thousand variants make a local check theatre: a PBKDF2 hash of the pair over 10,000 codes
+  enumerates offline in minutes on any laptop, so a blob encrypted with the code would only
+  stop a person who found the phone unlocked and cannot copy data. Instead the code goes to
+  `POST api/auth/quick-sign-in/unlock`, the server answers with the ordinary `TokenResponse`,
+  and `TokenSession.AdoptAsync` puts that pair in process memory and nowhere else: in PIN mode
+  `SealedTokenStore.SaveAsync` writes nothing (`QuickSignInStoragePolicy` decides that, not the
+  screen), `ReadAsync` returns `null`, and the pair dies with the process — the next launch
+  asks for the code again. The phone remembers only `deviceId`, which is not a secret, and the
+  32-byte `deviceKey`, a secret in `SecureStorage` (`SecureStoragePinDeviceStore`, one JSON
+  value under `auth.pin.device`) — never `Preferences`, never a file. The `Preferences` record
+  `PinSignInSettings` holds the email and name hints, the mirrored attempt count and
+  `BlockedNotice`, and no code, no hash and no salt.
+- **The counter is the server's, the local number is a mirror.** `failed_attempts` lives in the
+  server row, so it survives app restarts and reinstalls, and `attemptsLeft` from the
+  `ProblemDetails` extension is the number the line shows: `BarberSearchApiException` parses it
+  so the screen never guesses. `PinSignInService` writes the mirror as
+  `QuickSignInPolicy.MaxAttempts - attemptsLeft` rather than adding one to its own number,
+  because counting locally would drift from the truth the moment a code is tried elsewhere.
+  `PinSignInSettings.FailedAttempts` exists for the instant line and for an offline moment,
+  not for the decision. A network error, a timeout, a `5xx` and a `429` spend nothing:
+  `Unavailable` and `TooManyRequests` leave the mirror untouched, re-enable the keypad and
+  explain the reason, because the server did not count them either. The third wrong code comes
+  back as `410 quickSignIn.revoked`: the server revokes the binding, `DropBindingAsync`
+  deletes `deviceKey` and the settings locally, `BlockedNotice` keeps the sentence for the
+  sign-in form, and the card disappears with the binding it was offering. The password is
+  always reachable: the «Профиль» form does not change in any of these states, and «Войти по
+  паролю» sits on the card before the first attempt is spent.
+- **What the code does not protect against.** All four limits are real and recorded rather
+  than softened. Shoulder surfing: four digits are tapped on a screen and whoever stands next
+  to the person reads them; blocking a screenshot is not attempted, and that is a known limit
+  of this slice. A person who knows the code, or watched it once: for them it is an ordinary
+  sign-in with three attempts, which is generous. Root, jailbreak and USB debugging on a live
+  process: after one successful unlock, whoever executes code as the app sees the pair in
+  memory, exactly as the app does — the same limit the sealed session has. And the server
+  itself: the code is checked there, so a stolen table of `pin_hash` values without a
+  server-side pepper is 10,000 × PBKDF2 and is enumerated in minutes, which is why the backend
+  contract carries a mandatory `PinPepper` (`App:PinPepper`, ≥ 32 characters, never logged)
+  and not only a salt. Nothing here is softened by the fact that the phone keeps no code: that
+  protects the disk, not the person.
+- **Two modes are mutually exclusive, and the storage policy decides, not the screens.**
+  `QuickSignInStoragePolicy.Decide(biometricEnabled, pinEnabled)` has four rows: both off reads
+  and writes the ordinary store; biometrics alone reads `null` and saves sealed; the code
+  alone reads `null` and saves nothing; both on is garbage and resolves to the code's row,
+  because a sealed blob in PIN mode would have no key to open it and a pair on disk would
+  outlive the code. `SealedTokenStore` only executes that decision, which is why the rule is
+  testable without MAUI and cannot drift between the card, the store and the service.
+  `ClearAsync` removes the ordinary pair and the blob — `RemovePairAsync`, not `RemoveAll`,
+  because the device key shares that `SecureStorage` — but never the PIN binding: a `401` and
+  the session-ending `ClearAsync` leave the binding alive, since a binding is a way in, not a
+  session, and the next sign-in can use the code again. The binding goes away only on the
+  explicit logout button (`DisableAsync`, before `POST logout`), on «Войти по паролю», on the
+  switch in «Безопасность» and on a password change. Enabling the code wipes the pair and the
+  blob with `ClearStoredAsync` while the in-memory session survives, so the person stays
+  signed in but the next launch needs the code. `PinSignInService.RefreshAsync` cleans the
+  torn states — enabled without a device, a device without the flag — and resolves "both
+  enabled" in favour of the code by deleting the blob and resetting the biometric `Enabled`.
+- **The «Профиль» card appears when either binding exists, and the two modes render
+  differently.** `IsLockedVisible` = not signed in, not loading and `HasSealedSession ||
+  PinSignIn.HasBinding`; `IsPinLockVisible` then wins over `IsBiometricLockVisible`, so one
+  card is shown and never both. The code card takes the initials and «Вы вошли как …» from
+  the settings written at enable time and makes no request before the code, like the sealed
+  card. Its keypad is hand built — `PinKeypad` in Core, `PinKeypadView` in the app — and is
+  deliberately not an `Entry`: the system keyboard would bring autofill, suggestions and the
+  clipboard to a four-tap secret. The four dots are `BoxView`s, not «●»/«○» glyphs, so a font
+  without those characters cannot change their size; the keys are a 3×4 grid 56 pt high with a
+  44 pt minimum, and each has a semantic label — «Цифра 1» … «Стереть» — set in code-behind
+  through `PinSignInText.Digit`. The fourth digit submits by itself: `PinKeypad` disables the
+  keys before awaiting the check, the owner clears the dots and re-enables them before the
+  next try, and that fourth tap is the only action that spends an attempt — collapsing the app
+  before it, a network failure and a `429` do not. «Проверяем…» is the line while the request
+  is in flight; the card offers «Войти по паролю» in every other state.
+- **«Безопасность» gains the «Код-пароль» card, and the setup is a page, not a dialog.** The
+  card sits beside «Быстрый вход по биометрии», above «Пароль», with the same border, 16 pt
+  padding and `RoundRectangle 10`; its `Switch` reads `PinSignIn.HasBinding`, not `IsEnabled`,
+  so a flag that outlived its device reads off, and turning it on opens `PinSetupPage` (route
+  `pin-setup`) while the switch stays off until a code is actually saved. It is a Shell page
+  over the «Безопасность» stack rather than a dialog because MAUI has no input dialog, an
+  `Entry`-based one would bring the system keyboard back, the page survives a folded app, and
+  after success it is popped with `..` so «назад» cannot return to a form that could set the
+  code twice; «Отмена» and the system back change nothing. `PinSetupViewModel` asks twice —
+  choose, then repeat — and a mismatch goes back to step one with cleared dots and no request
+  at all; a match calls `SetPinAsync` on the same `SecurityViewModel` instance that opened the
+  page, passed as the `owner` route object, so the switch and the status line update in it and
+  «Код-пароль изменён.» is not overwritten by a reload. The modes stay exclusive both ways:
+  turning the code on first forgets the biometric blob and settings, and cancelling the page
+  leaves biometrics off instead of half on; turning biometrics on while the code is bound
+  first calls `DisableAsync`. A password change forgets the binding locally with `ForgetAsync`
+  — no network, because the server already revoked every binding in the same transaction as
+  the refresh tokens — so the card cannot offer a code that opens nothing.
 
 ## 6. What the backend still lacks
 
-The mobile MVP is blocked by one backend change (`backend/`) that does not exist yet:
+The mobile MVP is blocked by two backend changes (`backend/`) that do not exist yet:
 
 1. **Geo points for the map.** `Salon` has coordinates and the public search now ranks by the
    distance to the nearest one, but there is still no public endpoint of points within a radius or
    bbox for the map screen, and the search response exposes the distance rather than the
    coordinates. Needed: a points endpoint (and coordinates in the public projection) before the
    «Карта» tab can draw anything.
+
+2. **The quick-sign-in server slice.** The phone now carries a complete 4-digit sign-in mode
+   against a contract that no controller implements yet: table `quick_sign_in_devices` (globally
+   unique `device_id`, `device_key_hash`, `pin_hash`, `failed_attempts` `0..3`, `revoked_at`,
+   `created_at`/`last_used_at`), the mandatory `PinPepper` configuration secret (`App:PinPepper`,
+   ≥ 32 characters, never logged) mixed into the code hash, and three endpoints —
+   `POST api/auth/quick-sign-in/devices` under `[Authorize]` for register,
+   `POST .../devices/revoke` and `POST .../unlock` anonymous with a rate limit, `unlock`
+   returning the ordinary `TokenResponse` and `attemptsLeft` in the `ProblemDetails` extension,
+   `410 quickSignIn.revoked` once the binding is gone. A password change must revoke every
+   binding in the same transaction as the refresh tokens. The mobile slice ships against this
+   contract and cannot be verified on a device until it lands: today «Код-пароль» can only
+   answer «Не удалось включить код. Попробуйте ещё раз.».
 
 Push reminders are **no longer** in this list: the backend has device/token tables, the FCM
 transport and the worker (`backend/AGENT.md` §20), and the app registers the device, shows the
@@ -1643,7 +1747,7 @@ tap on any of them to «Записи». A per-booking deep link is still impossi
 **Reading favourites is no longer blocked either:** `GET api/users/me/favorites` returns the whole
 list (newest first, an empty array when there is none), the phone reads it for the «Избранное»
 account screen and for the heart on the barber card, and the writes it already had complete the
-slice. Only the map item above is still open.
+slice. Both items above are still open.
 
 ## 7. Working rules
 

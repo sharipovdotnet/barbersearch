@@ -277,6 +277,55 @@ public sealed class LocalizationTests
         Assert.Equal("12 km", BarberText.Distance(12.4));
     }
 
+    [Theory]
+    [InlineData("Код-пароль", "4-digit code")]
+    [InlineData(
+        "Вход по коду из 4 цифр вместо пароля. Код проверяется на сервере; после трёх неудачных попыток вход по коду отключается.",
+        "Sign in with a 4-digit code instead of a password. The code is checked on the server; after three failed attempts code sign-in is turned off.")]
+    [InlineData(
+        "Код из 4 цифр не хранится на телефоне: его проверяет сервер. После трёх неудачных попыток вход по коду отключается.",
+        "The 4-digit code is not stored on this phone: the server checks it. After three failed attempts code sign-in is turned off.")]
+    [InlineData(
+        "Код из 4 цифр не хранится на телефоне: его проверяет сервер.",
+        "The 4-digit code is not stored on this phone: the server checks it.")]
+    [InlineData("Придумайте код из 4 цифр", "Choose a 4-digit code")]
+    [InlineData("Повторите код", "Repeat the code")]
+    [InlineData("Коды не совпадают.", "The codes do not match.")]
+    [InlineData("Введите код", "Enter the code")]
+    [InlineData("Неверный код.", "Incorrect code.")]
+    [InlineData("Вход по коду из 4 цифр", "Sign in with a 4-digit code")]
+    [InlineData("Код-пароль включён.", "The 4-digit code is on.")]
+    [InlineData("Код-пароль изменён.", "The 4-digit code has been changed.")]
+    [InlineData(
+        "Код-пароль выключен. При следующем входе понадобится пароль.",
+        "The 4-digit code is off. The next sign-in will need the password.")]
+    [InlineData(
+        "Не удалось включить код. Попробуйте ещё раз.",
+        "Could not turn on the code. Try again.")]
+    [InlineData(
+        "Код-пароль отключён после трёх неудачных попыток. Войдите по паролю — включить его снова можно в «Безопасности».",
+        "The 4-digit code was turned off after three failed attempts. Sign in with your password; you can turn it on again in Security.")]
+    [InlineData("Сменить код", "Change the code")]
+    [InlineData("Задать код", "Set the code")]
+    [InlineData("Сохраняем…", "Saving…")]
+    [InlineData("Стереть", "Delete")]
+    [InlineData("Цифра {0}", "Digit {0}")]
+    public void PinSignInStrings_English_UseWebWording(string source, string expected)
+    {
+        using var _ = UseLocale(Locale.En);
+
+        Assert.Equal(expected, Loc.T(source));
+    }
+
+    [Fact]
+    public void PluralKey_Attempts_IsDeclaredOnce()
+    {
+        // Код и биометрия делят один счётчик попыток: второй такой же ключ развёл бы их.
+        var values = Enum.GetValues<PluralKey>();
+
+        Assert.Equal(1, values.Count(value => value == PluralKey.Attempts));
+    }
+
     private static RestoreLocale UseLocale(Locale locale)
     {
         var previous = Loc.Current;

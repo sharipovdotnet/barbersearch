@@ -4,6 +4,7 @@
     xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
     xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
     xmlns:loc="clr-namespace:BarberSearch.Mobile.Localization"
+    xmlns:fmt="clr-namespace:BarberSearch.Mobile.Core.Formatting;assembly=BarberSearch.Mobile.Core"
     xmlns:theming="clr-namespace:BarberSearch.Mobile.Theming"
     xmlns:controls="clr-namespace:BarberSearch.Mobile.Controls"
     xmlns:vm="clr-namespace:BarberSearch.Mobile.Core.ViewModels;assembly=BarberSearch.Mobile.Core"
@@ -151,16 +152,18 @@
         </ScrollView>
 
         <!--
-            Запечатанная сессия: пара на диске есть, но закрыта биометрией. Карточка повторяет
-            карточку личности (тот же Border, тот же радиус 10, те же отступы), но имя и email
-            взяты из настроек, записанных при включении: до разблокировки ни одного запроса нет.
-            Кнопка разблокировки зовёт системный диалог, «Войти по паролю» — всегда доступный
-            выход: он забывает привязку и показывает форму с уже подставленным адресом.
+            Быстрый вход: пара на диске есть, но закрыта биометрией, либо включён вход по
+            четырёхзначному коду. Две карточки стоят в одной ячейке сетки и показываются
+            взаимоисключающе; при мусорном «оба включены» приоритет у кода — его
+            RefreshAsync и вычищает этот мусор. Имя и email взяты из настроек, записанных при
+            включении: до разблокировки ни одного запроса нет. «Войти по паролю» — всегда
+            доступный выход: он снимает привязку и показывает форму с подставленным адресом.
         -->
         <ScrollView IsVisible="{Binding IsLockedVisible}">
             <VerticalStackLayout Padding="0,24,0,0" Spacing="12">
 
                 <Border
+                    IsVisible="{Binding IsBiometricLockVisible}"
                     Padding="16"
                     Stroke="{AppThemeBinding Light={StaticResource Border}, Dark={StaticResource BorderDark}}"
                     StrokeShape="RoundRectangle 10">
@@ -217,6 +220,80 @@
                             LineBreakMode="WordWrap"
                             Text="{Binding LockErrorText}"
                             TextColor="{AppThemeBinding Light={StaticResource Destructive}, Dark={StaticResource DestructiveDark}}" />
+
+                        <Button
+                            Padding="0"
+                            BackgroundColor="Transparent"
+                            Command="{Binding UsePasswordCommand}"
+                            FontSize="16"
+                            HorizontalOptions="Start"
+                            IsEnabled="{Binding IsQuickSignInActionEnabled}"
+                            MinimumHeightRequest="44"
+                            Text="{loc:Translate Key='Войти по паролю'}"
+                            TextColor="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource PrimaryDark}}" />
+
+                    </VerticalStackLayout>
+                </Border>
+
+                <!--
+                    Вход по коду: те же инициалы и «Вы вошли как …», четыре точки и наша
+                    цифровая клавиатура. Это не Entry: системная клавиатура дала бы
+                    автозаполнение, подсказки и буфер обмена, а код — четыре нажатия по нашим
+                    кнопкам не меньше 44 pt. Четвёртая цифра сама запускает проверку; пока она
+                    идёт, клавиатура неактивна и строка говорит «Проверяем…».
+                -->
+                <Border
+                    IsVisible="{Binding IsPinLockVisible}"
+                    Padding="16"
+                    Stroke="{AppThemeBinding Light={StaticResource Border}, Dark={StaticResource BorderDark}}"
+                    StrokeShape="RoundRectangle 10">
+                    <VerticalStackLayout Spacing="16">
+
+                        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
+                            <Border
+                                BackgroundColor="{AppThemeBinding Light={StaticResource Muted}, Dark={StaticResource MutedDark}}"
+                                HeightRequest="56"
+                                Stroke="Transparent"
+                                StrokeShape="RoundRectangle 10"
+                                VerticalOptions="Start"
+                                WidthRequest="56">
+                                <Label
+                                    FontFamily="GeistSemiBold"
+                                    FontSize="22"
+                                    HorizontalTextAlignment="Center"
+                                    Text="{Binding PinInitials}"
+                                    TextColor="{AppThemeBinding Light={StaticResource Foreground}, Dark={StaticResource ForegroundDark}}"
+                                    VerticalTextAlignment="Center" />
+                            </Border>
+                            <Label
+                                Grid.Column="1"
+                                FontSize="16"
+                                LineBreakMode="WordWrap"
+                                Text="{Binding PinSignedInAs}"
+                                VerticalTextAlignment="Center" />
+                        </Grid>
+
+                        <controls:PinKeypadView BindingContext="{Binding Keypad}" />
+
+                        <!-- Строка под клавиатурой: «Проверяем…» или причина отказа. Остаток
+                             попыток посчитал сервер, экран его не дублирует. -->
+                        <Label
+                            FontSize="16"
+                            IsVisible="{Binding HasPinStatus}"
+                            LineBreakMode="WordWrap"
+                            Text="{Binding PinStatusText}"
+                            TextColor="{AppThemeBinding Light={StaticResource Destructive}, Dark={StaticResource DestructiveDark}}">
+                            <Label.Triggers>
+                                <DataTrigger
+                                    Binding="{Binding IsUnlocking}"
+                                    TargetType="Label"
+                                    Value="True">
+                                    <Setter
+                                        Property="TextColor"
+                                        Value="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
+                                </DataTrigger>
+                            </Label.Triggers>
+                        </Label>
 
                         <Button
                             Padding="0"

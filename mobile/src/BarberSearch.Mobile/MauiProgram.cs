@@ -10,6 +10,7 @@ using BarberSearch.Mobile.Core.Api.BarberRequests;
 using BarberSearch.Mobile.Core.Api.Bookings;
 using BarberSearch.Mobile.Core.Api.Favorites;
 using BarberSearch.Mobile.Core.Api.Push;
+using BarberSearch.Mobile.Core.Api.QuickSignIn;
 using BarberSearch.Mobile.Core.Api.Reviews;
 using BarberSearch.Mobile.Core.Api.Salons;
 using BarberSearch.Mobile.Core.Auth;
@@ -124,7 +125,9 @@ public static class MauiProgram
         // Хранилище одно и то же для сессии и для быстрого входа: SealedTokenStore решает, куда
         // писать пару, по включённому флагу. Регистрация явная, а тип конкретный — иначе
         // TokenSession получил бы обычное хранилище и при включённом быстром входе пара утекла бы
-        // в открытое.
+        // в открытое. Настройки кода — зависимость хранилища (SealedTokenStore читает флаг
+        // «код включён»), а не наоборот: сервис кода зависит от хранилища, хранилище от сервиса —
+        // никогда, иначе DI-цикл.
         builder.Services.AddSingleton<SecureStorageTokenStore>();
         builder.Services.AddSingleton<SealedSecretStore>();
         builder.Services.AddSingleton<SealedTokenStore>();
@@ -145,6 +148,21 @@ public static class MauiProgram
         builder.Services.AddSingleton<ISessionKeyProvider, KeychainSessionKeyProvider>();
 #endif
         builder.Services.AddSingleton<QuickSignInService>();
+
+        // Вход по 4-значному коду: настройки — в Preferences, привязка устройства — в
+        // SecureStorage. Регистрация явная; настройки кода — ещё и зависимость SealedTokenStore
+        // (см. выше), поэтому сервис кода и хранилище пары не образуют цикл: сервис зависит от
+        // хранилища, хранилище от настроек, а не от сервиса.
+        builder.Services.AddSingleton<IPinSignInSettingsStore, PreferencesPinSignInSettingsStore>();
+        builder.Services.AddSingleton<IPinDeviceStore, SecureStoragePinDeviceStore>();
+
+        // Два клиента, а не один с флагом: проверка кода и отзыв идут без сессии (её ещё нет, а
+        // право на отзыв даёт ключ устройства), регистрация — с Bearer, пользователя сервер
+        // берёт из токена. Один класс PinSignInApi реализует оба порта.
+        builder.Services.AddHttpClient<IPinSignInApi, PinSignInApi>(ConfigureHttpClient);
+        builder.Services.AddHttpClient<IPinDeviceApi, PinSignInApi>(ConfigureHttpClient)
+            .AddHttpMessageHandler<AuthenticatedHttpHandler>();
+        builder.Services.AddSingleton<PinSignInService>();
 
         // Push настраивается один раз на старте: Android читает push.json и, если он есть,
         // инициализирует Firebase до первого обращения к токену. Без ресурса — Disabled:
@@ -308,6 +326,7 @@ public static class MauiProgram
         // и не должен хранить данные прошлого пользователя между открытиями.
         builder.Services.AddTransient<AccountProfileViewModel>();
         builder.Services.AddTransient<SecurityViewModel>();
+        builder.Services.AddTransient<PinSetupViewModel>();
         builder.Services.AddTransient<MyReviewsViewModel>();
         builder.Services.AddTransient<EditReviewViewModel>();
 
@@ -385,6 +404,7 @@ public static class MauiProgram
         builder.Services.AddTransient<AccountProfilePage>();
         builder.Services.AddTransient<BarberRequestPage>();
         builder.Services.AddTransient<SecurityPage>();
+        builder.Services.AddTransient<PinSetupPage>();
         builder.Services.AddTransient<MyReviewsPage>();
         builder.Services.AddTransient<EditReviewPage>();
         builder.Services.AddTransient<FavoritesPage>();

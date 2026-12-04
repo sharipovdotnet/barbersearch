@@ -1,0 +1,262 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentView
+    x:Class="BarberSearch.Mobile.Controls.PinKeypadView"
+    xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+    xmlns:fmt="clr-namespace:BarberSearch.Mobile.Core.Formatting;assembly=BarberSearch.Mobile.Core"
+    xmlns:vm="clr-namespace:BarberSearch.Mobile.Core.ViewModels;assembly=BarberSearch.Mobile.Core"
+    x:DataType="vm:PinKeypad">
+
+    <!--
+        Четыре точки и цифровая клавиатура: один вид на карточку «Профиля» и страницу задания
+        кода. Ввод — не Entry: системная клавиатура дала бы автозаполнение, подсказки и буфер
+        обмена, а код набирается четырьмя нажатиями по нашим кнопкам.
+
+        Точки — BoxView, а не символы «●»/«○»: шрифт Geist не обязан содержать эти глифы, и
+        подстановка системного шрифта дала бы разный размер на Android и iOS. Цвета — только
+        существующие токены (Foreground/MutedForeground), своих значений карточка не вводит.
+
+        Кнопки: Grid 3×4, высота 56 pt (минимум 44), отступ 8. Подписи для экранного диктора
+        ставятся в code-behind через PinSignInText: «Цифра 1»…, «Стереть».
+    -->
+    <VerticalStackLayout Spacing="16">
+
+        <HorizontalStackLayout
+            HorizontalOptions="Center"
+            SemanticProperties.Description="{x:Static fmt:PinSignInText.CodeHint}"
+            Spacing="12">
+            <BoxView
+                Color="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}"
+                CornerRadius="6"
+                HeightRequest="12"
+                WidthRequest="12">
+                <BoxView.Triggers>
+                    <DataTrigger
+                        Binding="{Binding HasDigit1}"
+                        TargetType="BoxView"
+                        Value="True">
+                        <Setter
+                            Property="Color"
+                            Value="{AppThemeBinding Light={StaticResource Foreground}, Dark={StaticResource ForegroundDark}}" />
+                    </DataTrigger>
+                </BoxView.Triggers>
+            </BoxView>
+            <BoxView
+                Color="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}"
+                CornerRadius="6"
+                HeightRequest="12"
+                WidthRequest="12">
+                <BoxView.Triggers>
+                    <DataTrigger
+                        Binding="{Binding HasDigit2}"
+                        TargetType="BoxView"
+                        Value="True">
+                        <Setter
+                            Property="Color"
+                            Value="{AppThemeBinding Light={StaticResource Foreground}, Dark={StaticResource ForegroundDark}}" />
+                    </DataTrigger>
+                </BoxView.Triggers>
+            </BoxView>
+            <BoxView
+                Color="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}"
+                CornerRadius="6"
+                HeightRequest="12"
+                WidthRequest="12">
+                <BoxView.Triggers>
+                    <DataTrigger
+                        Binding="{Binding HasDigit3}"
+                        TargetType="BoxView"
+                        Value="True">
+                        <Setter
+                            Property="Color"
+                            Value="{AppThemeBinding Light={StaticResource Foreground}, Dark={StaticResource ForegroundDark}}" />
+                    </DataTrigger>
+                </BoxView.Triggers>
+            </BoxView>
+            <BoxView
+                Color="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}"
+                CornerRadius="6"
+                HeightRequest="12"
+                WidthRequest="12">
+                <BoxView.Triggers>
+                    <DataTrigger
+                        Binding="{Binding HasDigit4}"
+                        TargetType="BoxView"
+                        Value="True">
+                        <Setter
+                            Property="Color"
+                            Value="{AppThemeBinding Light={StaticResource Foreground}, Dark={StaticResource ForegroundDark}}" />
+                    </DataTrigger>
+                </BoxView.Triggers>
+            </BoxView>
+        </HorizontalStackLayout>
+
+        <Grid
+            ColumnDefinitions="*,*,*"
+            ColumnSpacing="8"
+            RowDefinitions="Auto,Auto,Auto,Auto"
+            RowSpacing="8">
+
+            <Button
+                Grid.Row="0"
+                Grid.Column="0"
+                BackgroundColor="{AppThemeBinding Light={StaticResource Muted}, Dark={StaticResource MutedDark}}"
+                Command="{Binding DigitCommand}"
+                CommandParameter="1" x:Name="Digit1"
+                CornerRadius="10"
+                FontFamily="GeistMedium"
+                FontSize="22"
+                HeightRequest="56"
+                IsEnabled="{Binding IsKeypadEnabled}"
+                MinimumHeightRequest="44"
+                Text="1"
+                TextColor="{AppThemeBinding Light={StaticResource Foreground}, Dark={StaticResource ForegroundDark}}" />
+            <Button
+                Grid.Row="0"
+                Grid.Column="1"
+                BackgroundColor="{AppThemeBinding Light={StaticResource Muted}, Dark={StaticResource MutedDark}}"
+                Command="{Binding DigitCommand}"
+                CommandParameter="2" x:Name="Digit2"
+                CornerRadius="10"
+                FontFamily="GeistMedium"
+                FontSize="22"
+                HeightRequest="56"
+                IsEnabled="{Binding IsKeypadEnabled}"
+                MinimumHeightRequest="44"
+                Text="2"
+                TextColor="{AppThemeBinding Light={StaticResource Foreground}, Dark={StaticResource ForegroundDark}}" />
+            <Button
+                Grid.Row="0"
+                Grid.Column="2"
+                BackgroundColor="{AppThemeBinding Light={StaticResource Muted}, Dark={StaticResource MutedDark}}"
+                Command="{Binding DigitCommand}"
+                CommandParameter="3" x:Name="Digit3"
+                CornerRadius="10"
+                FontFamily="GeistMedium"
+                FontSize="22"
+                HeightRequest="56"
+                IsEnabled="{Binding IsKeypadEnabled}"
+                MinimumHeightRequest="44"
+                Text="3"
+                TextColor="{AppThemeBinding Light={StaticResource Foreground}, Dark={StaticResource ForegroundDark}}" />
+
+            <Button
+                Grid.Row="1"
+                Grid.Column="0"
+                BackgroundColor="{AppThemeBinding Light={StaticResource Muted}, Dark={StaticResource MutedDark}}"
+                Command="{Binding DigitCommand}"
+                CommandParameter="4" x:Name="Digit4"
+                CornerRadius="10"
+                FontFamily="GeistMedium"
+                FontSize="22"
+                HeightRequest="56"
+                IsEnabled="{Binding IsKeypadEnabled}"
+                MinimumHeightRequest="44"
+                Text="4"
+                TextColor="{AppThemeBinding Light={StaticResource Foreground}, Dark={StaticResource ForegroundDark}}" />
+            <Button
+                Grid.Row="1"
+                Grid.Column="1"
+                BackgroundColor="{AppThemeBinding Light={StaticResource Muted}, Dark={StaticResource MutedDark}}"
+                Command="{Binding DigitCommand}"
+                CommandParameter="5" x:Name="Digit5"
+                CornerRadius="10"
+                FontFamily="GeistMedium"
+                FontSize="22"
+                HeightRequest="56"
+                IsEnabled="{Binding IsKeypadEnabled}"
+                MinimumHeightRequest="44"
+                Text="5"
+                TextColor="{AppThemeBinding Light={StaticResource Foreground}, Dark={StaticResource ForegroundDark}}" />
+            <Button
+                Grid.Row="1"
+                Grid.Column="2"
+                BackgroundColor="{AppThemeBinding Light={StaticResource Muted}, Dark={StaticResource MutedDark}}"
+                Command="{Binding DigitCommand}"
+                CommandParameter="6" x:Name="Digit6"
+                CornerRadius="10"
+                FontFamily="GeistMedium"
+                FontSize="22"
+                HeightRequest="56"
+                IsEnabled="{Binding IsKeypadEnabled}"
+                MinimumHeightRequest="44"
+                Text="6"
+                TextColor="{AppThemeBinding Light={StaticResource Foreground}, Dark={StaticResource ForegroundDark}}" />
+
+            <Button
+                Grid.Row="2"
+                Grid.Column="0"
+                BackgroundColor="{AppThemeBinding Light={StaticResource Muted}, Dark={StaticResource MutedDark}}"
+                Command="{Binding DigitCommand}"
+                CommandParameter="7" x:Name="Digit7"
+                CornerRadius="10"
+                FontFamily="GeistMedium"
+                FontSize="22"
+                HeightRequest="56"
+                IsEnabled="{Binding IsKeypadEnabled}"
+                MinimumHeightRequest="44"
+                Text="7"
+                TextColor="{AppThemeBinding Light={StaticResource Foreground}, Dark={StaticResource ForegroundDark}}" />
+            <Button
+                Grid.Row="2"
+                Grid.Column="1"
+                BackgroundColor="{AppThemeBinding Light={StaticResource Muted}, Dark={StaticResource MutedDark}}"
+                Command="{Binding DigitCommand}"
+                CommandParameter="8" x:Name="Digit8"
+                CornerRadius="10"
+                FontFamily="GeistMedium"
+                FontSize="22"
+                HeightRequest="56"
+                IsEnabled="{Binding IsKeypadEnabled}"
+                MinimumHeightRequest="44"
+                Text="8"
+                TextColor="{AppThemeBinding Light={StaticResource Foreground}, Dark={StaticResource ForegroundDark}}" />
+            <Button
+                Grid.Row="2"
+                Grid.Column="2"
+                BackgroundColor="{AppThemeBinding Light={StaticResource Muted}, Dark={StaticResource MutedDark}}"
+                Command="{Binding DigitCommand}"
+                CommandParameter="9" x:Name="Digit9"
+                CornerRadius="10"
+                FontFamily="GeistMedium"
+                FontSize="22"
+                HeightRequest="56"
+                IsEnabled="{Binding IsKeypadEnabled}"
+                MinimumHeightRequest="44"
+                Text="9"
+                TextColor="{AppThemeBinding Light={StaticResource Foreground}, Dark={StaticResource ForegroundDark}}" />
+
+            <!-- 0 стоит по центру, как на цифровой клавиатуре телефона; «стереть» — справа. -->
+            <Button
+                Grid.Row="3"
+                Grid.Column="1"
+                BackgroundColor="{AppThemeBinding Light={StaticResource Muted}, Dark={StaticResource MutedDark}}"
+                Command="{Binding DigitCommand}"
+                CommandParameter="0" x:Name="Digit0"
+                CornerRadius="10"
+                FontFamily="GeistMedium"
+                FontSize="22"
+                HeightRequest="56"
+                IsEnabled="{Binding IsKeypadEnabled}"
+                MinimumHeightRequest="44"
+                Text="0"
+                TextColor="{AppThemeBinding Light={StaticResource Foreground}, Dark={StaticResource ForegroundDark}}" />
+            <Button
+                x:Name="DeleteKey"
+                Grid.Row="3"
+                Grid.Column="2"
+                BackgroundColor="{AppThemeBinding Light={StaticResource Muted}, Dark={StaticResource MutedDark}}"
+                Command="{Binding DeleteCommand}"
+                CornerRadius="10"
+                FontFamily="GeistMedium"
+                FontSize="14"
+                HeightRequest="56"
+                IsEnabled="{Binding IsKeypadEnabled}"
+                MinimumHeightRequest="44"
+                Text="{x:Static fmt:PinSignInText.Delete}"
+                TextColor="{AppThemeBinding Light={StaticResource Foreground}, Dark={StaticResource ForegroundDark}}" />
+        </Grid>
+
+    </VerticalStackLayout>
+
+</ContentView>
