@@ -12,6 +12,7 @@ using BarberSearch.Domain.HairServices;
 using BarberSearch.Domain.Salons;
 using BarberSearch.Mobile.Core.Api;
 using BarberSearch.Mobile.Core.Location;
+using BarberSearch.Mobile.Core.Search;
 using BarberSearch.Mobile.Core.ViewModels;
 
 namespace BarberSearch.Mobile.Core.Tests;
@@ -1995,6 +1996,360 @@ public sealed class SearchViewModelTests
     }
 
     /// <summary>
+    /// Снимок со всеми фильтрами и координатами восстанавливает форму целиком и выполняет
+    /// ровно один поиск — тот же, что уходил в сеть до перезапуска.
+    /// </summary>
+    [Fact]
+    public async Task InitializeAsync_SavedSearch_RestoresEveryFilterAndSearchesOnce()
+    {
+        var api = FakeApi.Returning(Page(Barber("Алиса")));
+        api.Specializations = [Specialization(SpecializationId, "Классика")];
+        api.HairServices = [HairService(HairServiceId, "Стрижка", SpecializationId)];
+
+        var location = new FakeLocationService(LocationResult.Ok(new GeoPosition(56.8389, 60.6057)));
+        var cityLocator = new FakeCityLocator { City = "Тюмень" };
+        var store = new InMemorySearchStateStore(Snapshot(
+            city: "Тюмень",
+            date: Today.AddDays(2),
+            specializationId: SpecializationId,
+            hairServiceId: HairServiceId,
+            language: Language.Ru,
+            additionalService: "борода",
+            salonType: SalonType.Barbershop,
+            latitude: 56.8389,
+            longitude: 60.6057));
+
+        var viewModel = Create(api, location, cityLocator, stateStore: store);
+
+        await viewModel.InitializeAsync();
+
+        Assert.Equal("Тюмень", viewModel.City);
+        Assert.Equal(Today.AddDays(2).ToDateTime(TimeOnly.MinValue), viewModel.SelectedDate);
+        Assert.Equal(Language.Ru, viewModel.SelectedLanguage?.Value);
+        Assert.Equal("борода", viewModel.AdditionalService);
+        Assert.Equal(SalonType.Barbershop, viewModel.SelectedSalonTypeOption?.Type);
+        Assert.Equal(SpecializationId, viewModel.SelectedSpecialization?.Id);
+        Assert.Equal(HairServiceId, viewModel.SelectedHairService?.Id);
+
+        var filters = Assert.Single(api.SearchCalls);
+        Assert.Equal("Тюмень", filters.City);
+        Assert.Equal(Today.AddDays(2), filters.Date);
+        Assert.Equal(SpecializationId, filters.SpecializationId);
+        Assert.Equal(HairServiceId, filters.HairServiceId);
+        Assert.Equal(Language.Ru, filters.Language);
+        Assert.Equal("борода", filters.AdditionalService);
+        Assert.Equal(SalonType.Barbershop, filters.SalonType);
+        Assert.Equal(56.8389, filters.Latitude);
+        Assert.Equal(60.6057, filters.Longitude);
+
+        // Город и координаты взяты из снимка: ни геокодер, ни GPS не вызывались.
+        Assert.Equal(0, location.Calls);
+        Assert.Equal(0, cityLocator.Calls);
+    }
+
+    /// <summary>
+    /// Повторный показ вкладки при живом процессе ничего не восстанавливает и не ищет снова.
+    /// </summary>
+    [Fact]
+    public async Task InitializeAsync_SecondCall_DoesNotSearchAgain()
+    {
+        var api = FakeApi.Returning(Page());
+        api.Specializations = [Specialization(SpecializationId, "Классика")];
+        api.HairServices = [HairService(HairServiceId, "Стрижка", SpecializationId)];
+        var store = new InMemorySearchStateStore(Snapshot(
+            city: "Тюмень",
+            specializationId: SpecializationId,
+            hairServiceId: HairServiceId));
+
+        var viewModel = Create(api, stateStore: store);
+
+        await viewModel.InitializeAsync();
+
+        Assert.Single(api.SearchCalls);
+
+        // Правка формы после восстановления должна пережить обычный возврат на вкладку.
+        viewModel.City = "Екатеринбург";
+
+        await viewModel.InitializeAsync();
+
+        Assert.Single(api.SearchCalls);
+        Assert.Equal("Екатеринбург", viewModel.City);
+        Assert.Equal(SpecializationId, viewModel.SelectedSpecialization?.Id);
+    }
+
+    /// <summary>
+    /// Снимок старше суток не восстанавливается и удаляется: холодный старт идёт обычным путём.
+    /// </summary>
+    [Fact]
+    public async Task InitializeAsync_ExpiredSavedSearch_IsIgnoredAndCleared()
+    {
+        var api = FakeApi.Returning(Page());
+        var location = new FakeLocationService(LocationResult.Ok(new GeoPosition(56.8389, 60.6057)));
+        var cityLocator = new FakeCityLocator { City = "Тюмень" };
+        var store = new InMemorySearchStateStore(Snapshot(
+            city: "Екатеринбург",
+            date: Today.AddDays(2),
+            language: Language.Ru,
+            additionalService: "борода",
+            salonType: SalonType.Barbershop,
+            savedAt: SavedAt(TimeSpan.FromHours(25))));
+
+        var viewModel = Create(api, location, cityLocator, stateStore: store);
+
+        await viewModel.InitializeAsync();
+        await viewModel.CityFillCompletion;
+
+        // Город подставила геопозиция, а не просроченный снимок; остальные фильтры пусты.
+        Assert.Equal("Тюмень", viewModel.City);
+        Assert.Null(viewModel.SelectedDate);
+        Assert.Null(viewModel.SelectedLanguage?.Value);
+        Assert.Equal(string.Empty, viewModel.AdditionalService);
+        Assert.Null(viewModel.SelectedSalonTypeOption?.Type);
+        Assert.Equal(1, cityLocator.Calls);
+        Assert.Empty(api.SearchCalls);
+
+        // Просроченный снимок удалён, чтобы следующий старт его снова не читал.
+        Assert.Null(store.Read());
+    }
+
+    /// <summary>
+    /// Дата, выпавшая из горизонта календаря, отбрасывается, но восстановленный поиск всё равно
+    /// выполняется один раз — уже без даты.
+    /// </summary>
+    [Fact]
+    public async Task InitializeAsync_SavedDateOutsideCalendar_DropsDate()
+    {
+        var api = FakeApi.Returning(Page());
+        var store = new InMemorySearchStateStore(Snapshot(date: Today.AddDays(-1)));
+        var viewModel = Create(api, stateStore: store);
+
+        await viewModel.InitializeAsync();
+
+        Assert.Null(viewModel.SelectedDate);
+        Assert.Null(Assert.Single(api.SearchCalls).Date);
+    }
+
+    /// <summary>
+    /// При сбое справочников простые фильтры восстанавливаются, но поиск не уходит: без
+    /// специализации и услуги он молча выбросил бы часть фильтров.
+    /// </summary>
+    [Fact]
+    public async Task InitializeAsync_CatalogsFail_RestoresSimpleFiltersWithoutSearch()
+    {
+        var api = FakeApi.Returning(Page());
+        api.CatalogFailure = new HttpRequestException("refused");
+        var store = new InMemorySearchStateStore(Snapshot(
+            city: "Тюмень",
+            date: Today.AddDays(2),
+            specializationId: SpecializationId,
+            hairServiceId: HairServiceId,
+            language: Language.Ru,
+            additionalService: "борода",
+            salonType: SalonType.Barbershop));
+
+        var viewModel = Create(api, stateStore: store);
+
+        await viewModel.InitializeAsync();
+
+        Assert.Equal("Тюмень", viewModel.City);
+        Assert.Equal(Today.AddDays(2).ToDateTime(TimeOnly.MinValue), viewModel.SelectedDate);
+        Assert.Equal(Language.Ru, viewModel.SelectedLanguage?.Value);
+        Assert.Equal("борода", viewModel.AdditionalService);
+        Assert.Equal(SalonType.Barbershop, viewModel.SelectedSalonTypeOption?.Type);
+        Assert.Null(viewModel.SelectedSpecialization?.Id);
+        Assert.Null(viewModel.SelectedHairService?.Id);
+        Assert.True(viewModel.HasCatalogsError);
+        Assert.Empty(api.SearchCalls);
+
+        // Снимок не удалён: восстановление ждёт справочников и своего единственного поиска.
+        Assert.NotNull(store.Read());
+    }
+
+    /// <summary>
+    /// После успешного «Повторить» отложенное восстановление применяет id и выполняет ровно
+    /// один поиск.
+    /// </summary>
+    [Fact]
+    public async Task RetryCatalogs_AfterFailedRestore_AppliesIdsAndSearchesOnce()
+    {
+        var api = FakeApi.Returning(Page());
+        api.CatalogFailure = new HttpRequestException("refused");
+        var store = new InMemorySearchStateStore(Snapshot(
+            city: "Тюмень",
+            specializationId: SpecializationId,
+            hairServiceId: HairServiceId));
+
+        var viewModel = Create(api, stateStore: store);
+
+        await viewModel.InitializeAsync();
+        Assert.Empty(api.SearchCalls);
+
+        api.CatalogFailure = null;
+        api.Specializations = [Specialization(SpecializationId, "Классика")];
+        api.HairServices = [HairService(HairServiceId, "Стрижка", SpecializationId)];
+
+        await viewModel.RetryCatalogsCommand.ExecuteAsync(null);
+
+        Assert.Equal(SpecializationId, viewModel.SelectedSpecialization?.Id);
+        Assert.Equal(HairServiceId, viewModel.SelectedHairService?.Id);
+
+        var filters = Assert.Single(api.SearchCalls);
+        Assert.Equal("Тюмень", filters.City);
+        Assert.Equal(SpecializationId, filters.SpecializationId);
+        Assert.Equal(HairServiceId, filters.HairServiceId);
+    }
+
+    /// <summary>
+    /// Ручной поиск сохраняет именно отправленные фильтры вместе с координатами и моментом
+    /// отправки по UTC.
+    /// </summary>
+    [Fact]
+    public async Task SearchAsync_SavesSentFiltersWithCoordinates()
+    {
+        var api = FakeApi.Returning(Page());
+        var location = new FakeLocationService(LocationResult.Ok(new GeoPosition(56.8389, 60.6057)));
+        var store = new InMemorySearchStateStore();
+        var viewModel = Create(api, location, stateStore: store);
+
+        viewModel.City = "Тюмень";
+        viewModel.AdditionalService = "борода";
+        viewModel.SelectedDate = Today.AddDays(3).ToDateTime(TimeOnly.MinValue);
+        viewModel.SelectedLanguage = viewModel.Languages[1];
+        viewModel.SelectedSpecialization = SearchCatalogOption.From(SpecializationId, "Классика");
+        viewModel.SelectedHairService = SearchCatalogOption.From(
+            HairServiceId,
+            "Стрижка",
+            SpecializationId);
+        viewModel.SelectedSalonTypeOption = viewModel.SalonTypeOptions[1];
+
+        await viewModel.SearchCommand.ExecuteAsync(null);
+
+        var saved = Assert.IsType<SavedSearch>(store.Read());
+        Assert.Equal("Тюмень", saved.City);
+        Assert.Equal(Today.AddDays(3), saved.Date);
+        Assert.Equal(SpecializationId, saved.SpecializationId);
+        Assert.Equal(HairServiceId, saved.HairServiceId);
+        Assert.Equal(Language.Ru, saved.Language);
+        Assert.Equal("борода", saved.AdditionalService);
+        Assert.Equal(SalonType.Barbershop, saved.SalonType);
+        Assert.Equal(56.8389, saved.Latitude);
+        Assert.Equal(60.6057, saved.Longitude);
+        Assert.Equal(
+            new DateTimeOffset(Today.ToDateTime(new TimeOnly(12, 0)), TimeSpan.Zero),
+            saved.SavedAt);
+    }
+
+    /// <summary>
+    /// Исчезнувшие из справочника id — это «Любая …», а не ошибка: поиск выполняется один раз
+    /// и уходит без этих фильтров.
+    /// </summary>
+    [Fact]
+    public async Task InitializeAsync_SavedSearchWithVanishedIds_LeavesAnySelections()
+    {
+        var api = FakeApi.Returning(Page());
+        api.Specializations = [Specialization(SpecializationId, "Классика")];
+        api.HairServices = [HairService(HairServiceId, "Стрижка", SpecializationId)];
+        var store = new InMemorySearchStateStore(Snapshot(
+            city: "Тюмень",
+            specializationId: UnknownSpecializationId,
+            hairServiceId: UnknownServiceId));
+
+        var viewModel = Create(api, stateStore: store);
+
+        await viewModel.InitializeAsync();
+
+        Assert.Equal("Любая специализация", viewModel.SpecializationFieldText);
+        Assert.Null(viewModel.SelectedSpecialization?.Id);
+        Assert.Equal("Любая услуга", viewModel.HairServiceFieldText);
+        Assert.Null(viewModel.SelectedHairService?.Id);
+
+        var filters = Assert.Single(api.SearchCalls);
+        Assert.Null(filters.SpecializationId);
+        Assert.Null(filters.HairServiceId);
+    }
+
+    /// <summary>
+    /// Без снимка поведение прежнее: город по-прежнему подставляет геопозиция.
+    /// </summary>
+    [Fact]
+    public async Task InitializeAsync_NoSavedSearch_KeepsLocationCityFill()
+    {
+        var api = FakeApi.Returning(Page());
+        var location = new FakeLocationService(LocationResult.Ok(new GeoPosition(56.8389, 60.6057)));
+        var cityLocator = new FakeCityLocator { City = "Тюмень" };
+        var store = new InMemorySearchStateStore();
+
+        var viewModel = Create(api, location, cityLocator, stateStore: store);
+
+        await viewModel.InitializeAsync();
+        await viewModel.CityFillCompletion;
+
+        Assert.Equal("Тюмень", viewModel.City);
+        Assert.Equal(1, cityLocator.Calls);
+        Assert.Null(store.Read());
+        Assert.Empty(api.SearchCalls);
+    }
+
+    /// <summary>
+    /// Если процесс жив, повторное появление вкладки не применяет даже изменившийся снимок:
+    /// восстановление выполняется ровно один раз за жизнь ViewModel.
+    /// </summary>
+    [Fact]
+    public async Task InitializeAsync_WarmReappearance_DoesNotRestoreAgain()
+    {
+        var api = FakeApi.Returning(Page());
+        var store = new InMemorySearchStateStore(Snapshot(city: "Тюмень"));
+        var viewModel = Create(api, stateStore: store);
+
+        await viewModel.InitializeAsync();
+
+        Assert.Single(api.SearchCalls);
+
+        store.Write(Snapshot(city: "Екатеринбург", additionalService: "массаж"));
+
+        await viewModel.InitializeAsync();
+
+        // Тёплый возврат: снимок не перечитывается, форма и единственный поиск на месте.
+        Assert.Equal("Тюмень", viewModel.City);
+        Assert.Equal(string.Empty, viewModel.AdditionalService);
+        Assert.Single(api.SearchCalls);
+    }
+
+    /// <summary>
+    /// Снимок последнего поиска для проверок: пустые фильтры по умолчанию и «снят» в полдень
+    /// «сегодня» по UTC.
+    /// </summary>
+    private static SavedSearch Snapshot(
+        string city = "",
+        DateOnly? date = null,
+        Guid? specializationId = null,
+        Guid? hairServiceId = null,
+        Language? language = null,
+        string additionalService = "",
+        SalonType? salonType = null,
+        double? latitude = null,
+        double? longitude = null,
+        DateTimeOffset? savedAt = null) => new()
+        {
+            City = city,
+            Date = date,
+            SpecializationId = specializationId,
+            HairServiceId = hairServiceId,
+            Language = language,
+            AdditionalService = additionalService,
+            SalonType = salonType,
+            Latitude = latitude,
+            Longitude = longitude,
+            SavedAt = savedAt ?? SavedAt(),
+        };
+
+    /// <summary>
+    /// Момент отправки снимка: полдень «сегодня» по UTC минус заданный возраст.
+    /// </summary>
+    private static DateTimeOffset SavedAt(TimeSpan age = default) =>
+        new DateTimeOffset(Today.ToDateTime(new TimeOnly(12, 0)), TimeSpan.Zero) - age;
+
+    /// <summary>
     /// Строка справочника специализаций для проверок группировки услуг.
     /// </summary>
     private static SpecializationResponse Specialization(Guid id, string name) => new(id, name, null);
@@ -2042,7 +2397,8 @@ public sealed class SearchViewModelTests
         ILocationService? locationService = null,
         ICityLocator? cityLocator = null,
         AutoRetryLoop? autoRetry = null,
-        AutoRetryLoop? catalogsAutoRetry = null) =>
+        AutoRetryLoop? catalogsAutoRetry = null,
+        ISearchStateStore? stateStore = null) =>
         new(
             api,
             locationService ?? new FakeLocationService(LocationResult.Unavailable()),
@@ -2051,7 +2407,8 @@ public sealed class SearchViewModelTests
             new CitySuggestions(api, static (_, _) => Task.CompletedTask),
             cityLocator ?? new FakeCityLocator(),
             autoRetry,
-            catalogsAutoRetry);
+            catalogsAutoRetry,
+            stateStore);
 
     /// <summary>
     /// Цикл с мгновенной паузой: секунды расписания в тесте не тратятся.
