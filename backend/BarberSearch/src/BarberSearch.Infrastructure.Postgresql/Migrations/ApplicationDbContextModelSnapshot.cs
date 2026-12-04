@@ -1298,6 +1298,77 @@ namespace BarberSearch.Infrastructure.Postgresql.Migrations
                         });
                 });
 
+            modelBuilder.Entity("BarberSearch.Domain.QuickSignIn.QuickSignInDevice", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("DeviceId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("device_id");
+
+                    b.Property<string>("DeviceKeyHash")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("device_key_hash");
+
+                    b.Property<int>("FailedAttempts")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0)
+                        .HasColumnName("failed_attempts");
+
+                    b.Property<DateTimeOffset>("LastUsedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("last_used_at");
+
+                    b.Property<string>("PinHash")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("pin_hash");
+
+                    b.Property<DateTimeOffset?>("RevokedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("revoked_at");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_quick_sign_in_devices");
+
+                    b.HasIndex("DeviceId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_quick_sign_in_devices_device_id");
+
+                    b.HasIndex("RevokedAt")
+                        .HasDatabaseName("ix_quick_sign_in_devices_revoked_at")
+                        .HasFilter("revoked_at IS NOT NULL");
+
+                    b.HasIndex("UserId")
+                        .HasDatabaseName("ix_quick_sign_in_devices_user_id_active")
+                        .HasFilter("revoked_at IS NULL");
+
+                    b.ToTable("quick_sign_in_devices", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_quick_sign_in_devices_device_key_hash", "char_length(device_key_hash) > 0");
+
+                            t.HasCheckConstraint("ck_quick_sign_in_devices_failed_attempts", "failed_attempts BETWEEN 0 AND 3");
+
+                            t.HasCheckConstraint("ck_quick_sign_in_devices_pin_hash", "char_length(pin_hash) > 0");
+                        });
+                });
+
             modelBuilder.Entity("BarberSearch.Domain.RefreshTokens.RefreshToken", b =>
                 {
                     b.Property<Guid>("Id")
@@ -2345,6 +2416,16 @@ namespace BarberSearch.Infrastructure.Postgresql.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_push_notifications_users_user_id");
+                });
+
+            modelBuilder.Entity("BarberSearch.Domain.QuickSignIn.QuickSignInDevice", b =>
+                {
+                    b.HasOne("BarberSearch.Domain.Users.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_quick_sign_in_devices_users_user_id");
                 });
 
             modelBuilder.Entity("BarberSearch.Domain.RefreshTokens.RefreshToken", b =>

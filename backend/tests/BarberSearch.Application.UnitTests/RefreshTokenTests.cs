@@ -398,6 +398,8 @@ public class RefreshTokenTests
 
         public FakeRefreshTokenRepository Tokens { get; } = new();
 
+        public FakeQuickSignInDeviceRepository QuickSignIn { get; } = new();
+
         public FakePasswordService Passwords { get; } = new();
 
         public PasswordPolicy Policy { get; } = new();
@@ -441,7 +443,8 @@ public class RefreshTokenTests
             Passwords,
             Policy,
             Tokens,
-            new FakeUnitOfWork(Users, Tokens),
+            QuickSignIn,
+            new FakeUnitOfWork(Users, Tokens, QuickSignIn),
             Clock,
             NullLogger<ChangePasswordHandler>.Instance);
 

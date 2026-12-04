@@ -2,6 +2,7 @@ using System.Globalization;
 using BarberSearch.Application.Addresses;
 using BarberSearch.Application.Emails;
 using BarberSearch.Application.Push;
+using BarberSearch.Domain;
 using BarberSearch.Web.Auth;
 
 namespace BarberSearch.Web.Deployment;
@@ -48,6 +49,7 @@ public sealed record StartupSettings
         "AddressSuggestions:MinCityQueryLength";
     private const string ADDRESS_SUGGESTIONS_MAX_SUGGESTIONS_KEY = "AddressSuggestions:MaxSuggestions";
     private const string ADDRESS_SUGGESTIONS_CACHE_TTL_SECONDS_KEY = "AddressSuggestions:CacheTtlSeconds";
+    private const string PIN_PEPPER_KEY = "App:PinPepper";
 
     /// <summary>
     /// Строка подключения PostgreSQL.
@@ -127,6 +129,17 @@ public sealed record StartupSettings
     /// и не попадает ни в одно сообщение: при включённой фиче требуется лишь непустой ключ.
     /// </remarks>
     public required AddressSuggestionsOptions AddressSuggestions { get; init; }
+
+    /// <summary>
+    /// Перец к 4-значному коду входа по <c>App:PinPepper</c>.
+    /// </summary>
+    /// <remarks>
+    /// Обязательный секрет не короче <c>PIN_PEPPER_MIN_LENGTH</c> символов: 10 000 вариантов
+    /// кода подбираются офлайн, поэтому без перца дамп таблицы привязок давал бы готовые
+    /// учётные данные. Значение не попадает ни в лог, ни в ответы, ни в <c>AppOptions</c>
+    /// (эту запись получают обработчики уведомлений, и перец им не нужен).
+    /// </remarks>
+    public required string PinPepper { get; init; }
 
     /// <summary>
     /// Читает и проверяет конфигурацию.
@@ -231,8 +244,41 @@ public sealed record StartupSettings
                     max: 365)
             },
             Push = ReadPushOptions(configuration),
-            AddressSuggestions = ReadAddressSuggestions(configuration, environment)
+            AddressSuggestions = ReadAddressSuggestions(configuration, environment),
+            PinPepper = ReadPinPepper(configuration)
         };
+    }
+
+    /// <summary>
+    /// Читает обязательный перец кода и проверяет минимальную длину.
+    /// </summary>
+    /// <remarks>
+    /// Приложение обязано не стартовать без перца: код проверяется на сервере именно потому,
+    /// что 4 цифры перебираются офлайн, и перец — единственное, что делает дамп таблицы
+    /// бесполезным. В сообщении об ошибке есть только имя ключа и требование к длине:
+    /// значение секрета не выводится никогда.
+    /// </remarks>
+    /// <param name="configuration">Конфигурация приложения.</param>
+    /// <exception cref="InvalidOperationException">Секрет отсутствует или короче минимума.</exception>
+    private static string ReadPinPepper(IConfiguration configuration)
+    {
+        var pepper = configuration[PIN_PEPPER_KEY];
+
+        if (string.IsNullOrWhiteSpace(pepper) || pepper.Length < Constants.PIN_PEPPER_MIN_LENGTH)
+        {
+            throw new InvalidOperationException(
+                $"""
+                 {PIN_PEPPER_KEY} is required and must be at least
+                 {Constants.PIN_PEPPER_MIN_LENGTH} characters long: a 4-digit code is
+                 brute-forced offline, so the pepper must not live in the database.
+                 For local development, run from the BarberSearch/src/BarberSearch.Web directory:
+                   dotnet user-secrets set "App:PinPepper" "<32+ random characters>"
+                 For deployed environments, set the environment variable App__PinPepper.
+                 The value is never logged.
+                 """);
+        }
+
+        return pepper;
     }
 
     /// <summary>

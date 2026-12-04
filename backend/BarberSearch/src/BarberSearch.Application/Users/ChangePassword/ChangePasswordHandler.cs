@@ -1,4 +1,5 @@
 using BarberSearch.Application.Abstractions;
+using BarberSearch.Application.QuickSignIn;
 using BarberSearch.Application.RefreshTokens;
 using BarberSearch.Application.Users.Passwords;
 using CSharpFunctionalExtensions;
@@ -31,6 +32,7 @@ public class ChangePasswordHandler : ICommandHandler<ChangePasswordCommand>
     private readonly IPasswordService _passwords;
     private readonly IPasswordPolicy _passwordPolicy;
     private readonly IRefreshTokenRepository _refreshTokens;
+    private readonly IQuickSignInDeviceRepository _quickSignInDevices;
     private readonly IUnitOfWork _unitOfWork;
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<ChangePasswordHandler> _logger;
@@ -40,6 +42,7 @@ public class ChangePasswordHandler : ICommandHandler<ChangePasswordCommand>
         IPasswordService passwords,
         IPasswordPolicy passwordPolicy,
         IRefreshTokenRepository refreshTokens,
+        IQuickSignInDeviceRepository quickSignInDevices,
         IUnitOfWork unitOfWork,
         TimeProvider timeProvider,
         ILogger<ChangePasswordHandler> logger)
@@ -48,6 +51,7 @@ public class ChangePasswordHandler : ICommandHandler<ChangePasswordCommand>
         _passwords = passwords;
         _passwordPolicy = passwordPolicy;
         _refreshTokens = refreshTokens;
+        _quickSignInDevices = quickSignInDevices;
         _unitOfWork = unitOfWork;
         _timeProvider = timeProvider;
         _logger = logger;
@@ -129,6 +133,19 @@ public class ChangePasswordHandler : ICommandHandler<ChangePasswordCommand>
             if (revoked.IsFailure)
             {
                 return revoked.Error;
+            }
+
+            // Привязки устройств для входа по 4-значному коду снимаются той же транзакцией:
+            // новый пароль не должен оставлять живым быстрый вход со старой привязкой.
+            // Ошибка отзыва откатывает и хеш пароля, и отзыв refresh-токенов.
+            var revokedDevices = await _quickSignInDevices.RevokeAllForUserAsync(
+                user.Id,
+                _timeProvider.GetUtcNow(),
+                token);
+
+            if (revokedDevices.IsFailure)
+            {
+                return revokedDevices.Error;
             }
 
             return UnitResult.Success<Failure>();
