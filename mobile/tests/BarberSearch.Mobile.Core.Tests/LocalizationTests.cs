@@ -147,6 +147,29 @@ public sealed class LocalizationTests
         Assert.Equal(expected, Loc.Plural(PluralKey.Reviews, count));
     }
 
+    [Theory]
+    [InlineData(1, "1 попытка")]
+    [InlineData(2, "2 попытки")]
+    [InlineData(5, "5 попыток")]
+    [InlineData(11, "11 попыток")]
+    [InlineData(21, "21 попытка")]
+    public void Plural_Attempts_Russian_UsesThreeForms(int count, string expected)
+    {
+        using var _ = UseLocale(Locale.Ru);
+
+        Assert.Equal(expected, Loc.Plural(PluralKey.Attempts, count));
+    }
+
+    [Theory]
+    [InlineData(1, "1 attempt")]
+    [InlineData(2, "2 attempts")]
+    public void Plural_Attempts_English_UsesSingularAndPlural(int count, string expected)
+    {
+        using var _ = UseLocale(Locale.En);
+
+        Assert.Equal(expected, Loc.Plural(PluralKey.Attempts, count));
+    }
+
     [Fact]
     public async Task SetLocale_PersistsChoiceAndRaisesEvent()
     {

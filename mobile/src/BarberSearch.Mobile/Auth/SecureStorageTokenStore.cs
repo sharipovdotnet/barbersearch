@@ -96,6 +96,32 @@ public sealed class SecureStorageTokenStore : ITokenStore
     }
 
     /// <summary>
+    /// Удаляет только пару, не трогая остальное содержимое хранилища.
+    /// </summary>
+    /// <remarks>
+    /// Нужно первому запечатыванию: <c>auth.tokens</c> надо убрать с диска, а только что
+    /// созданные защищённые записи ключа данных и сам блоб живут в том же <c>SecureStorage</c>,
+    /// и <see cref="ClearAsync"/> с его <c>RemoveAll</c> стёр бы их вместе с парой. Обычная
+    /// очистка остаётся тотальной: там как раз и нужно убрать всё.
+    /// </remarks>
+    /// <param name="cancellationToken">Токен отмены.</param>
+    public static Task RemovePairAsync(CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        try
+        {
+            SecureStorage.Default.Remove(StorageKey);
+        }
+        catch (Exception)
+        {
+            // Значение не отдаётся и не удаляется по ключу — считать, что пары нет.
+        }
+
+        return Task.CompletedTask;
+    }
+
+    /// <summary>
     /// Стирает всё содержимое защищённого хранилища.
     /// </summary>
     /// <remarks>

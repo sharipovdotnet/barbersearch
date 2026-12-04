@@ -13,6 +13,7 @@ using BarberSearch.Mobile.Core.Api.Push;
 using BarberSearch.Mobile.Core.Api.Reviews;
 using BarberSearch.Mobile.Core.Api.Salons;
 using BarberSearch.Mobile.Core.Auth;
+using BarberSearch.Mobile.Core.Auth.QuickSignIn;
 using BarberSearch.Mobile.Core.Configuration;
 using BarberSearch.Mobile.Core.Legal;
 using BarberSearch.Mobile.Core.Localization;
@@ -120,8 +121,30 @@ public static class MauiProgram
         builder.Services.AddSingleton<ThemeService>();
 
         // Пара токенов живёт в защищённом хранилище платформы; Core про него не знает.
-        builder.Services.AddSingleton<ITokenStore, SecureStorageTokenStore>();
+        // Хранилище одно и то же для сессии и для быстрого входа: SealedTokenStore решает, куда
+        // писать пару, по включённому флагу. Регистрация явная, а тип конкретный — иначе
+        // TokenSession получил бы обычное хранилище и при включённом быстром входе пара утекла бы
+        // в открытое.
+        builder.Services.AddSingleton<SecureStorageTokenStore>();
+        builder.Services.AddSingleton<SealedSecretStore>();
+        builder.Services.AddSingleton<SealedTokenStore>();
+        builder.Services.AddSingleton<ISealedTokenStore>(
+            services => services.GetRequiredService<SealedTokenStore>());
+        builder.Services.AddSingleton<ITokenStore>(
+            services => services.GetRequiredService<SealedTokenStore>());
         builder.Services.AddSingleton<TokenSession>();
+
+        // Быстрый вход по биометрии: настройки и блоб лежат в приложении, ключ данных — в
+        // Keystore/Keychain через порт Core. Сервис синглтон: состояние привязки и счётчик
+        // неудач должны быть одни на всё приложение.
+        builder.Services.AddSingleton<IQuickSignInSettingsStore, PreferencesQuickSignInSettingsStore>();
+        builder.Services.AddSingleton<ISealedBlobStore, SecureStorageSealedBlobStore>();
+#if ANDROID
+        builder.Services.AddSingleton<ISessionKeyProvider, KeystoreSessionKeyProvider>();
+#elif IOS
+        builder.Services.AddSingleton<ISessionKeyProvider, KeychainSessionKeyProvider>();
+#endif
+        builder.Services.AddSingleton<QuickSignInService>();
 
         // Push настраивается один раз на старте: Android читает push.json и, если он есть,
         // инициализирует Firebase до первого обращения к токену. Без ресурса — Disabled:

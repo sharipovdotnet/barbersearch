@@ -165,6 +165,25 @@ public partial class SecurityPage : ContentPage
     private void OnCooldownTimerTick(object? sender, EventArgs e) => _viewModel.TickCooldown();
 
     /// <summary>
+    /// Передаёт переключатель «Быстрый вход» ViewModel.
+    /// </summary>
+    /// <remarks>
+    /// Привязка <c>IsToggled</c> односторонняя: положение приходит от ViewModel, а действие
+    /// запускается только когда тумблер сдвинул человек. Событие, поднятое самой привязкой,
+    /// отличается тем, что новое положение уже совпадает с состоянием ViewModel, — его и
+    /// пропускаем: иначе неудачное включение, вернувшее тумблер назад, снова начало бы попытку.
+    /// </remarks>
+    private async void OnQuickSignInToggled(object? sender, ToggledEventArgs e)
+    {
+        if (_viewModel.QuickSignInEnabled == e.Value)
+        {
+            return;
+        }
+
+        await _viewModel.SetQuickSignInEnabledAsync(e.Value);
+    }
+
+    /// <summary>
     /// Создаёт секундный таймер кулдауна.
     /// </summary>
     private IDispatcherTimer CreateCooldownTimer()

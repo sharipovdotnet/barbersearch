@@ -1568,6 +1568,63 @@ in Core owns both base addresses.
   `outsideSalonHours` error path, the seven-day payload and its validation, the `affected` text,
   `DELETE` and the owner-only visibility.
 
+- **Biometric sign-in is a sealed session, not a dialog over an open account.** While it is on,
+  the token pair is not in the ordinary store at all: `SealedTokenStore` keeps a JSON blob
+  encrypted with AES-GCM under a 32-byte data key `K`, and `K` exists on disk only wrapped by a
+  platform key — an Android Keystore AES-256-GCM key with `setUserAuthenticationRequired(true)`
+  and `setInvalidatedByBiometricEnrollment(true)`, or an iOS Keychain item with
+  `SecAccessControl.UserPresence` and `WhenPasscodeSetThisDeviceOnly`. Unwrapping or reading `K`
+  is itself the biometric confirmation, so `TokenSession` honestly reads `null` while the session
+  is sealed, `IsAuthenticated` stays false, the app behaves as signed out, and no background path
+  (refresh handler, push, list auto-refresh) ever shows the system dialog — only «включить»,
+  «выключить» and «войти» do. The envelope exists because the server rotates the refresh token on
+  every exchange: a key that demanded Face ID per use would ask for it every 15 minutes, so the
+  confirmation unlocks `K` once per process and later writes with the in-memory copy are silent;
+  killing the process means the next launch asks again. `K` is created once at enable time, the
+  blob is a versioned `{v, nonce, ciphertext, tag}`, and a corrupted blob, a foreign key or a
+  failed tag is `null` plus cleanup, never an exception — the same rule
+  `SecureStorageTokenStore` already follows for a lost encryption key.
+- **Three failed confirmations, not five.** `QuickSignInPolicy.MaxAttempts = 3` is one constant
+  shared with the coming PIN slice, and the counter lives in `QuickSignInSettings.FailedAttempts`
+  so a restart cannot reset the rule. A wrong fingerprint or face and a system biometric lockout
+  spend an attempt; the negative button, a system cancel and a dead key do not —
+  `ISessionKeyProvider.LastFailure` carries the reason, because a bare `null` cannot express the
+  difference. The third failure deletes the blob, turns the flag off and leaves `BlockedNotice`
+  for the sign-in form. The honest price is that two wrong touches in a row send a person to the
+  password: that is deliberate in favour of a closed session, and the password is always
+  reachable — the card carries «Войти по паролю» and the «Профиль» form is unchanged in every
+  state.
+- **What biometric sign-in does not protect against.** It protects the session on this phone, not
+  the account. A rooted or jailbroken device and USB debugging let whoever executes code as the
+  app read the session after one successful confirmation, exactly like the app itself. A person
+  who adds their own fingerprint or face to the system invalidates the Keystore/Keychain key; the
+  app detects that and demands the password, which is correct, but it is not protection from that
+  person. The 4-digit PIN of the next slice gives no such protection at all — 10,000 variants —
+  and needs a server-side check, which is why that part is planned on the backend. None of this
+  makes biometrics a substitute for the server's session lifetime or for password hygiene.
+- **«Профиль» gains a fourth state: the sealed-session card.** `IsLockedVisible` = not signed in,
+  not loading and `QuickSignIn.HasSealedSession`, and the three blocks (form, hub, card) are
+  mutually exclusive. The card shows the initials and «Вы вошли как …» from the settings captured
+  at enable time — there is no network before unlocking — then the unlock button named after the
+  phone's own biometry («Войти по отпечатку пальца» / «Войти по Face ID»), a «Проверяем…» state
+  while the dialog is open, an error line with the attempts left, and «Войти по паролю», which
+  forgets the binding and pre-fills the form with the stored email. `InitializeAsync` keeps its
+  order: the session first, the sealed question only when there is no session. Logout keeps its
+  sequence (unregister push, `POST logout`, `ClearAsync` in `finally`) and then calls
+  `ForgetAsync` explicitly after `ClearAsync`, because the two clean different things and relying
+  on the store's double cleanup would leave `Enabled` true without a key. A platform that became
+  unavailable (biometry removed, key invalidated) shows the reason on the card and offers the
+  password instead of the button; it never crashes the screen.
+- **«Безопасность» owns the switch, and it reads the binding, not the flag.** The «Быстрый вход
+  по биометрии» card sits above «Пароль» with the same border and padding, a `Switch` and a
+  status line. `NoHardware` hides the card entirely — a setting that cannot exist is not shown,
+  the same rule as the reminders switch without `push.json`; `NothingEnrolled` and
+  `NoDeviceCredential` keep the card with a disabled switch and a line that says what to fix in
+  the phone settings. Enable uses the profile already loaded for the screen (no second request)
+  and the switch returns to its previous position on failure; the position comes from
+  `HasSealedSession` (`Enabled && blob`), so a torn binding — enabled flag without a blob — reads
+  as off rather than promising a sign-in that cannot happen.
+
 ## 6. What the backend still lacks
 
 The mobile MVP is blocked by one backend change (`backend/`) that does not exist yet:

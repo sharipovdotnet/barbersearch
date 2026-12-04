@@ -3,6 +3,7 @@
     x:Class="BarberSearch.Mobile.Pages.SecurityPage"
     xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
     xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+    xmlns:fmt="clr-namespace:BarberSearch.Mobile.Core.Formatting;assembly=BarberSearch.Mobile.Core"
     xmlns:loc="clr-namespace:BarberSearch.Mobile.Localization"
     xmlns:vm="clr-namespace:BarberSearch.Mobile.Core.ViewModels;assembly=BarberSearch.Mobile.Core"
     x:DataType="vm:SecurityViewModel"
@@ -59,6 +60,54 @@
                     LineBreakMode="WordWrap"
                     Text="{loc:Translate Key='Пароль, вход и подтверждение адреса. Остальные настройки аккаунта — в профиле.'}"
                     TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
+
+                <!--
+                    Карточка «Быстрый вход»: положение тумблера читается из HasSealedSession,
+                    а не из флага «включено» — разорванная привязка обязана выглядеть выключенной.
+                    Пока идёт системный диалог, тумблер неактивен; при отсутствии железа карточки
+                    нет вовсе, при снятой биометрии — тумблер неактивен и строка объясняет причину.
+                -->
+                <Border
+                    IsVisible="{Binding ShowQuickSignInCard}"
+                    Padding="16"
+                    Stroke="{AppThemeBinding Light={StaticResource Border}, Dark={StaticResource BorderDark}}"
+                    StrokeShape="RoundRectangle 10">
+                    <VerticalStackLayout Spacing="8">
+                        <Label
+                            FontFamily="GeistSemiBold"
+                            FontSize="16"
+                            Text="{x:Static fmt:QuickSignInText.Title}" />
+                        <Label
+                            FontSize="12"
+                            LineBreakMode="WordWrap"
+                            Text="{x:Static fmt:QuickSignInText.Description}"
+                            TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
+
+                        <Grid
+                            ColumnDefinitions="*,Auto"
+                            ColumnSpacing="12"
+                            MinimumHeightRequest="44">
+                            <Label
+                                FontSize="16"
+                                Text="{loc:Translate Key='Быстрый вход'}"
+                                VerticalTextAlignment="Center" />
+                            <Switch
+                                Grid.Column="1"
+                                IsEnabled="{Binding CanToggleQuickSignIn}"
+                                IsToggled="{Binding QuickSignInEnabled, Mode=OneWay}"
+                                SemanticProperties.Description="{x:Static fmt:QuickSignInText.Title}"
+                                Toggled="OnQuickSignInToggled"
+                                VerticalOptions="Center" />
+                        </Grid>
+
+                        <Label
+                            FontSize="12"
+                            IsVisible="{Binding HasQuickSignInStatus}"
+                            LineBreakMode="WordWrap"
+                            Text="{Binding QuickSignInStatus}"
+                            TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
+                    </VerticalStackLayout>
+                </Border>
 
                 <!-- Карточка «Пароль»: раскрывающаяся форма вместо модального диалога. -->
                 <Border

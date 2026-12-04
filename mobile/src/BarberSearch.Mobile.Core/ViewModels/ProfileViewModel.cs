@@ -10,6 +10,7 @@ using BarberSearch.Mobile.Core.Api.Admin;
 using BarberSearch.Mobile.Core.Api.Auth;
 using BarberSearch.Mobile.Core.Api.BarberRequests;
 using BarberSearch.Mobile.Core.Auth;
+using BarberSearch.Mobile.Core.Auth.QuickSignIn;
 using BarberSearch.Mobile.Core.Formatting;
 using BarberSearch.Mobile.Core.Localization;
 using BarberSearch.Mobile.Core.Push;
@@ -50,6 +51,13 @@ namespace BarberSearch.Mobile.Core.ViewModels;
 /// на странице заявки — она остаётся источником правды. У профиля и заявки свои циклы
 /// автоповтора, и ошибка одного не взводит повтор другого.
 /// </para>
+/// <para>
+/// Третье состояние — запечатанная сессия: пара лежит на диске за биометрией, и
+/// <see cref="TokenSession.IsAuthenticated"/> честно равен <c>false</c>. Экран показывает
+/// карточку «Вы вошли как …» с кнопкой разблокировки вместо формы входа, но ни одного запроса
+/// не делает: имени и email хватает из настроек, записанных при включении. Карточка, форма и
+/// хаб взаимоисключающие — три блока лежат в одной ячейке сетки и не должны накладываться.
+/// </para>
 /// </remarks>
 public sealed partial class ProfileViewModel : ObservableObject
 {
@@ -83,6 +91,24 @@ public sealed partial class ProfileViewModel : ObservableObject
     private readonly IAdminSummaryApi? _adminSummaryApi;
     private readonly TokenSession _session;
     private readonly IPushRegistrar _push;
+
+    /// <summary>
+    /// Быстрый вход: запечатанная сессия и политика попыток; <c>null</c> — экран собран без
+    /// него (старые вызовы без новой зависимости), карточки разблокировки тогда нет.
+    /// </summary>
+    private readonly QuickSignInService? _quickSignIn;
+
+    /// <summary>
+    /// Скрывает карточку после перехода в «вышли», пока хранилище не перечитано.
+    /// </summary>
+    /// <remarks>
+    /// <see cref="TokenSession.ClearAsync"/> стирает блоб через хранилище, но сервис держит
+    /// признак «блоб есть» в памяти до следующего <see cref="QuickSignInService.RefreshAsync"/>.
+    /// Без этого флага истёкшая сессия показала бы карточку привязки, которой на диске уже нет:
+    /// «вышли» — это всегда форма входа, а вопрос про привязку задаётся заново в
+    /// <see cref="InitializeAsync"/>.
+    /// </remarks>
+    private bool _suppressLockedCard;
 
     /// <summary>
     /// Сколько ждём снятия устройства при выходе.
@@ -174,6 +200,11 @@ public sealed partial class ProfileViewModel : ObservableObject
     /// нет. Параметр добавлен необязательным в конец по той же причине, что и заявка:
     /// существующие вызовы собираются как раньше, а DI подставит зарегистрированный клиент.
     /// </param>
+    /// <param name="quickSignIn">
+    /// Быстрый вход по биометрии; <c>null</c> — карточки запечатанной сессии нет, и экран
+    /// работает как до среза. Параметр стоит последним, чтобы прежние позиционные вызовы
+    /// (DI и тесты) не менялись.
+    /// </param>
     public ProfileViewModel(
         IAuthApi authApi,
         IAccountApi accountApi,
@@ -182,7 +213,8 @@ public sealed partial class ProfileViewModel : ObservableObject
         AutoRetryLoop? autoRetry = null,
         IBarberRequestsApi? barberRequestsApi = null,
         AutoRetryLoop? barberRequestRetry = null,
-        IAdminSummaryApi? adminSummaryApi = null)
+        IAdminSummaryApi? adminSummaryApi = null,
+        QuickSignInService? quickSignIn = null)
     {
         ArgumentNullException.ThrowIfNull(authApi);
         ArgumentNullException.ThrowIfNull(accountApi);
@@ -195,6 +227,7 @@ public sealed partial class ProfileViewModel : ObservableObject
         _adminSummaryApi = adminSummaryApi;
         _session = session;
         _push = push;
+        _quickSignIn = quickSignIn;
 
         _autoRetry = autoRetry ?? new AutoRetryLoop();
         _autoRetry.StateChanged += OnAutoRetryStateChanged;
@@ -334,6 +367,7 @@ public sealed partial class ProfileViewModel : ObservableObject
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsFormVisible))]
     [NotifyPropertyChangedFor(nameof(IsProfileVisible))]
+    [NotifyPropertyChangedFor(nameof(IsLockedVisible))]
     [NotifyPropertyChangedFor(nameof(ShowLoading))]
     [NotifyPropertyChangedFor(nameof(ShowProfileLoading))]
     [NotifyPropertyChangedFor(nameof(ShowProfileError))]
@@ -350,6 +384,7 @@ public sealed partial class ProfileViewModel : ObservableObject
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsFormVisible))]
     [NotifyPropertyChangedFor(nameof(IsProfileVisible))]
+    [NotifyPropertyChangedFor(nameof(IsLockedVisible))]
     [NotifyPropertyChangedFor(nameof(ShowLoading))]
     [NotifyPropertyChangedFor(nameof(ShowProfileLoading))]
     [NotifyPropertyChangedFor(nameof(ShowProfileError))]
@@ -387,6 +422,53 @@ public sealed partial class ProfileViewModel : ObservableObject
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(LogoutButtonText))]
     private bool _isSigningOut;
+
+    /// <summary>
+    /// Идёт подтверждение личности для разблокировки: кнопка называется «Проверяем…».
+    /// </summary>
+    /// <remarks>
+    /// Пока системный диалог открыт, карточка остаётся на экране, кнопка неактивна, а
+    /// «Войти по паролю» не должна стирать блоб под работающим диалогом.
+    /// </remarks>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(UnlockButtonText))]
+    [NotifyPropertyChangedFor(nameof(IsQuickSignInActionEnabled))]
+    private bool _isUnlocking;
+
+    /// <summary>
+    /// Строка ошибки под кнопкой разблокировки: приходит из сервиса после неудачной попытки.
+    /// </summary>
+    /// <remarks>
+    /// Стирается в начале каждой попытки и при выборе пароля: отказ прошлого раза не должен
+    /// висеть над новым. На третьей неудаче карточка исчезает, поэтому текст переезжает на
+    /// форму входа — в <see cref="SignInNoticeText"/>.
+    /// </remarks>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasLockError))]
+    private string? _lockErrorText;
+
+    /// <summary>
+    /// Почему платформа сейчас не может подтвердить личность; пусто — кнопка доступна.
+    /// </summary>
+    /// <remarks>
+    /// Биометрия снята или ключ мёртв, а блоб ещё на месте: кнопка разблокировки обречена,
+    /// поэтому вместо неё карточка объясняет причину и оставляет «Войти по паролю».
+    /// </remarks>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsUnlockButtonVisible))]
+    [NotifyPropertyChangedFor(nameof(HasLockedUnavailable))]
+    private string _lockedUnavailableText = string.Empty;
+
+    /// <summary>
+    /// Объяснение на форме входа: привязка отключена после трёх попыток или мёртвый ключ.
+    /// </summary>
+    /// <remarks>
+    /// Отдельная строка, а не <see cref="ErrorMessage"/>: это не отказ входа по паролю, а
+    /// причина, по которой пароль теперь единственный путь.
+    /// </remarks>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasSignInNotice))]
+    private string? _signInNoticeText;
 
     /// <summary>
     /// Цикл сам повторяет чтение профиля: под причиной ошибки видна строка «Пробуем снова…».
@@ -524,15 +606,81 @@ public sealed partial class ProfileViewModel : ObservableObject
     public bool HasNotificationsStatus => !string.IsNullOrEmpty(NotificationsStatusText);
 
     /// <summary>
+    /// Видна ли карточка запечатанной сессии: вход есть, но пара закрыта биометрией.
+    /// </summary>
+    /// <remarks>
+    /// Взаимоисключающе с формой и хабом. Проверка <see cref="_suppressLockedCard"/> закрывает
+    /// окно сразу после выхода: хранилище уже стёрло блоб, а сервис узнает об этом только на
+    /// следующей <see cref="InitializeAsync"/>.
+    /// </remarks>
+    public bool IsLockedVisible => !_suppressLockedCard
+        && _quickSignIn?.HasSealedSession == true
+        && !IsAuthenticated
+        && !IsLoading;
+
+    /// <summary>
     /// Видна ли форма входа; вычисляется из состояния экрана.
     /// </summary>
-    public bool IsFormVisible => !IsAuthenticated && !IsLoading;
+    /// <remarks>
+    /// Запечатанная сессия — не форма: карточка разблокировки занимает то же место, и два
+    /// блока в одной ячейке сетки наложились бы друг на друга.
+    /// </remarks>
+    public bool IsFormVisible => !IsAuthenticated && !IsLoading && !IsLockedVisible;
 
     /// <summary>
     /// Виден ли хаб аккаунта: сессия подтверждена, профиль загружен либо показан email из формы.
     /// </summary>
     public bool IsProfileVisible =>
         IsAuthenticated && !IsLoading && !ShowProfileLoading && !ShowProfileError;
+
+    /// <summary>
+    /// Инициалы карточки запечатанной сессии: из имени, а без него — из email в настройках.
+    /// </summary>
+    public string LockedInitials => BarberText.Initials(LockedHint ?? string.Empty);
+
+    /// <summary>
+    /// Подпись карточки запечатанной сессии: имя и email взяты при включении, не из сети.
+    /// </summary>
+    public string LockedSignedInAs => LockedHint is { } hint && !string.IsNullOrWhiteSpace(hint)
+        ? QuickSignInText.SignedInAs(hint)
+        : string.Empty;
+
+    /// <summary>
+    /// Надпись на кнопке разблокировки; во время диалога — «Проверяем…».
+    /// </summary>
+    public string UnlockButtonText => IsUnlocking
+        ? QuickSignInText.Checking
+        : QuickSignInText.UnlockButton(_quickSignIn?.Biometry ?? BiometryKind.Unknown);
+
+    /// <summary>
+    /// Есть ли кнопка разблокировки: при недоступной платформе её заменяет объяснение.
+    /// </summary>
+    public bool IsUnlockButtonVisible => !HasLockedUnavailable;
+
+    /// <summary>
+    /// Есть ли объяснение недоступности вместо кнопки разблокировки.
+    /// </summary>
+    public bool HasLockedUnavailable => !string.IsNullOrEmpty(LockedUnavailableText);
+
+    /// <summary>
+    /// Можно ли начинать подтверждение и выбирать пароль: во время диалога — нет.
+    /// </summary>
+    public bool IsQuickSignInActionEnabled => !IsUnlocking;
+
+    /// <summary>
+    /// Есть ли строка ошибки под кнопкой разблокировки.
+    /// </summary>
+    public bool HasLockError => !string.IsNullOrEmpty(LockErrorText);
+
+    /// <summary>
+    /// Есть ли объяснение на форме входа.
+    /// </summary>
+    public bool HasSignInNotice => !string.IsNullOrEmpty(SignInNoticeText);
+
+    /// <summary>
+    /// Имя либо email из настроек быстрого входа: сеть до разблокировки недоступна.
+    /// </summary>
+    private string? LockedHint => _quickSignIn?.HintName ?? _quickSignIn?.HintEmail;
 
     /// <summary>
     /// Виден ли индикатор загрузки: проверка сессии либо первая загрузка профиля.
@@ -617,6 +765,12 @@ public sealed partial class ProfileViewModel : ObservableObject
             if (!_session.IsAuthenticated)
             {
                 ApplySignedOutState();
+
+                // Порядок не ломаем: сначала сессия, и только при её отсутствии — вопрос про
+                // запечатанную привязку. RefreshAsync заодно вычищает мусор «включено, а блоба
+                // нет» и решает, показывать ли карточку вместо формы.
+                await RefreshQuickSignInAsync(cancellationToken);
+
                 return;
             }
 
@@ -726,6 +880,10 @@ public sealed partial class ProfileViewModel : ObservableObject
         StopAutoRetryLoop();
         _barberRequestRetry.Stop();
 
+        // «Вышли» — это всегда форма входа: блоб только что стёрло хранилище, а сервис ещё
+        // помнит его наличие. Флаг снимает следующая InitializeAsync, когда перечитает блоб.
+        _suppressLockedCard = true;
+
         IsAuthenticated = false;
         _profile = null;
         ProfileEmail = null;
@@ -758,6 +916,13 @@ public sealed partial class ProfileViewModel : ObservableObject
         NotificationsEnabled = _push.IsUserEnabled;
         NotificationsStatusText = string.Empty;
         ShowNotificationSettings = false;
+
+        // Запечатанное состояние прошлого пользователя не остаётся на экране: строка ошибки и
+        // недоступность гаснут, а объяснение на форме — только если привязка правда отключена
+        // политикой попыток. Текст читается из настроек, которые к этому моменту уже чисты.
+        LockErrorText = null;
+        LockedUnavailableText = string.Empty;
+        SignInNoticeText = _quickSignIn?.BlockedNotice == true ? QuickSignInText.Blocked : null;
     }
 
     /// <summary>
@@ -807,6 +972,10 @@ public sealed partial class ProfileViewModel : ObservableObject
             ProfileEmail = email;
             IsAuthenticated = true;
 
+            // Успешный вход снимает объяснение «включено было отключено»: сервис уже сбросил
+            // флаг по SessionStarted, и строка на будущей форме не должна воскреснуть.
+            SignInNoticeText = null;
+
             await LoadProfileAsync(silent: true, cancellationToken);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -843,6 +1012,246 @@ public sealed partial class ProfileViewModel : ObservableObject
         {
             _ = RefreshNotificationsAsync(CancellationToken.None);
         }
+    }
+
+    /// <summary>
+    /// Разблокирует запечатанную сессию по биометрии.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Успех повторяет путь входа паролем: сессия становится авторизованной, email из настроек
+    /// сразу показывается, а профиль читается молча — ждать второго запроса, чтобы убрать
+    /// карточку, незачем. Событие <see cref="TokenSession.SessionStarted"/> уже поднимает
+    /// <see cref="TokenSession.AdoptAsync"/> внутри сервиса, поэтому push и остальные
+    /// подписчики узнают о входе без участия экрана.
+    /// </para>
+    /// <para>
+    /// Неудача с живой привязкой оставляет карточку и показывает строку с остатком попыток.
+    /// Неудача, после которой блоб исчез (третья попытка, мёртвый ключ), переводит на форму
+    /// входа: карточке больше нечего открывать, а причина уходит в <see cref="SignInNoticeText"/>.
+    /// </para>
+    /// </remarks>
+    /// <param name="cancellationToken">Токен отмены.</param>
+    [RelayCommand]
+    private async Task UnlockAsync(CancellationToken cancellationToken)
+    {
+        if (_quickSignIn is null || IsUnlocking || IsAuthenticated)
+        {
+            return;
+        }
+
+        IsUnlocking = true;
+        LockErrorText = null;
+
+        try
+        {
+            if (!await _quickSignIn.UnlockAsync(cancellationToken))
+            {
+                await ApplyUnlockFailureAsync(cancellationToken);
+
+                return;
+            }
+
+            IsAuthenticated = true;
+            ProfileEmail = _quickSignIn.HintEmail;
+            SignInNoticeText = null;
+
+            await LoadProfileAsync(silent: true, cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            // Экран закрыли — это не отказ подтверждения.
+        }
+        catch (OperationCanceledException)
+        {
+            if (!IsAuthenticated)
+            {
+                LockErrorText = QuickSignInText.UnlockFailed;
+            }
+        }
+        catch (Exception)
+        {
+            // Сбой платформенного ключа не должен ронять экран: инвариант «недоступность
+            // объясняется, а не бросает» важнее конкретной причины.
+            if (!IsAuthenticated)
+            {
+                LockErrorText = QuickSignInText.UnlockFailed;
+            }
+        }
+        finally
+        {
+            IsUnlocking = false;
+        }
+
+        // Та же строка, что и после входа паролем: разрешение и токен push не должны держать
+        // кнопку, а состояние строки напоминаний всё равно надо перечитать.
+        if (IsAuthenticated)
+        {
+            _ = RefreshNotificationsAsync(CancellationToken.None);
+        }
+    }
+
+    /// <summary>
+    /// Показывает форму входа вместо карточки и забывает привязку.
+    /// </summary>
+    /// <remarks>
+    /// Email из настроек подставляется до <see cref="QuickSignInService.ForgetAsync"/>: человек
+    /// выбрал пароль, и второй раз вводить свой адрес он не должен. Сама форма не меняется —
+    /// это то же состояние, что и без запечатанной сессии.
+    /// </remarks>
+    [RelayCommand]
+    private async Task UsePasswordAsync()
+    {
+        if (_quickSignIn is null || IsUnlocking)
+        {
+            return;
+        }
+
+        var hint = _quickSignIn.HintEmail;
+
+        if (!string.IsNullOrWhiteSpace(hint))
+        {
+            Email = hint;
+        }
+
+        await _quickSignIn.ForgetAsync(CancellationToken.None);
+
+        LockErrorText = null;
+        LockedUnavailableText = string.Empty;
+        SignInNoticeText = null;
+
+        NotifyQuickSignInChanged();
+    }
+
+    /// <summary>
+    /// Перечитывает настройки и блоб и решает, что показать: карточку, форму или ничего.
+    /// </summary>
+    /// <remarks>
+    /// Сбой чтения не должен ронять форму входа: при ошибке карточка не показывается, и человек
+    /// входит паролем. Отмена пробрасывается — экран просто закрыли.
+    /// </remarks>
+    /// <param name="cancellationToken">Токен отмены.</param>
+    private async Task RefreshQuickSignInAsync(CancellationToken cancellationToken)
+    {
+        LockErrorText = null;
+
+        if (_quickSignIn is null)
+        {
+            LockedUnavailableText = string.Empty;
+            NotifyQuickSignInChanged();
+
+            return;
+        }
+
+        try
+        {
+            await _quickSignIn.RefreshAsync(cancellationToken);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception)
+        {
+            // Сбой настроек или блоба — не повод не пустить в аккаунт паролем.
+            LockedUnavailableText = string.Empty;
+            NotifyQuickSignInChanged();
+
+            return;
+        }
+
+        _suppressLockedCard = false;
+
+        await RefreshLockAvailabilityAsync(cancellationToken);
+
+        SignInNoticeText = _quickSignIn.BlockedNotice ? QuickSignInText.Blocked : null;
+
+        NotifyQuickSignInChanged();
+    }
+
+    /// <summary>
+    /// Сверяет готовность платформы: биометрия могла исчезнуть после включения.
+    /// </summary>
+    /// <remarks>
+    /// Проверка идёт без системного диалога. Если она сама сломалась, карточка объясняет
+    /// недоступность, а не зовёт в кнопку, которая заведомо не сработает.
+    /// </remarks>
+    /// <param name="cancellationToken">Токен отмены.</param>
+    private async Task RefreshLockAvailabilityAsync(CancellationToken cancellationToken)
+    {
+        if (_quickSignIn is null || !_quickSignIn.HasSealedSession)
+        {
+            LockedUnavailableText = string.Empty;
+
+            return;
+        }
+
+        SessionKeyAvailability availability;
+
+        try
+        {
+            availability = await _quickSignIn.GetAvailabilityAsync(cancellationToken);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception)
+        {
+            availability = SessionKeyAvailability.NoHardware;
+        }
+
+        LockedUnavailableText = availability == SessionKeyAvailability.Available
+            ? string.Empty
+            : QuickSignInText.Unavailable(availability);
+    }
+
+    /// <summary>
+    /// Раскладывает неудачу разблокировки по состояниям экрана.
+    /// </summary>
+    /// <remarks>
+    /// Пока блоб на месте — строка под кнопкой и остаток попыток. Если сервис снял привязку,
+    /// карточки больше нет: третья неудача оставляет <see cref="QuickSignInService.BlockedNotice"/>,
+    /// мёртвый ключ — текст «Биометрия изменилась…», и оба принадлежат форме входа.
+    /// </remarks>
+    /// <param name="cancellationToken">Токен отмены.</param>
+    private async Task ApplyUnlockFailureAsync(CancellationToken cancellationToken)
+    {
+        if (_quickSignIn is null)
+        {
+            return;
+        }
+
+        if (!_quickSignIn.HasSealedSession)
+        {
+            LockErrorText = null;
+            LockedUnavailableText = string.Empty;
+            SignInNoticeText = _quickSignIn.BlockedNotice
+                ? QuickSignInText.Blocked
+                : _quickSignIn.UnlockError;
+
+            NotifyQuickSignInChanged();
+
+            return;
+        }
+
+        LockErrorText = _quickSignIn.UnlockError;
+
+        await RefreshLockAvailabilityAsync(cancellationToken);
+
+        NotifyQuickSignInChanged();
+    }
+
+    /// <summary>
+    /// Сообщает привязкам, что запечатанное состояние могло смениться.
+    /// </summary>
+    private void NotifyQuickSignInChanged()
+    {
+        OnPropertyChanged(nameof(IsLockedVisible));
+        OnPropertyChanged(nameof(IsFormVisible));
+        OnPropertyChanged(nameof(LockedInitials));
+        OnPropertyChanged(nameof(LockedSignedInAs));
+        OnPropertyChanged(nameof(UnlockButtonText));
     }
 
     /// <summary>
@@ -893,6 +1302,14 @@ public sealed partial class ProfileViewModel : ObservableObject
                 // Очистка намеренно не отменяется вместе с запросом (CancellationToken.None):
                 // иначе отменённый выход оставил бы пару в хранилище.
                 await _session.ClearAsync(CancellationToken.None);
+
+                // Только после пары: ForgetAsync до ClearAsync оставил бы блоб, а полагаться
+                // на то, что ClearAsync уберёт его вторым проходом, нельзя — уборка явная.
+                // Вместе с парой умирают блоб и настройки, иначе Enabled остался бы включённым.
+                if (_quickSignIn is not null)
+                {
+                    await _quickSignIn.ForgetAsync(CancellationToken.None);
+                }
             }
         }
         finally

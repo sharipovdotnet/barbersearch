@@ -6,6 +6,7 @@ using BarberSearch.Mobile.Core.Api;
 using BarberSearch.Mobile.Core.Api.Account;
 using BarberSearch.Mobile.Core.Api.Auth;
 using BarberSearch.Mobile.Core.Auth;
+using BarberSearch.Mobile.Core.Auth.QuickSignIn;
 using BarberSearch.Mobile.Core.Formatting;
 using BarberSearch.Mobile.Core.Localization;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -89,6 +90,7 @@ public sealed partial class SecurityViewModel : ObservableObject
     private readonly IAccountApi _accountApi;
     private readonly IAuthApi _authApi;
     private readonly TokenSession _session;
+    private readonly QuickSignInService _quickSignIn;
 
     /// <summary>
     /// Цикл автоповтора чтения профиля: под причиной ошибки видна строка «Пробуем снова…».
@@ -113,29 +115,46 @@ public sealed partial class SecurityViewModel : ObservableObject
     private MyProfileResponse? _profile;
 
     /// <summary>
+    /// Готовность платформенного ключа; <c>null</c> — ещё не читалась.
+    /// </summary>
+    /// <remarks>
+    /// Отдельный ответ <see cref="SessionKeyAvailability"/> вместо флага: экран обязан
+    /// различить «нет железа» (карточки нет вовсе) и «не добавлен отпечаток» (карточка есть,
+    /// тумблер неактивен, строка говорит, что поправить в настройках телефона).
+    /// </remarks>
+    private SessionKeyAvailability? _quickSignInAvailability;
+
+    /// <summary>
     /// Создаёт экран безопасности.
     /// </summary>
     /// <param name="accountApi">Профиль, смена пароля и письмо подтверждения.</param>
     /// <param name="authApi">Повторный вход после смены пароля.</param>
     /// <param name="session">Сессия — источник правды о входе и владелец пары.</param>
+    /// <param name="quickSignIn">
+    /// Быстрый вход по биометрии: переключатель карточки и состояние привязки.
+    /// </param>
     /// <param name="autoRetry">
     /// Цикл автоповтора чтения профиля; <c>null</c> — собственный цикл с обычным расписанием.
     /// Параметр необязательный и стоит последним, чтобы существующие позиционные вызовы
-    /// (DI и тесты) не менялись.
+    /// (DI и тесты) не менялись; <paramref name="quickSignIn"/> — последняя обязательная
+    /// зависимость, потому что необязательный параметр не может стоять перед обязательным.
     /// </param>
     public SecurityViewModel(
         IAccountApi accountApi,
         IAuthApi authApi,
         TokenSession session,
+        QuickSignInService quickSignIn,
         AutoRetryLoop? autoRetry = null)
     {
         ArgumentNullException.ThrowIfNull(accountApi);
         ArgumentNullException.ThrowIfNull(authApi);
         ArgumentNullException.ThrowIfNull(session);
+        ArgumentNullException.ThrowIfNull(quickSignIn);
 
         _accountApi = accountApi;
         _authApi = authApi;
         _session = session;
+        _quickSignIn = quickSignIn;
 
         _autoRetry = autoRetry ?? new AutoRetryLoop();
         _autoRetry.StateChanged += OnAutoRetryStateChanged;
@@ -302,6 +321,115 @@ public sealed partial class SecurityViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(HasVerificationError))]
     private string? _verificationError;
 
+    private bool _quickSignInEnabled;
+
+    /// <summary>
+    /// Положение переключателя «Быстрый вход».
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Источник правды — <see cref="QuickSignInService.HasSealedSession"/>, а не
+    /// <see cref="QuickSignInService.IsEnabled"/>: флаг «включено», переживший блоб, — это
+    /// разорванная привязка, и человек входит по паролю. Тумблер, читающий такой флаг,
+    /// обещал бы вход, которого нет.
+    /// </para>
+    /// <para>
+    /// Свойство написано руками, а не через <c>[ObservableProperty]</c>: неудача обязана
+    /// вернуть тумблер в прежнее положение, записав поле и подняв уведомление, без повторного
+    /// запуска действия. Анализатор MVVM запрещает трогать поле, помеченное атрибутом.
+    /// </para>
+    /// </remarks>
+    public bool QuickSignInEnabled
+    {
+        get => _quickSignInEnabled;
+        set => SetProperty(ref _quickSignInEnabled, value);
+    }
+
+    /// <summary>
+    /// Идёт системный диалог подтверждения.
+    /// </summary>
+    /// <remarks>
+    /// Пока диалог открыт, тумблер неактивен и повторное нажатие ничего не запускает:
+    /// второй диалог поверх первого не должен ни открыться, ни пройти сам.
+    /// </remarks>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(QuickSignInStatus))]
+    [NotifyPropertyChangedFor(nameof(HasQuickSignInStatus))]
+    [NotifyPropertyChangedFor(nameof(CanToggleQuickSignIn))]
+    private bool _isQuickSignInBusy;
+
+    /// <summary>
+    /// Итог последнего действия: включено, выключено или включить не удалось.
+    /// </summary>
+    /// <remarks>
+    /// Хранится отдельно от положения тумблера: при неудачном включении тумблер
+    /// возвращается назад, а строка обязана объяснить, почему он не остался включённым.
+    /// </remarks>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(QuickSignInStatus))]
+    [NotifyPropertyChangedFor(nameof(HasQuickSignInStatus))]
+    private string? _quickSignInResult;
+
+    /// <summary>
+    /// Показывать карточку «Быстрый вход».
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Карточка живёт внутри блока с данными профиля: на «Безопасность» нельзя попасть без
+    /// входа, но профиль мог не загрузиться, и тогда показывать настройку нечему.
+    /// </para>
+    /// <para>
+    /// При <see cref="SessionKeyAvailability.NoHardware"/> карточки нет вовсе — как
+    /// переключатель напоминаний без <c>push.json</c>: настройка, которой не существует,
+    /// не предлагается. Остальные отказы платформы карточку оставляют и объясняют, что
+    /// поправить в настройках телефона.
+    /// </para>
+    /// </remarks>
+    public bool ShowQuickSignInCard =>
+        ShowContent
+        && _quickSignInAvailability is { } availability
+        && availability != SessionKeyAvailability.NoHardware;
+
+    /// <summary>
+    /// Тумблер можно нажимать: платформа готова и диалог не идёт.
+    /// </summary>
+    public bool CanToggleQuickSignIn =>
+        ShowQuickSignInCard
+        && _quickSignInAvailability == SessionKeyAvailability.Available
+        && !IsQuickSignInBusy;
+
+    /// <summary>
+    /// Строка состояния под тумблером.
+    /// </summary>
+    /// <remarks>
+    /// Порядок старшинства: идущий диалог, затем недоступность платформы, затем итог
+    /// последнего действия. Диалог важнее всего — он объясняет, почему тумблер замер;
+    /// недоступность важнее итога, потому что «включено» на снятом отпечатке было бы ложью.
+    /// </remarks>
+    public string? QuickSignInStatus
+    {
+        get
+        {
+            if (IsQuickSignInBusy)
+            {
+                return QuickSignInText.Checking;
+            }
+
+            if (_quickSignInAvailability is { } availability
+                && availability != SessionKeyAvailability.Available)
+            {
+                return QuickSignInText.Unavailable(availability);
+            }
+
+            return QuickSignInResult;
+        }
+    }
+
+    /// <summary>
+    /// Есть что показать в строке состояния.
+    /// </summary>
+    public bool HasQuickSignInStatus => !string.IsNullOrEmpty(QuickSignInStatus);
+
     /// <summary>
     /// Показывать индикатор первой загрузки.
     /// </summary>
@@ -442,6 +570,8 @@ public sealed partial class SecurityViewModel : ObservableObject
 
             IsAuthenticated = true;
 
+            await PrepareQuickSignInAsync(cancellationToken);
+
             await LoadProfileAsync(_profile is not null, cancellationToken);
         }
         catch (OperationCanceledException)
@@ -485,9 +615,15 @@ public sealed partial class SecurityViewModel : ObservableObject
         IsSendingVerification = false;
         ProfileError = null;
 
+        _quickSignInAvailability = null;
+        IsQuickSignInBusy = false;
+        SyncQuickSignInSwitch(false);
+        QuickSignInResult = null;
+
         OnPropertyChanged(nameof(ShowLoading));
         OnPropertyChanged(nameof(ShowError));
         OnPropertyChanged(nameof(ShowContent));
+        RaiseQuickSignInStateChanged();
     }
 
     /// <summary>
@@ -728,6 +864,93 @@ public sealed partial class SecurityViewModel : ObservableObject
     }
 
     /// <summary>
+    /// Включает или выключает быстрый вход по биометрии.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Включение берёт email и имя из уже загруженного профиля: сети до разблокировки нет,
+    /// а карточка «Профиля» показывает подсказку из настроек, поэтому второго запроса быть
+    /// не должно. Выключение возвращает пару в обычное хранилище: отказ от подтверждения
+    /// отменяет и выключение, иначе человек остался бы без сессии.
+    /// </para>
+    /// <para>
+    /// Пока идёт диалог, повторное нажатие ничего не запускает, а тумблер остаётся
+    /// неактивным. Неудача возвращает тумблер в прежнее положение без повторного запуска
+    /// действия: свойство выставляется полем, а не сеттером.
+    /// </para>
+    /// </remarks>
+    /// <param name="enabled">Новое положение тумблера.</param>
+    /// <param name="cancellationToken">Токен отмены.</param>
+    public async Task SetQuickSignInEnabledAsync(
+        bool enabled,
+        CancellationToken cancellationToken = default)
+    {
+        // Недоступная платформа и идущий диалог — не повод запускать действие: тумблер
+        // возвращается в положение из привязки, чтобы нажатие не «залипло».
+        if (IsQuickSignInBusy || !CanToggleQuickSignIn || _profile is null)
+        {
+            SyncQuickSignInSwitch(QuickSignInEnabled);
+
+            return;
+        }
+
+        if (enabled == QuickSignInEnabled)
+        {
+            return;
+        }
+
+        var previous = QuickSignInEnabled;
+
+        IsQuickSignInBusy = true;
+
+        var succeeded = false;
+
+        try
+        {
+            succeeded = enabled
+                ? await _quickSignIn.EnableAsync(
+                    _profile.Email,
+                    AccountText.DisplayName(_profile),
+                    cancellationToken)
+                : await _quickSignIn.DisableAsync(cancellationToken);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            // Таймаут платформенного диалога — для человека та же неудача.
+            succeeded = false;
+        }
+        catch (Exception)
+        {
+            // Инвариант «сбой ключа не роняет экран»: Keystore/Keychain может отказать,
+            // а страница обязана остаться и объяснить, что быстрый вход не включился.
+            succeeded = false;
+        }
+        finally
+        {
+            IsQuickSignInBusy = false;
+        }
+
+        if (succeeded)
+        {
+            // Успех перечитывает привязку, а не верит флагу: HasSealedSession — настоящий
+            // ответ на вопрос «пара запечатана и её можно открыть».
+            SyncQuickSignInSwitch(_quickSignIn.HasSealedSession);
+            QuickSignInResult = enabled ? QuickSignInText.Enabled : QuickSignInText.Disabled;
+
+            return;
+        }
+
+        SyncQuickSignInSwitch(previous);
+
+        if (enabled)
+        {
+            QuickSignInResult = QuickSignInText.EnableFailed;
+        }
+
+        // Отказ при выключении — не ошибка (§7): доводы остаются, строка не меняется.
+    }
+
+    /// <summary>
     /// Отправляет письмо подтверждения на текущий адрес.
     /// </summary>
     /// <remarks>
@@ -776,6 +999,80 @@ public sealed partial class SecurityViewModel : ObservableObject
     }
 
     /// <summary>
+    /// Перечитывает настройки быстрого входа и готовность платформы при появлении экрана.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// <see cref="QuickSignInService.RefreshAsync"/> обязателен до чтения
+    /// <see cref="QuickSignInService.HasSealedSession"/>: он вычищает мусорные состояния
+    /// «включено без блоба» и «блоб без включённого флага», иначе тумблер показал бы
+    /// привязку, которой нет.
+    /// </para>
+    /// <para>
+    /// Проверка готовности идёт без системного диалога. Сбой ключа не роняет экран:
+    /// карточка просто не показывается, и человек входит по паролю.
+    /// </para>
+    /// </remarks>
+    /// <param name="cancellationToken">Токен отмены.</param>
+    private async Task PrepareQuickSignInAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            await _quickSignIn.RefreshAsync(cancellationToken);
+
+            _quickSignInAvailability = await _quickSignIn.GetAvailabilityAsync(cancellationToken);
+
+            SyncQuickSignInSwitch(_quickSignIn.HasSealedSession);
+
+            QuickSignInResult = _quickSignIn.HasSealedSession
+                ? QuickSignInText.Enabled
+                : QuickSignInText.Disabled;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception)
+        {
+            // Сбой платформенного ключа — это «недоступен», а не падение экрана. Карточку не
+            // показываем: без железа настройки нет, и обещать её нельзя.
+            _quickSignInAvailability = SessionKeyAvailability.NoHardware;
+        }
+        finally
+        {
+            RaiseQuickSignInStateChanged();
+        }
+    }
+
+    /// <summary>
+    /// Ставит тумблер, не запуская действие повторно.
+    /// </summary>
+    /// <remarks>
+    /// Сеттер <see cref="QuickSignInEnabled"/> здесь намеренно не используется: неудачное
+    /// включение должно вернуть тумблер в прежнее положение, а не начать новую попытку.
+    /// Уведомление поднимается даже когда значение не изменилось: привязка односторонняя,
+    /// и без него тумблер, сдвинутый человеком, остался бы в положении, которое ViewModel
+    /// не приняла.
+    /// </remarks>
+    /// <param name="enabled">Положение тумблера.</param>
+    private void SyncQuickSignInSwitch(bool enabled)
+    {
+        _quickSignInEnabled = enabled;
+        OnPropertyChanged(nameof(QuickSignInEnabled));
+    }
+
+    /// <summary>
+    /// Поднимает уведомления обо всём, что зависит от готовности и итога действия.
+    /// </summary>
+    private void RaiseQuickSignInStateChanged()
+    {
+        OnPropertyChanged(nameof(ShowQuickSignInCard));
+        OnPropertyChanged(nameof(CanToggleQuickSignIn));
+        OnPropertyChanged(nameof(QuickSignInStatus));
+        OnPropertyChanged(nameof(HasQuickSignInStatus));
+    }
+
+    /// <summary>
     /// Читает профиль и раскладывает его по экрану.
     /// </summary>
     /// <remarks>
@@ -816,6 +1113,8 @@ public sealed partial class SecurityViewModel : ObservableObject
             OnPropertyChanged(nameof(ShowContent));
             OnPropertyChanged(nameof(ShowLoading));
             OnPropertyChanged(nameof(ShowError));
+            OnPropertyChanged(nameof(ShowQuickSignInCard));
+            OnPropertyChanged(nameof(CanToggleQuickSignIn));
         }
         catch (BarberSearchApiException exception) when (exception.StatusCode == HttpStatusCode.Unauthorized)
         {
