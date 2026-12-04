@@ -14,6 +14,8 @@ using BarberSearch.Mobile.Core.Api.Account;
 using BarberSearch.Mobile.Core.Api.Auth;
 using BarberSearch.Mobile.Core.Api.BarberRequests;
 using BarberSearch.Mobile.Core.Auth;
+using BarberSearch.Mobile.Core.Auth.QuickSignIn;
+using BarberSearch.Mobile.Core.Formatting;
 using BarberSearch.Mobile.Core.Push;
 using BarberSearch.Mobile.Core.ViewModels;
 
@@ -1267,6 +1269,186 @@ public sealed class ProfileViewModelTests
         await harness.ViewModel.BarberRequestAutoRetry.Completion;
     }
 
+    [Fact]
+    public async Task InitializeAsync_SealedSession_ShowsLockedCardInsteadOfForm()
+    {
+        var rig = new QuickSignInRig();
+        rig.EnableWithoutDialog();
+        var viewModel = CreateViewModel(rig.Session, quickSignIn: rig.Service);
+
+        await viewModel.InitializeAsync();
+
+        // Запечатанная пара не читается хранилищем: «не вошёл», но и не форма — карточка.
+        Assert.True(viewModel.IsLockedVisible);
+        Assert.False(viewModel.IsFormVisible);
+        Assert.False(viewModel.IsProfileVisible);
+        Assert.False(viewModel.IsAuthenticated);
+        Assert.False(rig.Session.IsAuthenticated);
+
+        // Имя и email — из настроек момента включения, без сети.
+        Assert.Equal("А", viewModel.LockedInitials);
+        Assert.Equal(QuickSignInText.SignedInAs("Анна"), viewModel.LockedSignedInAs);
+        Assert.Equal(
+            QuickSignInText.UnlockButton(BiometryKind.Fingerprint),
+            viewModel.UnlockButtonText);
+        Assert.True(viewModel.IsUnlockButtonVisible);
+    }
+
+    [Fact]
+    public async Task UsePasswordCommand_SealedSession_PrefillsEmailAndForgetsBinding()
+    {
+        var rig = new QuickSignInRig();
+        rig.EnableWithoutDialog();
+        var viewModel = CreateViewModel(rig.Session, quickSignIn: rig.Service);
+        await viewModel.InitializeAsync();
+
+        await viewModel.UsePasswordCommand.ExecuteAsync(null);
+
+        // Форма входа та же, что без привязки: адрес уже подставлен, карточка ушла.
+        Assert.Equal("person@example.com", viewModel.Email);
+        Assert.True(viewModel.IsFormVisible);
+        Assert.False(viewModel.IsLockedVisible);
+        Assert.False(rig.Settings.Settings.Enabled);
+        Assert.True(rig.Store.DeleteSealedCalls > 0);
+    }
+
+    [Fact]
+    public async Task UnlockCommand_CorrectBiometrics_MovesToAccountHub()
+    {
+        var rig = new QuickSignInRig();
+        rig.EnableWithoutDialog(email: UserEmail);
+        var viewModel = CreateViewModel(rig.Session, quickSignIn: rig.Service);
+        await viewModel.InitializeAsync();
+
+        await viewModel.UnlockCommand.ExecuteAsync(null);
+
+        Assert.True(rig.Session.IsAuthenticated);
+        Assert.True(viewModel.IsAuthenticated);
+        Assert.True(viewModel.IsProfileVisible);
+        Assert.False(viewModel.IsLockedVisible);
+        Assert.False(viewModel.IsFormVisible);
+        Assert.False(viewModel.IsUnlocking);
+        Assert.Null(viewModel.LockErrorText);
+        Assert.Equal(UserEmail, viewModel.ProfileEmail);
+        Assert.Equal("Ева Клиентова", viewModel.DisplayName);
+    }
+
+    [Fact]
+    public async Task UnlockCommand_WrongBiometrics_ShowsAttemptsLeft()
+    {
+        var rig = new QuickSignInRig();
+        rig.EnableWithoutDialog();
+        rig.Store.ReadFailure = SealedReadFailure.Failed;
+        var viewModel = CreateViewModel(rig.Session, quickSignIn: rig.Service);
+        await viewModel.InitializeAsync();
+
+        await viewModel.UnlockCommand.ExecuteAsync(null);
+
+        Assert.True(viewModel.IsLockedVisible);
+        Assert.Equal(2, rig.Service.AttemptsLeft);
+        Assert.Equal(
+            $"{QuickSignInText.UnlockFailed} {QuickSignInText.AttemptsLeft(2)}",
+            viewModel.LockErrorText);
+
+        await viewModel.UnlockCommand.ExecuteAsync(null);
+
+        Assert.True(viewModel.IsLockedVisible);
+        Assert.Equal(1, rig.Service.AttemptsLeft);
+        Assert.Equal(
+            $"{QuickSignInText.UnlockFailed} {QuickSignInText.AttemptsLeft(1)}",
+            viewModel.LockErrorText);
+        Assert.False(viewModel.IsUnlocking);
+        Assert.NotNull(rig.Store.Sealed);
+    }
+
+    [Fact]
+    public async Task UnlockCommand_ThirdFailure_ShowsFormWithBlockedNotice()
+    {
+        var rig = new QuickSignInRig();
+        rig.EnableWithoutDialog();
+        rig.Store.ReadFailure = SealedReadFailure.Failed;
+        var viewModel = CreateViewModel(rig.Session, quickSignIn: rig.Service);
+        await viewModel.InitializeAsync();
+
+        await viewModel.UnlockCommand.ExecuteAsync(null);
+        await viewModel.UnlockCommand.ExecuteAsync(null);
+        await viewModel.UnlockCommand.ExecuteAsync(null);
+
+        // Политика трёх попыток уничтожила привязку: карточке нечего открывать, причина — на форме.
+        Assert.True(rig.Service.BlockedNotice);
+        Assert.False(rig.Settings.Settings.Enabled);
+        Assert.Null(rig.Store.Sealed);
+        Assert.False(viewModel.IsLockedVisible);
+        Assert.True(viewModel.IsFormVisible);
+        Assert.Equal(QuickSignInText.Blocked, viewModel.SignInNoticeText);
+        Assert.True(viewModel.HasSignInNotice);
+        Assert.Null(viewModel.LockErrorText);
+    }
+
+    [Fact]
+    public async Task UnlockCommand_KeyInvalidated_ShowsFormWithInvalidatedNotice()
+    {
+        var rig = new QuickSignInRig();
+        rig.EnableWithoutDialog();
+        rig.Store.ReadFailure = SealedReadFailure.Invalidated;
+        var viewModel = CreateViewModel(rig.Session, quickSignIn: rig.Service);
+        await viewModel.InitializeAsync();
+
+        await viewModel.UnlockCommand.ExecuteAsync(null);
+
+        // Мёртвый ключ — не попытка, а разрушенная привязка: карточка уходит, причина — на форме.
+        Assert.False(rig.Service.HasSealedSession);
+        Assert.False(rig.Settings.Settings.Enabled);
+        Assert.False(viewModel.IsLockedVisible);
+        Assert.True(viewModel.IsFormVisible);
+        Assert.Equal(QuickSignInText.Invalidated, viewModel.SignInNoticeText);
+    }
+
+    [Fact]
+    public async Task InitializeAsync_SealedSessionWithoutEnrolledBiometrics_HidesUnlockButton()
+    {
+        var rig = new QuickSignInRig();
+        rig.EnableWithoutDialog();
+        rig.Keys.Availability = SessionKeyAvailability.NothingEnrolled;
+        var viewModel = CreateViewModel(rig.Session, quickSignIn: rig.Service);
+
+        await viewModel.InitializeAsync();
+
+        // Блоб ещё на месте, но подтвердить личность нечем: вместо кнопки — причина и пароль.
+        Assert.True(viewModel.IsLockedVisible);
+        Assert.False(viewModel.IsUnlockButtonVisible);
+        Assert.True(viewModel.HasLockedUnavailable);
+        Assert.Equal(
+            QuickSignInText.Unavailable(SessionKeyAvailability.NothingEnrolled),
+            viewModel.LockedUnavailableText);
+    }
+
+    [Fact]
+    public async Task LogoutAsync_QuickSignInEnabled_AlsoForgetsSealedBinding()
+    {
+        var rig = new QuickSignInRig();
+        await rig.EnableAsync();
+
+        var ended = 0;
+        rig.Session.SessionEnded += (_, _) => ended++;
+
+        var viewModel = CreateViewModel(rig.Session, quickSignIn: rig.Service);
+        await viewModel.InitializeAsync();
+
+        await viewModel.LogoutCommand.ExecuteAsync(null);
+
+        // Выход гасит пару, а затем и привязку: блоб и настройки не переживают аккаунт.
+        Assert.Equal(1, ended);
+        Assert.False(rig.Session.IsAuthenticated);
+        Assert.Null(rig.Store.Sealed);
+        Assert.True(rig.Store.ClearCalls > 0);
+        Assert.True(rig.Store.DeleteSealedCalls > 0);
+        Assert.False(rig.Settings.Settings.Enabled);
+        Assert.Null(rig.Settings.Settings.Email);
+        Assert.False(viewModel.IsLockedVisible);
+        Assert.True(viewModel.IsFormVisible);
+    }
+
     /// <summary>
     /// Создаёт уже открытый экран без сессии — то, что видит пользователь перед вводом пароля.
     /// </summary>
@@ -1293,7 +1475,8 @@ public sealed class ProfileViewModelTests
         IPushRegistrar? push = null,
         AutoRetryLoop? autoRetry = null,
         IBarberRequestsApi? barberRequestsApi = null,
-        AutoRetryLoop? barberRequestRetry = null) =>
+        AutoRetryLoop? barberRequestRetry = null,
+        QuickSignInService? quickSignIn = null) =>
         new(
             authApi ?? new FakeAuthApi(),
             accountApi ?? new FakeAccountApi(),
@@ -1301,7 +1484,10 @@ public sealed class ProfileViewModelTests
             push ?? new FakePushRegistrar(),
             autoRetry,
             barberRequestsApi,
-            barberRequestRetry);
+            barberRequestRetry,
+            // Свежий стенд на каждый экран: без сервиса карточка запечатанной сессии не может
+            // появиться, а общий экземпляр протащил бы настройки между тестами.
+            quickSignIn: quickSignIn ?? new QuickSignInRig().Service);
 
     /// <summary>
     /// Цикл с мгновенной паузой: секунды расписания в тесте не тратятся.
@@ -1379,6 +1565,9 @@ public sealed class ProfileViewModelTests
         {
             Store.Tokens = new StoredTokens("access-1", "refresh-1");
             Session = new TokenSession(Store);
+
+            var settings = new FakeQuickSignInSettingsStore();
+
             ViewModel = new ProfileViewModel(
                 AuthApi,
                 AccountApi,
@@ -1386,7 +1575,12 @@ public sealed class ProfileViewModelTests
                 Push,
                 autoRetry,
                 barberRequests,
-                barberRequestRetry);
+                barberRequestRetry,
+                quickSignIn: new QuickSignInService(
+                    new FakeSealedTokenStore(settings),
+                    settings,
+                    Session,
+                    new FakeSessionKeyProvider()));
         }
 
         public FakeTokenStore Store { get; } = new();

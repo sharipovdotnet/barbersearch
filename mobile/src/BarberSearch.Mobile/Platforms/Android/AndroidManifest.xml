@@ -37,4 +37,10 @@
 		(push.json), — без конфигурации приложение о разрешении не упоминает.
 	-->
 	<uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+	<!--
+		Быстрый вход по биометрии: системный BiometricPrompt и ключ Keystore с обязательным
+		подтверждением. USE_FINGERPRINT не нужен — приложение поддерживает только Android 9
+		(API 28) и новее, где хватает USE_BIOMETRIC.
+	-->
+	<uses-permission android:name="android.permission.USE_BIOMETRIC" />
 </manifest>

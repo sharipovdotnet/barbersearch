@@ -71,6 +71,18 @@
                         VerticalOptions="Center" />
                 </HorizontalStackLayout>
 
+                <!--
+                    Почему быстрого входа больше нет: привязка отключена после трёх неудачных
+                    попыток или ключ умер после смены биометрии. Это не ошибка входа по паролю,
+                    поэтому строка стоит над формой и не красит её поля.
+                -->
+                <Label
+                    FontSize="16"
+                    IsVisible="{Binding HasSignInNotice}"
+                    LineBreakMode="WordWrap"
+                    Text="{Binding SignInNoticeText}"
+                    TextColor="{AppThemeBinding Light={StaticResource Warning}, Dark={StaticResource WarningDark}}" />
+
                 <VerticalStackLayout Spacing="4">
                     <Label FontSize="16" Text="Email" />
                     <Entry
@@ -134,6 +146,91 @@
                         Text="{loc:Translate Key='Зарегистрироваться'}"
                         TextColor="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource PrimaryDark}}" />
                 </HorizontalStackLayout>
+
+            </VerticalStackLayout>
+        </ScrollView>
+
+        <!--
+            Запечатанная сессия: пара на диске есть, но закрыта биометрией. Карточка повторяет
+            карточку личности (тот же Border, тот же радиус 10, те же отступы), но имя и email
+            взяты из настроек, записанных при включении: до разблокировки ни одного запроса нет.
+            Кнопка разблокировки зовёт системный диалог, «Войти по паролю» — всегда доступный
+            выход: он забывает привязку и показывает форму с уже подставленным адресом.
+        -->
+        <ScrollView IsVisible="{Binding IsLockedVisible}">
+            <VerticalStackLayout Padding="0,24,0,0" Spacing="12">
+
+                <Border
+                    Padding="16"
+                    Stroke="{AppThemeBinding Light={StaticResource Border}, Dark={StaticResource BorderDark}}"
+                    StrokeShape="RoundRectangle 10">
+                    <VerticalStackLayout Spacing="16">
+
+                        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
+                            <Border
+                                BackgroundColor="{AppThemeBinding Light={StaticResource Muted}, Dark={StaticResource MutedDark}}"
+                                HeightRequest="56"
+                                Stroke="Transparent"
+                                StrokeShape="RoundRectangle 10"
+                                VerticalOptions="Start"
+                                WidthRequest="56">
+                                <Label
+                                    FontFamily="GeistSemiBold"
+                                    FontSize="22"
+                                    HorizontalTextAlignment="Center"
+                                    Text="{Binding LockedInitials}"
+                                    TextColor="{AppThemeBinding Light={StaticResource Foreground}, Dark={StaticResource ForegroundDark}}"
+                                    VerticalTextAlignment="Center" />
+                            </Border>
+                            <VerticalStackLayout
+                                Grid.Column="1"
+                                Spacing="2"
+                                VerticalOptions="Center">
+                                <Label
+                                    FontSize="16"
+                                    LineBreakMode="WordWrap"
+                                    Text="{Binding LockedSignedInAs}" />
+                            </VerticalStackLayout>
+                        </Grid>
+
+                        <!-- Недоступность платформы заменяет кнопку: звать в диалог, которого
+                             система не откроет, хуже, чем сразу объяснить причину. -->
+                        <Label
+                            FontSize="16"
+                            IsVisible="{Binding HasLockedUnavailable}"
+                            LineBreakMode="WordWrap"
+                            Text="{Binding LockedUnavailableText}"
+                            TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
+
+                        <Button
+                            Command="{Binding UnlockCommand}"
+                            FontSize="16"
+                            IsEnabled="{Binding IsQuickSignInActionEnabled}"
+                            IsVisible="{Binding IsUnlockButtonVisible}"
+                            MinimumHeightRequest="44"
+                            Text="{Binding UnlockButtonText}" />
+
+                        <!-- Ошибка последней попытки: остаток считает сервис, экран его не дублирует. -->
+                        <Label
+                            FontSize="16"
+                            IsVisible="{Binding HasLockError}"
+                            LineBreakMode="WordWrap"
+                            Text="{Binding LockErrorText}"
+                            TextColor="{AppThemeBinding Light={StaticResource Destructive}, Dark={StaticResource DestructiveDark}}" />
+
+                        <Button
+                            Padding="0"
+                            BackgroundColor="Transparent"
+                            Command="{Binding UsePasswordCommand}"
+                            FontSize="16"
+                            HorizontalOptions="Start"
+                            IsEnabled="{Binding IsQuickSignInActionEnabled}"
+                            MinimumHeightRequest="44"
+                            Text="{loc:Translate Key='Войти по паролю'}"
+                            TextColor="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource PrimaryDark}}" />
+
+                    </VerticalStackLayout>
+                </Border>
 
             </VerticalStackLayout>
         </ScrollView>

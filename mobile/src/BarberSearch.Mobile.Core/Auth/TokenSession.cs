@@ -186,6 +186,43 @@ public sealed class TokenSession : IDisposable
     }
 
     /// <summary>
+    /// Принимает уже сохранённую пару после разблокировки быстрого входа.
+    /// </summary>
+    /// <remarks>
+    /// Отличие от <see cref="ApplyAsync"/> одно: пара не пишется в хранилище, потому что она
+    /// оттуда и пришла — запечатанный блоб уже лежит на диске, и повторная запись открытой пары
+    /// нарушила бы инвариант «пока быстрый вход включён, обычное хранилище пусто».
+    /// <see cref="SessionStarted"/> поднимается так же, как при входе: подписчики (push-регистратор,
+    /// экраны) не должны различать, откуда взялась пара.
+    /// </remarks>
+    /// <param name="tokens">Распечатанная пара.</param>
+    /// <param name="cancellationToken">Токен отмены.</param>
+    public async Task AdoptAsync(StoredTokens tokens, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(tokens);
+
+        bool wasAuthenticated;
+
+        await _stateLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+
+        try
+        {
+            wasAuthenticated = _tokens is not null;
+            _tokens = tokens;
+            _isLoaded = true;
+        }
+        finally
+        {
+            _stateLock.Release();
+        }
+
+        if (!wasAuthenticated)
+        {
+            SessionStarted?.Invoke(this, EventArgs.Empty);
+        }
+    }
+
+    /// <summary>
     /// Завершает сессию и стирает пару.
     /// </summary>
     /// <remarks>

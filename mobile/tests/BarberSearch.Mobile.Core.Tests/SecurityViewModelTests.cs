@@ -9,6 +9,8 @@ using BarberSearch.Mobile.Core.Api;
 using BarberSearch.Mobile.Core.Api.Account;
 using BarberSearch.Mobile.Core.Api.Auth;
 using BarberSearch.Mobile.Core.Auth;
+using BarberSearch.Mobile.Core.Auth.QuickSignIn;
+using BarberSearch.Mobile.Core.Formatting;
 using BarberSearch.Mobile.Core.ViewModels;
 
 namespace BarberSearch.Mobile.Core.Tests;
@@ -702,6 +704,95 @@ public sealed class SecurityViewModelTests
         await harness.ViewModel.AutoRetryCompletion;
     }
 
+    [Fact]
+    public async Task InitializeAsync_NoHardware_HidesQuickSignInCard()
+    {
+        var harness = new Harness();
+        harness.QuickSignInKeys.Availability = SessionKeyAvailability.NoHardware;
+
+        await harness.ViewModel.InitializeAsync();
+
+        // Настройки, которой нет в телефоне, не показываем: как переключатель напоминаний
+        // без push.json — карточки нет вовсе, а не неактивная с извинением.
+        Assert.False(harness.ViewModel.ShowQuickSignInCard);
+        Assert.False(harness.ViewModel.CanToggleQuickSignIn);
+    }
+
+    [Fact]
+    public async Task InitializeAsync_NothingEnrolled_DisablesSwitchAndExplainsUnavailable()
+    {
+        var harness = new Harness();
+        harness.QuickSignInKeys.Availability = SessionKeyAvailability.NothingEnrolled;
+
+        await harness.ViewModel.InitializeAsync();
+
+        // Датчик есть, но отпечатка нет: карточка показывает, что поправить в настройках
+        // телефона, и не даёт нажать тумблер, который всё равно не сработает.
+        Assert.True(harness.ViewModel.ShowQuickSignInCard);
+        Assert.False(harness.ViewModel.CanToggleQuickSignIn);
+        Assert.Equal(
+            QuickSignInText.Unavailable(SessionKeyAvailability.NothingEnrolled),
+            harness.ViewModel.QuickSignInStatus);
+    }
+
+    [Fact]
+    public async Task InitializeAsync_EnabledWithoutBlob_ReadsSwitchFromHasSealedSession()
+    {
+        var harness = new Harness();
+
+        // «Включено, а блоба нет» — разорванная привязка: флаг врёт, читать его тумблером
+        // нельзя, иначе человек увидел бы быстрый вход, которого не существует.
+        harness.QuickSignInSettings.Settings = new QuickSignInSettings
+        {
+            Enabled = true,
+            Email = UserEmail,
+            DisplayName = "Ева Клиентова",
+        };
+
+        await harness.ViewModel.InitializeAsync();
+
+        Assert.False(harness.ViewModel.QuickSignInEnabled);
+        Assert.Equal(QuickSignInText.Disabled, harness.ViewModel.QuickSignInStatus);
+    }
+
+    [Fact]
+    public async Task SetQuickSignInEnabledAsync_Enable_UsesLoadedProfileWithoutRequest()
+    {
+        var harness = new Harness();
+
+        await harness.ViewModel.InitializeAsync();
+
+        await harness.ViewModel.SetQuickSignInEnabledAsync(true);
+
+        Assert.True(harness.ViewModel.QuickSignInEnabled);
+        Assert.Equal(QuickSignInText.Enabled, harness.ViewModel.QuickSignInStatus);
+        Assert.True(harness.QuickSignInSettings.Settings.Enabled);
+        Assert.Equal(UserEmail, harness.QuickSignInSettings.Settings.Email);
+        Assert.Equal("Ева Клиентова", harness.QuickSignInSettings.Settings.DisplayName);
+
+        // Включение берёт email и имя из уже загруженного профиля: до разблокировки сети нет,
+        // и второго GET быть не должно.
+        Assert.Equal(1, harness.AccountApi.ProfileCalls);
+    }
+
+    [Fact]
+    public async Task SetQuickSignInEnabledAsync_EnableFails_RestoresSwitchAndShowsText()
+    {
+        var harness = new Harness();
+        harness.QuickSignInKeys.CreateSucceeds = false;
+
+        await harness.ViewModel.InitializeAsync();
+
+        await harness.ViewModel.SetQuickSignInEnabledAsync(true);
+
+        // Неудачное подтверждение не «залипает»: тумблер возвращается в прежнее положение,
+        // строка объясняет, что быстрый вход не включён, и настроек никто не записал.
+        Assert.False(harness.ViewModel.QuickSignInEnabled);
+        Assert.Equal(QuickSignInText.EnableFailed, harness.ViewModel.QuickSignInStatus);
+        Assert.False(harness.QuickSignInSettings.Settings.Enabled);
+        Assert.Equal(0, harness.QuickSignInSettings.Writes);
+    }
+
     private static async Task<Harness> CreateOpenedAsync(
         bool isEmailVerified = true,
         string current = "",
@@ -821,14 +912,29 @@ public sealed class SecurityViewModelTests
             };
             Session = new TokenSession(Store);
 
+            QuickSignInStore = new FakeSealedTokenStore(QuickSignInSettings);
+            QuickSignIn = new QuickSignInService(
+                QuickSignInStore,
+                QuickSignInSettings,
+                Session,
+                QuickSignInKeys);
+
             AccountApi.Profile = () => Task.FromResult(ProfileOf(isEmailVerified));
 
-            ViewModel = new SecurityViewModel(AccountApi, AuthApi, Session, autoRetry);
+            ViewModel = new SecurityViewModel(AccountApi, AuthApi, Session, QuickSignIn, autoRetry);
         }
 
         public FakeTokenStore Store { get; }
 
         public TokenSession Session { get; }
+
+        public FakeQuickSignInSettingsStore QuickSignInSettings { get; } = new();
+
+        public FakeSealedTokenStore QuickSignInStore { get; }
+
+        public FakeSessionKeyProvider QuickSignInKeys { get; } = new();
+
+        public QuickSignInService QuickSignIn { get; }
 
         public FakeAccountApi AccountApi { get; } = new();
 
