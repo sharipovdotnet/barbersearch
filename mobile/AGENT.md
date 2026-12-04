@@ -1715,6 +1715,34 @@ in Core owns both base addresses.
   first calls `DisableAsync`. A password change forgets the binding locally with `ForgetAsync`
   — no network, because the server already revoked every binding in the same transaction as
   the refresh tokens — so the card cannot offer a code that opens nothing.
+- **The last sent search is saved on the device and restored after a restart.** Android (and, on
+  an unlucky day, iOS) may kill a backgrounded process, and the person who went to the maps and
+  came back expects their filters and results, not the splash screen and an empty form. Only the
+  search that actually went to the network is stored — written in the non-silent `LoadResultsAsync`
+  right after geolocation is applied and before the API answer, so a draft that was never
+  confirmed by «Найти» is never saved, and a failed request is saved just like a successful one.
+  The snapshot is a JSON string of `SavedSearch` (seven filters, latitude/longitude, `SavedAt`)
+  produced by `SearchStateCodec` in Core — web-style property names and enum **names**, so a
+  reordering of `Language`/`SalonType` cannot corrupt it — and kept in `Preferences` under
+  `barbersearch.search` by `PreferencesSearchStateStore`, next to `barbersearch.theme` and
+  `barbersearch.locale`; on Android that is `SharedPreferences` in the app sandbox, on iOS
+  `NSUserDefaults`, which survive process death, force-stop and reboot on any vendor ROM, and the
+  same code runs on every device with no `Build.Manufacturer` branches and no «disable battery
+  optimisation» prompt. On the first appearance of the tab `InitializeAsync` applies the simple
+  filters, the position and the city at once (the city with suggestions suppressed and the
+  geocoder never called), applies the specialization and service ids only after both catalogues
+  have answered (an id that vanished is «Любая …», not an error), and then runs exactly one search
+  with `withLocation: false`: the coordinates come from the snapshot, so no permission dialog is
+  shown, and a snapshot without coordinates sends the request without them, exactly as the
+  original one did. A catalogue failure restores the simple filters and waits — pressing
+  «Повторить» or the silent catalogue retry finishes the restore with the same single search — and
+  a normal return from the background does nothing, because `_isInitialized` is already `true`.
+  The snapshot lives 24 hours: an older one is dropped and deleted, because a day-old date and
+  results are worse than an empty form. Broken JSON, a missing key and unavailable `Preferences`
+  all read as «no snapshot», so the cold start falls back to the old path; nothing about the city,
+  the coordinates or the snapshot is logged, and the slice deliberately does not fight the system
+  (no foreground service, no battery-optimisation exemption): the right outcome is an unnoticeable
+  restart, not an unkillable process.
 
 ## 6. What the backend still lacks
 

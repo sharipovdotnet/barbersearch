@@ -21,6 +21,7 @@ using BarberSearch.Mobile.Core.Localization;
 using BarberSearch.Mobile.Core.Location;
 using BarberSearch.Mobile.Core.Media;
 using BarberSearch.Mobile.Core.Push;
+using BarberSearch.Mobile.Core.Search;
 using BarberSearch.Mobile.Core.Theming;
 using BarberSearch.Mobile.Core.ViewModels;
 using BarberSearch.Mobile.Core.ViewModels.Admin;
@@ -31,6 +32,7 @@ using BarberSearch.Mobile.Navigation;
 using BarberSearch.Mobile.Pages;
 using BarberSearch.Mobile.Push;
 using BarberSearch.Mobile.Services;
+using BarberSearch.Mobile.State;
 using BarberSearch.Mobile.Theming;
 using BarberSearch.Mobile.Views.Barber;
 using BarberBookingsSectionView = BarberSearch.Mobile.Views.Barber.BarberBookingsView;
@@ -120,6 +122,10 @@ public static class MauiProgram
         // выбор переживает перезапуск, а по умолчанию приложение следует теме системы.
         builder.Services.AddSingleton<IThemeStore, PreferencesThemeStore>();
         builder.Services.AddSingleton<ThemeService>();
+
+        // Последний отправленный поиск — тоже строка в Preferences рядом с языком и темой:
+        // после холодного старта экран «Поиска» возвращает форму и выдачу, а не пустые фильтры.
+        builder.Services.AddSingleton<ISearchStateStore, PreferencesSearchStateStore>();
 
         // Пара токенов живёт в защищённом хранилище платформы; Core про него не знает.
         // Хранилище одно и то же для сессии и для быстрого входа: SealedTokenStore решает, куда

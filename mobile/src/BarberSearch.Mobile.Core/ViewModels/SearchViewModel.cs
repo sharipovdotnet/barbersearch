@@ -9,6 +9,7 @@ using BarberSearch.Mobile.Core.Api;
 using BarberSearch.Mobile.Core.Formatting;
 using BarberSearch.Mobile.Core.Localization;
 using BarberSearch.Mobile.Core.Location;
+using BarberSearch.Mobile.Core.Search;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 
@@ -67,6 +68,15 @@ public sealed partial class SearchViewModel : ObservableObject
     private const int DateHorizonDays = 30;
 
     /// <summary>
+    /// Сколько живёт снимок последнего поиска.
+    /// </summary>
+    /// <remarks>
+    /// За сутки выдача и выбранная дата почти наверняка устарели, а «чужой» поиск на старте
+    /// хуже пустой формы: восстановление — страховка от перезапуска, а не архив запросов.
+    /// </remarks>
+    private static readonly TimeSpan SavedSearchLifetime = TimeSpan.FromHours(24);
+
+    /// <summary>
     /// Город, который фильтр получает, когда геопозицию определить не удалось.
     /// </summary>
     /// <remarks>
@@ -102,6 +112,7 @@ public sealed partial class SearchViewModel : ObservableObject
     private readonly ILocationService _locationService;
     private readonly ICityLocator _cityLocator;
     private readonly TimeProvider _timeProvider;
+    private readonly ISearchStateStore _stateStore;
 
     private bool _isInitialized;
     private bool _hasSearched;
@@ -233,6 +244,18 @@ public sealed partial class SearchViewModel : ObservableObject
     private ApiFailureKind _catalogsFailureKind;
 
     /// <summary>
+    /// Снимок, который ещё не восстановлен до конца: ждёт справочники и свой единственный поиск.
+    /// </summary>
+    /// <remarks>
+    /// Простые фильтры применяются сразу при первом показе, а специализация и услуга — только
+    /// по id из загруженных справочников: отправить поиск без них значило бы молча выбросить
+    /// фильтры. Пока снимок здесь, повторный показ вкладки ничего не восстанавливает, а
+    /// «Найти» и успешная загрузка справочников (кнопкой или тихим циклом) доводят дело до
+    /// одного поиска и очищают поле.
+    /// </remarks>
+    private SavedSearch? _pendingRestore;
+
+    /// <summary>
     /// Страница сейчас видна: без этого сигнала цикл повторов не запускается.
     /// </summary>
     private bool _isPageVisible;
@@ -263,6 +286,10 @@ public sealed partial class SearchViewModel : ObservableObject
     /// расписанием. Он стоит последним и необязателен по той же причине, что и первый: выдача
     /// и справочники повторяются независимо, и общий цикл связал бы их сбои.
     /// </param>
+    /// <param name="stateStore">
+    /// Хранилище последнего отправленного поиска; <c>null</c> — хранилище в памяти, то есть
+    /// снимка нет. Так существующие вызовы (тесты и дизайнер) не меняются.
+    /// </param>
     public SearchViewModel(
         IBarberSearchApi api,
         ILocationService locationService,
@@ -270,7 +297,8 @@ public sealed partial class SearchViewModel : ObservableObject
         CitySuggestions citySuggestions,
         ICityLocator cityLocator,
         AutoRetryLoop? autoRetry = null,
-        AutoRetryLoop? catalogsAutoRetry = null)
+        AutoRetryLoop? catalogsAutoRetry = null,
+        ISearchStateStore? stateStore = null)
     {
         ArgumentNullException.ThrowIfNull(api);
         ArgumentNullException.ThrowIfNull(locationService);
@@ -282,6 +310,7 @@ public sealed partial class SearchViewModel : ObservableObject
         _locationService = locationService;
         _timeProvider = timeProvider;
         _cityLocator = cityLocator;
+        _stateStore = stateStore ?? new InMemorySearchStateStore();
         CitySuggestions = citySuggestions;
 
         _autoRetry = autoRetry ?? new AutoRetryLoop();
@@ -709,14 +738,24 @@ public sealed partial class SearchViewModel : ObservableObject
     public string ResultsCountText => BarberText.ShownBarbers(Barbers.Count);
 
     /// <summary>
-    /// Готовит экран к показу: пересчитывает границы календаря и один раз грузит справочники.
+    /// Готовит экран к показу: пересчитывает границы календаря, восстанавливает последний поиск
+    /// и один раз грузит справочники.
     /// </summary>
     /// <remarks>
+    /// <para>
     /// Вызывается при каждом появлении вкладки. Границы календаря пересчитываются, если
     /// сменился день — приложение могло висеть в фоне, — а справочники только при первом
     /// показе: их ошибка лечится кнопкой «Повторить» и вторым циклом автоповтора, а не
     /// повторным заходом на вкладку. После неудачной загрузки цикл справочников поднимается
     /// здесь же: страница сообщила «видна» до неё, и сбой обязан включить повтор сразу.
+    /// </para>
+    /// <para>
+    /// Снимок последнего отправленного поиска применяется здесь же, до первого кадра формы:
+    /// город, дата, язык, тип заведения и дополнительная услуга видны сразу, а специализация
+    /// и услуга — после справочников, и тогда же выполняется единственный поиск
+    /// (<see cref="_pendingRestore"/>). Обычный возврат из фона сюда не попадает: во втором
+    /// вызове <c>_isInitialized</c> уже <c>true</c>, и ни восстановления, ни запроса нет.
+    /// </para>
     /// </remarks>
     /// <param name="cancellationToken">Токен отмены.</param>
     public async Task InitializeAsync(CancellationToken cancellationToken = default)
@@ -730,9 +769,15 @@ public sealed partial class SearchViewModel : ObservableObject
 
         _isInitialized = true;
 
+        ApplySavedSearch(ReadSavedSearch());
+
         // Город подставляется параллельно справочникам: диалог разрешения не должен
         // задерживать загрузку фильтров, а поле заполнится, как только придёт ответ.
-        CityFillCompletion = FillCityFromLocationAsync(cancellationToken);
+        // Восстановленный город уже стоит в форме, и геокодер его не перетирает: экран
+        // знает, что человек искал, и ждать ему нечего.
+        CityFillCompletion = _pendingRestore is null
+            ? FillCityFromLocationAsync(cancellationToken)
+            : Task.CompletedTask;
 
         await LoadCatalogsAsync(silent: false, cancellationToken);
 
@@ -746,6 +791,167 @@ public sealed partial class SearchViewModel : ObservableObject
     /// Приложение его не читает: поле заполняется само, а поиск не обязан ждать геокодер.
     /// </remarks>
     internal Task CityFillCompletion { get; private set; } = Task.CompletedTask;
+
+    /// <summary>
+    /// Читает снимок последнего поиска и отбрасывает устаревший.
+    /// </summary>
+    /// <remarks>
+    /// Битая строка и недоступное хранилище — это «снимка нет»: исключение не доходит до
+    /// экрана, и холодный старт идёт обычным путём. Просроченный снимок удаляется здесь же,
+    /// чтобы следующий старт не читал его снова.
+    /// </remarks>
+    /// <returns>Живой снимок либо <c>null</c>.</returns>
+    private SavedSearch? ReadSavedSearch()
+    {
+        var saved = _stateStore.Read();
+
+        if (saved is null)
+        {
+            return null;
+        }
+
+        if (_timeProvider.GetUtcNow() - saved.SavedAt > SavedSearchLifetime)
+        {
+            _stateStore.Clear();
+
+            return null;
+        }
+
+        return saved;
+    }
+
+    /// <summary>
+    /// Применяет снимок к форме: простые фильтры и координаты сразу, id — после справочников.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Восстановленный город — это отправленный город, а не подсказка: поле заполняется с
+    /// подавлением списка подсказок, геокодер больше не вызывается, а прошлый автоматический
+    /// город забывается, чтобы подстановка не перетёрла восстановленное значение.
+    /// </para>
+    /// <para>
+    /// Координаты кладутся в <see cref="_position"/> готовыми: восстановленный поиск не
+    /// открывает диалог разрешения и не читает GPS. Если их не было, восстановленный запрос
+    /// уйдёт без координат, как уходил исходный.
+    /// </para>
+    /// <para>
+    /// Дата, выпавшая из горизонта календаря, отбрасывается: за сутки она могла оказаться
+    /// вчерашней, а «такая дата» на экране была бы ложью.
+    /// </para>
+    /// </remarks>
+    /// <param name="saved">Прочитанный снимок; <c>null</c> — восстанавливать нечего.</param>
+    private void ApplySavedSearch(SavedSearch? saved)
+    {
+        if (saved is null)
+        {
+            return;
+        }
+
+        _pendingRestore = saved;
+
+        _suppressCitySuggestions = true;
+
+        try
+        {
+            City = saved.City;
+        }
+        finally
+        {
+            _suppressCitySuggestions = false;
+        }
+
+        CitySuggestions.Close();
+
+        _automaticCity = null;
+        _cityFillStarted = true;
+
+        AdditionalService = saved.AdditionalService;
+        SelectedDate = SavedDate(saved.Date);
+        SelectedLanguage = Languages.FirstOrDefault(option => option.Value == saved.Language)
+            ?? Languages[0];
+        SelectedSalonTypeOption = SalonTypeOptions
+            .FirstOrDefault(option => option.Type == saved.SalonType)
+            ?? SalonTypeOptions[0];
+
+        if (saved is { Latitude: { } latitude, Longitude: { } longitude })
+        {
+            _position = new GeoPosition(latitude, longitude);
+            _locationAttempted = true;
+            _locationStatus = LocationStatus.Available;
+        }
+    }
+
+    /// <summary>
+    /// Дата снимка в пределах календаря; выпавшая из горизонта дата становится «Любой датой».
+    /// </summary>
+    /// <param name="date">Дата из снимка.</param>
+    /// <returns>Дата для <c>DatePicker</c> либо <c>null</c>.</returns>
+    private DateTime? SavedDate(DateOnly? date)
+    {
+        if (date is not { } day
+            || day < DateOnly.FromDateTime(MinimumDate)
+            || day > DateOnly.FromDateTime(MaximumDate))
+        {
+            return null;
+        }
+
+        return day.ToDateTime(TimeOnly.MinValue);
+    }
+
+    /// <summary>
+    /// Доводит восстановление до конца, когда оба справочника уже на экране.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Специализация и услуга ставятся по id после загрузки: до неё отправить запрос значило
+    /// бы молча выбросить фильтры. Исчезнувший из справочника id — это «Любая …», а не ошибка:
+    /// справочник мог измениться за сутки.
+    /// </para>
+    /// <para>
+    /// Поиск выполняется ровно один раз и без чтения геопозиции: координаты берутся из снимка,
+    /// а если их не было — запрос уходит без них и без диалога разрешения. Снимок при этом
+    /// перезаписывается обычным путём (<see cref="LoadResultsAsync"/>), и срок его жизни
+    /// отсчитывается заново от факта восстановления.
+    /// </para>
+    /// </remarks>
+    /// <param name="cancellationToken">Токен отмены.</param>
+    private async Task CompleteSavedSearchRestoreAsync(CancellationToken cancellationToken)
+    {
+        if (_pendingRestore is not { } saved
+            || _catalogsNeedsSpecializations
+            || _catalogsNeedsHairServices)
+        {
+            return;
+        }
+
+        _pendingRestore = null;
+
+        SelectedSpecialization = SpecializationGroups
+            .SelectMany(group => group)
+            .FirstOrDefault(option => option.Id == saved.SpecializationId)
+            ?? _anySpecializationOption;
+
+        // Специализация выставлена первой: её сеттер пересобирает группы, и услугу нужно
+        // искать уже в новых, иначе сужение по специализации её бы выбросило.
+        SelectedHairService = HairServiceGroups
+            .SelectMany(group => group)
+            .FirstOrDefault(option => option.Id == saved.HairServiceId)
+            ?? _anyHairServiceOption;
+
+        await LoadResultsAsync(
+            BuildFilters() with
+            {
+                Latitude = saved.Latitude,
+                Longitude = saved.Longitude,
+            },
+            silent: false,
+            cancellationToken,
+            withLocation: false);
+
+        // Сбой восстановленного поиска — такой же сбой, как у «Найти»: пока страница видна,
+        // повторяемый отказ лечится циклом.
+        TryStartAutoRetry();
+    }
 
     /// <summary>
     /// Сообщает, что страница видна, и запускает автоповтор, если показывать есть что.
@@ -859,6 +1065,10 @@ public sealed partial class SearchViewModel : ObservableObject
         // уйдёт в этом запросе, а не смесь новой формы со старым сбоем.
         _retryFilters = null;
 
+        // Ручной поиск отменяет и восстановление: человек сам отправил форму, и второй,
+        // «восстановленный» запрос после неё был бы уже не тем, что уходило в сеть.
+        _pendingRestore = null;
+
         // Город приходит из той же геопозиции, что и координаты: «Найти», нажатое во время
         // обратного геокодирования, иначе ушло бы без города, который появится в поле
         // через секунду, и выдача не совпала бы с фильтром на экране.
@@ -895,11 +1105,16 @@ public sealed partial class SearchViewModel : ObservableObject
     /// </param>
     /// <param name="silent">Тихая попытка цикла: не показывать индикатор и не чистить экран.</param>
     /// <param name="cancellationToken">Токен отмены.</param>
+    /// <param name="withLocation">
+    /// Читать ли геопозицию перед запросом. Восстановленный поиск приходит с
+    /// <c>false</c>: его координаты лежат в снимке, и диалог разрешения открывать не за что.
+    /// </param>
     /// <returns>Вид сбоя: по нему цикл решает, нужна ли ещё одна попытка.</returns>
     private async Task<ApiFailureKind> LoadResultsAsync(
         BarberSearchFilters filters,
         bool silent,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool withLocation = true)
     {
         if (!silent)
         {
@@ -918,8 +1133,17 @@ public sealed partial class SearchViewModel : ObservableObject
         {
             if (!silent)
             {
-                filters = await ApplyLocationAsync(filters, cancellationToken);
+                if (withLocation)
+                {
+                    filters = await ApplyLocationAsync(filters, cancellationToken);
+                }
+
                 sentFilters = filters;
+
+                // Снимок пишется до ответа API: он описывает отправленный запрос, а не удачный
+                // ответ, поэтому сохраняется и при ошибке. Правка формы, не подтверждённая
+                // «Найти», сюда не попадает — фильтры уходят в сеть только по кнопке.
+                _stateStore.Write(ToSavedSearch(sentFilters));
             }
 
             var page = await _api.SearchBarbersAsync(filters, cancellationToken: cancellationToken);
@@ -1388,6 +1612,15 @@ public sealed partial class SearchViewModel : ObservableObject
 
         NotifyCatalogOptionsChanged();
 
+        // Оба справочника на месте — восстановление снимка можно довести до конца: применить
+        // id и выполнить свой единственный поиск. Сюда попадают все три пути загрузки:
+        // первый показ вкладки, «Повторить» и тихий цикл, поэтому восстановление не зависит
+        // от того, каким из них справочники в итоге пришли.
+        if (kind == ApiFailureKind.None)
+        {
+            await CompleteSavedSearchRestoreAsync(cancellationToken);
+        }
+
         return kind;
     }
 
@@ -1681,6 +1914,25 @@ public sealed partial class SearchViewModel : ObservableObject
         Language = SelectedLanguage?.Value,
         AdditionalService = AdditionalService.Trim(),
         SalonType = SelectedSalonTypeOption?.Type,
+    };
+
+    /// <summary>
+    /// Снимок отправленного запроса: те же фильтры и координаты плюс момент отправки по UTC.
+    /// </summary>
+    /// <param name="filters">Фильтры, с которыми запрос ушёл в сеть.</param>
+    /// <returns>Снимок для хранилища.</returns>
+    private SavedSearch ToSavedSearch(BarberSearchFilters filters) => new()
+    {
+        City = filters.City,
+        Date = filters.Date,
+        SpecializationId = filters.SpecializationId,
+        HairServiceId = filters.HairServiceId,
+        Language = filters.Language,
+        AdditionalService = filters.AdditionalService,
+        SalonType = filters.SalonType,
+        Latitude = filters.Latitude,
+        Longitude = filters.Longitude,
+        SavedAt = _timeProvider.GetUtcNow(),
     };
 
     /// <summary>
