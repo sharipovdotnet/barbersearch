@@ -158,4 +158,20 @@ public static class PinSignInText
     /// Проверка кода идёт прямо сейчас.
     /// </summary>
     public static string Checking => Loc.T("Проверяем…");
+
+    /// <summary>
+    /// Заголовок карточки «вход по коду был включён» на «Профиле».
+    /// </summary>
+    public static string RestoreTitle => Loc.T("Вход по коду был включён");
+
+    /// <summary>
+    /// Предложение задать код снова после выхода: старый код отозван и не восстанавливается.
+    /// </summary>
+    public static string RestoreOffer => Loc.T(
+        "Вы включали вход по коду. После выхода код отключён — задайте новый.");
+
+    /// <summary>
+    /// Кнопка предложения: открыть страницу задания кода.
+    /// </summary>
+    public static string RestoreAction => Loc.T("Задать код");
 }

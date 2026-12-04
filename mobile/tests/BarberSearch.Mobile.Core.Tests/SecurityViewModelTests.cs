@@ -776,6 +776,39 @@ public sealed class SecurityViewModelTests
     }
 
     [Fact]
+    public async Task SetQuickSignInEnabledAsync_Enable_RemembersBiometrics()
+    {
+        var harness = new Harness();
+
+        await harness.ViewModel.InitializeAsync();
+        await harness.ViewModel.SetQuickSignInEnabledAsync(true);
+
+        var intent = harness.QuickSignInIntent.Intent;
+
+        Assert.NotNull(intent);
+        Assert.Equal(QuickSignInMode.Biometrics, intent.Mode);
+        Assert.Equal(UserEmail, intent.Email);
+        Assert.NotEqual(Guid.Empty, intent.AccountId);
+    }
+
+    [Fact]
+    public async Task SetQuickSignInEnabledAsync_Disable_ClearsRememberedChoice()
+    {
+        var harness = new Harness();
+
+        await harness.ViewModel.InitializeAsync();
+        await harness.ViewModel.SetQuickSignInEnabledAsync(true);
+        Assert.NotNull(harness.QuickSignInIntent.Intent);
+
+        await harness.ViewModel.SetQuickSignInEnabledAsync(false);
+
+        // Человек сам выключил режим: предложение включать его после следующего входа
+        // противоречило бы этому выбору.
+        Assert.Null(harness.QuickSignInIntent.Intent);
+        Assert.Equal(1, harness.QuickSignInIntent.Clears);
+    }
+
+    [Fact]
     public async Task SetQuickSignInEnabledAsync_EnableFails_RestoresSwitchAndShowsText()
     {
         var harness = new Harness();
@@ -959,6 +992,64 @@ public sealed class SecurityViewModelTests
         Assert.True(harness.ViewModel.PinCodeEnabled);
         Assert.Equal(PinSignInText.Enabled, harness.ViewModel.PinStatus);
         Assert.Equal(PinSignInText.ChangeCode, harness.ViewModel.PinButtonText);
+    }
+
+    [Fact]
+    public async Task SetPinAsync_FirstEnable_RemembersPin()
+    {
+        var pinRig = await CreatePinRigAsync();
+        var harness = new Harness(pinSignIn: pinRig.Service);
+        await harness.ViewModel.InitializeAsync();
+
+        var result = await harness.ViewModel.SetPinAsync("1234");
+
+        Assert.IsType<PinEnableResult.Success>(result);
+
+        var intent = harness.QuickSignInIntent.Intent;
+
+        Assert.NotNull(intent);
+        Assert.Equal(QuickSignInMode.Pin, intent.Mode);
+        Assert.Equal(UserEmail, intent.Email);
+    }
+
+    [Fact]
+    public async Task SetPinEnabledAsync_Off_ClearsRememberedChoice()
+    {
+        var pinRig = await CreatePinRigAsync(bound: true);
+        var harness = new Harness(pinSignIn: pinRig.Service);
+        await harness.ViewModel.InitializeAsync();
+
+        harness.QuickSignInIntent.Intent = new QuickSignInIntent
+        {
+            Mode = QuickSignInMode.Pin,
+            AccountId = Guid.CreateVersion7(),
+        };
+
+        await harness.ViewModel.SetPinEnabledAsync(false);
+
+        Assert.Null(harness.QuickSignInIntent.Intent);
+        Assert.Equal(1, harness.QuickSignInIntent.Clears);
+    }
+
+    [Fact]
+    public async Task ChangePasswordAsync_Success_ClearsRememberedChoice()
+    {
+        var harness = await CreateOpenedAsync(current: CurrentPassword, next: NewPassword, confirm: NewPassword);
+
+        harness.QuickSignInIntent.Intent = new QuickSignInIntent
+        {
+            Mode = QuickSignInMode.Biometrics,
+            AccountId = Guid.CreateVersion7(),
+        };
+
+        var outcome = await harness.ViewModel.ChangePasswordAsync();
+
+        Assert.Equal(PasswordChangeOutcome.Changed, outcome);
+
+        // Смена пароля — осознанный сброс: сервер отозвал привязки, и навязывать прежний
+        // выбор после следующего входа нельзя.
+        Assert.Null(harness.QuickSignInIntent.Intent);
+        Assert.Equal(1, harness.QuickSignInIntent.Clears);
     }
 
     [Fact]
@@ -1191,8 +1282,17 @@ public sealed class SecurityViewModelTests
 
             AccountApi.Profile = () => Task.FromResult(ProfileOf(isEmailVerified));
 
-            ViewModel = new SecurityViewModel(AccountApi, AuthApi, Session, QuickSignIn, autoRetry, pinSignIn);
+            ViewModel = new SecurityViewModel(
+                AccountApi,
+                AuthApi,
+                Session,
+                QuickSignIn,
+                autoRetry,
+                pinSignIn,
+                QuickSignInIntent);
         }
+
+        public FakeQuickSignInIntentStore QuickSignInIntent { get; } = new();
 
         public FakeTokenStore Store { get; }
 

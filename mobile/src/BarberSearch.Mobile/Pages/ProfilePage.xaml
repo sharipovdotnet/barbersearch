@@ -631,6 +631,52 @@
                 </Border>
 
                 <!--
+                    Предложение восстановить быстрый вход после «Выйти»: привязка уничтожена,
+                    поэтому тумблер «Безопасности» честно выключен. Карточка даёт одно нажатие —
+                    системный диалог биометрии или страницу задания нового кода.
+                -->
+                <Border
+                    Padding="12"
+                    IsVisible="{Binding ShowQuickSignInRestoreOffer}"
+                    SemanticProperties.Description="{Binding QuickSignInRestoreText}"
+                    StrokeShape="RoundRectangle 10">
+                    <VerticalStackLayout Spacing="8">
+                        <Label
+                            FontFamily="GeistMedium"
+                            FontSize="16"
+                            LineBreakMode="WordWrap"
+                            Text="{Binding QuickSignInRestoreTitle}" />
+                        <Label
+                            FontSize="14"
+                            LineBreakMode="WordWrap"
+                            Text="{Binding QuickSignInRestoreText}"
+                            TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
+                        <Label
+                            FontSize="14"
+                            IsVisible="{Binding HasQuickSignInRestoreError}"
+                            LineBreakMode="WordWrap"
+                            Text="{Binding QuickSignInRestoreError}"
+                            TextColor="{AppThemeBinding Light={StaticResource Destructive}, Dark={StaticResource DestructiveDark}}" />
+                        <Grid ColumnDefinitions="Auto,Auto" ColumnSpacing="8">
+                            <Button
+                                Command="{Binding RestoreQuickSignInCommand}"
+                                FontSize="16"
+                                HorizontalOptions="Start"
+                                IsEnabled="{Binding CanRestoreQuickSignIn}"
+                                Text="{Binding QuickSignInRestoreActionText}" />
+                            <Button
+                                Grid.Column="1"
+                                BackgroundColor="Transparent"
+                                Command="{Binding DismissQuickSignInRestoreCommand}"
+                                FontSize="16"
+                                HorizontalOptions="Start"
+                                Text="{loc:Translate Key='Не сейчас'}"
+                                TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
+                        </Grid>
+                    </VerticalStackLayout>
+                </Border>
+
+                <!--
                     Пять действий несут те же lucide-иконки, что навигация кабинета веба:
                     user-round у «Личных данных» (в вебе раздел называется «Профиль»),
                     message-square у «Моих отзывов», heart у «Избранного», shield-check у
@@ -792,7 +838,7 @@
                         Stroke="Transparent"
                         StrokeShape="RoundRectangle 8">
                         <Border.GestureRecognizers>
-                            <TapGestureRecognizer Command="{Binding LogoutCommand}" />
+                            <TapGestureRecognizer Tapped="OnLogoutTapped" />
                         </Border.GestureRecognizers>
                     </Border>
                     <Grid

@@ -59,7 +59,7 @@ namespace BarberSearch.Mobile.Core.ViewModels;
 /// хаб взаимоисключающие — три блока лежат в одной ячейке сетки и не должны накладываться.
 /// </para>
 /// </remarks>
-public sealed partial class ProfileViewModel : ObservableObject
+public sealed partial class ProfileViewModel : ObservableObject, IPinSetupOwner
 {
     // Коды, которые сервер отдаёт при входе. В Contracts есть только lockedOut,
     // остальные живут в обработчиках Application и на клиенте объявлены здесь.
@@ -103,6 +103,22 @@ public sealed partial class ProfileViewModel : ObservableObject
     /// экран собран без него, карточки кода тогда нет.
     /// </summary>
     private readonly PinSignInService? _pinSignIn;
+
+    /// <summary>
+    /// Память о том, какой быстрый вход человек включал; <c>null</c> — предложения нет.
+    /// </summary>
+    /// <remarks>
+    /// Запись не содержит секрета и переживает «Выйти». Она не делает тумблер включённым:
+    /// привязка после выхода уничтожена, и карточка предложения — единственное, что из неё
+    /// следует. Сравнение идёт по <see cref="MyProfileResponse.Id"/>, чтобы чужой аккаунт
+    /// на том же телефоне не получил это предложение.
+    /// </remarks>
+    private readonly IQuickSignInIntentStore? _quickSignInIntent;
+
+    /// <summary>
+    /// Режим из запомненного выбора, пока карточка предложения видна; <c>null</c> — не видна.
+    /// </summary>
+    private QuickSignInMode? _pendingRestoreMode;
 
     /// <summary>
     /// Четыре точки и цифровая клавиатура карточки кода.
@@ -220,6 +236,10 @@ public sealed partial class ProfileViewModel : ObservableObject
     /// Вход по 4-значному коду; <c>null</c> — карточки кода нет. Стоит после биометрии по той же
     /// причине: прежние вызовы остаются позиционно совместимыми.
     /// </param>
+    /// <param name="quickSignInIntent">
+    /// Память о выборе режима: по ней после входа по паролю показывается предложение включить
+    /// быстрый вход снова. Необязательный параметр в конце: прежние вызовы не меняются.
+    /// </param>
     public ProfileViewModel(
         IAuthApi authApi,
         IAccountApi accountApi,
@@ -230,7 +250,8 @@ public sealed partial class ProfileViewModel : ObservableObject
         AutoRetryLoop? barberRequestRetry = null,
         IAdminSummaryApi? adminSummaryApi = null,
         QuickSignInService? quickSignIn = null,
-        PinSignInService? pinSignIn = null)
+        PinSignInService? pinSignIn = null,
+        IQuickSignInIntentStore? quickSignInIntent = null)
     {
         ArgumentNullException.ThrowIfNull(authApi);
         ArgumentNullException.ThrowIfNull(accountApi);
@@ -245,6 +266,7 @@ public sealed partial class ProfileViewModel : ObservableObject
         _push = push;
         _quickSignIn = quickSignIn;
         _pinSignIn = pinSignIn;
+        _quickSignInIntent = quickSignInIntent;
 
         _pinKeypad = new PinKeypad(CompletePinAsync);
         _pinKeypad.InputStarted += OnPinInputStarted;
@@ -278,6 +300,16 @@ public sealed partial class ProfileViewModel : ObservableObject
     /// Нажата «Безопасность» (в том числе предупреждение о неподтверждённом email).
     /// </summary>
     public event EventHandler? SecurityRequested;
+
+    /// <summary>
+    /// Нажато «Задать код» в предложении восстановить быстрый вход: страница открывает
+    /// задание кода, передавая ей этот экземпляр владельцем.
+    /// </summary>
+    /// <remarks>
+    /// Событие, а не навигация: Core не знает про Shell. После успеха страница закрывается, а
+    /// этот же экземпляр уже погасил предложение — возврат не ждёт повторного чтения.
+    /// </remarks>
+    public event EventHandler? PinSetupRequested;
 
     /// <summary>
     /// Нажата «Зарегистрироваться» под формой входа: страница открывает экран регистрации.
@@ -495,6 +527,77 @@ public sealed partial class ProfileViewModel : ObservableObject
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasSignInNotice))]
     private string? _signInNoticeText;
+
+    /// <summary>
+    /// Видна карточка «включите быстрый вход снова» после входа по паролю.
+    /// </summary>
+    /// <remarks>
+    /// Карточка не включает режим и не трогает тумблер «Безопасности»: привязки после выхода
+    /// нет, и показывать «включено» было бы ложью. Она только предлагает одно нажатие — системный
+    /// диалог для биометрии или страницу задания кода для PIN.
+    /// </remarks>
+    [ObservableProperty]
+    private bool _showQuickSignInRestoreOffer;
+
+    /// <summary>
+    /// Почему восстановить быстрый вход не удалось; <c>null</c> — ошибки нет.
+    /// </summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasQuickSignInRestoreError))]
+    private string? _quickSignInRestoreError;
+
+    /// <summary>
+    /// Идёт системный диалог включения биометрии: кнопка предложения неактивна.
+    /// </summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanRestoreQuickSignIn))]
+    [NotifyPropertyChangedFor(nameof(QuickSignInRestoreActionText))]
+    private bool _isRestoringQuickSignIn;
+
+    /// <summary>
+    /// Есть ли ошибка предложения: строка под текстом.
+    /// </summary>
+    public bool HasQuickSignInRestoreError => !string.IsNullOrEmpty(QuickSignInRestoreError);
+
+    /// <summary>
+    /// Можно ли нажать кнопку предложения.
+    /// </summary>
+    public bool CanRestoreQuickSignIn => !IsRestoringQuickSignIn;
+
+    /// <summary>
+    /// Заголовок предложения: биометрия или код.
+    /// </summary>
+    public string QuickSignInRestoreTitle => _pendingRestoreMode == QuickSignInMode.Pin
+        ? PinSignInText.RestoreTitle
+        : QuickSignInText.RestoreTitle;
+
+    /// <summary>
+    /// Текст предложения с названием телефона или режима.
+    /// </summary>
+    public string QuickSignInRestoreText => _pendingRestoreMode == QuickSignInMode.Pin
+        ? PinSignInText.RestoreOffer
+        : QuickSignInText.RestoreOffer(_quickSignIn?.Biometry ?? BiometryKind.Unknown);
+
+    /// <summary>
+    /// Подпись кнопки предложения: «Включить» или «Задать код».
+    /// </summary>
+    public string QuickSignInRestoreActionText => _pendingRestoreMode == QuickSignInMode.Pin
+        ? PinSignInText.RestoreAction
+        : IsRestoringQuickSignIn
+            ? QuickSignInText.RestoreBusy
+            : QuickSignInText.RestoreAction;
+
+    /// <summary>
+    /// Включён ли сейчас хоть один быстрый вход: по этому признаку «Выйти» предупреждает,
+    /// что привязка будет отключена.
+    /// </summary>
+    /// <remarks>
+    /// Читается флаг сервиса, а не наличие блоба: к моменту нажатия «Выйти» сессия открыта, и
+    /// для предупреждения достаточно самого намерения. После выхода флаг станет <c>false</c>,
+    /// и повторный диалог не появится.
+    /// </remarks>
+    public bool HasQuickSignInBinding =>
+        _quickSignIn?.IsEnabled == true || _pinSignIn?.IsEnabled == true;
 
     /// <summary>
     /// Цикл сам повторяет чтение профиля: под причиной ошибки видна строка «Пробуем снова…».
@@ -1014,6 +1117,16 @@ public sealed partial class ProfileViewModel : ObservableObject
         PinErrorText = null;
         _pinKeypad.Clear();
         _pinKeypad.IsKeypadEnabled = true;
+
+        // Предложение принадлежит прошлому аккаунту: на форме входа его быть не может.
+        HideRestoreOffer();
+
+        // Политика трёх попыток — не повод предлагать включить снова сразу после входа.
+        if (_pinSignIn?.BlockedNotice == true || _quickSignIn?.BlockedNotice == true)
+        {
+            _quickSignInIntent?.Clear();
+        }
+
         SignInNoticeText = _pinSignIn?.BlockedNotice == true
             ? PinSignInText.Blocked
             : _quickSignIn?.BlockedNotice == true
@@ -1344,6 +1457,10 @@ public sealed partial class ProfileViewModel : ObservableObject
             await _quickSignIn.ForgetAsync(CancellationToken.None);
         }
 
+        // «Войти по паролю» — осознанный отказ от быстрого входа: предложение включать его
+        // после следующего входа противоречило бы выбору человека.
+        _quickSignInIntent?.Clear();
+
         LockErrorText = null;
         PinErrorText = null;
         LockedUnavailableText = string.Empty;
@@ -1351,6 +1468,296 @@ public sealed partial class ProfileViewModel : ObservableObject
         _pinKeypad.Clear();
 
         NotifyQuickSignInChanged();
+    }
+
+    /// <summary>
+    /// Включает быстрый вход из предложения на «Профиле».
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Для биометрии это системный диалог и запечатывание текущей пары; для кода — открытие
+    /// страницы задания, потому что старый код отозван и восстановить его нельзя.
+    /// </para>
+    /// <para>
+    /// Успех не стирает запись о выборе: человек по-прежнему хочет быстрый вход, и следующий
+    /// выход снова оставит предложение. Стирает её только отказ или ручное выключение режима.
+    /// </para>
+    /// </remarks>
+    /// <param name="cancellationToken">Токен отмены.</param>
+    [RelayCommand]
+    private async Task RestoreQuickSignInAsync(CancellationToken cancellationToken)
+    {
+        if (IsRestoringQuickSignIn || !ShowQuickSignInRestoreOffer)
+        {
+            return;
+        }
+
+        if (_pendingRestoreMode == QuickSignInMode.Pin)
+        {
+            PinSetupRequested?.Invoke(this, EventArgs.Empty);
+
+            return;
+        }
+
+        if (_quickSignIn is null || _profile is null)
+        {
+            return;
+        }
+
+        IsRestoringQuickSignIn = true;
+        QuickSignInRestoreError = null;
+
+        try
+        {
+            if (await _quickSignIn.EnableAsync(
+                    _profile.Email,
+                    AccountText.DisplayName(_profile),
+                    cancellationToken))
+            {
+                HideRestoreOffer();
+
+                return;
+            }
+
+            QuickSignInRestoreError = QuickSignInText.EnableFailed;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            // Экран закрыли — это не отказ подтверждения.
+        }
+        catch (Exception)
+        {
+            // Сбой ключа не роняет хаб: строка предложения объясняет, что включить не удалось.
+            QuickSignInRestoreError = QuickSignInText.EnableFailed;
+        }
+        finally
+        {
+            IsRestoringQuickSignIn = false;
+        }
+    }
+
+    /// <summary>
+    /// Отказывается от предложения и больше не показывает его.
+    /// </summary>
+    /// <remarks>
+    /// «Не сейчас» — это отказ, а не пауза: запись стирается, иначе карточка возвращалась бы
+    /// на каждый вход и превратилась бы в навязчивое напоминание.
+    /// </remarks>
+    [RelayCommand]
+    private void DismissQuickSignInRestore()
+    {
+        _quickSignInIntent?.Clear();
+
+        HideRestoreOffer();
+    }
+
+    /// <summary>
+    /// Задаёт код со страницы задания, открытой из предложения на «Профиле».
+    /// </summary>
+    /// <remarks>
+    /// Тот же путь, что и у «Безопасности»: <see cref="PinSignInService.SetPinAsync"/> сам решает,
+    /// включать привязку или менять код. Успех гасит предложение здесь же, поэтому возврат не
+    /// ждёт повторного чтения профиля.
+    /// </remarks>
+    /// <param name="pin">Код из четырёх цифр.</param>
+    /// <param name="cancellationToken">Токен отмены.</param>
+    /// <returns>Итог для строки ошибки страницы задания.</returns>
+    public async Task<PinEnableResult> SetPinAsync(
+        string pin,
+        CancellationToken cancellationToken = default)
+    {
+        if (_pinSignIn is null)
+        {
+            return new PinEnableResult.Failed();
+        }
+
+        try
+        {
+            var result = await _pinSignIn.SetPinAsync(
+                pin,
+                _profile?.Email ?? Email,
+                _profile is null ? null : AccountText.DisplayName(_profile),
+                cancellationToken);
+
+            if (result is PinEnableResult.Success)
+            {
+                HideRestoreOffer();
+            }
+
+            return result;
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception)
+        {
+            // Сбой сервиса не роняет страницу: она покажет строку и даст повторить.
+            return new PinEnableResult.Failed();
+        }
+    }
+
+    /// <summary>
+    /// Решает, показывать ли предложение включить быстрый вход снова.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Привязка после выхода уничтожена, поэтому «уже включено» проверяется по живым сервисам,
+    /// а не по запомненному флагу: после успешного включения предложение должно исчезнуть, а
+    /// после ручного выключения — не вернуться.
+    /// </para>
+    /// <para>
+    /// Чужой аккаунт стирает запись: предложение относится к конкретному человеку, а не к
+    /// телефону. Недоступная биометрия (её сняли в настройках) тоже прячет карточку — обещать
+    /// включение, которое заведомо не сработает, нельзя.
+    /// </para>
+    /// </remarks>
+    /// <param name="cancellationToken">Токен отмены.</param>
+    private async Task RefreshQuickSignInRestoreAsync(CancellationToken cancellationToken)
+    {
+        if (_quickSignInIntent is null || !IsAuthenticated || _profile is null)
+        {
+            HideRestoreOffer();
+
+            return;
+        }
+
+        QuickSignInIntent? intent;
+
+        try
+        {
+            intent = _quickSignInIntent.Read();
+        }
+        catch (Exception)
+        {
+            HideRestoreOffer();
+
+            return;
+        }
+
+        if (intent is null)
+        {
+            HideRestoreOffer();
+
+            return;
+        }
+
+        if (intent.AccountId != _profile.Id)
+        {
+            _quickSignInIntent.Clear();
+            HideRestoreOffer();
+
+            return;
+        }
+
+        try
+        {
+            // Порядок как на «Безопасности»: сначала код, потом биометрия. RefreshAsync не
+            // показывает системный диалог и заодно вычищает разорванные привязки.
+            if (_pinSignIn is not null)
+            {
+                await _pinSignIn.RefreshAsync(cancellationToken);
+            }
+
+            if (_quickSignIn is not null)
+            {
+                await _quickSignIn.RefreshAsync(cancellationToken);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception)
+        {
+            HideRestoreOffer();
+
+            return;
+        }
+
+        if (_quickSignIn?.HasSealedSession == true || _pinSignIn?.HasBinding == true)
+        {
+            HideRestoreOffer();
+
+            return;
+        }
+
+        if (_quickSignIn?.BlockedNotice == true || _pinSignIn?.BlockedNotice == true)
+        {
+            _quickSignInIntent.Clear();
+            HideRestoreOffer();
+
+            return;
+        }
+
+        if (intent.Mode == QuickSignInMode.Pin)
+        {
+            if (_pinSignIn is null)
+            {
+                HideRestoreOffer();
+
+                return;
+            }
+        }
+        else
+        {
+            if (_quickSignIn is null)
+            {
+                HideRestoreOffer();
+
+                return;
+            }
+
+            SessionKeyAvailability availability;
+
+            try
+            {
+                availability = await _quickSignIn.GetAvailabilityAsync(cancellationToken);
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch (Exception)
+            {
+                HideRestoreOffer();
+
+                return;
+            }
+
+            if (availability != SessionKeyAvailability.Available)
+            {
+                HideRestoreOffer();
+
+                return;
+            }
+        }
+
+        if (_pendingRestoreMode != intent.Mode)
+        {
+            _pendingRestoreMode = intent.Mode;
+
+            OnPropertyChanged(nameof(QuickSignInRestoreTitle));
+            OnPropertyChanged(nameof(QuickSignInRestoreText));
+            OnPropertyChanged(nameof(QuickSignInRestoreActionText));
+        }
+
+        ShowQuickSignInRestoreOffer = true;
+    }
+
+    /// <summary>
+    /// Прячет предложение, не трогая запомненный выбор.
+    /// </summary>
+    private void HideRestoreOffer()
+    {
+        _pendingRestoreMode = null;
+        ShowQuickSignInRestoreOffer = false;
+        QuickSignInRestoreError = null;
+        IsRestoringQuickSignIn = false;
+
+        OnPropertyChanged(nameof(QuickSignInRestoreTitle));
+        OnPropertyChanged(nameof(QuickSignInRestoreText));
+        OnPropertyChanged(nameof(QuickSignInRestoreActionText));
     }
 
     /// <summary>
@@ -1812,6 +2219,10 @@ public sealed partial class ProfileViewModel : ObservableObject
 
         if (kind == ApiFailureKind.None)
         {
+            // Профиль уже разложен по экрану: только теперь известно, тому ли аккаунту
+            // принадлежит запомненный выбор, и можно показать предложение.
+            await RefreshQuickSignInRestoreAsync(cancellationToken);
+
             // Настоящая отмена уже прервала метод, поэтому сюда приходит только успех:
             // повторять больше нечего.
             return kind;

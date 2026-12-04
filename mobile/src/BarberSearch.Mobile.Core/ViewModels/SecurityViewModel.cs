@@ -98,6 +98,11 @@ public sealed partial class SecurityViewModel : ObservableObject, IPinSetupOwner
     private readonly PinSignInService? _pinSignIn;
 
     /// <summary>
+    /// Память о выборе режима; <c>null</c> — предложение после входа не строится.
+    /// </summary>
+    private readonly IQuickSignInIntentStore? _quickSignInIntent;
+
+    /// <summary>
     /// Цикл автоповтора чтения профиля: под причиной ошибки видна строка «Пробуем снова…».
     /// </summary>
     private readonly AutoRetryLoop _autoRetry;
@@ -148,13 +153,18 @@ public sealed partial class SecurityViewModel : ObservableObject, IPinSetupOwner
     /// Вход по 4-значному коду: вторая карточка быстрого входа. Необязательный и последний:
     /// прежние вызовы (DI и тесты) собираются как раньше, а без сервиса карточки просто нет.
     /// </param>
+    /// <param name="quickSignInIntent">
+    /// Память о выборе режима: пишется при включении и стирается при выключении, смене пароля и
+    /// блокировке. Необязательный параметр в конце, чтобы прежние вызовы не менялись.
+    /// </param>
     public SecurityViewModel(
         IAccountApi accountApi,
         IAuthApi authApi,
         TokenSession session,
         QuickSignInService quickSignIn,
         AutoRetryLoop? autoRetry = null,
-        PinSignInService? pinSignIn = null)
+        PinSignInService? pinSignIn = null,
+        IQuickSignInIntentStore? quickSignInIntent = null)
     {
         ArgumentNullException.ThrowIfNull(accountApi);
         ArgumentNullException.ThrowIfNull(authApi);
@@ -166,6 +176,7 @@ public sealed partial class SecurityViewModel : ObservableObject, IPinSetupOwner
         _session = session;
         _quickSignIn = quickSignIn;
         _pinSignIn = pinSignIn;
+        _quickSignInIntent = quickSignInIntent;
 
         _autoRetry = autoRetry ?? new AutoRetryLoop();
         _autoRetry.StateChanged += OnAutoRetryStateChanged;
@@ -900,6 +911,11 @@ public sealed partial class SecurityViewModel : ObservableObject, IPinSetupOwner
             await _accountApi.ChangePasswordAsync(CurrentPassword, NewPassword);
 
             passwordChanged = true;
+
+            // Сервер уже отозвал все привязки в той же транзакции, что и refresh-токены.
+            // Память о выборе стирается сразу: даже если повторный вход не удастся, после
+            // следующего пароля предлагать прежний режим было бы навязыванием.
+            _quickSignInIntent?.Clear();
         }
         catch (BarberSearchApiException exception) when (exception.StatusCode == HttpStatusCode.Unauthorized)
         {
@@ -1030,6 +1046,10 @@ public sealed partial class SecurityViewModel : ObservableObject, IPinSetupOwner
             try
             {
                 await _pinSignIn.DisableAsync(cancellationToken);
+
+                // Выбор режима перезаписывается только после успеха: если создание ключа
+                // сорвётся, в памяти не останется ни старой привязки, ни ложного «хочу код».
+                _quickSignInIntent?.Clear();
             }
             catch (Exception)
             {
@@ -1083,6 +1103,15 @@ public sealed partial class SecurityViewModel : ObservableObject, IPinSetupOwner
 
         if (succeeded)
         {
+            if (enabled)
+            {
+                RememberQuickSignIn(QuickSignInMode.Biometrics);
+            }
+            else
+            {
+                _quickSignInIntent?.Clear();
+            }
+
             // Успех перечитывает привязку, а не верит флагу: HasSealedSession — настоящий
             // ответ на вопрос «пара запечатана и её можно открыть».
             SyncQuickSignInSwitch(_quickSignIn.HasSealedSession);
@@ -1150,6 +1179,10 @@ public sealed partial class SecurityViewModel : ObservableObject, IPinSetupOwner
                 {
                     await _quickSignIn.ForgetAsync(cancellationToken);
 
+                    // Старый выбор больше не действует: биометрия снимается до открытия
+                    // страницы; если человек её закроет, привязки не останется вовсе.
+                    _quickSignInIntent?.Clear();
+
                     SyncQuickSignInSwitch(false);
                     QuickSignInResult = QuickSignInText.Disabled;
                     RaiseQuickSignInStateChanged();
@@ -1201,6 +1234,7 @@ public sealed partial class SecurityViewModel : ObservableObject, IPinSetupOwner
 
         SyncPinSwitch(_pinSignIn.HasBinding);
         PinResult = PinSignInText.Disabled;
+        _quickSignInIntent?.Clear();
         RaisePinStateChanged();
     }
 
@@ -1258,6 +1292,8 @@ public sealed partial class SecurityViewModel : ObservableObject, IPinSetupOwner
 
             if (result is PinEnableResult.Success)
             {
+                RememberQuickSignIn(QuickSignInMode.Pin);
+
                 SyncPinSwitch(_pinSignIn.HasBinding);
                 PinResult = wasBound ? PinSignInText.Changed : PinSignInText.Enabled;
             }
@@ -1327,6 +1363,10 @@ public sealed partial class SecurityViewModel : ObservableObject, IPinSetupOwner
 
             if (_pinSignIn.BlockedNotice)
             {
+                // Политика трёх попыток только что закрыла код: предлагать включить его снова
+                // сразу после входа нельзя, иначе наказание обходится одним паролем.
+                _quickSignInIntent?.Clear();
+
                 // Та же строка, что и на форме входа: код отключён после трёх неудач.
                 PinResult = PinSignInText.Blocked;
             }
@@ -1422,6 +1462,29 @@ public sealed partial class SecurityViewModel : ObservableObject, IPinSetupOwner
     }
 
     /// <summary>
+    /// Запоминает выбранный режим, не оставляя в записи ни токена, ни кода.
+    /// </summary>
+    /// <remarks>
+    /// Профиль уже загружен: включение возможно только из аккаунта. Если профиля нет (старый
+    /// вызов без него), запись не делается — сравнивать её будет не с чем.
+    /// </remarks>
+    /// <param name="mode">Режим, который включён.</param>
+    private void RememberQuickSignIn(QuickSignInMode mode)
+    {
+        if (_quickSignInIntent is null || _profile is null)
+        {
+            return;
+        }
+
+        _quickSignInIntent.Write(new QuickSignInIntent
+        {
+            Mode = mode,
+            AccountId = _profile.Id,
+            Email = _profile.Email,
+        });
+    }
+
+    /// <summary>
     /// Перечитывает настройки быстрого входа и готовность платформы при появлении экрана.
     /// </summary>
     /// <remarks>
@@ -1446,6 +1509,11 @@ public sealed partial class SecurityViewModel : ObservableObject, IPinSetupOwner
             _quickSignInAvailability = await _quickSignIn.GetAvailabilityAsync(cancellationToken);
 
             SyncQuickSignInSwitch(_quickSignIn.HasSealedSession);
+
+            if (_quickSignIn.BlockedNotice)
+            {
+                _quickSignInIntent?.Clear();
+            }
 
             QuickSignInResult = _quickSignIn.HasSealedSession
                 ? QuickSignInText.Enabled

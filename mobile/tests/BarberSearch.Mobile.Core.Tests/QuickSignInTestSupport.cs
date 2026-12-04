@@ -86,6 +86,32 @@ internal sealed class FakeQuickSignInSettingsStore : IQuickSignInSettingsStore
 }
 
 /// <summary>
+/// Запомненный выбор режима в памяти: тест видит и запись, и момент её стирания.
+/// </summary>
+internal sealed class FakeQuickSignInIntentStore : IQuickSignInIntentStore
+{
+    public QuickSignInIntent? Intent { get; set; }
+
+    public int Writes { get; private set; }
+
+    public int Clears { get; private set; }
+
+    public QuickSignInIntent? Read() => Intent;
+
+    public void Write(QuickSignInIntent intent)
+    {
+        Intent = intent;
+        Writes++;
+    }
+
+    public void Clear()
+    {
+        Intent = null;
+        Clears++;
+    }
+}
+
+/// <summary>
 /// Платформенный ключ: управляемые исходы диалога и счётчики вызовов.
 /// </summary>
 internal sealed class FakeSessionKeyProvider : ISessionKeyProvider

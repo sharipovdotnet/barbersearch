@@ -1161,6 +1161,17 @@
   "Код-пароль отключён после трёх неудачных попыток. Войдите по паролю — включить его снова можно в «Безопасности».": "The 4-digit code was turned off after three failed attempts. Sign in with your password; you can turn it on again in Security.",
   "Сменить код": "Change the code",
   "Задать код": "Set the code",
+  "Быстрый вход был включён": "Biometric sign-in was on",
+  "Вы включали быстрый вход по Face ID. После выхода он отключён — включите снова.": "You had Face ID sign-in on. It was turned off when you signed out — turn it on again.",
+  "Вы включали быстрый вход по отпечатку пальца. После выхода он отключён — включите снова.": "You had fingerprint sign-in on. It was turned off when you signed out — turn it on again.",
+  "Вы включали быстрый вход по биометрии. После выхода он отключён — включите снова.": "You had biometric sign-in on. It was turned off when you signed out — turn it on again.",
+  "Вход по коду был включён": "Code sign-in was on",
+  "Вы включали вход по коду. После выхода код отключён — задайте новый.": "You had code sign-in on. The code was turned off when you signed out — set a new one.",
+  "Включить": "Turn on",
+  "Включаем…": "Turning on…",
+  "Не сейчас": "Not now",
+  "Выйти из аккаунта?": "Sign out?",
+  "Быстрый вход по биометрии или коду будет отключён. После входа его нужно будет включить снова.": "Biometric or code sign-in will be turned off. You’ll need to turn it on again after signing in.",
   "Стереть": "Delete",
   "Цифра {0}": "Digit {0}"
 }
