@@ -177,6 +177,36 @@ public sealed class BarberProfileApiTests
     }
 
     [Fact]
+    public async Task GetSalonsAsync_ExplicitNullWorkingHours_ReadsAsNotSet()
+    {
+        var handler = new StubHandler(HttpStatusCode.OK, SalonsJson("null"));
+        using var httpClient = new HttpClient(handler) { BaseAddress = new Uri("http://localhost:5243/") };
+        var api = new BarberProfileApi(httpClient);
+
+        var salons = await api.GetSalonsAsync(BarberProfileId);
+
+        // Явный `null` — это «часы не заданы»: сервер так пишет пустую неделю, и кнопка
+        // «Часы работы» должна остаться, как в карточке веба. Старый сервер поля не присылает,
+        // и только тогда остаётся null.
+        var salon = Assert.Single(salons);
+
+        Assert.NotNull(salon.WorkingHours);
+        Assert.Empty(salon.WorkingHours!);
+    }
+
+    [Fact]
+    public async Task GetSalonsAsync_MissingWorkingHours_StaysNull()
+    {
+        var handler = new StubHandler(HttpStatusCode.OK, SalonsJson());
+        using var httpClient = new HttpClient(handler) { BaseAddress = new Uri("http://localhost:5243/") };
+        var api = new BarberProfileApi(httpClient);
+
+        var salons = await api.GetSalonsAsync(BarberProfileId);
+
+        Assert.Null(Assert.Single(salons).WorkingHours);
+    }
+
+    [Fact]
     public async Task GetSalonsAsync_EmptyArray_ReturnsEmptyList()
     {
         var handler = new StubHandler(HttpStatusCode.OK, "[]");
@@ -689,7 +719,7 @@ public sealed class BarberProfileApiTests
         }
         """;
 
-    private static string SalonsJson() => $$"""
+    private static string SalonsJson(string? workingHours = null) => $$"""
         [
           {
             "salonId": "{{SalonId:D}}",
@@ -708,10 +738,20 @@ public sealed class BarberProfileApiTests
             "moderationStatus": "Active",
             "rejectionReason": null,
             "kind": "Salon",
-            "isListed": true
+            "isListed": true{{WorkingHoursProperty(workingHours)}}
           }
         ]
         """;
+
+    /// <summary>
+    /// Поле часов в фикстуре ответа: отсутствует или содержит заданный JSON.
+    /// </summary>
+    /// <param name="workingHours">JSON значения поля; <c>null</c> — поля нет.</param>
+    /// <returns>Фрагмент объекта с запятой перед полем либо пустая строка.</returns>
+    private static string WorkingHoursProperty(string? workingHours) =>
+        workingHours is null
+            ? string.Empty
+            : string.Concat(",\n            \"workingHours\": ", workingHours);
 
     /// <summary>
     /// Подменённый обработчик: отдаёт заданный ответ и запоминает метод, адрес и тело.

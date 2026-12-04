@@ -18,8 +18,10 @@
 
         Мобильные действия строки (звонок и карта) собраны в code-behind: Core не знает ни
         Launcher, ни Shell, а отдаёт только значения — телефон, координаты и адрес. Правка
-        данных и состав салона, как в вебе, живут отдельными страницами поверх кабинета:
-        у каждой своя форма и свой возврат, а раздел остаётся прочитанным списком.
+        данных, часы работы и состав салона, как в вебе, живут отдельными страницами поверх
+        кабинета: у каждой своя форма и свой возврат, а раздел остаётся прочитанным списком.
+        Кнопка «Часы работы» есть только у владельца и только когда бэкенд прислал поле
+        (CanEditHours): у старого сервера действия нет, как и в карточке веба.
 
         Состояния (первое чтение, ошибка, пусто, список) лежат в одном ScrollView и
         показываются взаимоисключающе: так ни одно из них не толкает остальные.
@@ -355,8 +357,8 @@
                                         <!--
                                             Действия строки: основное — назначение основным,
                                             остальные мобильные подсказки вторичны, а правка
-                                            данных и состав салона повторяют веб и видны только
-                                            владельцу (CanEdit).
+                                            данных, часы работы и состав салона повторяют веб и
+                                            видны только владельцу (CanEdit).
                                         -->
                                         <FlexLayout
                                             AlignItems="Center"
@@ -392,19 +394,34 @@
                                                 IsVisible="{Binding HasAddress}"
                                                 Text="{loc:Translate Key='На карте'}"
                                                 TextColor="{AppThemeBinding Light={StaticResource SecondaryForeground}, Dark={StaticResource SecondaryForegroundDark}}" />
-                                            <Button
-                                                Margin="0,0,8,8"
-                                                BackgroundColor="{AppThemeBinding Light={StaticResource Secondary}, Dark={StaticResource SecondaryDark}}"
-                                                Clicked="OnEditSalonClicked"
-                                                IsVisible="{Binding CanEdit}"
-                                                Text="{loc:Translate Key='Изменить данные'}"
-                                                TextColor="{AppThemeBinding Light={StaticResource SecondaryForeground}, Dark={StaticResource SecondaryForegroundDark}}" />
+
+                                            <!--
+                                                Порядок владельческих действий — как в карточке
+                                                веба: сначала состав салона, затем часы и только
+                                                потом правка данных. Часы требуют поля в ответе
+                                                (CanEditHours): старый бэкенд его не присылает, и
+                                                кнопки, действия которой сервер не знает, нет.
+                                            -->
                                             <Button
                                                 Margin="0,0,8,8"
                                                 BackgroundColor="{AppThemeBinding Light={StaticResource Secondary}, Dark={StaticResource SecondaryDark}}"
                                                 Clicked="OnSalonBarbersClicked"
                                                 IsVisible="{Binding CanEdit}"
                                                 Text="{loc:Translate Key='Мастера салона'}"
+                                                TextColor="{AppThemeBinding Light={StaticResource SecondaryForeground}, Dark={StaticResource SecondaryForegroundDark}}" />
+                                            <Button
+                                                Margin="0,0,8,8"
+                                                BackgroundColor="{AppThemeBinding Light={StaticResource Secondary}, Dark={StaticResource SecondaryDark}}"
+                                                Clicked="OnSalonHoursClicked"
+                                                IsVisible="{Binding CanEditHours}"
+                                                Text="{loc:Translate Key='Часы работы'}"
+                                                TextColor="{AppThemeBinding Light={StaticResource SecondaryForeground}, Dark={StaticResource SecondaryForegroundDark}}" />
+                                            <Button
+                                                Margin="0,0,8,8"
+                                                BackgroundColor="{AppThemeBinding Light={StaticResource Secondary}, Dark={StaticResource SecondaryDark}}"
+                                                Clicked="OnEditSalonClicked"
+                                                IsVisible="{Binding CanEdit}"
+                                                Text="{loc:Translate Key='Изменить данные'}"
                                                 TextColor="{AppThemeBinding Light={StaticResource SecondaryForeground}, Dark={StaticResource SecondaryForegroundDark}}" />
                                         </FlexLayout>
 

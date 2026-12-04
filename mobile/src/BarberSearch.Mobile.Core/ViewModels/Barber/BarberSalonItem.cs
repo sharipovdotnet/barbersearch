@@ -1,3 +1,4 @@
+using BarberSearch.Contracts.BarberProfiles.BarberSchedule;
 using BarberSearch.Contracts.BarberProfiles.GetBarberProfileSalons;
 using BarberSearch.Domain.Salons;
 using BarberSearch.Mobile.Core.Formatting;
@@ -17,11 +18,13 @@ namespace BarberSearch.Mobile.Core.ViewModels.Barber;
 /// </para>
 /// <para>
 /// Для телефона строка несёт данные, из которых страница делает действия: телефон — для
-/// <c>tel:</c>, координаты и адрес — для карты. Правка данных и состав салона открываются
-/// отдельными страницами по <see cref="SalonId"/> и требуют владения
+/// <c>tel:</c>, координаты и адрес — для карты. Правка данных, часы работы и состав салона
+/// открываются отдельными страницами по <see cref="SalonId"/> и требуют владения
 /// (<see cref="CanEdit"/>): список работы показывает и чужой салон, привязанный к профилю.
-/// Сам Core MAUI не знает и никаких ссылок не собирает: он отдаёт значения, а решение
-/// «звонить или открыть карту» остаётся у страницы.
+/// Кнопка часов дополнительно требует поля в ответе (<see cref="CanEditHours"/>): старый
+/// бэкенд его не присылает, и действия, которого сервер не знает, быть не должно. Сам Core
+/// MAUI не знает и никаких ссылок не собирает: он отдаёт значения, а решение «звонить или
+/// открыть карту» остаётся у страницы.
 /// </para>
 /// </remarks>
 public sealed class BarberSalonItem
@@ -55,6 +58,7 @@ public sealed class BarberSalonItem
         IsListed = salon.IsListed;
         Kind = salon.Kind;
         RejectionReason = salon.RejectionReason;
+        WorkingHours = salon.WorkingHours;
     }
 
     /// <summary>
@@ -84,6 +88,44 @@ public sealed class BarberSalonItem
     /// его чужому мастеру и получить <c>403</c>.
     /// </remarks>
     public bool CanEdit { get; }
+
+    /// <summary>
+    /// Часы работы салона из ответа «Мои салоны»; <c>null</c>, если бэкенд поля не прислал.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Часы приходят вместе с карточкой, поэтому кнопку можно показать без отдельного чтения:
+    /// поле — признак того, что сервер знает действие. Саму неделю страница всё равно читает
+    /// своим <c>GET</c>, как и секция часов на правке данных: строка списка может быть
+    /// устаревшей, а форма — нет. Время — локальное время салона, а не устройства.
+    /// </para>
+    /// <para>
+    /// <c>null</c> и пустой список — не одно и то же. <c>null</c> значит «старый бэкенд поля не
+    /// знает»: как и в вебе (<c>salon.workingHours !== null</c>), действия тогда нет, потому что
+    /// <c>PUT</c> на таком сервере мог бы не существовать вовсе. Пустой список — законное «часы
+    /// не заданы»: кнопка есть, а форма показывает шаблон будней.
+    /// </para>
+    /// </remarks>
+    public IReadOnlyList<BarberScheduleDayResponse>? WorkingHours { get; }
+
+    /// <summary>
+    /// Ответ «Мои салоны» вообще содержит поле часов: <c>null</c> — старый бэкенд.
+    /// </summary>
+    /// <remarks>
+    /// Отдельный признак, а не проверка на пустоту: пустая неделя — это «не задано», и
+    /// действие должно остаться. Поле проверяется именно на <c>null</c>.
+    /// </remarks>
+    public bool HasWorkingHoursField => WorkingHours is not null;
+
+    /// <summary>
+    /// Владельцу есть что открыть: карточка показывает «Часы работы».
+    /// </summary>
+    /// <remarks>
+    /// Складывает два условия, как карточка веба: владение салоном (<see cref="CanEdit"/>) и
+    /// наличие поля в ответе (<see cref="HasWorkingHoursField"/>). Привязанному мастеру и
+    /// старому бэкенду кнопки нет, а лишний <c>403</c> или <c>404</c> не показывается.
+    /// </remarks>
+    public bool CanEditHours => CanEdit && HasWorkingHoursField;
 
     /// <summary>
     /// Название салона.

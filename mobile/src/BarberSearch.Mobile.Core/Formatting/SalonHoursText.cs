@@ -6,8 +6,8 @@ using BarberSearch.Mobile.Core.Localization;
 namespace BarberSearch.Mobile.Core.Formatting;
 
 /// <summary>
-/// Тексты секции «Часы работы» на правке салона: дни недели, объявление о мастерах за рамкой
-/// и причины отказов.
+/// Тексты секции «Часы работы» салона: дни недели, объявление о мастерах за рамкой и причины
+/// отказов.
 /// </summary>
 /// <remarks>
 /// <para>

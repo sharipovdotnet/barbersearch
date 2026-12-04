@@ -8,6 +8,7 @@
     xmlns:city="clr-namespace:BarberSearch.Contracts.Addresses.SuggestCities;assembly=BarberSearch.Contracts"
     xmlns:loc="clr-namespace:BarberSearch.Mobile.Localization"
     xmlns:vm="clr-namespace:BarberSearch.Mobile.Core.ViewModels.Barber;assembly=BarberSearch.Mobile.Core"
+    xmlns:views="clr-namespace:BarberSearch.Mobile.Views.Barber"
     x:DataType="vm:BarberSalonEditViewModel"
     Shell.TabBarIsVisible="False"
     Title="{loc:Translate Key='Правка салона'}">
@@ -325,131 +326,13 @@
                             TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
                     </VerticalStackLayout>
 
-                    <!-- Чтение сохранённых часов: форма ждёт, чтобы не показать шаблон вместо данных. -->
-                    <ActivityIndicator
-                        HorizontalOptions="Center"
-                        IsRunning="{Binding Hours.IsLoading}"
-                        IsVisible="{Binding Hours.IsLoading}" />
-
                     <!--
-                        Отказ чтения: форма спрятана до «Повторить», иначе правка шаблона
-                        записалась бы поверх сохранённых часов, которых мы не прочитали.
+                        Сама форма часов вынесена в ContentView: её же показывает отдельная
+                        страница «Часы работы» из карточки салона. Здесь остаются заголовок и
+                        описание с поясом салона; ниже — общая секция с днями, «Сбросить
+                        часы» и ошибками.
                     -->
-                    <VerticalStackLayout IsVisible="{Binding Hours.HasLoadError}" Spacing="8">
-                        <Label
-                            FontSize="12"
-                            LineBreakMode="WordWrap"
-                            Text="{Binding Hours.LoadError}"
-                            TextColor="{AppThemeBinding Light={StaticResource Destructive}, Dark={StaticResource DestructiveDark}}" />
-                        <Button
-                            BackgroundColor="{AppThemeBinding Light={StaticResource Secondary}, Dark={StaticResource SecondaryDark}}"
-                            Command="{Binding Hours.ReloadCommand}"
-                            HorizontalOptions="Start"
-                            Text="{loc:Translate Key='Повторить'}"
-                            TextColor="{AppThemeBinding Light={StaticResource SecondaryForeground}, Dark={StaticResource SecondaryForegroundDark}}" />
-                    </VerticalStackLayout>
-
-                    <VerticalStackLayout IsVisible="{Binding Hours.ShowForm}" Spacing="12">
-                        <!--
-                            Часы не заданы: шаблон будней — предложение. Он не записывается,
-                            пока владелец не поправит хотя бы один день, поэтому «Сохранить»
-                            без единой правки сохраняет только адрес и контакты.
-                        -->
-                        <Label
-                            FontSize="12"
-                            IsVisible="{Binding Hours.HasNoHours}"
-                            LineBreakMode="WordWrap"
-                            Text="{loc:Translate Key='Часы работы не заданы.'}"
-                            TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
-
-                        <!-- Семь строк: день, «Выходной» и два поля времени, как в вебе. -->
-                        <VerticalStackLayout BindableLayout.ItemsSource="{Binding Hours.Days}" Spacing="8">
-                            <BindableLayout.ItemTemplate>
-                                <DataTemplate x:DataType="vm:SalonHoursDayRow">
-                                    <Grid
-                                        ColumnDefinitions="*,Auto"
-                                        ColumnSpacing="8"
-                                        RowDefinitions="Auto,Auto,Auto"
-                                        RowSpacing="4">
-                                        <Label
-                                            FontSize="16"
-                                            Text="{Binding DayLabel}"
-                                            VerticalTextAlignment="Center" />
-                                        <HorizontalStackLayout
-                                            Grid.Column="1"
-                                            Spacing="8"
-                                            VerticalOptions="Center">
-                                            <Label
-                                                FontSize="12"
-                                                Text="{loc:Translate Key='Выходной'}"
-                                                TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}"
-                                                VerticalTextAlignment="Center" />
-                                            <Switch IsToggled="{Binding IsDayOff, Mode=TwoWay}" />
-                                        </HorizontalStackLayout>
-
-                                        <HorizontalStackLayout
-                                            Grid.Row="1"
-                                            Grid.ColumnSpan="2"
-                                            IsVisible="{Binding ShowTimes}"
-                                            Spacing="8">
-                                            <TimePicker
-                                                SemanticProperties.Description="{Binding StartTimeLabel}"
-                                                Time="{Binding StartTime, Mode=TwoWay}" />
-                                            <Label
-                                                Text="—"
-                                                TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}"
-                                                VerticalTextAlignment="Center" />
-                                            <TimePicker
-                                                SemanticProperties.Description="{Binding EndTimeLabel}"
-                                                Time="{Binding EndTime, Mode=TwoWay}" />
-                                        </HorizontalStackLayout>
-
-                                        <Label
-                                            Grid.Row="2"
-                                            Grid.ColumnSpan="2"
-                                            FontSize="12"
-                                            IsVisible="{Binding IsInvalid}"
-                                            LineBreakMode="WordWrap"
-                                            Text="{loc:Translate Key='Конец должен быть позже начала.'}"
-                                            TextColor="{AppThemeBinding Light={StaticResource Destructive}, Dark={StaticResource DestructiveDark}}" />
-                                    </Grid>
-                                </DataTemplate>
-                            </BindableLayout.ItemTemplate>
-                        </VerticalStackLayout>
-
-                        <!--
-                            Снимать есть что: рамка сохранена, запись не идёт. Снятие
-                            подтверждается диалогом: оно снимает ограничение со всех мастеров
-                            салона сразу, и случайное нажатие не должно это делать молча.
-                        -->
-                        <Button
-                            BackgroundColor="{AppThemeBinding Light={StaticResource Secondary}, Dark={StaticResource SecondaryDark}}"
-                            Clicked="OnClearHoursClicked"
-                            HorizontalOptions="Start"
-                            IsVisible="{Binding Hours.CanClear}"
-                            Text="{loc:Translate Key='Сбросить часы'}"
-                            TextColor="{AppThemeBinding Light={StaticResource SecondaryForeground}, Dark={StaticResource SecondaryForegroundDark}}" />
-
-                        <!--
-                            Результат снятия остаётся на странице текстом. Результат сохранения
-                            объявляет раздел «Мои салоны»: страница закрывается, и объявление
-                            живёт там, пока владелец его не закроет.
-                        -->
-                        <Label
-                            FontSize="12"
-                            IsVisible="{Binding Hours.HasStatus}"
-                            LineBreakMode="WordWrap"
-                            Text="{Binding Hours.StatusMessage}"
-                            TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
-
-                        <!-- Отказ записи или снятия: страница остаётся открытой. -->
-                        <Label
-                            FontSize="12"
-                            IsVisible="{Binding Hours.HasError}"
-                            LineBreakMode="WordWrap"
-                            Text="{Binding Hours.ErrorMessage}"
-                            TextColor="{AppThemeBinding Light={StaticResource Destructive}, Dark={StaticResource DestructiveDark}}" />
-                    </VerticalStackLayout>
+                    <views:SalonHoursSectionView BindingContext="{Binding Hours}" />
                 </VerticalStackLayout>
             </Border>
 

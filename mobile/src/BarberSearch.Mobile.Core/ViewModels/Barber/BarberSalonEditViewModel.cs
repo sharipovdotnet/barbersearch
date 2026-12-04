@@ -671,7 +671,7 @@ public sealed partial class BarberSalonEditViewModel : ObservableObject
                 try
                 {
                     hoursMessage = await Hours
-                        .SaveAsync(_salonId, cancellationToken)
+                        .SaveAsync(_salonId, cancellationToken: cancellationToken)
                         .ConfigureAwait(true);
                 }
                 catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
