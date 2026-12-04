@@ -99,6 +99,17 @@ public sealed partial class ProfileViewModel : ObservableObject
     private readonly QuickSignInService? _quickSignIn;
 
     /// <summary>
+    /// Вход по 4-значному коду: привязка устройства и та же политика попыток; <c>null</c> —
+    /// экран собран без него, карточки кода тогда нет.
+    /// </summary>
+    private readonly PinSignInService? _pinSignIn;
+
+    /// <summary>
+    /// Четыре точки и цифровая клавиатура карточки кода.
+    /// </summary>
+    private readonly PinKeypad _pinKeypad;
+
+    /// <summary>
     /// Скрывает карточку после перехода в «вышли», пока хранилище не перечитано.
     /// </summary>
     /// <remarks>
@@ -205,6 +216,10 @@ public sealed partial class ProfileViewModel : ObservableObject
     /// работает как до среза. Параметр стоит последним, чтобы прежние позиционные вызовы
     /// (DI и тесты) не менялись.
     /// </param>
+    /// <param name="pinSignIn">
+    /// Вход по 4-значному коду; <c>null</c> — карточки кода нет. Стоит после биометрии по той же
+    /// причине: прежние вызовы остаются позиционно совместимыми.
+    /// </param>
     public ProfileViewModel(
         IAuthApi authApi,
         IAccountApi accountApi,
@@ -214,7 +229,8 @@ public sealed partial class ProfileViewModel : ObservableObject
         IBarberRequestsApi? barberRequestsApi = null,
         AutoRetryLoop? barberRequestRetry = null,
         IAdminSummaryApi? adminSummaryApi = null,
-        QuickSignInService? quickSignIn = null)
+        QuickSignInService? quickSignIn = null,
+        PinSignInService? pinSignIn = null)
     {
         ArgumentNullException.ThrowIfNull(authApi);
         ArgumentNullException.ThrowIfNull(accountApi);
@@ -228,6 +244,10 @@ public sealed partial class ProfileViewModel : ObservableObject
         _session = session;
         _push = push;
         _quickSignIn = quickSignIn;
+        _pinSignIn = pinSignIn;
+
+        _pinKeypad = new PinKeypad(CompletePinAsync);
+        _pinKeypad.InputStarted += OnPinInputStarted;
 
         _autoRetry = autoRetry ?? new AutoRetryLoop();
         _autoRetry.StateChanged += OnAutoRetryStateChanged;
@@ -368,6 +388,8 @@ public sealed partial class ProfileViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(IsFormVisible))]
     [NotifyPropertyChangedFor(nameof(IsProfileVisible))]
     [NotifyPropertyChangedFor(nameof(IsLockedVisible))]
+    [NotifyPropertyChangedFor(nameof(IsPinLockVisible))]
+    [NotifyPropertyChangedFor(nameof(IsBiometricLockVisible))]
     [NotifyPropertyChangedFor(nameof(ShowLoading))]
     [NotifyPropertyChangedFor(nameof(ShowProfileLoading))]
     [NotifyPropertyChangedFor(nameof(ShowProfileError))]
@@ -385,6 +407,8 @@ public sealed partial class ProfileViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(IsFormVisible))]
     [NotifyPropertyChangedFor(nameof(IsProfileVisible))]
     [NotifyPropertyChangedFor(nameof(IsLockedVisible))]
+    [NotifyPropertyChangedFor(nameof(IsPinLockVisible))]
+    [NotifyPropertyChangedFor(nameof(IsBiometricLockVisible))]
     [NotifyPropertyChangedFor(nameof(ShowLoading))]
     [NotifyPropertyChangedFor(nameof(ShowProfileLoading))]
     [NotifyPropertyChangedFor(nameof(ShowProfileError))]
@@ -433,6 +457,8 @@ public sealed partial class ProfileViewModel : ObservableObject
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(UnlockButtonText))]
     [NotifyPropertyChangedFor(nameof(IsQuickSignInActionEnabled))]
+    [NotifyPropertyChangedFor(nameof(PinStatusText))]
+    [NotifyPropertyChangedFor(nameof(HasPinStatus))]
     private bool _isUnlocking;
 
     /// <summary>
@@ -606,7 +632,7 @@ public sealed partial class ProfileViewModel : ObservableObject
     public bool HasNotificationsStatus => !string.IsNullOrEmpty(NotificationsStatusText);
 
     /// <summary>
-    /// Видна ли карточка запечатанной сессии: вход есть, но пара закрыта биометрией.
+    /// Видна ли карточка быстрого входа: вход есть, но пара закрыта биометрией или кодом.
     /// </summary>
     /// <remarks>
     /// Взаимоисключающе с формой и хабом. Проверка <see cref="_suppressLockedCard"/> закрывает
@@ -614,9 +640,72 @@ public sealed partial class ProfileViewModel : ObservableObject
     /// следующей <see cref="InitializeAsync"/>.
     /// </remarks>
     public bool IsLockedVisible => !_suppressLockedCard
-        && _quickSignIn?.HasSealedSession == true
+        && (_quickSignIn?.HasSealedSession == true || _pinSignIn?.HasBinding == true)
         && !IsAuthenticated
         && !IsLoading;
+
+    /// <summary>
+    /// Видна ли карточка входа по коду: привязка кода главнее биометрии.
+    /// </summary>
+    /// <remarks>
+    /// Мусорное «оба режима включены» разрешается в пользу кода: <c>RefreshAsync</c> сервисов
+    /// его вычищает, а до этого карточка не должна показывать биометрию, блоб которой в режиме
+    /// кода нечем открыть.
+    /// </remarks>
+    public bool IsPinLockVisible => !_suppressLockedCard
+        && _pinSignIn?.HasBinding == true
+        && !IsAuthenticated
+        && !IsLoading;
+
+    /// <summary>
+    /// Видна ли карточка биометрии: запечатанная сессия и никакого кода.
+    /// </summary>
+    public bool IsBiometricLockVisible => IsLockedVisible && !IsPinLockVisible;
+
+    /// <summary>
+    /// Четыре точки и цифровая клавиатура карточки кода; ввод — не <c>Entry</c>.
+    /// </summary>
+    public PinKeypad Keypad => _pinKeypad;
+
+    /// <summary>
+    /// Инициалы карточки кода: имя из настроек, а без него — email.
+    /// </summary>
+    public string PinInitials => BarberText.Initials(PinHint ?? string.Empty);
+
+    /// <summary>
+    /// Подпись карточки кода: имя и email взяты при включении, не из сети.
+    /// </summary>
+    public string PinSignedInAs => PinHint is { } hint && !string.IsNullOrWhiteSpace(hint)
+        ? PinSignInText.SignedInAs(hint)
+        : string.Empty;
+
+    /// <summary>
+    /// Строка ошибки под клавиатурой: остаток попыток, сеть или <c>429</c>.
+    /// </summary>
+    /// <remarks>
+    /// Текст берётся у сервиса: остаток попыток посчитал сервер, а экран его не дублирует.
+    /// На третьей неудаче карточка исчезает, и причина переезжает на форму входа —
+    /// в <see cref="SignInNoticeText"/>.
+    /// </remarks>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(PinStatusText))]
+    [NotifyPropertyChangedFor(nameof(HasPinStatus))]
+    private string? _pinErrorText;
+
+    /// <summary>
+    /// Имя либо email из настроек кода.
+    /// </summary>
+    private string? PinHint => _pinSignIn?.HintName ?? _pinSignIn?.HintEmail;
+
+    /// <summary>
+    /// Что показать под клавиатурой: «Проверяем…» во время проверки, иначе ошибку.
+    /// </summary>
+    public string? PinStatusText => IsUnlocking ? PinSignInText.Checking : PinErrorText;
+
+    /// <summary>
+    /// Есть что показать под клавиатурой.
+    /// </summary>
+    public bool HasPinStatus => !string.IsNullOrEmpty(PinStatusText);
 
     /// <summary>
     /// Видна ли форма входа; вычисляется из состояния экрана.
@@ -922,7 +1011,14 @@ public sealed partial class ProfileViewModel : ObservableObject
         // политикой попыток. Текст читается из настроек, которые к этому моменту уже чисты.
         LockErrorText = null;
         LockedUnavailableText = string.Empty;
-        SignInNoticeText = _quickSignIn?.BlockedNotice == true ? QuickSignInText.Blocked : null;
+        PinErrorText = null;
+        _pinKeypad.Clear();
+        _pinKeypad.IsKeypadEnabled = true;
+        SignInNoticeText = _pinSignIn?.BlockedNotice == true
+            ? PinSignInText.Blocked
+            : _quickSignIn?.BlockedNotice == true
+                ? QuickSignInText.Blocked
+                : null;
     }
 
     /// <summary>
@@ -1092,50 +1188,193 @@ public sealed partial class ProfileViewModel : ObservableObject
     }
 
     /// <summary>
-    /// Показывает форму входа вместо карточки и забывает привязку.
+    /// Проверяет набранный код на сервере и впускает в аккаунт.
     /// </summary>
     /// <remarks>
-    /// Email из настроек подставляется до <see cref="QuickSignInService.ForgetAsync"/>: человек
-    /// выбрал пароль, и второй раз вводить свой адрес он не должен. Сама форма не меняется —
-    /// это то же состояние, что и без запечатанной сессии.
+    /// <para>
+    /// Четвёртая цифра зовёт этот метод сама, поэтому кнопки проверки на карточке нет. На время
+    /// запроса клавиатура неактивна, а строка под ней говорит «Проверяем…»; успех повторяет путь
+    /// входа паролем — сессия становится авторизованной, email из настроек сразу показывается,
+    /// профиль читается молча.
+    /// </para>
+    /// <para>
+    /// Неудача с живой привязкой оставляет карточку и показывает строку сервиса: остаток
+    /// попыток или «нет связи». Когда привязка снята (третья неудача, отзыв, чужой ключ),
+    /// карточке больше нечего открывать — причина уходит на форму входа.
+    /// </para>
     /// </remarks>
-    [RelayCommand]
-    private async Task UsePasswordAsync()
+    /// <param name="pin">Код из четырёх цифр.</param>
+    private async Task CompletePinAsync(string pin)
     {
-        if (_quickSignIn is null || IsUnlocking)
+        if (_pinSignIn is null || IsUnlocking || IsAuthenticated)
+        {
+            _pinKeypad.Clear();
+            _pinKeypad.IsKeypadEnabled = true;
+
+            return;
+        }
+
+        IsUnlocking = true;
+        PinErrorText = null;
+
+        try
+        {
+            if (!await _pinSignIn.UnlockAsync(pin, CancellationToken.None))
+            {
+                ApplyPinUnlockFailure();
+
+                return;
+            }
+
+            IsAuthenticated = true;
+            ProfileEmail = _pinSignIn.HintEmail;
+            SignInNoticeText = null;
+
+            await LoadProfileAsync(silent: true, CancellationToken.None);
+        }
+        catch (OperationCanceledException)
+        {
+            // Таймаут транспорта приходит отменой: для человека это отсутствие связи.
+            PinErrorText = PinSignInText.Network;
+        }
+        catch (Exception)
+        {
+            // Сбой сервиса не должен ронять экран: карточка объясняет причину и остаётся.
+            PinErrorText = PinSignInText.Network;
+        }
+        finally
+        {
+            // Точки очищаются в любом случае: код не остаётся на экране после попытки.
+            _pinKeypad.Clear();
+            _pinKeypad.IsKeypadEnabled = true;
+            IsUnlocking = false;
+        }
+
+        if (IsAuthenticated)
+        {
+            _ = RefreshNotificationsAsync(CancellationToken.None);
+        }
+    }
+
+    /// <summary>
+    /// Раскладывает неудачу проверки кода по состояниям экрана.
+    /// </summary>
+    /// <remarks>
+    /// Пока привязка жива — строка под клавиатурой (остаток попыток посчитал сервер). Если
+    /// сервис снял привязку, карточки больше нет: <see cref="PinSignInService.BlockedNotice"/>
+    /// объясняет три неудачи, а текст сервиса — мёртвый ключ или отзыв с другого устройства.
+    /// </remarks>
+    private void ApplyPinUnlockFailure()
+    {
+        if (_pinSignIn is null)
         {
             return;
         }
 
-        var hint = _quickSignIn.HintEmail;
+        if (!_pinSignIn.HasBinding)
+        {
+            PinErrorText = null;
+            SignInNoticeText = _pinSignIn.BlockedNotice
+                ? PinSignInText.Blocked
+                : _pinSignIn.UnlockError;
+        }
+        else
+        {
+            PinErrorText = _pinSignIn.UnlockError;
+        }
+
+        NotifyQuickSignInChanged();
+    }
+
+    /// <summary>
+    /// Человек начал новый код: строка прошлой ошибки гаснет.
+    /// </summary>
+    private void OnPinInputStarted(object? sender, EventArgs e)
+    {
+        if (PinErrorText is not null)
+        {
+            PinErrorText = null;
+        }
+    }
+
+    /// <summary>
+    /// Показывает форму входа вместо карточки и забывает привязку.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Email из настроек подставляется до уборки: человек выбрал пароль, и второй раз вводить
+    /// свой адрес он не должен. Сама форма не меняется — это то же состояние, что и без
+    /// карточки быстрого входа.
+    /// </para>
+    /// <para>
+    /// Карточка кода снимает привязку на сервере (<see cref="PinSignInService.DisableAsync"/>
+    /// безопасен без сессии: полномочие даёт ключ устройства), карточка биометрии забывает блоб.
+    /// Оба пути осознанно отказываются от быстрого входа: человек выбрал пароль.
+    /// </para>
+    /// </remarks>
+    [RelayCommand]
+    private async Task UsePasswordAsync()
+    {
+        if (IsUnlocking || (_quickSignIn is null && _pinSignIn is null))
+        {
+            return;
+        }
+
+        var hadPin = IsPinLockVisible;
+        var hadBiometrics = IsBiometricLockVisible
+            || (hadPin && _quickSignIn?.HasSealedSession == true);
+        var hint = hadPin ? _pinSignIn?.HintEmail : _quickSignIn?.HintEmail;
 
         if (!string.IsNullOrWhiteSpace(hint))
         {
             Email = hint;
         }
 
-        await _quickSignIn.ForgetAsync(CancellationToken.None);
+        // Снимаем уборкой именно тот режим, карточка которого была на экране. «Оба включены» —
+        // мусор, который RefreshAsync вычищает в пользу кода; страховка не даёт оставить живой
+        // вторую привязку, если мусор всё же дошёл до экрана. DisableAsync у кода ещё и
+        // отзывает привязку на сервере — полномочие даёт ключ устройства, сессия не нужна.
+        if (hadPin && _pinSignIn is not null)
+        {
+            await _pinSignIn.DisableAsync(CancellationToken.None);
+        }
+
+        if (hadBiometrics && _quickSignIn is not null)
+        {
+            await _quickSignIn.ForgetAsync(CancellationToken.None);
+        }
 
         LockErrorText = null;
+        PinErrorText = null;
         LockedUnavailableText = string.Empty;
         SignInNoticeText = null;
+        _pinKeypad.Clear();
 
         NotifyQuickSignInChanged();
     }
 
     /// <summary>
-    /// Перечитывает настройки и блоб и решает, что показать: карточку, форму или ничего.
+    /// Перечитывает настройки обоих режимов и решает, что показать: карточку, форму или ничего.
     /// </summary>
     /// <remarks>
+    /// <para>
+    /// Порядок важен: сначала код, потом биометрия. <see cref="PinSignInService.RefreshAsync"/>
+    /// вычищает мусорное «оба включены» (у биометрии удаляется блоб и сбрасывается флаг), и
+    /// биометрический сервис читает уже исправленное состояние.
+    /// </para>
+    /// <para>
     /// Сбой чтения не должен ронять форму входа: при ошибке карточка не показывается, и человек
     /// входит паролем. Отмена пробрасывается — экран просто закрыли.
+    /// </para>
     /// </remarks>
     /// <param name="cancellationToken">Токен отмены.</param>
     private async Task RefreshQuickSignInAsync(CancellationToken cancellationToken)
     {
         LockErrorText = null;
+        PinErrorText = null;
+        _pinKeypad.Clear();
 
-        if (_quickSignIn is null)
+        if (_quickSignIn is null && _pinSignIn is null)
         {
             LockedUnavailableText = string.Empty;
             NotifyQuickSignInChanged();
@@ -1145,7 +1384,15 @@ public sealed partial class ProfileViewModel : ObservableObject
 
         try
         {
-            await _quickSignIn.RefreshAsync(cancellationToken);
+            if (_pinSignIn is not null)
+            {
+                await _pinSignIn.RefreshAsync(cancellationToken);
+            }
+
+            if (_quickSignIn is not null)
+            {
+                await _quickSignIn.RefreshAsync(cancellationToken);
+            }
         }
         catch (OperationCanceledException)
         {
@@ -1153,7 +1400,7 @@ public sealed partial class ProfileViewModel : ObservableObject
         }
         catch (Exception)
         {
-            // Сбой настроек или блоба — не повод не пустить в аккаунт паролем.
+            // Сбой настроек или ключа — не повод не пустить в аккаунт паролем.
             LockedUnavailableText = string.Empty;
             NotifyQuickSignInChanged();
 
@@ -1164,7 +1411,11 @@ public sealed partial class ProfileViewModel : ObservableObject
 
         await RefreshLockAvailabilityAsync(cancellationToken);
 
-        SignInNoticeText = _quickSignIn.BlockedNotice ? QuickSignInText.Blocked : null;
+        SignInNoticeText = _pinSignIn?.BlockedNotice == true
+            ? PinSignInText.Blocked
+            : _quickSignIn?.BlockedNotice == true
+                ? QuickSignInText.Blocked
+                : null;
 
         NotifyQuickSignInChanged();
     }
@@ -1249,9 +1500,13 @@ public sealed partial class ProfileViewModel : ObservableObject
     {
         OnPropertyChanged(nameof(IsLockedVisible));
         OnPropertyChanged(nameof(IsFormVisible));
+        OnPropertyChanged(nameof(IsBiometricLockVisible));
+        OnPropertyChanged(nameof(IsPinLockVisible));
         OnPropertyChanged(nameof(LockedInitials));
         OnPropertyChanged(nameof(LockedSignedInAs));
         OnPropertyChanged(nameof(UnlockButtonText));
+        OnPropertyChanged(nameof(PinInitials));
+        OnPropertyChanged(nameof(PinSignedInAs));
     }
 
     /// <summary>
@@ -1279,6 +1534,25 @@ public sealed partial class ProfileViewModel : ObservableObject
             using (var pushTimeout = new CancellationTokenSource(PushUnregisterTimeout))
             {
                 await _push.UnregisterAsync(pushTimeout.Token);
+            }
+
+            // Привязка кода снимается тоже до logout — отзыв идёт по ключу устройства, но
+            // access-токен ещё жив, и уборка должна случиться, даже если сеть подведёт.
+            // Отдельный короткий таймаут и запасная локальная уборка: отменённый отзыв не
+            // имеет права оставить привязку, которая открывала бы аккаунт после «Выйти».
+            if (_pinSignIn is not null)
+            {
+                using var pinTimeout = new CancellationTokenSource(PushUnregisterTimeout);
+
+                try
+                {
+                    await _pinSignIn.DisableAsync(pinTimeout.Token);
+                }
+                catch (Exception)
+                {
+                    // Отзыв не удался или не успел — привязка всё равно уходит с телефона.
+                    await _pinSignIn.ForgetAsync(CancellationToken.None);
+                }
             }
 
             try

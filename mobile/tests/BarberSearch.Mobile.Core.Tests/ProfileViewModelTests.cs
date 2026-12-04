@@ -1449,6 +1449,282 @@ public sealed class ProfileViewModelTests
         Assert.True(viewModel.IsFormVisible);
     }
 
+    [Fact]
+    public async Task InitializeAsync_PinBinding_ShowsPinCardInsteadOfFormOrHub()
+    {
+        var (rig, viewModel) = await CreatePinLockedViewModelAsync();
+
+        // Привязка жива, а сессии нет: карточка кода вместо формы входа и вместо хаба.
+        Assert.True(rig.Service.HasBinding);
+        Assert.True(viewModel.IsLockedVisible);
+        Assert.True(viewModel.IsPinLockVisible);
+        Assert.False(viewModel.IsBiometricLockVisible);
+        Assert.False(viewModel.IsFormVisible);
+        Assert.False(viewModel.IsProfileVisible);
+        Assert.False(viewModel.IsAuthenticated);
+
+        // Имя и email — из настроек момента включения, без сети.
+        Assert.Equal("А", viewModel.PinInitials);
+        Assert.Equal(PinSignInText.SignedInAs("Анна"), viewModel.PinSignedInAs);
+        Assert.Equal(0, rig.Api.UnlockCalls);
+    }
+
+    [Fact]
+    public async Task IsLockedVisible_BothBindings_PinCardWins()
+    {
+        var pinRig = new PinSignInRig();
+        await pinRig.EnableAsync();
+
+        var quickRig = new QuickSignInRig();
+        quickRig.EnableWithoutDialog();
+        await quickRig.Service.RefreshAsync();
+
+        var viewModel = CreateViewModel(
+            pinRig.Session,
+            quickSignIn: quickRig.Service,
+            pinSignIn: pinRig.Service);
+
+        // Состояние «оба режима включены» разрешается в пользу кода: блоб биометрии в режиме
+        // кода нечем открыть, и карточка не должна предлагать мёртвую кнопку.
+        viewModel.IsLoading = false;
+
+        Assert.True(quickRig.Service.HasSealedSession);
+        Assert.True(pinRig.Service.HasBinding);
+        Assert.True(viewModel.IsLockedVisible);
+        Assert.True(viewModel.IsPinLockVisible);
+        Assert.False(viewModel.IsBiometricLockVisible);
+        Assert.False(viewModel.IsFormVisible);
+    }
+
+    [Fact]
+    public async Task Keypad_FourDigits_StartsCheckOnceAndIgnoresFifthWhileChecking()
+    {
+        var (rig, viewModel) = await CreatePinLockedViewModelAsync();
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        rig.Api.UnlockGate = gate;
+        rig.Api.UnlockResult = new PinUnlockResult.Success(
+            new StoredTokens("pin-access", "pin-refresh"));
+
+        await EnterPinAsync(viewModel, "123");
+        var fourth = viewModel.Keypad.DigitCommand.ExecuteAsync("4");
+
+        // Четвёртая цифра сама запускает проверку; пока ответа нет, клавиатура неактивна.
+        Assert.Equal(1, rig.Api.UnlockCalls);
+        Assert.False(viewModel.Keypad.IsKeypadEnabled);
+        Assert.True(viewModel.IsUnlocking);
+        Assert.Equal(PinSignInText.Checking, viewModel.PinStatusText);
+
+        // Пятая цифра и «стереть» во время проверки ничего не меняют: код уже ушёл один раз.
+        await viewModel.Keypad.DigitCommand.ExecuteAsync("5");
+        viewModel.Keypad.DeleteCommand.Execute(null);
+
+        Assert.Equal(4, viewModel.Keypad.Length);
+        Assert.Equal(1, rig.Api.UnlockCalls);
+
+        gate.SetResult();
+        await fourth;
+
+        Assert.Equal(1, rig.Api.UnlockCalls);
+        Assert.Equal(0, viewModel.Keypad.Length);
+        Assert.True(viewModel.Keypad.IsKeypadEnabled);
+        Assert.True(viewModel.IsAuthenticated);
+    }
+
+    [Fact]
+    public async Task CompletePin_WrongCode_ShowsServerAttemptsLeftAndKeepsCard()
+    {
+        var (rig, viewModel) = await CreatePinLockedViewModelAsync();
+
+        rig.Api.UnlockResult = new PinUnlockResult.Invalid(2);
+        await EnterPinAsync(viewModel, "9999");
+
+        // Остаток взялся из ответа сервера, а не из локального счётчика.
+        Assert.True(viewModel.IsPinLockVisible);
+        Assert.False(viewModel.IsFormVisible);
+        Assert.Equal(2, rig.Service.AttemptsLeft);
+        Assert.Equal(PinSignInText.WrongCode(2), viewModel.PinErrorText);
+        Assert.True(viewModel.HasPinStatus);
+
+        rig.Api.UnlockResult = new PinUnlockResult.Invalid(1);
+        await EnterPinAsync(viewModel, "9999");
+
+        Assert.True(viewModel.IsPinLockVisible);
+        Assert.Equal(1, rig.Service.AttemptsLeft);
+        Assert.Equal(PinSignInText.WrongCode(1), viewModel.PinErrorText);
+        Assert.True(viewModel.Keypad.IsKeypadEnabled);
+        Assert.Equal(0, viewModel.Keypad.Length);
+    }
+
+    [Fact]
+    public async Task CompletePin_CorrectCode_MovesToAccountHubWithoutWritingPair()
+    {
+        var (rig, viewModel) = await CreatePinLockedViewModelAsync();
+        rig.Api.UnlockResult = new PinUnlockResult.Success(
+            new StoredTokens("pin-access", "pin-refresh"));
+        var savesBefore = rig.Store.SaveCalls;
+
+        await EnterPinAsync(viewModel, "1234");
+
+        Assert.True(rig.Session.IsAuthenticated);
+        Assert.True(viewModel.IsAuthenticated);
+        Assert.True(viewModel.IsProfileVisible);
+        Assert.False(viewModel.IsLockedVisible);
+        Assert.False(viewModel.IsFormVisible);
+        Assert.False(viewModel.IsUnlocking);
+        Assert.Null(viewModel.PinErrorText);
+
+        // В режиме кода пара живёт только в памяти: успешная проверка не писала её на диск.
+        Assert.Equal(savesBefore, rig.Store.SaveCalls);
+    }
+
+    [Theory]
+    [InlineData("unavailable")]
+    [InlineData("too-many")]
+    public async Task CompletePin_ServerUnavailable_KeepsInputEnabledAndCounterUntouched(string failure)
+    {
+        var (rig, viewModel) = await CreatePinLockedViewModelAsync();
+
+        rig.Api.UnlockResult = failure == "unavailable"
+            ? new PinUnlockResult.Unavailable()
+            : new PinUnlockResult.TooManyRequests();
+
+        await EnterPinAsync(viewModel, "1234");
+
+        // Сеть и 429 попытку не тратят: карточка остаётся, ввод доступен, счётчик прежний.
+        Assert.True(viewModel.IsPinLockVisible);
+        Assert.True(viewModel.Keypad.IsKeypadEnabled);
+        Assert.Equal(QuickSignInPolicy.MaxAttempts, rig.Service.AttemptsLeft);
+        Assert.Equal(0, rig.PinSettings.Settings.FailedAttempts);
+        Assert.Equal(
+            failure == "unavailable" ? PinSignInText.Network : PinSignInText.TooMany,
+            viewModel.PinErrorText);
+    }
+
+    [Fact]
+    public async Task CompletePin_ThirdWrongCode_HidesCardAndShowsBlockedNoticeOnForm()
+    {
+        var (rig, viewModel) = await CreatePinLockedViewModelAsync();
+
+        rig.Api.UnlockResult = new PinUnlockResult.Invalid(2);
+        await EnterPinAsync(viewModel, "9999");
+        rig.Api.UnlockResult = new PinUnlockResult.Invalid(1);
+        await EnterPinAsync(viewModel, "9999");
+        rig.Api.UnlockResult = new PinUnlockResult.Revoked();
+        await EnterPinAsync(viewModel, "9999");
+
+        // Третья неудача уничтожила привязку: карточки нет, причина — на форме входа.
+        Assert.Equal(3, rig.Api.UnlockCalls);
+        Assert.False(rig.Service.HasBinding);
+        Assert.True(rig.Service.BlockedNotice);
+        Assert.Null(rig.Devices.Device);
+        Assert.False(rig.PinSettings.Settings.Enabled);
+        Assert.False(viewModel.IsLockedVisible);
+        Assert.False(viewModel.IsPinLockVisible);
+        Assert.True(viewModel.IsFormVisible);
+        Assert.Equal(PinSignInText.Blocked, viewModel.SignInNoticeText);
+        Assert.True(viewModel.HasSignInNotice);
+        Assert.Null(viewModel.PinErrorText);
+    }
+
+    [Fact]
+    public async Task UsePasswordCommand_PinBinding_PrefillsEmailAndDisablesBinding()
+    {
+        var (rig, viewModel) = await CreatePinLockedViewModelAsync();
+
+        await viewModel.UsePasswordCommand.ExecuteAsync(null);
+
+        // «Войти по паролю» — осознанный отказ от кода: email подставлен, привязка снята
+        // и на сервере, и локально.
+        Assert.Equal("person@example.com", viewModel.Email);
+        Assert.True(viewModel.IsFormVisible);
+        Assert.False(viewModel.IsLockedVisible);
+        Assert.Equal(1, rig.Api.RevokeCalls);
+        Assert.Null(rig.Devices.Device);
+        Assert.False(rig.Service.HasBinding);
+    }
+
+    [Fact]
+    public async Task LogoutAsync_PinEnabled_RevokesBindingAndHidesCard()
+    {
+        var rig = new PinSignInRig();
+        await rig.EnableAsync();
+
+        var viewModel = CreateViewModel(rig.Session, pinSignIn: rig.Service);
+        await viewModel.InitializeAsync();
+        Assert.True(viewModel.IsProfileVisible);
+
+        await viewModel.LogoutCommand.ExecuteAsync(null);
+
+        // Привязка кода умирает вместе с выходом: иначе телефон открывал бы аккаунт кодом
+        // после «Выйти».
+        Assert.Equal(1, rig.Api.RevokeCalls);
+        Assert.Null(rig.Devices.Device);
+        Assert.False(rig.PinSettings.Settings.Enabled);
+        Assert.False(rig.Service.HasBinding);
+        Assert.False(rig.Session.IsAuthenticated);
+        Assert.False(viewModel.IsAuthenticated);
+        Assert.False(viewModel.IsLockedVisible);
+        Assert.True(viewModel.IsFormVisible);
+    }
+
+    [Fact]
+    public async Task InitializeAsync_PinSignIn_RefreshesBindingOnlyWithoutSession()
+    {
+        var rig = new PinSignInRig();
+        await rig.EnableAsync();
+        var readsBefore = rig.Devices.ReadCalls;
+
+        var authenticated = CreateViewModel(rig.Session, pinSignIn: rig.Service);
+        await authenticated.InitializeAsync();
+
+        // Сначала сессия: при живой паре привязка не перечитывается и сети нет.
+        Assert.True(authenticated.IsAuthenticated);
+        Assert.Equal(readsBefore, rig.Devices.ReadCalls);
+
+        await rig.Session.ClearAsync();
+        var signedOut = CreateViewModel(rig.Session, pinSignIn: rig.Service);
+        await signedOut.InitializeAsync();
+
+        // Сессии нет — только теперь RefreshAsync спрашивает устройство и решает, что показать.
+        Assert.False(signedOut.IsAuthenticated);
+        Assert.Equal(readsBefore + 1, rig.Devices.ReadCalls);
+        Assert.True(signedOut.IsPinLockVisible);
+    }
+
+    /// <summary>
+    /// Создаёт экран с живой привязкой кода: включение прошло при входе, пара с диска стёрта,
+    /// сессия погашена — ровно то, что видит человек после перезапуска в режиме кода.
+    /// </summary>
+    /// <remarks>
+    /// Порядок повторяет приложение: включение требует сессии, а карточка показывается только
+    /// после того, как сессия кончилась, — иначе экран открыл бы хаб, а не карточку.
+    /// </remarks>
+    private static async Task<(PinSignInRig Rig, ProfileViewModel ViewModel)> CreatePinLockedViewModelAsync(
+        string pin = "1234",
+        string email = "person@example.com",
+        string? name = "Анна")
+    {
+        var rig = new PinSignInRig();
+        await rig.EnableAsync(pin, email, name);
+        await rig.Session.ClearAsync();
+
+        var viewModel = CreateViewModel(rig.Session, pinSignIn: rig.Service);
+        await viewModel.InitializeAsync();
+
+        return (rig, viewModel);
+    }
+
+    /// <summary>
+    /// Набирает код на цифровой клавиатуре карточки: каждая цифра — отдельная команда.
+    /// </summary>
+    private static async Task EnterPinAsync(ProfileViewModel viewModel, string pin)
+    {
+        foreach (var digit in pin)
+        {
+            await viewModel.Keypad.DigitCommand.ExecuteAsync(digit.ToString());
+        }
+    }
+
     /// <summary>
     /// Создаёт уже открытый экран без сессии — то, что видит пользователь перед вводом пароля.
     /// </summary>
@@ -1476,7 +1752,8 @@ public sealed class ProfileViewModelTests
         AutoRetryLoop? autoRetry = null,
         IBarberRequestsApi? barberRequestsApi = null,
         AutoRetryLoop? barberRequestRetry = null,
-        QuickSignInService? quickSignIn = null) =>
+        QuickSignInService? quickSignIn = null,
+        PinSignInService? pinSignIn = null) =>
         new(
             authApi ?? new FakeAuthApi(),
             accountApi ?? new FakeAccountApi(),
@@ -1487,7 +1764,8 @@ public sealed class ProfileViewModelTests
             barberRequestRetry,
             // Свежий стенд на каждый экран: без сервиса карточка запечатанной сессии не может
             // появиться, а общий экземпляр протащил бы настройки между тестами.
-            quickSignIn: quickSignIn ?? new QuickSignInRig().Service);
+            quickSignIn: quickSignIn ?? new QuickSignInRig().Service,
+            pinSignIn: pinSignIn);
 
     /// <summary>
     /// Цикл с мгновенной паузой: секунды расписания в тесте не тратятся.

@@ -6,7 +6,7 @@ using BarberSearch.Mobile.Core.Auth.QuickSignIn;
 namespace BarberSearch.Mobile.Auth;
 
 /// <summary>
-/// Хранилище пары, которое прячет её за биометрией, когда быстрый вход включён.
+/// Хранилище пары, которое прячет её за быстрым входом, когда он включён.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -16,11 +16,16 @@ namespace BarberSearch.Mobile.Auth;
 /// <see cref="SecureStorageTokenStore"/> и конверт <see cref="SealedSecretStore"/>.
 /// </para>
 /// <para>
-/// Три состояния и три разных поведения:
-/// выключено — обычное хранилище;
-/// включено и ключ в памяти — пара пишется только запечатанной, диалога нет;
-/// включено, а ключ потерян (его нет в этом процессе) — запись молча пропускается: живая пара
-/// в памяти и мёртвый ключ одновременно невозможны, а уронить пару в открытое хранилище нельзя.
+/// Решение «читать / писать / ничего» принимает <see cref="QuickSignInStoragePolicy"/>: режимов
+/// два, они взаимоисключающие, и правило проверяется xunit без MAUI. Хранилище только исполняет
+/// решение. В режиме кода оно не пишет на диск ничего: пара живёт в памяти процесса и умирает
+/// вместе с ним.
+/// </para>
+/// <para>
+/// <c>ClearAsync</c> убирает обычную пару и блоб (и ключ данных, который существовал только ради
+/// блоба), но не привязку кода: ключ устройства — способ входа, а не сессия, и после <c>401</c>
+/// человек сможет войти кодом заново. Привязку снимают только выход по кнопке, «Войти по
+/// паролю», выключение в «Безопасности» и смена пароля.
 /// </para>
 /// </remarks>
 public sealed class SealedTokenStore : ISealedTokenStore
@@ -28,27 +33,32 @@ public sealed class SealedTokenStore : ISealedTokenStore
     private readonly SecureStorageTokenStore _ordinary;
     private readonly SealedSecretStore _secrets;
     private readonly IQuickSignInSettingsStore _settings;
+    private readonly IPinSignInSettingsStore _pinSettings;
 
     private bool _hasSealedBlob;
 
     /// <summary>
-    /// Создаёт хранилище над обычным хранилищем, конвертом и настройками.
+    /// Создаёт хранилище над обычным хранилищем, конвертом и настройками обоих режимов.
     /// </summary>
     /// <param name="ordinary">Обычное хранилище пары.</param>
     /// <param name="secrets">Конверт блоба.</param>
-    /// <param name="settings">Настройки быстрого входа.</param>
+    /// <param name="settings">Настройки быстрого входа по биометрии.</param>
+    /// <param name="pinSettings">Настройки входа по 4-значному коду.</param>
     public SealedTokenStore(
         SecureStorageTokenStore ordinary,
         SealedSecretStore secrets,
-        IQuickSignInSettingsStore settings)
+        IQuickSignInSettingsStore settings,
+        IPinSignInSettingsStore pinSettings)
     {
         ArgumentNullException.ThrowIfNull(ordinary);
         ArgumentNullException.ThrowIfNull(secrets);
         ArgumentNullException.ThrowIfNull(settings);
+        ArgumentNullException.ThrowIfNull(pinSettings);
 
         _ordinary = ordinary;
         _secrets = secrets;
         _settings = settings;
+        _pinSettings = pinSettings;
     }
 
     /// <inheritdoc />
@@ -60,9 +70,9 @@ public sealed class SealedTokenStore : ISealedTokenStore
     /// <inheritdoc />
     public async Task<StoredTokens?> ReadAsync(CancellationToken cancellationToken = default)
     {
-        if (_settings.Read().Enabled)
+        if (Decide().Read != QuickSignInStorageMode.Ordinary)
         {
-            // Честно: пока пара запечатана, читать её без биометрии нельзя.
+            // Честно: пока быстрый вход включён, читать пару на диске нельзя.
             LastReadFailure = SealedReadFailure.None;
 
             return null;
@@ -76,22 +86,38 @@ public sealed class SealedTokenStore : ISealedTokenStore
     {
         ArgumentNullException.ThrowIfNull(tokens);
 
-        if (!_settings.Read().Enabled)
+        switch (Decide().Save)
         {
-            await _ordinary.SaveAsync(tokens, cancellationToken).ConfigureAwait(false);
+            case QuickSignInStorageMode.Ordinary:
+                await _ordinary.SaveAsync(tokens, cancellationToken).ConfigureAwait(false);
 
-            return;
+                return;
+
+            case QuickSignInStorageMode.Sealed:
+                // Без разблокированного ключа записи нет: пара остаётся в памяти до конца запуска.
+                await SaveSealedAsync(tokens, cancellationToken).ConfigureAwait(false);
+
+                return;
+
+            default:
+                // Вход по коду: пара на диск не пишется ни в каком виде.
+                return;
         }
-
-        // Без разблокированного ключа записи нет: пара остаётся в памяти до конца процесса.
-        await SaveSealedAsync(tokens, cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
     public async Task ClearAsync(CancellationToken cancellationToken = default)
     {
-        // Обычное хранилище чистит всё содержимое SecureStorage, и блоб уходит вместе с парой.
-        await _ordinary.ClearAsync(cancellationToken).ConfigureAwait(false);
+        // Привязка кода живёт отдельной записью и переживает конец сессии: ClearAsync — про пару.
+        await ClearStoredAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
+    public async Task ClearStoredAsync(CancellationToken cancellationToken = default)
+    {
+        // Только пара и блоб: RemovePairAsync вместо обычного ClearAsync, потому что тот стирает
+        // всё содержимое SecureStorage, а там же лежит ключ устройства входа по коду.
+        await SecureStorageTokenStore.RemovePairAsync(cancellationToken).ConfigureAwait(false);
         await _secrets.ClearAsync(cancellationToken).ConfigureAwait(false);
 
         _hasSealedBlob = false;
@@ -194,6 +220,14 @@ public sealed class SealedTokenStore : ISealedTokenStore
         _hasSealedBlob = false;
         LastReadFailure = SealedReadFailure.None;
     }
+
+    /// <summary>
+    /// Читает флаги обоих режимов и спрашивает политику, что делать с парой.
+    /// </summary>
+    private QuickSignInStorageDecision Decide() =>
+        QuickSignInStoragePolicy.Decide(
+            _settings.Read().Enabled,
+            _pinSettings.Read().Enabled);
 
     /// <summary>
     /// Запись не разбирается: блоб уже не станет парой, держать его незачем.

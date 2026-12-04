@@ -65,4 +65,22 @@ public interface ISealedTokenStore : ITokenStore
     /// </summary>
     /// <param name="cancellationToken">Токен отмены.</param>
     Task DeleteSealedAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Убирает с диска обычную пару и запечатанный блоб, не трогая память и настройки.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Нужен включению кода: только что введённый пароль оставил пару в обычном хранилище, а в
+    /// режиме кода пары на диске быть не должно. Сессия в памяти остаётся — человек только что
+    /// вошёл, и выкидывать его из аккаунта из-за смены способа входа нельзя.
+    /// </para>
+    /// <para>
+    /// Привязка кода не трогается: ключ устройства — это способ входа, а не сессия. Снимают её
+    /// выход по кнопке и «Войти по паролю» (<c>PinSignInService.DisableAsync</c>), выключение
+    /// в «Безопасности» и смена пароля (локально — <c>ForgetAsync</c>).
+    /// </para>
+    /// </remarks>
+    /// <param name="cancellationToken">Токен отмены.</param>
+    Task ClearStoredAsync(CancellationToken cancellationToken = default);
 }

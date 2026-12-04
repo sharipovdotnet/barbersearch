@@ -793,6 +793,275 @@ public sealed class SecurityViewModelTests
         Assert.Equal(0, harness.QuickSignInSettings.Writes);
     }
 
+    [Fact]
+    public async Task InitializeAsync_WithProfile_ShowsPinCard()
+    {
+        var pinRig = await CreatePinRigAsync();
+        var harness = new Harness(pinSignIn: pinRig.Service);
+
+        await harness.ViewModel.InitializeAsync();
+
+        // Карточка кода живёт внутри блока с профилем: включать код нечего, пока не известно,
+        // какой email и имя положить в подсказку.
+        Assert.True(harness.ViewModel.ShowPinCard);
+        Assert.True(harness.ViewModel.CanTogglePin);
+        Assert.False(harness.ViewModel.PinCodeEnabled);
+        Assert.Equal(PinSignInText.SetCode, harness.ViewModel.PinButtonText);
+    }
+
+    [Fact]
+    public async Task InitializeAsync_WithoutSession_HidesPinCard()
+    {
+        var pinRig = await CreatePinRigAsync();
+        var harness = new Harness(withTokens: false, pinSignIn: pinRig.Service);
+
+        await harness.ViewModel.InitializeAsync();
+
+        Assert.False(harness.ViewModel.ShowPinCard);
+        Assert.False(harness.ViewModel.CanTogglePin);
+    }
+
+    [Fact]
+    public async Task SetPinEnabledAsync_On_RaisesPinSetupRequested()
+    {
+        var pinRig = await CreatePinRigAsync();
+        var harness = new Harness(pinSignIn: pinRig.Service);
+        await harness.ViewModel.InitializeAsync();
+        var requests = 0;
+        harness.ViewModel.PinSetupRequested += (_, _) => requests++;
+
+        await harness.ViewModel.SetPinEnabledAsync(true);
+
+        // Включение не регистрирует код само: оно открывает страницу задания, а тумблер
+        // остаётся выключенным до успешного сохранения на ней.
+        Assert.Equal(1, requests);
+        Assert.False(harness.ViewModel.PinCodeEnabled);
+        Assert.Equal(0, pinRig.Api.RegisterCalls);
+        Assert.False(pinRig.Service.HasBinding);
+    }
+
+    [Fact]
+    public async Task SetPinEnabledAsync_Off_CallsDisableAndShowsDisabled()
+    {
+        var pinRig = await CreatePinRigAsync(bound: true);
+        var harness = new Harness(pinSignIn: pinRig.Service);
+        await harness.ViewModel.InitializeAsync();
+        Assert.True(harness.ViewModel.PinCodeEnabled);
+
+        await harness.ViewModel.SetPinEnabledAsync(false);
+
+        Assert.Equal(1, pinRig.Api.RevokeCalls);
+        Assert.False(pinRig.Service.HasBinding);
+        Assert.False(harness.ViewModel.PinCodeEnabled);
+        Assert.Equal(PinSignInText.Disabled, harness.ViewModel.PinStatus);
+    }
+
+    [Fact]
+    public async Task SetPinEnabledAsync_WithBiometricsOn_ForgetsBlobBeforeOpeningPage()
+    {
+        var pinRig = await CreatePinRigAsync();
+        var harness = new Harness(pinSignIn: pinRig.Service);
+        harness.QuickSignInSettings.Settings = new QuickSignInSettings
+        {
+            Enabled = true,
+            Email = UserEmail,
+            DisplayName = "Ева Клиентова",
+        };
+        harness.QuickSignInStore.Sealed = new StoredTokens("bio-access", "bio-refresh");
+        await harness.ViewModel.InitializeAsync();
+        Assert.True(harness.QuickSignIn.HasSealedSession);
+
+        var forgottenBeforePage = false;
+        harness.ViewModel.PinSetupRequested += (_, _) => forgottenBeforePage =
+            !harness.QuickSignIn.HasSealedSession
+            && harness.QuickSignInStore.Sealed is null
+            && !harness.QuickSignInSettings.Settings.Enabled;
+
+        await harness.ViewModel.SetPinEnabledAsync(true);
+
+        // Режимы взаимоисключающие: биометрия забыта до открытия страницы кода, иначе можно
+        // было бы получить «оба включены».
+        Assert.True(forgottenBeforePage);
+        Assert.False(harness.ViewModel.PinCodeEnabled);
+        Assert.False(harness.QuickSignIn.HasSealedSession);
+    }
+
+    [Fact]
+    public async Task SetQuickSignInEnabledAsync_WithPinOn_DisablesPinBeforeCreatingKey()
+    {
+        var pinRig = await CreatePinRigAsync(bound: true);
+        var harness = new Harness(pinSignIn: pinRig.Service);
+        await harness.ViewModel.InitializeAsync();
+        Assert.True(harness.ViewModel.PinCodeEnabled);
+
+        var pinWasGoneAtKeyCreation = false;
+        harness.QuickSignInKeys.OnCreateKey = () => pinWasGoneAtKeyCreation =
+            !pinRig.Service.HasBinding && pinRig.Devices.Device is null;
+
+        await harness.ViewModel.SetQuickSignInEnabledAsync(true);
+
+        Assert.True(pinWasGoneAtKeyCreation);
+        Assert.Equal(1, pinRig.Api.RevokeCalls);
+        Assert.False(harness.ViewModel.PinCodeEnabled);
+        Assert.Equal(PinSignInText.Disabled, harness.ViewModel.PinStatus);
+        Assert.True(harness.ViewModel.QuickSignInEnabled);
+    }
+
+    [Fact]
+    public async Task SetPinAsync_TooManyRequests_RestoresSwitchAndShowsRateLimitText()
+    {
+        var pinRig = await CreatePinRigAsync();
+        var harness = new Harness(pinSignIn: pinRig.Service);
+        await harness.ViewModel.InitializeAsync();
+        pinRig.Api.RegisterFailure = ApiError(
+            HttpStatusCode.TooManyRequests,
+            "auth.rateLimited");
+
+        var result = await harness.ViewModel.SetPinAsync("1234");
+
+        // 429 — это не «код не сохранён» без причины: строка говорит именно о лимите,
+        // а тумблер возвращается в прежнее положение.
+        Assert.IsType<PinEnableResult.TooMany>(result);
+        Assert.False(harness.ViewModel.PinCodeEnabled);
+        Assert.Equal(PinSignInText.TooMany, harness.ViewModel.PinStatus);
+        Assert.False(pinRig.Service.HasBinding);
+    }
+
+    [Fact]
+    public async Task SetPinAsync_FailedChange_RestoresSwitchToOnAndShowsEnableFailed()
+    {
+        var pinRig = await CreatePinRigAsync(bound: true);
+        var harness = new Harness(pinSignIn: pinRig.Service);
+        await harness.ViewModel.InitializeAsync();
+        Assert.True(harness.ViewModel.PinCodeEnabled);
+        pinRig.Api.RegisterFailure = ApiError(
+            HttpStatusCode.Conflict,
+            "quickSignIn.device.limit");
+
+        var result = await harness.ViewModel.SetPinAsync("5678");
+
+        Assert.IsType<PinEnableResult.Failed>(result);
+        Assert.True(harness.ViewModel.PinCodeEnabled);
+        Assert.Equal(PinSignInText.EnableFailed, harness.ViewModel.PinStatus);
+    }
+
+    [Fact]
+    public async Task SetPinAsync_FirstEnable_ShowsEnabledAndTurnsSwitchOn()
+    {
+        var pinRig = await CreatePinRigAsync();
+        var harness = new Harness(pinSignIn: pinRig.Service);
+        await harness.ViewModel.InitializeAsync();
+
+        var result = await harness.ViewModel.SetPinAsync("1234");
+
+        Assert.IsType<PinEnableResult.Success>(result);
+        Assert.True(pinRig.Service.HasBinding);
+        Assert.True(harness.ViewModel.PinCodeEnabled);
+        Assert.Equal(PinSignInText.Enabled, harness.ViewModel.PinStatus);
+        Assert.Equal(PinSignInText.ChangeCode, harness.ViewModel.PinButtonText);
+    }
+
+    [Fact]
+    public async Task SetPinAsync_Change_ShowsChanged()
+    {
+        var pinRig = await CreatePinRigAsync(bound: true);
+        var harness = new Harness(pinSignIn: pinRig.Service);
+        await harness.ViewModel.InitializeAsync();
+
+        var result = await harness.ViewModel.SetPinAsync("5678");
+
+        Assert.IsType<PinEnableResult.Success>(result);
+        Assert.Equal(1, pinRig.Api.RegisterChangeCalls);
+        Assert.True(harness.ViewModel.PinCodeEnabled);
+        Assert.Equal(PinSignInText.Changed, harness.ViewModel.PinStatus);
+    }
+
+    [Fact]
+    public async Task SetPinEnabledAsync_SecondTapWhileBusy_StartsNothing()
+    {
+        var pinRig = await CreatePinRigAsync();
+        var harness = new Harness(pinSignIn: pinRig.Service);
+        await harness.ViewModel.InitializeAsync();
+        var requests = 0;
+        harness.ViewModel.PinSetupRequested += (_, _) => requests++;
+
+        await harness.ViewModel.SetPinEnabledAsync(true);
+        await harness.ViewModel.SetPinEnabledAsync(true);
+
+        // Пока страница задания открыта, тумблер занят: второй экран поверх первого
+        // не открывается и второй запрос не начинается.
+        Assert.Equal(1, requests);
+        Assert.True(harness.ViewModel.IsPinBusy);
+        Assert.False(harness.ViewModel.CanTogglePin);
+        Assert.Equal(PinSignInText.Saving, harness.ViewModel.PinStatus);
+        Assert.Equal(0, pinRig.Api.RegisterCalls);
+    }
+
+    [Fact]
+    public async Task ChangePasswordAsync_Success_ForgetsPinAndBiometricBindings()
+    {
+        var pinRig = await CreatePinRigAsync(bound: true);
+        var harness = new Harness(pinSignIn: pinRig.Service);
+        await harness.ViewModel.InitializeAsync();
+
+        // Биометрия включается после «Безопасности»: при живом коде её RefreshAsync снял бы
+        // её сам, и проверка «обе привязки забыты» ничего бы не доказала.
+        harness.QuickSignInSettings.Settings = new QuickSignInSettings
+        {
+            Enabled = true,
+            Email = UserEmail,
+            DisplayName = "Ева Клиентова",
+        };
+        harness.QuickSignInStore.Sealed = new StoredTokens("bio-access", "bio-refresh");
+        await harness.QuickSignIn.RefreshAsync();
+
+        Assert.True(pinRig.Service.HasBinding);
+        Assert.True(harness.QuickSignIn.HasSealedSession);
+        var pinWrites = pinRig.PinSettings.Writes;
+        var quickWrites = harness.QuickSignInSettings.Writes;
+
+        harness.ViewModel.OpenPasswordFormCommand.Execute(null);
+        harness.ViewModel.CurrentPassword = CurrentPassword;
+        harness.ViewModel.NewPassword = NewPassword;
+        harness.ViewModel.ConfirmPassword = NewPassword;
+
+        var outcome = await harness.ViewModel.ChangePasswordAsync();
+
+        // Сервер отозвал привязки в одной транзакции с refresh-токенами; локальная уборка
+        // должна убрать обе, иначе карточка предложила бы мёртвый код и мёртвый блоб.
+        Assert.Equal(PasswordChangeOutcome.Changed, outcome);
+        Assert.False(pinRig.Service.HasBinding);
+        Assert.Null(pinRig.Devices.Device);
+        Assert.Equal(new PinSignInSettings(), pinRig.PinSettings.Settings);
+        Assert.True(pinRig.PinSettings.Writes > pinWrites);
+        Assert.False(harness.QuickSignIn.HasSealedSession);
+        Assert.Null(harness.QuickSignInStore.Sealed);
+        Assert.Equal(new QuickSignInSettings(), harness.QuickSignInSettings.Settings);
+        Assert.True(harness.QuickSignInSettings.Writes > quickWrites);
+        Assert.False(harness.ViewModel.PinCodeEnabled);
+        Assert.False(harness.ViewModel.QuickSignInEnabled);
+    }
+
+    /// <summary>
+    /// Стенд кода: его собственная сессия вошла, а привязка либо уже есть, либо ещё нет.
+    /// </summary>
+    /// <remarks>
+    /// Регистрация кода требует сессии, поэтому сервис «Безопасности» получает вошедший стенд:
+    /// иначе успешное включение было бы неотличимо от отказа.
+    /// </remarks>
+    private static async Task<PinSignInRig> CreatePinRigAsync(bool bound = false)
+    {
+        var rig = new PinSignInRig();
+        await rig.SignInAsync();
+
+        if (bound)
+        {
+            await rig.Service.EnableAsync("1234", UserEmail, "Ева Клиентова");
+        }
+
+        return rig;
+    }
+
     private static async Task<Harness> CreateOpenedAsync(
         bool isEmailVerified = true,
         string current = "",
@@ -904,7 +1173,8 @@ public sealed class SecurityViewModelTests
         public Harness(
             bool withTokens = true,
             bool isEmailVerified = true,
-            AutoRetryLoop? autoRetry = null)
+            AutoRetryLoop? autoRetry = null,
+            PinSignInService? pinSignIn = null)
         {
             Store = new FakeTokenStore
             {
@@ -921,7 +1191,7 @@ public sealed class SecurityViewModelTests
 
             AccountApi.Profile = () => Task.FromResult(ProfileOf(isEmailVerified));
 
-            ViewModel = new SecurityViewModel(AccountApi, AuthApi, Session, QuickSignIn, autoRetry);
+            ViewModel = new SecurityViewModel(AccountApi, AuthApi, Session, QuickSignIn, autoRetry, pinSignIn);
         }
 
         public FakeTokenStore Store { get; }

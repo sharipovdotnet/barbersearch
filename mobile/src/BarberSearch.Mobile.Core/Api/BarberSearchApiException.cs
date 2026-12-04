@@ -30,13 +30,15 @@ public sealed class BarberSearchApiException : Exception
         string message,
         IReadOnlyList<string> errorCodes,
         IReadOnlyDictionary<string, string[]> validationErrors,
-        IReadOnlyList<ScheduleConflictResponse>? conflicts = null)
+        IReadOnlyList<ScheduleConflictResponse>? conflicts = null,
+        int? attemptsLeft = null)
         : base(message)
     {
         StatusCode = statusCode;
         ErrorCodes = errorCodes;
         ValidationErrors = validationErrors;
         Conflicts = conflicts ?? [];
+        AttemptsLeft = attemptsLeft;
     }
 
     /// <summary>
@@ -71,6 +73,22 @@ public sealed class BarberSearchApiException : Exception
     /// </para>
     /// </remarks>
     public IReadOnlyList<ScheduleConflictResponse> Conflicts { get; }
+
+    /// <summary>
+    /// Сколько попыток входа по коду осталось, из расширения <c>attemptsLeft</c>.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Приходит только с <c>400 quickSignIn.invalid</c>, и только когда неверным был код:
+    /// сервер — единственный, кто считает попытки, поэтому экран показывает его число, а не
+    /// своё. Отсутствие расширения — не ноль, а «сервер не считал эту попытку»: так выглядит
+    /// ответ «привязки нет» (ключ устройства не тот или запись убрали).
+    /// </para>
+    /// <para>
+    /// У остальных ответов расширения нет, и свойство равно <c>null</c>.
+    /// </para>
+    /// </remarks>
+    public int? AttemptsLeft { get; }
 
     /// <summary>
     /// Разбирает неуспешный ответ.
@@ -113,16 +131,19 @@ public sealed class BarberSearchApiException : Exception
             message,
             problem?.ErrorCodes ?? [],
             problem?.Errors ?? NoValidationErrors,
-            problem?.Conflicts);
+            problem?.Conflicts,
+            problem?.AttemptsLeft);
     }
 
     /// <summary>
-    /// Поля ProblemDetails, которые нужны клиенту: массив кодов, карта ошибок по полям и конфликты.
+    /// Поля ProblemDetails, которые нужны клиенту: массив кодов, карта ошибок по полям,
+    /// конфликты и остаток попыток кода.
     /// </summary>
     /// <remarks>
-    /// <c>conflicts</c> разбирается тем же сериализатором: перечисление статуса приходит
-    /// строкой, как и во всём API. Неразобранный массив не отменяет коды ошибок — иначе
-    /// <c>409</c> перестал бы опознаваться как конфликт расписания.
+    /// <c>conflicts</c> и <c>attemptsLeft</c> разбираются тем же сериализатором: расширения
+    /// ProblemDetails пишутся рядом с <c>status</c>/<c>detail</c>, а не в отдельном объекте.
+    /// Неразобранное расширение не отменяет коды ошибок — иначе <c>409</c> перестал бы
+    /// опознаваться как конфликт расписания.
     /// </remarks>
     private sealed record ProblemPayload(
         string? Title,
@@ -130,5 +151,6 @@ public sealed class BarberSearchApiException : Exception
         int? Status,
         string[]? ErrorCodes,
         Dictionary<string, string[]>? Errors,
-        ScheduleConflictResponse[]? Conflicts);
+        ScheduleConflictResponse[]? Conflicts,
+        int? AttemptsLeft);
 }

@@ -32,6 +32,7 @@ public partial class SecurityPage : ContentPage
 
     private IDispatcherTimer? _cooldownTimer;
     private bool _isNavigating;
+    private bool _isOpeningPinSetup;
 
     /// <summary>
     /// Область «страница видна»: из неё растёт автоповтор, пока страница на виду.
@@ -70,6 +71,9 @@ public partial class SecurityPage : ContentPage
         _session.SessionEnded -= OnSessionEnded;
         _session.SessionEnded += OnSessionEnded;
 
+        _viewModel.PinSetupRequested -= OnPinSetupRequested;
+        _viewModel.PinSetupRequested += OnPinSetupRequested;
+
         _visibility?.Dispose();
         _visibility = PageVisibility.Watch(
             this,
@@ -102,6 +106,8 @@ public partial class SecurityPage : ContentPage
         _cooldownTimer?.Stop();
 
         _session.SessionEnded -= OnSessionEnded;
+
+        _viewModel.PinSetupRequested -= OnPinSetupRequested;
 
         base.OnDisappearing();
     }
@@ -181,6 +187,55 @@ public partial class SecurityPage : ContentPage
         }
 
         await _viewModel.SetQuickSignInEnabledAsync(e.Value);
+    }
+
+    /// <summary>
+    /// Передаёт тумблер «Вход по коду из 4 цифр» ViewModel.
+    /// </summary>
+    /// <remarks>
+    /// Как и у биометрии, привязка односторонняя: событие самой привязки отличается тем, что
+    /// новое положение уже совпадает с состоянием ViewModel, и его пропускаем. Включение не
+    /// регистрирует код здесь — ViewModel поднимает <c>PinSetupRequested</c>, и страница
+    /// задания открывается поверх этой.
+    /// </remarks>
+    private async void OnPinCodeToggled(object? sender, ToggledEventArgs e)
+    {
+        if (_viewModel.PinCodeEnabled == e.Value)
+        {
+            return;
+        }
+
+        await _viewModel.SetPinEnabledAsync(e.Value);
+    }
+
+    /// <summary>
+    /// Открывает страницу задания кода, передавая ей этот же экземпляр состояния.
+    /// </summary>
+    /// <remarks>
+    /// Владелец идёт объектом маршрута <c>owner</c>, как карточка мастера передаёт свой
+    /// ViewModel экрану выбора услуги: страница сохраняет код через тот же экземпляр, и
+    /// возврат не ждёт повторного чтения, чтобы включить тумблер. Второй переход поверх
+    /// первого не открывается: событие могло прийти от двойного нажатия.
+    /// </remarks>
+    private async void OnPinSetupRequested(object? sender, EventArgs e)
+    {
+        if (_isOpeningPinSetup)
+        {
+            return;
+        }
+
+        _isOpeningPinSetup = true;
+
+        try
+        {
+            await Shell.Current.GoToAsync(
+                PinSetupPage.Route,
+                new Dictionary<string, object> { ["owner"] = _viewModel });
+        }
+        finally
+        {
+            _isOpeningPinSetup = false;
+        }
     }
 
     /// <summary>

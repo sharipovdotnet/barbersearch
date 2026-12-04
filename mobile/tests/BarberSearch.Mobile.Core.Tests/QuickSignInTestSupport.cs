@@ -112,6 +112,12 @@ internal sealed class FakeSessionKeyProvider : ISessionKeyProvider
 
     public int CreateCalls { get; private set; }
 
+    /// <summary>
+    /// Момент создания ключа: тесту нужен порядок «сначала сняли другой режим, потом создали
+    /// ключ», поэтому хук зовётся до ответа, не полагаясь на скорость машины.
+    /// </summary>
+    public Action? OnCreateKey { get; set; }
+
     public int UnlockedCalls { get; private set; }
 
     public int DeleteCalls { get; private set; }
@@ -150,6 +156,7 @@ internal sealed class FakeSessionKeyProvider : ISessionKeyProvider
     public Task<byte[]?> CreateKeyAsync(string reason, CancellationToken cancellationToken = default)
     {
         CreateCalls++;
+        OnCreateKey?.Invoke();
 
         if (!CreateSucceeds)
         {
@@ -244,6 +251,14 @@ internal sealed class FakeSealedTokenStore : ISealedTokenStore
     public Task ClearAsync(CancellationToken cancellationToken = default)
     {
         ClearCalls++;
+        Ordinary = null;
+        Sealed = null;
+
+        return Task.CompletedTask;
+    }
+
+    public Task ClearStoredAsync(CancellationToken cancellationToken = default)
+    {
         Ordinary = null;
         Sealed = null;
 

@@ -35,7 +35,7 @@ namespace BarberSearch.Mobile.Core.ViewModels;
 /// вкладку «Профиль».
 /// </para>
 /// </remarks>
-public sealed partial class SecurityViewModel : ObservableObject
+public sealed partial class SecurityViewModel : ObservableObject, IPinSetupOwner
 {
     private static string LoadFailedText => Loc.T("Не удалось загрузить профиль.");
     private static string NetworkText => Loc.T("Нет связи с сервером. Проверьте подключение и повторите попытку.");
@@ -93,6 +93,11 @@ public sealed partial class SecurityViewModel : ObservableObject
     private readonly QuickSignInService _quickSignIn;
 
     /// <summary>
+    /// Вход по 4-значному коду; <c>null</c> — карточки кода нет (старые вызовы без зависимости).
+    /// </summary>
+    private readonly PinSignInService? _pinSignIn;
+
+    /// <summary>
     /// Цикл автоповтора чтения профиля: под причиной ошибки видна строка «Пробуем снова…».
     /// </summary>
     private readonly AutoRetryLoop _autoRetry;
@@ -139,12 +144,17 @@ public sealed partial class SecurityViewModel : ObservableObject
     /// (DI и тесты) не менялись; <paramref name="quickSignIn"/> — последняя обязательная
     /// зависимость, потому что необязательный параметр не может стоять перед обязательным.
     /// </param>
+    /// <param name="pinSignIn">
+    /// Вход по 4-значному коду: вторая карточка быстрого входа. Необязательный и последний:
+    /// прежние вызовы (DI и тесты) собираются как раньше, а без сервиса карточки просто нет.
+    /// </param>
     public SecurityViewModel(
         IAccountApi accountApi,
         IAuthApi authApi,
         TokenSession session,
         QuickSignInService quickSignIn,
-        AutoRetryLoop? autoRetry = null)
+        AutoRetryLoop? autoRetry = null,
+        PinSignInService? pinSignIn = null)
     {
         ArgumentNullException.ThrowIfNull(accountApi);
         ArgumentNullException.ThrowIfNull(authApi);
@@ -155,6 +165,7 @@ public sealed partial class SecurityViewModel : ObservableObject
         _authApi = authApi;
         _session = session;
         _quickSignIn = quickSignIn;
+        _pinSignIn = pinSignIn;
 
         _autoRetry = autoRetry ?? new AutoRetryLoop();
         _autoRetry.StateChanged += OnAutoRetryStateChanged;
@@ -431,6 +442,92 @@ public sealed partial class SecurityViewModel : ObservableObject
     public bool HasQuickSignInStatus => !string.IsNullOrEmpty(QuickSignInStatus);
 
     /// <summary>
+    /// Открыть страницу задания кода: включение тумблера и «Задать/Сменить код».
+    /// </summary>
+    /// <remarks>
+    /// Событие, а не навигация: Core не знает о Shell. Страница получает этот же экземпляр
+    /// объектом маршрута, поэтому после сохранения тумблер и строка состояния обновляются здесь
+    /// же, а возврат не теряет загруженный профиль.
+    /// </remarks>
+    public event EventHandler? PinSetupRequested;
+
+    private bool _pinCodeEnabled;
+
+    /// <summary>
+    /// Положение тумблера «Вход по коду из 4 цифр».
+    /// </summary>
+    /// <remarks>
+    /// Источник правды — <see cref="PinSignInService.HasBinding"/>: флаг «включено», переживший
+    /// устройство, — разорванная привязка, и тумблер, читающий его, обещал бы вход, которого нет.
+    /// Свойство написано руками, как <see cref="QuickSignInEnabled"/>: неудача обязана вернуть
+    /// тумблер назад без повторного запуска действия.
+    /// </remarks>
+    public bool PinCodeEnabled
+    {
+        get => _pinCodeEnabled;
+        set => SetProperty(ref _pinCodeEnabled, value);
+    }
+
+    /// <summary>
+    /// Идёт запрос или открывается страница задания кода.
+    /// </summary>
+    /// <remarks>
+    /// Пока тумблер занят, повторное нажатие ничего не запускает: второй экран поверх первого
+    /// не должен открыться. Флаг снимается при следующем появлении «Безопасности» — страница
+    /// задания возвращается именно туда.
+    /// </remarks>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(PinStatus))]
+    [NotifyPropertyChangedFor(nameof(HasPinStatus))]
+    [NotifyPropertyChangedFor(nameof(CanTogglePin))]
+    private bool _isPinBusy;
+
+    /// <summary>
+    /// Итог последнего действия с кодом: включён, изменён, выключен или не удался.
+    /// </summary>
+    /// <remarks>
+    /// Хранится отдельно от тумблера: при неудаче тумблер возвращается назад, а строка обязана
+    /// объяснить, почему включение не состоялось.
+    /// </remarks>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(PinStatus))]
+    [NotifyPropertyChangedFor(nameof(HasPinStatus))]
+    private string? _pinResult;
+
+    /// <summary>
+    /// Показывать вторую карточку быстрого входа.
+    /// </summary>
+    /// <remarks>
+    /// Как и карточка биометрии, она живёт внутри блока с данными профиля: без загруженного
+    /// профиля включать код нечего (email и имя берутся из него).
+    /// </remarks>
+    public bool ShowPinCard => ShowContent && _pinSignIn is not null;
+
+    /// <summary>
+    /// Тумблер кода можно нажимать: профиль загружен, запрос не идёт.
+    /// </summary>
+    public bool CanTogglePin => ShowPinCard && !IsPinBusy;
+
+    /// <summary>
+    /// Строка состояния под тумблером кода.
+    /// </summary>
+    /// <remarks>
+    /// Пока идёт запрос — «Сохраняем…»; иначе итог последнего действия или объяснение
+    /// блокировки после трёх неудач.
+    /// </remarks>
+    public string? PinStatus => IsPinBusy ? PinSignInText.Saving : PinResult;
+
+    /// <summary>
+    /// Есть что показать в строке состояния кода.
+    /// </summary>
+    public bool HasPinStatus => !string.IsNullOrEmpty(PinStatus);
+
+    /// <summary>
+    /// Подпись кнопки карточки: «Задать код» или «Сменить код».
+    /// </summary>
+    public string PinButtonText => PinCodeEnabled ? PinSignInText.ChangeCode : PinSignInText.SetCode;
+
+    /// <summary>
     /// Показывать индикатор первой загрузки.
     /// </summary>
     public bool ShowLoading => IsLoading || (IsProfileLoading && _profile is null);
@@ -570,6 +667,7 @@ public sealed partial class SecurityViewModel : ObservableObject
 
             IsAuthenticated = true;
 
+            await PreparePinSignInAsync(cancellationToken);
             await PrepareQuickSignInAsync(cancellationToken);
 
             await LoadProfileAsync(_profile is not null, cancellationToken);
@@ -620,10 +718,15 @@ public sealed partial class SecurityViewModel : ObservableObject
         SyncQuickSignInSwitch(false);
         QuickSignInResult = null;
 
+        IsPinBusy = false;
+        SyncPinSwitch(false);
+        PinResult = null;
+
         OnPropertyChanged(nameof(ShowLoading));
         OnPropertyChanged(nameof(ShowError));
         OnPropertyChanged(nameof(ShowContent));
         RaiseQuickSignInStateChanged();
+        RaisePinStateChanged();
     }
 
     /// <summary>
@@ -836,6 +939,24 @@ public sealed partial class SecurityViewModel : ObservableObject
 
             if (outcome == PasswordChangeOutcome.Changed)
             {
+                // Сервер отозвал все привязки кода в той же транзакции, что и refresh-токены:
+                // локальные ключи и настройки уже мёртвые, и карточка не должна предлагать
+                // код, который никого не впустит. Биометрия убирается по той же причине —
+                // блоб запечатан старым паролем и открывать его больше нечем.
+                if (_pinSignIn is not null)
+                {
+                    await _pinSignIn.ForgetAsync(CancellationToken.None);
+                }
+
+                await _quickSignIn.ForgetAsync(CancellationToken.None);
+
+                SyncPinSwitch(false);
+                PinResult = null;
+                SyncQuickSignInSwitch(false);
+                QuickSignInResult = null;
+                RaisePinStateChanged();
+                RaiseQuickSignInStateChanged();
+
                 ClearPasswordFields();
                 IsPasswordFormOpen = false;
                 PasswordAnnouncement = PasswordChangedText;
@@ -899,6 +1020,36 @@ public sealed partial class SecurityViewModel : ObservableObject
             return;
         }
 
+        // Оба режима одновременно нельзя: включение биометрии сначала снимает привязку кода,
+        // как и обратный порядок на карточке кода. Отказ уборки не должен оставить «оба
+        // включены» — тогда биометрия просто не включается, и тумблер возвращается.
+        if (enabled && _pinSignIn is { HasBinding: true })
+        {
+            IsQuickSignInBusy = true;
+
+            try
+            {
+                await _pinSignIn.DisableAsync(cancellationToken);
+            }
+            catch (Exception)
+            {
+                SyncQuickSignInSwitch(QuickSignInEnabled);
+                QuickSignInResult = QuickSignInText.EnableFailed;
+                IsQuickSignInBusy = false;
+                RaiseQuickSignInStateChanged();
+
+                return;
+            }
+            finally
+            {
+                IsQuickSignInBusy = false;
+            }
+
+            SyncPinSwitch(_pinSignIn.HasBinding);
+            PinResult = PinSignInText.Disabled;
+            RaisePinStateChanged();
+        }
+
         var previous = QuickSignInEnabled;
 
         IsQuickSignInBusy = true;
@@ -948,6 +1099,278 @@ public sealed partial class SecurityViewModel : ObservableObject
         }
 
         // Отказ при выключении — не ошибка (§7): доводы остаются, строка не меняется.
+    }
+
+    /// <summary>
+    /// Включает или выключает вход по 4-значному коду.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Включение не регистрирует код здесь: оно открывает страницу задания кода, потому что
+    /// в MAUI нет диалога ввода, а системная клавиатура <c>Entry</c> даёт автозаполнение и
+    /// подсказки. Тумблер остаётся выключенным до успешного сохранения — страница вернёт его
+    /// положение сама, вызвав <see cref="SetPinAsync"/> на этом же экземпляре.
+    /// </para>
+    /// <para>
+    /// Код и биометрия взаимоисключающие: если на телефоне включена биометрия, её блоб и
+    /// настройки забываются до открытия страницы. Отмена страницы оставляет биометрию
+    /// выключенной — это осознанно: половинчатое «оба включены» хуже лишнего нажатия.
+    /// </para>
+    /// <para>
+    /// Выключение — единственный путь через <see cref="PinSignInService.DisableAsync"/>: он
+    /// отзывает привязку на сервере и убирает её локально, а отказ сети не оставляет телефон
+    /// с открытым кодом.
+    /// </para>
+    /// </remarks>
+    /// <param name="enabled">Новое положение тумблера.</param>
+    /// <param name="cancellationToken">Токен отмены.</param>
+    public async Task SetPinEnabledAsync(bool enabled, CancellationToken cancellationToken = default)
+    {
+        // Недоступная карточка и идущий запрос — не повод запускать действие: тумблер
+        // возвращается в положение из привязки, чтобы нажатие не «залипло».
+        if (IsPinBusy || !CanTogglePin || _pinSignIn is null)
+        {
+            SyncPinSwitch(PinCodeEnabled);
+
+            return;
+        }
+
+        if (enabled)
+        {
+            if (PinCodeEnabled)
+            {
+                return;
+            }
+
+            IsPinBusy = true;
+
+            try
+            {
+                if (_quickSignIn.HasSealedSession)
+                {
+                    await _quickSignIn.ForgetAsync(cancellationToken);
+
+                    SyncQuickSignInSwitch(false);
+                    QuickSignInResult = QuickSignInText.Disabled;
+                    RaiseQuickSignInStateChanged();
+                }
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                IsPinBusy = false;
+                SyncPinSwitch(PinCodeEnabled);
+
+                return;
+            }
+            catch (Exception)
+            {
+                // Сбой уборки биометрии не должен открывать страницу: «оба включены» — мусор.
+                IsPinBusy = false;
+                SyncPinSwitch(PinCodeEnabled);
+                PinResult = PinSignInText.EnableFailed;
+                RaisePinStateChanged();
+
+                return;
+            }
+
+            // Тумблер остаётся выключенным, пока код не сохранён на странице.
+            SyncPinSwitch(false);
+            RaisePinStateChanged();
+            PinSetupRequested?.Invoke(this, EventArgs.Empty);
+
+            return;
+        }
+
+        if (!PinCodeEnabled)
+        {
+            SyncPinSwitch(false);
+
+            return;
+        }
+
+        IsPinBusy = true;
+
+        try
+        {
+            await _pinSignIn.DisableAsync(cancellationToken);
+        }
+        finally
+        {
+            IsPinBusy = false;
+        }
+
+        SyncPinSwitch(_pinSignIn.HasBinding);
+        PinResult = PinSignInText.Disabled;
+        RaisePinStateChanged();
+    }
+
+    /// <summary>
+    /// Открывает страницу задания кода кнопкой «Задать/Сменить код».
+    /// </summary>
+    [RelayCommand]
+    private void OpenPinSetup()
+    {
+        if (IsPinBusy || !CanTogglePin)
+        {
+            return;
+        }
+
+        // Флаг держится до возврата со страницы (PreparePinSignInAsync снимает его): второе
+        // нажатие не откроет вторую страницу поверх первой.
+        IsPinBusy = true;
+
+        PinSetupRequested?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>
+    /// Включает или меняет код на этом же экземпляре «Безопасности».
+    /// </summary>
+    /// <remarks>
+    /// Вызывается страницей задания кода, которой этот экземпляр передан объектом маршрута.
+    /// Успех обновляет тумблер и строку состояния здесь же, поэтому возврат не ждёт повторного
+    /// чтения и не показывает «Сменить код» на только что заданном коде. Неудача возвращает
+    /// тумблер и оставляет строку с причиной.
+    /// </remarks>
+    /// <param name="pin">Код из четырёх цифр.</param>
+    /// <param name="cancellationToken">Токен отмены.</param>
+    /// <returns>Итог для строки ошибки страницы задания.</returns>
+    public async Task<PinEnableResult> SetPinAsync(
+        string pin,
+        CancellationToken cancellationToken = default)
+    {
+        if (_pinSignIn is null)
+        {
+            return new PinEnableResult.Failed();
+        }
+
+        var wasBound = _pinSignIn.HasBinding;
+
+        IsPinBusy = true;
+        PinResult = null;
+
+        try
+        {
+            var result = await _pinSignIn.SetPinAsync(
+                pin,
+                _profile?.Email ?? Email ?? string.Empty,
+                _profile is null ? null : AccountText.DisplayName(_profile),
+                cancellationToken);
+
+            if (result is PinEnableResult.Success)
+            {
+                SyncPinSwitch(_pinSignIn.HasBinding);
+                PinResult = wasBound ? PinSignInText.Changed : PinSignInText.Enabled;
+            }
+            else
+            {
+                SyncPinSwitch(wasBound);
+                PinResult = result switch
+                {
+                    PinEnableResult.TooMany => PinSignInText.TooMany,
+                    PinEnableResult.Network => PinSignInText.Network,
+                    _ => PinSignInText.EnableFailed,
+                };
+            }
+
+            return result;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            SyncPinSwitch(wasBound);
+
+            throw;
+        }
+        catch (Exception)
+        {
+            // Сбой сервиса не роняет страницу: она покажет строку и даст повторить.
+            SyncPinSwitch(wasBound);
+            PinResult = PinSignInText.EnableFailed;
+
+            return new PinEnableResult.Failed();
+        }
+        finally
+        {
+            IsPinBusy = false;
+            RaisePinStateChanged();
+        }
+    }
+
+    /// <summary>
+    /// Перечитывает привязку кода при появлении экрана.
+    /// </summary>
+    /// <remarks>
+    /// <see cref="PinSignInService.RefreshAsync"/> обязателен до чтения
+    /// <see cref="PinSignInService.HasBinding"/>: он вычищает «включено без устройства» и
+    /// «устройство без флага», иначе тумблер показал бы привязку, которой нет. Строка итога
+    /// не перезаписывается, если уже что-то сказано: после смены кода человек должен увидеть
+    /// «Код-пароль изменён.», а не общее «включён».
+    /// </remarks>
+    /// <param name="cancellationToken">Токен отмены.</param>
+    private async Task PreparePinSignInAsync(CancellationToken cancellationToken)
+    {
+        // Возврат со страницы задания снимает занятость тумблера.
+        IsPinBusy = false;
+
+        if (_pinSignIn is null)
+        {
+            SyncPinSwitch(false);
+            RaisePinStateChanged();
+
+            return;
+        }
+
+        try
+        {
+            await _pinSignIn.RefreshAsync(cancellationToken);
+
+            SyncPinSwitch(_pinSignIn.HasBinding);
+
+            if (_pinSignIn.BlockedNotice)
+            {
+                // Та же строка, что и на форме входа: код отключён после трёх неудач.
+                PinResult = PinSignInText.Blocked;
+            }
+            else if (PinResult is null)
+            {
+                PinResult = _pinSignIn.HasBinding ? PinSignInText.Enabled : null;
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception)
+        {
+            // Сбой настроек или хранилища — «не привязано», а не упавший экран.
+            SyncPinSwitch(false);
+        }
+        finally
+        {
+            RaisePinStateChanged();
+        }
+    }
+
+    /// <summary>
+    /// Ставит тумблер кода, не запуская действие повторно.
+    /// </summary>
+    /// <param name="enabled">Положение тумблера.</param>
+    private void SyncPinSwitch(bool enabled)
+    {
+        _pinCodeEnabled = enabled;
+        OnPropertyChanged(nameof(PinCodeEnabled));
+        OnPropertyChanged(nameof(PinButtonText));
+    }
+
+    /// <summary>
+    /// Поднимает уведомления обо всём, что зависит от привязки кода и итога действия.
+    /// </summary>
+    private void RaisePinStateChanged()
+    {
+        OnPropertyChanged(nameof(ShowPinCard));
+        OnPropertyChanged(nameof(CanTogglePin));
+        OnPropertyChanged(nameof(PinStatus));
+        OnPropertyChanged(nameof(HasPinStatus));
+        OnPropertyChanged(nameof(PinButtonText));
     }
 
     /// <summary>
@@ -1115,6 +1538,8 @@ public sealed partial class SecurityViewModel : ObservableObject
             OnPropertyChanged(nameof(ShowError));
             OnPropertyChanged(nameof(ShowQuickSignInCard));
             OnPropertyChanged(nameof(CanToggleQuickSignIn));
+            OnPropertyChanged(nameof(ShowPinCard));
+            OnPropertyChanged(nameof(CanTogglePin));
         }
         catch (BarberSearchApiException exception) when (exception.StatusCode == HttpStatusCode.Unauthorized)
         {

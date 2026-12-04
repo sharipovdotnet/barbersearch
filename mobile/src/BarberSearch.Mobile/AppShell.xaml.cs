@@ -147,6 +147,13 @@ public partial class AppShell : Shell
 		Routing.RegisterRoute(
 			SecurityPage.Route,
 			new PageRouteFactory<SecurityPage>(services));
+
+		// Задание кода открывается тумблером «Безопасности» и живёт поверх её стека: возврат
+		// оставляет загруженный профиль на месте, а после успеха страница снимается с `..`,
+		// чтобы набор кода нельзя было открыть назад.
+		Routing.RegisterRoute(
+			PinSetupPage.Route,
+			new PageRouteFactory<PinSetupPage>(services));
 		Routing.RegisterRoute(
 			MyReviewsPage.Route,
 			new PageRouteFactory<MyReviewsPage>(services));
