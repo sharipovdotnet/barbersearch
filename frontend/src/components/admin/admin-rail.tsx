@@ -61,7 +61,8 @@ const SECTIONS: readonly Section[] = [
  *
  * Счётчики приходят из того же снимка сводки, что читает экран «Сводка»: числа
  * считает сервер, клиент их не пересчитывает. Пока снимка нет — бейджей нет, и
- * layout не прыгает: бейдж абсолютный и не участвует в потоке.
+ * layout не прыгает: место под бейдж зарезервировано у всех пунктов с очередью,
+ * а сам бейдж абсолютный и не участвует в потоке.
  */
 export function AdminRail() {
   const pathname = usePathname()
@@ -77,13 +78,10 @@ export function AdminRail() {
       <p className="mb-2 hidden px-3 text-xs font-medium tracking-wide text-muted-foreground uppercase lg:block">
         {t('Разделы')}
       </p>
-      {/* `pt-2` — место под выступ бейджа: при `overflow-x: auto` второе измерение
-          тоже становится `auto`, и отрицательный `top` обрезался бы. `lg:overflow-visible`
-          снимает обрезку в колонке, где горизонтальной прокрутки и не бывает. */}
       {/* Общий провайдер: пока открыта одна подсказка, соседние открываются сразу —
           так рейл не заставляет ждать задержку на каждом пункте. */}
       <TooltipProvider>
-        <ul className="flex gap-1 overflow-x-auto pt-2 lg:flex-col lg:overflow-visible">
+        <ul className="flex gap-1 overflow-x-auto lg:flex-col lg:overflow-visible">
           {SECTIONS.map((section) => {
             const isCurrent =
               pathname === section.href || pathname.startsWith(`${section.href}/`)
@@ -107,6 +105,9 @@ export function AdminRail() {
                 aria-label={label}
                 className={cn(
                   'relative flex h-11 items-center rounded-lg px-3 text-sm transition-colors outline-none focus-visible:ring-3 focus-visible:ring-ring/50 lg:h-8',
+                  // Место под кружок резервируется всегда, даже пока снимка нет:
+                  // иначе приход числа раздвигал бы пункты мобильной ленты.
+                  section.count !== undefined && 'pr-12',
                   isCurrent
                     ? 'bg-muted font-medium text-foreground'
                     : 'text-muted-foreground hover:text-foreground'
@@ -137,7 +138,11 @@ export function AdminRail() {
                 </Tooltip>
 
                 {count > 0 && (
-                  // Круг — сам бейдж, цифра живёт внутри и центрируется `flex`.
+                  // Круг стоит справа по центру строки, напротив подписи: не
+                  // выступает над пунктом и не перекрывает текст — место под
+                  // него зарезервировано `pr-12`. 24 px и 12 px цифры читаются
+                  // с ходу, а «99+» растягивает круг в пилюлю (`min-w` + `px`).
+                  //
                   // Заливка сплошная и одинаковая в обеих темах: `--destructive`
                   // в тёмной теме специально светлый (это цвет текста), поэтому
                   // залитый кружок берёт `--destructive-solid`. Плашка 10 %-й
@@ -157,7 +162,7 @@ export function AdminRail() {
                   // раньше; `aria-hidden` — число уже есть в имени ссылки.
                   <span
                     aria-hidden="true"
-                    className="pointer-events-none absolute -top-1 right-2 inline-flex h-5 min-w-5 items-center justify-center rounded-full border border-destructive-solid bg-destructive-solid px-1 text-[11px] leading-none font-semibold text-white tabular-nums select-none"
+                    className="pointer-events-none absolute top-1/2 right-2.5 inline-flex h-6 min-w-6 -translate-y-1/2 items-center justify-center rounded-full bg-destructive-solid px-1.5 text-xs leading-none font-semibold text-white tabular-nums shadow-sm select-none"
                   >
                     {formatAdminBadgeCount(count)}
                   </span>
