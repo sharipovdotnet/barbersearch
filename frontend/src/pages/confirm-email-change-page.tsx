@@ -63,7 +63,7 @@ export function ConfirmEmailChangePage() {
   const headingRef = useRef<HTMLHeadingElement>(null)
 
   useEffect(() => {
-    document.title = t('Смена email — BarberSearch')
+    document.title = t('Смена email — Hairo')
   }, [locale, t])
 
   useEffect(() => {

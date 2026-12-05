@@ -15,7 +15,7 @@ setCurrentLocale(initialLocale)
 document.documentElement.lang = initialLocale
 document.title = translate(
   initialLocale,
-  'BarberSearch — поиск мастеров и запись'
+  'Hairo — поиск мастеров и запись'
 )
 document
   .querySelector('meta[name="description"]')
@@ -23,7 +23,7 @@ document
     'content',
     translate(
       initialLocale,
-      'BarberSearch — поиск мастеров и онлайн-запись в салоны.'
+      'Hairo — поиск мастеров и онлайн-запись в салоны.'
     )
   )
 

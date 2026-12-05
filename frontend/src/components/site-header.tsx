@@ -54,7 +54,7 @@ export function SiteHeader() {
           }}
         >
           <Scissors className="size-4" aria-hidden />
-          BarberSearch
+          Hairo
         </a>
 
         {!isAdmin && (

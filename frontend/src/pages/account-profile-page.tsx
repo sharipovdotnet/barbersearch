@@ -38,7 +38,7 @@ export function AccountProfilePage() {
   const { locale, t } = useI18n()
 
   useEffect(() => {
-    document.title = t('Профиль — BarberSearch')
+    document.title = t('Профиль — Hairo')
   }, [locale, t])
 
   return (

@@ -392,14 +392,14 @@ describe('ResetPasswordPage: серверные ошибки', () => {
 })
 
 describe('ResetPasswordPage: документ и доступность', () => {
-  it('ставит заголовок «Новый пароль — BarberSearch» и фокусирует заголовок успеха', async () => {
+  it('ставит заголовок «Новый пароль — Hairo» и фокусирует заголовок успеха', async () => {
     const user = userEvent.setup()
 
     server.use(http.post(CONFIRM_URL, () => new HttpResponse(null, { status: 204 })))
 
     renderPage()
 
-    expect(document.title).toBe('Новый пароль — BarberSearch')
+    expect(document.title).toBe('Новый пароль — Hairo')
 
     await fillPasswords(user, 'new-secret-password')
     await submit(user)

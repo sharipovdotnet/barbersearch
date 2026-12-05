@@ -47,7 +47,7 @@ export function BarberImportPage() {
   const { t, locale } = useI18n()
 
   useEffect(() => {
-    document.title = t('Перенести записи — BarberSearch')
+    document.title = t('Перенести записи — Hairo')
   }, [t, locale])
 
   return (

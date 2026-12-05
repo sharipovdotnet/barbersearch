@@ -34,8 +34,8 @@ export function BarberPage({ id }: { id: string }) {
   const { t, locale } = useI18n()
   const { profile, status, error, retry } = useBarberProfile(id)
   const title = profile
-    ? `${profile.displayName} — BarberSearch`
-    : t('Мастер — BarberSearch')
+    ? `${profile.displayName} — Hairo`
+    : t('Мастер — Hairo')
 
   useEffect(() => {
     document.title = title

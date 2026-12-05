@@ -217,13 +217,13 @@
   "Подтверждены": "Confirmed",
   "Закрыто визитов:": "Visits closed:",
   "{closed} из {due}": "{closed} of {due}",
-  "Сводка — администрирование BarberSearch": "Summary — BarberSearch administration",
-  "Статистика — администрирование BarberSearch": "Statistics — BarberSearch administration",
-  "Отзывы — администрирование BarberSearch": "Reviews — BarberSearch administration",
-  "Мастера — администрирование BarberSearch": "Barbers — BarberSearch administration",
-  "Каталог — администрирование BarberSearch": "Catalogue — BarberSearch administration",
-  "Пользователи — администрирование BarberSearch": "Users — BarberSearch administration",
-  "Заявки — администрирование BarberSearch": "Requests — BarberSearch administration",
-  "Брони — администрирование BarberSearch": "Bookings — BarberSearch administration",
-  "Журнал — администрирование BarberSearch": "Audit log — BarberSearch administration"
+  "Сводка — администрирование Hairo": "Summary — Hairo administration",
+  "Статистика — администрирование Hairo": "Statistics — Hairo administration",
+  "Отзывы — администрирование Hairo": "Reviews — Hairo administration",
+  "Мастера — администрирование Hairo": "Barbers — Hairo administration",
+  "Каталог — администрирование Hairo": "Catalogue — Hairo administration",
+  "Пользователи — администрирование Hairo": "Users — Hairo administration",
+  "Заявки — администрирование Hairo": "Requests — Hairo administration",
+  "Брони — администрирование Hairo": "Bookings — Hairo administration",
+  "Журнал — администрирование Hairo": "Audit log — Hairo administration"
 }
