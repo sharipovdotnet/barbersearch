@@ -1,7 +1,8 @@
-import { Loader2, RefreshCw, TriangleAlert } from 'lucide-react'
+import { TriangleAlert } from 'lucide-react'
 import { useRef } from 'react'
 
 import { AdminSignInGate } from '@/components/admin/admin-gate'
+import { AdminPageHeader } from '@/components/admin/admin-page-header'
 import { useAdminQueues } from '@/hooks/use-admin-queues'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -10,7 +11,6 @@ import { useI18n } from '@/i18n'
 import type { AdminSummaryOldestReview } from '@/lib/admin-summary'
 import { cataloguePath, photosPath, reviewsPath } from '@/lib/admin-path'
 import {
-  formatClockTime,
   formatProfilesCount,
   formatReviewsCount,
   formatSalonsCount,
@@ -53,50 +53,17 @@ export function SummaryScreen() {
 
   return (
     <div className="space-y-5">
-      <header className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0">
-          <h1
-            ref={headingRef}
-            tabIndex={-1}
-            className="scroll-mt-20 font-heading text-2xl font-semibold tracking-tight sm:text-3xl"
-          >
-            {t('Сводка')}
-          </h1>
-          <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
-            {t(
-              'Что требует внимания. Счётчики считает сервер, разделы открываются ссылками.'
-            )}
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          {summary.updatedAt !== null && (
-            <span className="text-xs text-muted-foreground tabular-nums">
-              {t('Обновлено в {time}', {
-                time: formatClockTime(new Date(summary.updatedAt)),
-              })}
-            </span>
-          )}
-          <Button
-            variant="outline"
-            size="sm"
-            className="h-11 sm:h-8"
-            disabled={isFirstLoad || summary.isRefreshing}
-            onClick={summary.refresh}
-          >
-            {summary.isRefreshing ? (
-              <Loader2
-                data-icon="inline-start"
-                aria-hidden
-                className="animate-spin"
-              />
-            ) : (
-              <RefreshCw data-icon="inline-start" aria-hidden />
-            )}
-            {summary.isRefreshing ? t('Обновляем…') : t('Обновить')}
-          </Button>
-        </div>
-      </header>
+      <AdminPageHeader
+        title={t('Сводка')}
+        description={t(
+          'Что требует внимания. Счётчики считает сервер, разделы открываются ссылками.'
+        )}
+        headingRef={headingRef}
+        updatedAt={summary.updatedAt}
+        isRefreshing={summary.isRefreshing}
+        refreshDisabled={isFirstLoad}
+        onRefresh={summary.refresh}
+      />
 
       {summary.refreshError && (
         <p role="alert" className="text-sm text-destructive">

@@ -1,14 +1,8 @@
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react'
-import {
-  CheckCircle2,
-  Loader2,
-  RefreshCw,
-  Search,
-  TriangleAlert,
-  X,
-} from 'lucide-react'
+import { CheckCircle2, Loader2, Search, TriangleAlert, X } from 'lucide-react'
 
 import { AdminSignInGate } from '@/components/admin/admin-gate'
+import { AdminPageHeader } from '@/components/admin/admin-page-header'
 import { ListPager } from '@/components/list-pager'
 import { Button } from '@/components/ui/button'
 import {
@@ -49,7 +43,7 @@ import {
 import type { PhotosTab } from '@/lib/admin-path'
 import { photosPath } from '@/lib/admin-path'
 import { notifyAdminQueuesChanged } from '@/lib/admin-queues'
-import { formatClockTime, formatShortDateTime } from '@/lib/format'
+import { formatShortDateTime } from '@/lib/format'
 import { avatarImageSource, portfolioPhotoSource } from '@/lib/media'
 import { formatPageRange, type Page } from '@/lib/paging'
 import {
@@ -575,50 +569,17 @@ export function PhotosScreen({ tab }: { tab: PhotosTab }) {
 
   return (
     <div className="space-y-5">
-      <header className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0">
-          <h1
-            ref={headingRef}
-            tabIndex={-1}
-            className="scroll-mt-20 font-heading text-2xl font-semibold tracking-tight sm:text-3xl"
-          >
-            {t('Фотографии')}
-          </h1>
-          <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
-            {t(
-              'Очередь премодерации: новые аватары и работы не видны публично, пока вы их не одобрите. Откройте кадр крупно и примите решение.'
-            )}
-          </p>
-        </div>
-
-        <div className="flex items-center gap-2">
-          {list.updatedAt !== null && (
-            <span className="text-xs text-muted-foreground tabular-nums">
-              {t('Обновлено в {time}', {
-                time: formatClockTime(new Date(list.updatedAt)),
-              })}
-            </span>
-          )}
-          <Button
-            variant="outline"
-            size="sm"
-            className="h-11 sm:h-8"
-            disabled={list.isRefreshing || list.status === 'loading'}
-            onClick={handleRefresh}
-          >
-            {list.isRefreshing ? (
-              <Loader2
-                data-icon="inline-start"
-                aria-hidden
-                className="animate-spin"
-              />
-            ) : (
-              <RefreshCw data-icon="inline-start" aria-hidden />
-            )}
-            {list.isRefreshing ? t('Обновляем…') : t('Обновить')}
-          </Button>
-        </div>
-      </header>
+      <AdminPageHeader
+        title={t('Фотографии')}
+        description={t(
+          'Очередь премодерации: новые аватары и работы не видны публично, пока вы их не одобрите. Откройте кадр крупно и примите решение.'
+        )}
+        headingRef={headingRef}
+        updatedAt={list.updatedAt}
+        isRefreshing={list.isRefreshing}
+        refreshDisabled={list.status === 'loading'}
+        onRefresh={handleRefresh}
+      />
 
       {list.refreshError && (
         <p role="alert" className="text-sm text-destructive">

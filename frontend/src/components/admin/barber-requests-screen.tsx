@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
-import { Inbox, Loader2, RefreshCw, TriangleAlert, X } from 'lucide-react'
+import { Inbox, TriangleAlert, X } from 'lucide-react'
 
 import { AdminSignInGate } from '@/components/admin/admin-gate'
+import { AdminPageHeader } from '@/components/admin/admin-page-header'
 import {
   BarberRequestDetail,
   BarberRequestDetailPlaceholder,
@@ -29,7 +30,6 @@ import {
 } from '@/lib/admin-barber-requests'
 import { barberRequestsPath } from '@/lib/admin-path'
 import { notifyAdminQueuesChanged } from '@/lib/admin-queues'
-import { formatClockTime } from '@/lib/format'
 import { navigate } from '@/lib/router'
 import { cn } from '@/lib/utils'
 
@@ -232,54 +232,17 @@ export function BarberRequestsScreen({
       )}
 
       {!isMobileDetail && (
-        <header className="flex flex-wrap items-start justify-between gap-3">
-          <div className="min-w-0">
-            <h1
-              ref={headingRef}
-              tabIndex={-1}
-              className="scroll-mt-20 font-heading text-2xl font-semibold tracking-tight sm:text-3xl"
-            >
-              {t('Заявки')}
-            </h1>
-            <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
-              {t(
-                'Клиенты просят роль мастера: проверьте заявку и примите решение. Одобрение сразу меняет роль, отказ требует причину.'
-              )}
-            </p>
-          </div>
-
-          <div className="flex items-center gap-2">
-            {list.updatedAt !== null && (
-              <span className="text-xs text-muted-foreground tabular-nums">
-                {t('Обновлено в {time}', {
-                  time: formatClockTime(new Date(list.updatedAt)),
-                })}
-              </span>
-            )}
-            <Button
-              variant="outline"
-              size="sm"
-              className="h-11 sm:h-8"
-              disabled={
-                list.isRefreshing ||
-                list.isLoadingPage ||
-                list.status === 'loading'
-              }
-              onClick={list.refresh}
-            >
-              {list.isRefreshing ? (
-                <Loader2
-                  data-icon="inline-start"
-                  aria-hidden
-                  className="animate-spin"
-                />
-              ) : (
-                <RefreshCw data-icon="inline-start" aria-hidden />
-              )}
-              {list.isRefreshing ? t('Обновляем…') : t('Обновить')}
-            </Button>
-          </div>
-        </header>
+        <AdminPageHeader
+          title={t('Заявки')}
+          description={t(
+            'Клиенты просят роль мастера: проверьте заявку и примите решение. Одобрение сразу меняет роль, отказ требует причину.'
+          )}
+          headingRef={headingRef}
+          updatedAt={list.updatedAt}
+          isRefreshing={list.isRefreshing}
+          refreshDisabled={list.isLoadingPage || list.status === 'loading'}
+          onRefresh={list.refresh}
+        />
       )}
 
       {list.refreshError && (

@@ -1,7 +1,8 @@
-import { Inbox, Loader2, RefreshCw, TriangleAlert } from 'lucide-react'
+import { Inbox, TriangleAlert } from 'lucide-react'
 import { useEffect, useState } from 'react'
 
 import { AdminSignInGate } from '@/components/admin/admin-gate'
+import { AdminPageHeader } from '@/components/admin/admin-page-header'
 import { StatSection } from '@/components/admin/statistics/stat-section'
 import {
   MetricStrip,
@@ -32,7 +33,6 @@ import {
   type AdminStatisticsModeration,
 } from '@/lib/admin-statistics'
 import {
-  formatClockTime,
   formatCount,
   formatDelta,
   formatNumber,
@@ -109,46 +109,16 @@ export function StatisticsScreen() {
 
   return (
     <div className="space-y-5">
-      <header className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0">
-          <h1 className="scroll-mt-20 font-heading text-2xl font-semibold tracking-tight sm:text-3xl">
-            {t('Статистика')}
-          </h1>
-          <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
-            {t(
-              'Что происходит за период: записи, клиенты, предложение и качество.'
-            )}
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          {statistics.updatedAt !== null && (
-            <span className="text-xs text-muted-foreground tabular-nums">
-              {t('Обновлено в {time}', {
-                time: formatClockTime(new Date(statistics.updatedAt)),
-              })}
-            </span>
-          )}
-          <Button
-            variant="outline"
-            size="sm"
-            className="h-11 sm:h-8"
-            disabled={isFirstLoad || statistics.isRefreshing}
-            onClick={statistics.refresh}
-          >
-            {statistics.isRefreshing ? (
-              <Loader2
-                data-icon="inline-start"
-                aria-hidden
-                className="animate-spin"
-              />
-            ) : (
-              <RefreshCw data-icon="inline-start" aria-hidden />
-            )}
-            {statistics.isRefreshing ? t('Обновляем…') : t('Обновить')}
-          </Button>
-        </div>
-      </header>
+      <AdminPageHeader
+        title={t('Статистика')}
+        description={t(
+          'Что происходит за период: записи, клиенты, предложение и качество.'
+        )}
+        updatedAt={statistics.updatedAt}
+        isRefreshing={statistics.isRefreshing}
+        refreshDisabled={isFirstLoad}
+        onRefresh={statistics.refresh}
+      />
 
       <div className="space-y-3 rounded-xl border p-3 sm:p-4">
         <div
