@@ -1,7 +1,8 @@
-import { Inbox, Loader2, RefreshCw, Search, TriangleAlert } from 'lucide-react'
+import { Inbox, Search, TriangleAlert } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 
 import { AdminSignInGate } from '@/components/admin/admin-gate'
+import { AdminPageHeader } from '@/components/admin/admin-page-header'
 import { AuditEntry } from '@/components/admin/audit-entry'
 import { ListPager } from '@/components/list-pager'
 import { Button } from '@/components/ui/button'
@@ -16,7 +17,6 @@ import {
   ADMIN_AUDIT_ENTITY_TYPES,
   type AdminAuditEntityType,
 } from '@/lib/admin-audit'
-import { formatClockTime } from '@/lib/format'
 import { formatPageRange } from '@/lib/paging'
 
 /**
@@ -87,50 +87,17 @@ export function AuditScreen() {
 
   return (
     <div className="space-y-5">
-      <header className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0">
-          <h1
-            ref={headingRef}
-            tabIndex={-1}
-            className="scroll-mt-20 font-heading text-2xl font-semibold tracking-tight sm:text-3xl"
-          >
-            {t('Журнал')}
-          </h1>
-          <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
-            {t('История изменений, которую пишет сервер. Записи не редактируются.')}
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          {list.updatedAt !== null && (
-            <span className="text-xs text-muted-foreground tabular-nums">
-              {t('Обновлено в {time}', {
-                time: formatClockTime(new Date(list.updatedAt)),
-              })}
-            </span>
-          )}
-          <Button
-            variant="outline"
-            size="sm"
-            className="h-11 sm:h-8"
-            disabled={
-              list.isRefreshing || list.isLoadingPage || list.status === 'loading'
-            }
-            onClick={list.refresh}
-          >
-            {list.isRefreshing ? (
-              <Loader2
-                data-icon="inline-start"
-                aria-hidden
-                className="animate-spin"
-              />
-            ) : (
-              <RefreshCw data-icon="inline-start" aria-hidden />
-            )}
-            {list.isRefreshing ? t('Обновляем…') : t('Обновить')}
-          </Button>
-        </div>
-      </header>
+      <AdminPageHeader
+        title={t('Журнал')}
+        description={t(
+          'История изменений, которую пишет сервер. Записи не редактируются.'
+        )}
+        headingRef={headingRef}
+        updatedAt={list.updatedAt}
+        isRefreshing={list.isRefreshing}
+        refreshDisabled={list.isLoadingPage || list.status === 'loading'}
+        onRefresh={list.refresh}
+      />
 
       <div className="space-y-3 rounded-xl border p-3 sm:p-4">
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-[10rem_minmax(0,1fr)_10rem_10rem]">

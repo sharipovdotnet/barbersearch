@@ -1,7 +1,8 @@
-import { Loader2, Plus, RefreshCw, Search, TriangleAlert, X } from 'lucide-react'
+import { Plus, Search, TriangleAlert, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 
 import { AdminSignInGate } from '@/components/admin/admin-gate'
+import { AdminPageHeader } from '@/components/admin/admin-page-header'
 import {
   CatalogueActionDialog,
   type CatalogueActionRow,
@@ -47,7 +48,6 @@ import {
 import { cataloguePath } from '@/lib/admin-path'
 import { notifyAdminQueuesChanged } from '@/lib/admin-queues'
 import { ApiError } from '@/lib/api'
-import { formatClockTime } from '@/lib/format'
 import { navigate } from '@/lib/router'
 import { cn } from '@/lib/utils'
 
@@ -347,42 +347,15 @@ export function CatalogueScreen({ tab }: { tab: CatalogueTab }) {
 
   return (
     <div className="space-y-5">
-      <header className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0">
-          <h1
-            ref={headingRef}
-            tabIndex={-1}
-            className="scroll-mt-20 font-heading text-2xl font-semibold tracking-tight sm:text-3xl"
-          >
-            {t('Каталог')}
-          </h1>
-          <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
-            {t('Справочники услуг, специализаций и салонов.')}
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          {list.updatedAt !== null && (
-            <span className="text-xs text-muted-foreground tabular-nums">
-              {t('Обновлено в {time}', {
-                time: formatClockTime(new Date(list.updatedAt)),
-              })}
-            </span>
-          )}
-          <Button
-            variant="outline"
-            size="sm"
-            className="h-11 sm:h-8"
-            disabled={list.isRefreshing || list.status === 'loading'}
-            onClick={list.refresh}
-          >
-            {list.isRefreshing ? (
-              <Loader2 data-icon="inline-start" aria-hidden className="animate-spin" />
-            ) : (
-              <RefreshCw data-icon="inline-start" aria-hidden />
-            )}
-            {list.isRefreshing ? t('Обновляем…') : t('Обновить')}
-          </Button>
+      <AdminPageHeader
+        title={t('Каталог')}
+        description={t('Справочники услуг, специализаций и салонов.')}
+        headingRef={headingRef}
+        updatedAt={list.updatedAt}
+        isRefreshing={list.isRefreshing}
+        refreshDisabled={list.status === 'loading'}
+        onRefresh={list.refresh}
+        actions={
           <Button
             size="sm"
             className="h-11 sm:h-9"
@@ -396,8 +369,8 @@ export function CatalogueScreen({ tab }: { tab: CatalogueTab }) {
               entity: t(ADMIN_CATALOGUE_ENTITY_LABELS[tab]).toLowerCase(),
             })}
           </Button>
-        </div>
-      </header>
+        }
+      />
 
       {announcement && (
         <div

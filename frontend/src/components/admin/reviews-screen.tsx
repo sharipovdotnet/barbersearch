@@ -3,13 +3,12 @@ import {
   ArrowLeft,
   CheckCircle2,
   Inbox,
-  Loader2,
-  RefreshCw,
   TriangleAlert,
   X,
 } from 'lucide-react'
 
 import { AdminSignInGate } from '@/components/admin/admin-gate'
+import { AdminPageHeader } from '@/components/admin/admin-page-header'
 import { ModerationRulesDialog } from '@/components/admin/moderation-rules-dialog'
 import { ReviewDetail } from '@/components/admin/review-detail'
 import { ReviewQueue } from '@/components/admin/review-queue'
@@ -33,7 +32,6 @@ import {
 import type { AdminTab } from '@/lib/admin-path'
 import { reviewsPath } from '@/lib/admin-path'
 import { notifyAdminQueuesChanged } from '@/lib/admin-queues'
-import { formatClockTime } from '@/lib/format'
 import { navigate } from '@/lib/router'
 import { cn } from '@/lib/utils'
 
@@ -368,50 +366,23 @@ export function ReviewsScreen({
       )}
 
       {!isMobileDetail && (
-        <header className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-          <div className="min-w-0">
-            <h1
-              ref={headingRef}
-              tabIndex={-1}
-              className="scroll-mt-20 font-heading text-2xl font-semibold tracking-tight sm:text-3xl"
-            >
-              {t('Отзывы')}
-            </h1>
-            <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
-              {tab === 'pending'
-                ? t(
-                    'Скрытые отзывы ждут решения. Пока отзыв скрыт, он не влияет на рейтинг мастера.'
-                  )
-                : t(
-                    'Опубликованные отзывы можно скрыть: он исчезнет с карточки мастера и вернётся на модерацию.'
-                  )}
-            </p>
-          </div>
-
-          <div className="flex shrink-0 items-center gap-2 sm:justify-end">
-            {list.updatedAt !== null && (
-              <span className="text-xs text-muted-foreground tabular-nums">
-                {t('Обновлено в {time}', {
-                  time: formatClockTime(new Date(list.updatedAt)),
-                })}
-              </span>
-            )}
-            <Button
-              variant="outline"
-              size="sm"
-              className="h-11 sm:h-7"
-              disabled={list.isRefreshing || list.status === 'loading'}
-              onClick={handleRefresh}
-            >
-              {list.isRefreshing ? (
-                <Loader2 data-icon="inline-start" aria-hidden className="animate-spin" />
-              ) : (
-                <RefreshCw data-icon="inline-start" aria-hidden />
-              )}
-              {list.isRefreshing ? t('Обновляем…') : t('Обновить')}
-            </Button>
-          </div>
-        </header>
+        <AdminPageHeader
+          title={t('Отзывы')}
+          description={
+            tab === 'pending'
+              ? t(
+                  'Скрытые отзывы ждут решения. Пока отзыв скрыт, он не влияет на рейтинг мастера.'
+                )
+              : t(
+                  'Опубликованные отзывы можно скрыть: он исчезнет с карточки мастера и вернётся на модерацию.'
+                )
+          }
+          headingRef={headingRef}
+          updatedAt={list.updatedAt}
+          isRefreshing={list.isRefreshing}
+          refreshDisabled={list.status === 'loading'}
+          onRefresh={handleRefresh}
+        />
       )}
 
       {list.refreshError && (

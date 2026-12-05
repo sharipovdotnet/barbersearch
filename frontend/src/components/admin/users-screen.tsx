@@ -1,15 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
-import {
-  Inbox,
-  Loader2,
-  RefreshCw,
-  Search,
-  TriangleAlert,
-  Users,
-  X,
-} from 'lucide-react'
+import { Inbox, Search, TriangleAlert, Users, X } from 'lucide-react'
 
 import { AdminSignInGate } from '@/components/admin/admin-gate'
+import { AdminPageHeader } from '@/components/admin/admin-page-header'
 import { CreateUserDialog } from '@/components/admin/create-user-dialog'
 import {
   UserDetail,
@@ -49,7 +42,6 @@ import {
 } from '@/lib/admin-users'
 import { usersPath } from '@/lib/admin-path'
 import { notifyAdminQueuesChanged } from '@/lib/admin-queues'
-import { formatClockTime } from '@/lib/format'
 import { navigate } from '@/lib/router'
 import { cn } from '@/lib/utils'
 
@@ -362,58 +354,29 @@ export function UsersScreen({ userId }: { userId: string | null }) {
       )}
 
       {!isMobileDetail && (
-        <header className="flex flex-wrap items-start justify-between gap-3">
-          <div className="min-w-0">
-            <h1
-              ref={headingRef}
-              tabIndex={-1}
-              className="scroll-mt-20 font-heading text-2xl font-semibold tracking-tight sm:text-3xl"
-            >
-              {t('Пользователи')}
-            </h1>
-            <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
-              {t(
-                'Роли, доступ и подтверждения. Смена роли и блокировка завершают все сессии пользователя, записи и отзывы при этом сохраняются.'
-              )}
-            </p>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            {list.updatedAt !== null && (
-              <span className="text-xs text-muted-foreground tabular-nums">
-                {t('Обновлено в {time}', {
-                  time: formatClockTime(new Date(list.updatedAt)),
-                })}
-              </span>
-            )}
-            <Button
-              variant="outline"
-              size="sm"
-              className="h-11 sm:h-7"
-              disabled={list.isRefreshing || list.status === 'loading'}
-              onClick={list.refresh}
-            >
-              {list.isRefreshing ? (
-                <Loader2
-                  data-icon="inline-start"
-                  aria-hidden
-                  className="animate-spin"
-                />
-              ) : (
-                <RefreshCw data-icon="inline-start" aria-hidden />
-              )}
-              {list.isRefreshing ? t('Обновляем…') : t('Обновить')}
-            </Button>
-            <CreateUserDialog
-              onCreated={() => {
-                // Новый аккаунт почти всегда без подтверждения email — очередь
-                // рейла меняется сразу, не дожидаясь тика сводки.
-                notifyAdminQueuesChanged()
-                list.refresh()
-              }}
-            />
-          </div>
-        </header>
+        <AdminPageHeader
+          title={t('Пользователи')}
+          description={t(
+            'Роли, доступ и подтверждения. Смена роли и блокировка завершают все сессии пользователя, записи и отзывы при этом сохраняются.'
+          )}
+          headingRef={headingRef}
+          updatedAt={list.updatedAt}
+          isRefreshing={list.isRefreshing}
+          refreshDisabled={list.status === 'loading'}
+          onRefresh={list.refresh}
+          actions={
+            <>
+              <CreateUserDialog
+                onCreated={() => {
+                  // Новый аккаунт почти всегда без подтверждения email — очередь
+                  // рейла меняется сразу, не дожидаясь тика сводки.
+                  notifyAdminQueuesChanged()
+                  list.refresh()
+                }}
+              />
+            </>
+          }
+        />
       )}
 
       {list.refreshError && (
