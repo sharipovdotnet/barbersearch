@@ -368,7 +368,7 @@ export function ReviewsScreen({
       )}
 
       {!isMobileDetail && (
-        <header className="flex flex-wrap items-start justify-between gap-3">
+        <header className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
           <div className="min-w-0">
             <h1
               ref={headingRef}
@@ -388,7 +388,7 @@ export function ReviewsScreen({
             </p>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex shrink-0 items-center gap-2 sm:justify-end">
             {list.updatedAt !== null && (
               <span className="text-xs text-muted-foreground tabular-nums">
                 {t('Обновлено в {time}', {
