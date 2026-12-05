@@ -38,7 +38,7 @@ export function SiteFooter() {
         </nav>
 
         <div className="flex flex-col gap-1 text-xs sm:items-end">
-          <p>© {CURRENT_YEAR} BarberSearch</p>
+          <p>© {CURRENT_YEAR} Hairo</p>
           {import.meta.env.DEV && (
             <p>
               API:{' '}

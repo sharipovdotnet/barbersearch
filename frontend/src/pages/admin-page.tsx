@@ -30,16 +30,16 @@ import {
 import { navigate, useLocation } from '@/lib/router'
 
 const ADMIN_TITLES = {
-  summary: 'Сводка — администрирование BarberSearch',
-  statistics: 'Статистика — администрирование BarberSearch',
-  reviews: 'Отзывы — администрирование BarberSearch',
-  photos: 'Фото — администрирование BarberSearch',
-  barbers: 'Мастера — администрирование BarberSearch',
-  catalogue: 'Каталог — администрирование BarberSearch',
-  users: 'Пользователи — администрирование BarberSearch',
-  barberRequests: 'Заявки — администрирование BarberSearch',
-  bookings: 'Брони — администрирование BarberSearch',
-  audit: 'Журнал — администрирование BarberSearch',
+  summary: 'Сводка — администрирование Hairo',
+  statistics: 'Статистика — администрирование Hairo',
+  reviews: 'Отзывы — администрирование Hairo',
+  photos: 'Фото — администрирование Hairo',
+  barbers: 'Мастера — администрирование Hairo',
+  catalogue: 'Каталог — администрирование Hairo',
+  users: 'Пользователи — администрирование Hairo',
+  barberRequests: 'Заявки — администрирование Hairo',
+  bookings: 'Брони — администрирование Hairo',
+  audit: 'Журнал — администрирование Hairo',
 } as const
 
 /** Заголовок вкладки по маршруту: `notFound` показывается как отзывы. */

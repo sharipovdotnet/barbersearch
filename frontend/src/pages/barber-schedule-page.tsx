@@ -39,7 +39,7 @@ export function BarberSchedulePage() {
   const { t, locale } = useI18n()
 
   useEffect(() => {
-    document.title = t('Расписание — BarberSearch')
+    document.title = t('Расписание — Hairo')
   }, [t, locale])
 
   return (

@@ -50,7 +50,7 @@ export function BecomeABarberPage() {
   const { status, user } = useSession()
 
   useEffect(() => {
-    document.title = t('Стать мастером — BarberSearch')
+    document.title = t('Стать мастером — Hairo')
   }, [t, locale])
 
   return (

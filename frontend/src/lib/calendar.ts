@@ -77,7 +77,7 @@ export function buildCalendarFile(event: CalendarEvent): string {
   const lines = [
     'BEGIN:VCALENDAR',
     'VERSION:2.0',
-    'PRODID:-//BarberSearch//Booking//RU',
+    'PRODID:-//Hairo//Booking//RU',
     'CALSCALE:GREGORIAN',
     'METHOD:PUBLISH',
     'BEGIN:VEVENT',
@@ -103,7 +103,7 @@ export function downloadBookingCalendar(event: CalendarEvent) {
   const link = document.createElement('a')
 
   link.href = url
-  link.download = `barbersearch-${event.startAt.slice(0, 10)}.ics`
+  link.download = `hairo-${event.startAt.slice(0, 10)}.ics`
   link.rel = 'noopener'
 
   document.body.append(link)

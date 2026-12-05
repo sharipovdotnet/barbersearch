@@ -28,7 +28,7 @@ export function HomePage() {
   const [filters, setFilters] = useState<BarberSearchFilters>(INITIAL_FILTERS)
 
   useEffect(() => {
-    document.title = t('BarberSearch — поиск мастеров и запись')
+    document.title = t('Hairo — поиск мастеров и запись')
   }, [t, locale])
 
   useEffect(() => {

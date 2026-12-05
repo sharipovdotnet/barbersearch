@@ -65,7 +65,7 @@ export function BarberOnboardingPage() {
   const [profileId, setProfileId] = useState<string | null>(null)
 
   useEffect(() => {
-    document.title = t('Профиль мастера — BarberSearch')
+    document.title = t('Профиль мастера — Hairo')
   }, [t, locale])
 
   const hasProfile =

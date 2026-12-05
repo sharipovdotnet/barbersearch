@@ -49,7 +49,7 @@ export function I18nProvider({
       .querySelector('meta[name="description"]')
       ?.setAttribute(
         'content',
-        t('BarberSearch — поиск мастеров и онлайн-запись в салоны.')
+        t('Hairo — поиск мастеров и онлайн-запись в салоны.')
       )
   }, [locale])
 
