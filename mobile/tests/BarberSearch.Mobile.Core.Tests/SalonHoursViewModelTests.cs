@@ -311,6 +311,51 @@ public sealed class SalonHoursViewModelTests
     }
 
     /// <summary>
+    /// Флаг <c>force</c> снимает запрет «шаблон не пишется без правки дня»: отдельная страница
+    /// «Часы работы» открыта именно за часами, и её «Сохранить» задаёт рамку у салона, где её
+    /// ещё нет, — как пустой диалог веба.
+    /// </summary>
+    [Fact]
+    public async Task SaveAsync_Force_WritesTemplateWithoutEdits()
+    {
+        var harness = new Harness();
+
+        await harness.ViewModel.LoadAsync(SalonId);
+
+        Assert.False(harness.ViewModel.ShouldSave);
+
+        var message = await harness.ViewModel.SaveAsync(SalonId, force: true);
+
+        var request = Assert.Single(harness.Api.UpdateRequests);
+
+        Assert.Equal(7, request.Request.Days.Count);
+        Assert.Equal(SavedText, message);
+        Assert.True(harness.ViewModel.HasHours);
+        Assert.False(harness.ViewModel.HasError);
+    }
+
+    /// <summary>
+    /// Флаг <c>force</c> не обходит проверку недели: невалидный день не уходит и с ним, иначе
+    /// страница записала бы график, который сервер всё равно отклонит.
+    /// </summary>
+    [Fact]
+    public async Task SaveAsync_ForceWithInvalidDay_SendsNothing()
+    {
+        var harness = new Harness();
+
+        await harness.ViewModel.LoadAsync(SalonId);
+
+        var monday = Row(harness.ViewModel, DayOfWeek.Monday);
+
+        monday.EndTime = monday.StartTime;
+
+        var message = await harness.ViewModel.SaveAsync(SalonId, force: true);
+
+        Assert.Null(message);
+        Assert.Empty(harness.Api.UpdateRequests);
+    }
+
+    /// <summary>
     /// Владелец поправил день — шаблон перестаёт быть предложением и уходит семью днями.
     /// </summary>
     [Fact]

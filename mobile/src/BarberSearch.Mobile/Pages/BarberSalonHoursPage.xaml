@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage
+    x:Class="BarberSearch.Mobile.Pages.BarberSalonHoursPage"
+    xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+    xmlns:loc="clr-namespace:BarberSearch.Mobile.Localization"
+    xmlns:vm="clr-namespace:BarberSearch.Mobile.Core.ViewModels.Barber;assembly=BarberSearch.Mobile.Core"
+    xmlns:views="clr-namespace:BarberSearch.Mobile.Views.Barber"
+    x:DataType="vm:BarberSalonHoursViewModel"
+    Shell.TabBarIsVisible="False"
+    Title="{loc:Translate Key='Часы работы'}">
+
+    <!--
+        Часы работы салона отдельной страницей, как диалог веба
+        (frontend/src/components/salon/salon-hours-dialog.tsx).
+
+        В вебе это модальное окно поверх карточки салона; в MAUI модальных диалогов с формой
+        нет, поэтому экран открывается поверх кабинета, как остальные дочерние страницы:
+        возврат (системный жест или кнопка «назад») и есть отмена, а раздел «Салоны» остаётся
+        под ним и перечитывает список на Pop.
+
+        Кнопка сохранения закреплена внизу, а не стоит в конце недели: семь строк с полями
+        времени на телефоне почти всегда длиннее экрана, и человек не должен искать
+        «Сохранить» под прокруткой. Поэтому прокручивается только форма, а низ остаётся на
+        месте и всегда виден, даже когда кнопка погашена.
+
+        Форму недели рисует общий SalonHoursSectionView — тот же, что стоит на странице
+        правки данных. Заголовок секции не повторяется: страница уже названа «Часы работы», а
+        описание с поясом салона стоит над формой один раз.
+    -->
+    <Grid RowDefinitions="*,Auto">
+
+        <ScrollView Grid.Row="0">
+            <VerticalStackLayout Padding="16" Spacing="16">
+                <Label
+                    FontSize="12"
+                    LineBreakMode="WordWrap"
+                    Text="{Binding Description}"
+                    TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
+
+                <views:SalonHoursSectionView BindingContext="{Binding Hours}" />
+            </VerticalStackLayout>
+        </ScrollView>
+
+        <!--
+            Закреплённый низ: верхняя граница отделяет кнопку от прокручиваемой недели, а
+            заливка не даёт строкам просвечивать под кнопкой. Поля те же 16, что у формы,
+            чтобы кнопка не выглядела приклеенной к краю.
+        -->
+        <Grid
+            Grid.Row="1"
+            BackgroundColor="{AppThemeBinding Light={StaticResource Background}, Dark={StaticResource BackgroundDark}}"
+            RowDefinitions="1,Auto">
+            <BoxView Color="{AppThemeBinding Light={StaticResource Border}, Dark={StaticResource BorderDark}}" />
+            <Grid Grid.Row="1" Padding="16,12,16,16">
+                <Button
+                    Command="{Binding SaveCommand}"
+                    HeightRequest="48"
+                    IsEnabled="{Binding IsSaveEnabled}"
+                    Text="{Binding SaveButtonText}" />
+            </Grid>
+        </Grid>
+
+    </Grid>
+
+</ContentPage>

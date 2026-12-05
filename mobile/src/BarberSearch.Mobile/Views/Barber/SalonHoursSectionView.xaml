@@ -1,0 +1,184 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentView
+    x:Class="BarberSearch.Mobile.Views.Barber.SalonHoursSectionView"
+    xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+    xmlns:loc="clr-namespace:BarberSearch.Mobile.Localization"
+    xmlns:vm="clr-namespace:BarberSearch.Mobile.Core.ViewModels.Barber;assembly=BarberSearch.Mobile.Core"
+    x:DataType="vm:SalonHoursViewModel">
+
+    <!--
+        Секция «Часы работы» салона: индикатор чтения, отказ чтения с «Повторить» и форма
+        недели. Разметка вынесена из страницы правки данных в ContentView, чтобы её
+        переиспользовали две страницы: «Изменить данные» (секция внутри общей формы) и
+        «Часы работы» (отдельная страница с закреплённым сохранением).
+
+        Заголовок «Часы работы» и описание с поясом салона остаются у родительских страниц:
+        у отдельной страницы описание стоит в её шапке, а на правке данных — над секцией.
+        Здесь только то, что одинаково на обеих.
+
+        Привязка идёт к SalonHoursViewModel: родитель ставит ContentView.BindingContext в
+        Hours, поэтому дни, флаги и команды берутся из секции, а не из страницы.
+    -->
+    <VerticalStackLayout Spacing="12">
+
+        <!-- Чтение сохранённых часов: форма ждёт, чтобы не показать шаблон вместо данных. -->
+        <ActivityIndicator
+            HorizontalOptions="Center"
+            IsRunning="{Binding IsLoading}"
+            IsVisible="{Binding IsLoading}" />
+
+        <!--
+            Отказ чтения: форма спрятана до «Повторить», иначе правка шаблона записалась бы
+            поверх сохранённых часов, которых мы не прочитали.
+        -->
+        <VerticalStackLayout IsVisible="{Binding HasLoadError}" Spacing="8">
+            <Label
+                FontSize="12"
+                LineBreakMode="WordWrap"
+                Text="{Binding LoadError}"
+                TextColor="{AppThemeBinding Light={StaticResource Destructive}, Dark={StaticResource DestructiveDark}}" />
+            <Button
+                BackgroundColor="{AppThemeBinding Light={StaticResource Secondary}, Dark={StaticResource SecondaryDark}}"
+                Command="{Binding ReloadCommand}"
+                HorizontalOptions="Start"
+                Text="{loc:Translate Key='Повторить'}"
+                TextColor="{AppThemeBinding Light={StaticResource SecondaryForeground}, Dark={StaticResource SecondaryForegroundDark}}" />
+        </VerticalStackLayout>
+
+        <VerticalStackLayout IsVisible="{Binding ShowForm}" Spacing="12">
+
+            <!--
+                Часы не заданы: шаблон будней — предложение. На странице правки данных он не
+                записывается без правки дня; на отдельной странице «Сохранить» задаёт рамку.
+            -->
+            <Label
+                FontSize="12"
+                IsVisible="{Binding HasNoHours}"
+                LineBreakMode="WordWrap"
+                Text="{loc:Translate Key='Часы работы не заданы.'}"
+                TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
+
+            <!--
+                Семь дней: у каждого своя карточка, чтобы строки не сливались в простыню.
+                Выходной мягко подсвечивается фоном — поля времени у него скрыты, и день
+                читается как состояние, а не как ещё одна форма.
+            -->
+            <VerticalStackLayout BindableLayout.ItemsSource="{Binding Days}" Spacing="8">
+                <BindableLayout.ItemTemplate>
+                    <DataTemplate x:DataType="vm:SalonHoursDayRow">
+                        <Border
+                            Padding="12"
+                            Stroke="{AppThemeBinding Light={StaticResource Border}, Dark={StaticResource BorderDark}}"
+                            StrokeShape="RoundRectangle 10">
+                            <Border.Triggers>
+                                <DataTrigger
+                                    Binding="{Binding IsDayOff}"
+                                    TargetType="Border"
+                                    Value="True">
+                                    <Setter
+                                        Property="BackgroundColor"
+                                        Value="{AppThemeBinding Light={StaticResource Muted}, Dark={StaticResource MutedDark}}" />
+                                </DataTrigger>
+                            </Border.Triggers>
+
+                            <Grid
+                                ColumnDefinitions="*,Auto"
+                                ColumnSpacing="8"
+                                RowDefinitions="Auto,Auto,Auto"
+                                RowSpacing="4">
+                                <Label
+                                    FontFamily="GeistMedium"
+                                    FontSize="16"
+                                    Text="{Binding DayLabel}"
+                                    VerticalTextAlignment="Center" />
+
+                                <HorizontalStackLayout
+                                    Grid.Column="1"
+                                    Spacing="8"
+                                    VerticalOptions="Center">
+                                    <Label
+                                        FontSize="12"
+                                        Text="{loc:Translate Key='Выходной'}"
+                                        TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}"
+                                        VerticalTextAlignment="Center" />
+                                    <Switch IsToggled="{Binding IsDayOff, Mode=TwoWay}" />
+                                </HorizontalStackLayout>
+
+                                <!--
+                                    Время — в поясе салона, а не устройства: поля не
+                                    пересчитываются, а подписи для скринридера называют день.
+                                -->
+                                <Grid
+                                    Grid.Row="1"
+                                    Grid.ColumnSpan="2"
+                                    ColumnDefinitions="*,Auto,*"
+                                    ColumnSpacing="8"
+                                    IsVisible="{Binding ShowTimes}">
+                                    <TimePicker
+                                        HeightRequest="44"
+                                        SemanticProperties.Description="{Binding StartTimeLabel}"
+                                        Time="{Binding StartTime, Mode=TwoWay}" />
+                                    <Label
+                                        Grid.Column="1"
+                                        Text="—"
+                                        TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}"
+                                        VerticalTextAlignment="Center" />
+                                    <TimePicker
+                                        Grid.Column="2"
+                                        HeightRequest="44"
+                                        SemanticProperties.Description="{Binding EndTimeLabel}"
+                                        Time="{Binding EndTime, Mode=TwoWay}" />
+                                </Grid>
+
+                                <!-- Ошибка дня: конец не позже начала, до отправки. -->
+                                <Label
+                                    Grid.Row="2"
+                                    Grid.ColumnSpan="2"
+                                    FontSize="12"
+                                    IsVisible="{Binding IsInvalid}"
+                                    LineBreakMode="WordWrap"
+                                    Text="{loc:Translate Key='Конец должен быть позже начала.'}"
+                                    TextColor="{AppThemeBinding Light={StaticResource Destructive}, Dark={StaticResource DestructiveDark}}" />
+                            </Grid>
+                        </Border>
+                    </DataTemplate>
+                </BindableLayout.ItemTemplate>
+            </VerticalStackLayout>
+
+            <!--
+                Снимать есть что: рамка сохранена, запись не идёт. Подтверждение спрашивает
+                code-behind: это платформенный диалог, а команда остаётся во ViewModel.
+            -->
+            <Button
+                BackgroundColor="{AppThemeBinding Light={StaticResource Secondary}, Dark={StaticResource SecondaryDark}}"
+                Clicked="OnClearHoursClicked"
+                HorizontalOptions="Start"
+                IsVisible="{Binding CanClear}"
+                Text="{loc:Translate Key='Сбросить часы'}"
+                TextColor="{AppThemeBinding Light={StaticResource SecondaryForeground}, Dark={StaticResource SecondaryForegroundDark}}" />
+
+            <!--
+                Результат снятия остаётся на странице текстом. Результат сохранения объявляет
+                раздел «Мои салоны»: страница закрывается, и объявление живёт там.
+            -->
+            <Label
+                FontSize="12"
+                IsVisible="{Binding HasStatus}"
+                LineBreakMode="WordWrap"
+                Text="{Binding StatusMessage}"
+                TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
+
+            <!-- Отказ записи или снятия: страница остаётся открытой. -->
+            <Label
+                FontSize="12"
+                IsVisible="{Binding HasError}"
+                LineBreakMode="WordWrap"
+                Text="{Binding ErrorMessage}"
+                TextColor="{AppThemeBinding Light={StaticResource Destructive}, Dark={StaticResource DestructiveDark}}" />
+
+        </VerticalStackLayout>
+
+    </VerticalStackLayout>
+
+</ContentView>

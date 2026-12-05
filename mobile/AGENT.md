@@ -1760,6 +1760,41 @@ in Core owns both base addresses.
   (no foreground service, no battery-optimisation exemption): the right outcome is an unnoticeable
   restart, not an unkillable process.
 
+- **The salon card gets «Часы работы», and the hours form is one shared section.** The action sits
+  where the web card puts it — after «Мастера салона», before «Изменить данные» — and only for the
+  owner whose response actually carries `workingHours`: `BarberSalonItem.CanEditHours` is
+  `CanEdit && WorkingHours is not null`, so an old backend that does not send the field shows no
+  button at all, while `[]` is a legitimate "not set" and does show it. The API client makes that
+  distinction before the item exists: the server writes an empty week as an explicit
+  `"workingHours": null`, which C# cannot tell from an absent property, so `GetSalonsAsync` checks
+  the raw payload for the property and turns an explicit `null` into `[]`; only a missing property
+  stays `null`. The button opens
+  `barber-salon-hours`, a separate Shell page over the cabinet instead of the web's
+  `SalonHoursDialog`: MAUI has no form dialogs, the page keeps the salons section underneath, and
+  the back gesture is the cancel. The form itself moved out of `BarberSalonEditPage` into
+  `SalonHoursSectionView`, a `ContentView` bound to `SalonHoursViewModel`; both the edit page and
+  the new page use it, so the seven day cards, the day-off switch, the two 44 pt time pickers, the
+  per-day error, «Сбросить часы» (confirmation now inside the ContentView) and the status and
+  error lines are laid out once. The new page differs in two things: the salon description sits in
+  its header without a repeated section title, and «Сохранить» is pinned below the scroll in a
+  top-bordered bar, always visible while loading or invalid but disabled — seven rows of time
+  pickers are longer than a phone screen, so the action must not be buried.
+  `SalonHoursViewModel.SaveAsync` gained an optional `force` before the cancellation token: only
+  the standalone page passes `force: true` and therefore
+  writes the untouched weekday template, as an empty web dialog does, while the edit page keeps
+  skipping it and saving an address alone still cannot silently narrow every barber's slots. A
+  failed write stays in the section without closing the page, cancellation exits quietly, and the
+  «Сбросить часы» confirmation remains a platform dialog. The new page reads the week with its own
+  `GET` like the edit page, so a stale list row is never the form; the card field is only the
+  availability flag. No new package, colour, font or localization key enters the app. Tests add
+  16 cases (2326 total): the card flag (missing field, empty hours as the owner, hours but not the
+  owner), the explicit-null and missing-field payloads at the API boundary, page initialization
+  with name, zone and description, the prefill after
+  `LoadCompletion` and the disabled save after a read failure, the forced save of the untouched
+  template, the affected barbers message, an invalid day that sends nothing, a failed write that
+  raises no `Saved`, the clear round trip, the busy/button text reaction, and the two `force` cases
+  on the section (it writes the template, but never an invalid week).
+
 ## 6. What the backend still lacks
 
 The mobile MVP is blocked by two backend changes (`backend/`) that do not exist yet:

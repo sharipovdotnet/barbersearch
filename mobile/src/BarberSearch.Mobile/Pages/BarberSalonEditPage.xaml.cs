@@ -1,6 +1,5 @@
 using BarberSearch.Contracts.Addresses.SuggestAddresses;
 using BarberSearch.Contracts.Addresses.SuggestCities;
-using BarberSearch.Mobile.Core.Localization;
 using BarberSearch.Mobile.Core.Navigation;
 using BarberSearch.Mobile.Core.ViewModels.Barber;
 
@@ -149,40 +148,6 @@ public partial class BarberSalonEditPage : ContentPage, IQueryAttributable
         _viewModel.UseAddressSuggestionCommand.Execute(suggestion);
 
         AddressEntry.Unfocus();
-    }
-
-    /// <summary>
-    /// Спрашивает подтверждение и снимает часы работы салона.
-    /// </summary>
-    /// <remarks>
-    /// <para>
-    /// Подтверждение спрашивает страница, а не ViewModel: <c>DisplayAlert</c> — платформенный
-    /// диалог, и разметка задаёт вопрос до записи, оставляя команду во ViewModel. Так же
-    /// подтверждаются открепление мастера, удаление отзыва и отмена записи — снятие рамки
-    /// снимает ограничение со всех мастеров салона сразу.
-    /// </para>
-    /// <para>
-    /// Сами графики мастеров не меняются: сервер только перестаёт резать слоты по рамке.
-    /// Причина отказа снятия остаётся в секции, страница не закрывается.
-    /// </para>
-    /// </remarks>
-    /// <param name="sender">Кнопка «Сбросить часы».</param>
-    /// <param name="e">Аргументы события.</param>
-    private async void OnClearHoursClicked(object? sender, EventArgs e)
-    {
-        var accepted = await DisplayAlertAsync(
-            Loc.T("Сбросить часы?"),
-            Loc.T(
-                "Мастера снова смогут работать в любое время: рамка перестанет ограничивать их графики. Сами графики останутся прежними."),
-            Loc.T("Сбросить"),
-            Loc.T("Отмена"));
-
-        if (!accepted || !_viewModel.Hours.ClearCommand.CanExecute(null))
-        {
-            return;
-        }
-
-        _viewModel.Hours.ClearCommand.Execute(null);
     }
 
     /// <summary>

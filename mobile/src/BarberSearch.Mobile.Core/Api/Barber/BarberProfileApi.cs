@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text;
+using System.Text.Json;
 using BarberSearch.Contracts.BarberProfiles.AddBarberProfileSalon;
 using BarberSearch.Contracts.BarberProfiles.AddBarberProfileService;
 using BarberSearch.Contracts.BarberProfiles.CreateBarberProfile;
@@ -126,13 +127,35 @@ public sealed class BarberProfileApi : IBarberProfileApi
 
         await EnsureSuccessAsync(response, cancellationToken).ConfigureAwait(false);
 
-        var salons = await response.Content
-            .ReadFromJsonAsync<List<BarberSalonSummaryResponse>>(ApiJson.Options, cancellationToken)
+        var payload = await response.Content
+            .ReadAsStringAsync(cancellationToken)
             .ConfigureAwait(false);
 
-        // Пустой массив — законный ответ (салонов ещё нет), а null — потеря контракта.
-        return salons ?? throw new InvalidOperationException(
-            "The API returned an empty barber salons response.");
+        using var document = JsonDocument.Parse(payload);
+        var root = document.RootElement;
+
+        // «Часы не заданы» сервер пишет явным `null`, а старый сервер поля не присылает вовсе.
+        // Для C# это одно и то же значение, поэтому присутствие поля проверяется по JSON:
+        // как и веб, приложение должно показать «Часы работы» для явного `null` (форма
+        // начинается с шаблона будней) и спрятать действие, если поля нет совсем.
+        var knowsWorkingHours = root.ValueKind is JsonValueKind.Array
+            && root.EnumerateArray().Any(
+                salon => salon.TryGetProperty("workingHours", out _));
+
+        var salons = root.Deserialize<List<BarberSalonSummaryResponse>>(ApiJson.Options)
+            ?? throw new InvalidOperationException(
+                "The API returned an empty barber salons response.");
+
+        if (knowsWorkingHours)
+        {
+            salons = salons
+                .Select(salon => salon.WorkingHours is null
+                    ? salon with { WorkingHours = [] }
+                    : salon)
+                .ToList();
+        }
+
+        return salons;
     }
 
     /// <inheritdoc />

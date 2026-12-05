@@ -18,8 +18,10 @@
 
         Мобильные действия строки (звонок и карта) собраны в code-behind: Core не знает ни
         Launcher, ни Shell, а отдаёт только значения — телефон, координаты и адрес. Правка
-        данных и состав салона, как в вебе, живут отдельными страницами поверх кабинета:
-        у каждой своя форма и свой возврат, а раздел остаётся прочитанным списком.
+        данных, часы работы и состав салона, как в вебе, живут отдельными страницами поверх
+        кабинета: у каждой своя форма и свой возврат, а раздел остаётся прочитанным списком.
+        Кнопка «Часы работы» есть только у владельца и только когда бэкенд прислал поле
+        (CanEditHours): у старого сервера действия нет, как и в карточке веба.
 
         Состояния (первое чтение, ошибка, пусто, список) лежат в одном ScrollView и
         показываются взаимоисключающе: так ни одно из них не толкает остальные.
@@ -355,15 +357,44 @@
                                         <!--
                                             Действия строки: основное — назначение основным,
                                             остальные мобильные подсказки вторичны, а правка
-                                            данных и состав салона повторяют веб и видны только
-                                            владельцу (CanEdit).
+                                            данных, часы работы и состав салона повторяют веб и
+                                            видны только владельцу (CanEdit).
+
+                                            Кнопки — одна сетка: у каждой ширина 47% строки,
+                                            высота 44 pt и правый отступ 4 pt, поэтому в ряду
+                                            ровно две, а не ряд из разных ширин. Basis не
+                                            включает margin: пара даёт 94% + 8 pt, и на карточке
+                                            320 pt (внутри ~264 pt) остаётся запас ~8 pt —
+                                            «одна кнопка в ряд» не случается. 48% с margin 8
+                                            проект уже ловил на переполнении (PhotoGrid в
+                                            AGENT.md), поэтому здесь не 50%.
+
+                                            Подписи — 13 pt с padding 8,0, у всех шести
+                                            одинаково: в 14 pt с padding 14,10 «Сделать
+                                            основным» и «Изменить данные» шире кнопки. На
+                                            320 pt эти две подписи не влезают в строку, поэтому
+                                            включён WordWrap: две строки 13 pt остаются внутри
+                                            тех же 44 pt, и эллипса нет. Условные кнопки уходят
+                                            из потока целиком, поэтому сетка не рвётся, когда
+                                            телефона, адреса или прав у салона нет.
+
+                                            Сверху у сетки 4 pt: они отделяют действия от
+                                            последнего текста, а отступы кнопок не меняются.
                                         -->
                                         <FlexLayout
+                                            Margin="0,4,0,0"
                                             AlignItems="Center"
                                             Direction="Row"
                                             Wrap="Wrap">
                                             <Button
-                                                Margin="0,0,8,8"
+                                                Margin="0,0,4,8"
+                                                HeightRequest="44"
+                                                FlexLayout.Basis="47%"
+                                                FlexLayout.Grow="0"
+                                                FlexLayout.Shrink="0"
+                                                FontSize="13"
+                                                LineBreakMode="WordWrap"
+                                                Padding="8,0"
                                                 BackgroundColor="{AppThemeBinding Light={StaticResource Secondary}, Dark={StaticResource SecondaryDark}}"
                                                 Clicked="OnSetPrimaryClicked"
                                                 IsVisible="True"
@@ -379,32 +410,82 @@
                                                 </Button.Triggers>
                                             </Button>
                                             <Button
-                                                Margin="0,0,8,8"
+                                                Margin="0,0,4,8"
+                                                HeightRequest="44"
+                                                FlexLayout.Basis="47%"
+                                                FlexLayout.Grow="0"
+                                                FlexLayout.Shrink="0"
+                                                FontSize="13"
+                                                LineBreakMode="WordWrap"
+                                                Padding="8,0"
                                                 BackgroundColor="{AppThemeBinding Light={StaticResource Secondary}, Dark={StaticResource SecondaryDark}}"
                                                 Clicked="OnCallClicked"
                                                 IsVisible="{Binding HasPhoneNumber}"
                                                 Text="{loc:Translate Key='Позвонить'}"
                                                 TextColor="{AppThemeBinding Light={StaticResource SecondaryForeground}, Dark={StaticResource SecondaryForegroundDark}}" />
                                             <Button
-                                                Margin="0,0,8,8"
+                                                Margin="0,0,4,8"
+                                                HeightRequest="44"
+                                                FlexLayout.Basis="47%"
+                                                FlexLayout.Grow="0"
+                                                FlexLayout.Shrink="0"
+                                                FontSize="13"
+                                                LineBreakMode="WordWrap"
+                                                Padding="8,0"
                                                 BackgroundColor="{AppThemeBinding Light={StaticResource Secondary}, Dark={StaticResource SecondaryDark}}"
                                                 Clicked="OnMapClicked"
                                                 IsVisible="{Binding HasAddress}"
                                                 Text="{loc:Translate Key='На карте'}"
                                                 TextColor="{AppThemeBinding Light={StaticResource SecondaryForeground}, Dark={StaticResource SecondaryForegroundDark}}" />
+
+                                            <!--
+                                                Порядок владельческих действий — как в карточке
+                                                веба: сначала состав салона, затем часы и только
+                                                потом правка данных. Часы требуют поля в ответе
+                                                (CanEditHours): старый бэкенд его не присылает, и
+                                                кнопки, действия которой сервер не знает, нет.
+                                            -->
                                             <Button
-                                                Margin="0,0,8,8"
-                                                BackgroundColor="{AppThemeBinding Light={StaticResource Secondary}, Dark={StaticResource SecondaryDark}}"
-                                                Clicked="OnEditSalonClicked"
-                                                IsVisible="{Binding CanEdit}"
-                                                Text="{loc:Translate Key='Изменить данные'}"
-                                                TextColor="{AppThemeBinding Light={StaticResource SecondaryForeground}, Dark={StaticResource SecondaryForegroundDark}}" />
-                                            <Button
-                                                Margin="0,0,8,8"
+                                                Margin="0,0,4,8"
+                                                HeightRequest="44"
+                                                FlexLayout.Basis="47%"
+                                                FlexLayout.Grow="0"
+                                                FlexLayout.Shrink="0"
+                                                FontSize="13"
+                                                LineBreakMode="WordWrap"
+                                                Padding="8,0"
                                                 BackgroundColor="{AppThemeBinding Light={StaticResource Secondary}, Dark={StaticResource SecondaryDark}}"
                                                 Clicked="OnSalonBarbersClicked"
                                                 IsVisible="{Binding CanEdit}"
                                                 Text="{loc:Translate Key='Мастера салона'}"
+                                                TextColor="{AppThemeBinding Light={StaticResource SecondaryForeground}, Dark={StaticResource SecondaryForegroundDark}}" />
+                                            <Button
+                                                Margin="0,0,4,8"
+                                                HeightRequest="44"
+                                                FlexLayout.Basis="47%"
+                                                FlexLayout.Grow="0"
+                                                FlexLayout.Shrink="0"
+                                                FontSize="13"
+                                                LineBreakMode="WordWrap"
+                                                Padding="8,0"
+                                                BackgroundColor="{AppThemeBinding Light={StaticResource Secondary}, Dark={StaticResource SecondaryDark}}"
+                                                Clicked="OnSalonHoursClicked"
+                                                IsVisible="{Binding CanEditHours}"
+                                                Text="{loc:Translate Key='Часы работы'}"
+                                                TextColor="{AppThemeBinding Light={StaticResource SecondaryForeground}, Dark={StaticResource SecondaryForegroundDark}}" />
+                                            <Button
+                                                Margin="0,0,4,8"
+                                                HeightRequest="44"
+                                                FlexLayout.Basis="47%"
+                                                FlexLayout.Grow="0"
+                                                FlexLayout.Shrink="0"
+                                                FontSize="13"
+                                                LineBreakMode="WordWrap"
+                                                Padding="8,0"
+                                                BackgroundColor="{AppThemeBinding Light={StaticResource Secondary}, Dark={StaticResource SecondaryDark}}"
+                                                Clicked="OnEditSalonClicked"
+                                                IsVisible="{Binding CanEdit}"
+                                                Text="{loc:Translate Key='Изменить данные'}"
                                                 TextColor="{AppThemeBinding Light={StaticResource SecondaryForeground}, Dark={StaticResource SecondaryForegroundDark}}" />
                                         </FlexLayout>
 

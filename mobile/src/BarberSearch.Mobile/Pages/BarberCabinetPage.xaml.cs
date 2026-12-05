@@ -820,8 +820,9 @@ public partial class BarberCabinetPage : ContentPage
     }
 
     /// <summary>
-    /// Создаёт раздел «Салоны» и подписывается на его переходы: к расписанию салона,
-    /// к форме создания собственного места и к форме добавления из каталога.
+    /// Создаёт раздел «Салоны» и подписывается на его переходы: к правке данных салона, его
+    /// составу, часам работы, к форме создания собственного места и к форме добавления из
+    /// каталога.
     /// </summary>
     /// <remarks>
     /// Подписка живёт столько же, сколько раздел: он создаётся один раз и до конца
@@ -835,6 +836,7 @@ public partial class BarberCabinetPage : ContentPage
 
         view.EditSalonRequested += OnSalonsEditRequested;
         view.SalonBarbersRequested += OnSalonsBarbersRequested;
+        view.SalonHoursRequested += OnSalonsHoursRequested;
         view.CreateSalonRequested += OnSalonsCreateRequested;
         view.AddSalonRequested += OnSalonsAddRequested;
 
@@ -898,6 +900,41 @@ public partial class BarberCabinetPage : ContentPage
 
         await Shell.Current.GoToAsync(
             BarberCabinetRoutes.SalonBarbers,
+            new Dictionary<string, object>
+            {
+                ["owner"] = view.ViewModel,
+                ["salon"] = salon,
+            });
+    }
+
+    /// <summary>
+    /// Открывает часы работы салона и передаёт ему раздел «Салоны» владельцем.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Владелец нужен по той же причине, что и на правке данных: страница объявляет результат
+    /// («Часы работы сохранены.» или список мастеров за новой рамкой) в баннере раздела и
+    /// закрывается. Строка салона едет объектом маршрута: в ней есть название, пояс и
+    /// идентификатор, а неделю страница читает сама.
+    /// </para>
+    /// <para>
+    /// <c>ActivateAsync</c> здесь не зовётся: кабинет перечитывает активный раздел на Pop,
+    /// и второй вызов был бы вторым запросом за одно возвращение.
+    /// </para>
+    /// </remarks>
+    /// <param name="sender">Раздел «Салоны».</param>
+    /// <param name="salon">Строка салона, чьи часы открывают.</param>
+    private async void OnSalonsHoursRequested(object? sender, BarberSalonItem salon)
+    {
+        if (sender is not BarberSalonsView view)
+        {
+            return;
+        }
+
+        SuspendActivity();
+
+        await Shell.Current.GoToAsync(
+            BarberCabinetRoutes.SalonHours,
             new Dictionary<string, object>
             {
                 ["owner"] = view.ViewModel,
