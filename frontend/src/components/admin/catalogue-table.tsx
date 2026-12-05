@@ -353,6 +353,13 @@ function moderationVariant(
   }
 }
 
+/**
+ * Кнопки действий строки одного размера: у «Выключить» есть иконка, у «Изменить» её
+ * нет, и в узкой колонке кнопки разъезжались по ширине. Общая минимальная ширина
+ * выравнивает их и не режет длинную подпись — в отличие от фиксированной `w-*`.
+ */
+const ROW_ACTION_BUTTON = 'h-11 min-w-28 sm:h-8'
+
 function RowActions({
   tab,
   row,
@@ -382,7 +389,7 @@ function RowActions({
         type="button"
         variant="outline"
         size="sm"
-        className="h-11 sm:h-8"
+        className={ROW_ACTION_BUTTON}
         disabled={isBusy}
         onClick={() => onEdit(row.id)}
       >
@@ -394,7 +401,7 @@ function RowActions({
           type="button"
           variant={row.isActive ? 'outline' : 'default'}
           size="sm"
-          className="h-11 sm:h-8"
+          className={ROW_ACTION_BUTTON}
           disabled={isBusy}
           aria-busy={isPending}
           onClick={() => onToggle(row.id)}
@@ -415,7 +422,7 @@ function RowActions({
             id={`catalogue-${tab}-${row.id}-approve`}
             type="button"
             size="sm"
-            className="h-11 sm:h-8"
+            className={ROW_ACTION_BUTTON}
             disabled={isBusy}
             onClick={() => onModerate(row.id, 'approve')}
           >
@@ -426,7 +433,7 @@ function RowActions({
             type="button"
             variant="destructive"
             size="sm"
-            className="h-11 sm:h-8"
+            className={ROW_ACTION_BUTTON}
             disabled={isBusy}
             onClick={() => onModerate(row.id, 'reject')}
           >
