@@ -348,29 +348,13 @@
                                         Text="{Binding CancellationText}"
                                         TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
 
-                                    <!-- Действия: отмена и перенос в предстоящих, звонок мастеру в любой
-                                         записи с его номером, отзыв в истории. -->
+                                    <!-- Действия: перенос в предстоящих, звонок мастеру в любой
+                                         записи с его номером, отзыв в истории. Отмена — последней:
+                                         необратимое действие не должно стоять первым под пальцем. -->
                                     <FlexLayout
                                         AlignItems="Center"
                                         Direction="Row"
                                         Wrap="Wrap">
-                                        <Button
-                                            Margin="0,0,8,8"
-                                            BackgroundColor="{AppThemeBinding Light={StaticResource Secondary}, Dark={StaticResource SecondaryDark}}"
-                                            Clicked="OnCancelClicked"
-                                            IsEnabled="{Binding CanCancel}"
-                                            IsVisible="{Binding CanCancel}"
-                                            Text="{loc:Translate Key='Отменить'}"
-                                            TextColor="{AppThemeBinding Light={StaticResource Destructive}, Dark={StaticResource DestructiveDark}}">
-                                            <Button.Triggers>
-                                                <DataTrigger
-                                                    Binding="{Binding IsCancelling}"
-                                                    TargetType="Button"
-                                                    Value="True">
-                                                    <Setter Property="IsEnabled" Value="False" />
-                                                </DataTrigger>
-                                            </Button.Triggers>
-                                        </Button>
                                         <Button
                                             Margin="0,0,8,8"
                                             BackgroundColor="{AppThemeBinding Light={StaticResource Secondary}, Dark={StaticResource SecondaryDark}}"
@@ -397,6 +381,23 @@
                                             Text="{loc:Translate Key='Отзыв отправлен'}"
                                             TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}"
                                             VerticalOptions="Center" />
+                                        <Button
+                                            Margin="0,0,8,8"
+                                            BackgroundColor="{AppThemeBinding Light={StaticResource Secondary}, Dark={StaticResource SecondaryDark}}"
+                                            Clicked="OnCancelClicked"
+                                            IsEnabled="{Binding CanCancel}"
+                                            IsVisible="{Binding CanCancel}"
+                                            Text="{loc:Translate Key='Отменить'}"
+                                            TextColor="{AppThemeBinding Light={StaticResource Destructive}, Dark={StaticResource DestructiveDark}}">
+                                            <Button.Triggers>
+                                                <DataTrigger
+                                                    Binding="{Binding IsCancelling}"
+                                                    TargetType="Button"
+                                                    Value="True">
+                                                    <Setter Property="IsEnabled" Value="False" />
+                                                </DataTrigger>
+                                            </Button.Triggers>
+                                        </Button>
                                     </FlexLayout>
 
                                 </VerticalStackLayout>
