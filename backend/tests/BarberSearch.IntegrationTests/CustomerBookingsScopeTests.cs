@@ -106,12 +106,15 @@ public sealed class CustomerBookingsScopeTests
     }
 
     /// <summary>
-    /// Телефон мастера приходит в owner-scoped списке только у того барбера, у которого он
-    /// заполнен в профиле пользователя; у второго барбера номера нет — поле <c>null</c>.
+    /// Рабочий телефон мастера приходит в owner-scoped списке только у того барбера, у
+    /// которого он заполнен в профиле; у второго барбера номера нет — поле <c>null</c>.
     /// </summary>
     /// <remarks>
-    /// Публичная карточка барбера контактов не отдаёт, поэтому номер проверяется именно
-    /// в <c>GET api/bookings</c>, а не в карточке.
+    /// Номер берётся из <c>barber_profiles.phone_number</c>, а не из личного телефона
+    /// пользователя: публичная карточка отдаёт тот же рабочий номер, а строка записи
+    /// показывает его, не дожидаясь отдельного чтения карточки мастера. Личный номер
+    /// в тесте заполнен другим значением — подстановка <c>users.phone_number</c> провалила
+    /// бы проверку.
     /// </remarks>
     [Fact(Timeout = 180_000)]
     public async Task Barber_phone_number_is_returned_only_for_the_master_who_filled_it()
@@ -122,10 +125,14 @@ public sealed class CustomerBookingsScopeTests
         var customer = await app.CreateUserAsync(
             $"booking-phone-customer-{Guid.NewGuid():N}@barbersearch.test");
 
-        var withPhone = await data.CreateBookableBarberAsync("Phone Barber");
+        var withPhone = await data.CreateBookableBarberAsync(
+            "Phone Barber",
+            phoneNumber: "+79991234567");
         var withoutPhone = await data.CreateBookableBarberAsync("No Phone Barber");
 
-        await SetPhoneAsync(app, withPhone.User.Id, "+79991234567");
+        // Личный номер аккаунта отличается от рабочего: ответ должен вернуть рабочий,
+        // а не подставить личный телефон пользователя.
+        await SetUserPhoneAsync(app, withPhone.User.Id, "+79990000000");
 
         var now = DateTimeOffset.UtcNow;
         var withPhoneBooking = await SeedBookingAsync(
@@ -435,10 +442,10 @@ public sealed class CustomerBookingsScopeTests
     }
 
     /// <summary>
-    /// Записывает номер в профиль пользователя доменным методом: тест не обходит проверку
-    /// и нормализацию телефона.
+    /// Записывает личный телефон аккаунта доменным методом: тест проверяет, что он не
+    /// подменяет рабочий номер профиля в ответе.
     /// </summary>
-    private static async Task SetPhoneAsync(TestApp app, Guid userId, string phoneNumber)
+    private static async Task SetUserPhoneAsync(TestApp app, Guid userId, string phoneNumber)
     {
         await using var scope = app.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
