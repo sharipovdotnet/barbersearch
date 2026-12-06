@@ -66,12 +66,12 @@ public sealed class PushNotificationRepository
                      service_name, customer_name, salon_time_zone_id, delivery,
                      delivery_attempts, next_attempt_at, last_error, created_at, updated_at)
                  VALUES (
-                     {notification.Id}, {notification.UserId}, {(short)notification.Kind},
+                     {notification.Id}, {notification.UserId}, {notification.Kind.ToString()},
                      {notification.BookingId}, {notification.StartAt},
                      {notification.SalonName}, {notification.BarberName},
                      {notification.ServiceName}, {notification.CustomerName},
                      {notification.SalonTimeZoneId},
-                     {(short)notification.Delivery}, {notification.DeliveryAttempts},
+                     {notification.Delivery.ToString()}, {notification.DeliveryAttempts},
                      {notification.NextAttemptAt}, {notification.LastError},
                      {notification.CreatedAt}, {notification.UpdatedAt})
                  ON CONFLICT DO NOTHING
@@ -186,7 +186,7 @@ public sealed class PushNotificationRepository
             RETURNING id
             """;
 
-        command.Parameters.Add(new NpgsqlParameter<short>("pending", (short)PushDelivery.Pending));
+        command.Parameters.Add(new NpgsqlParameter<string>("pending", PushDelivery.Pending.ToString()));
         command.Parameters.Add(new NpgsqlParameter<int>(
             "max_attempts",
             Constants.MAX_NOTIFICATION_DELIVERY_ATTEMPTS));

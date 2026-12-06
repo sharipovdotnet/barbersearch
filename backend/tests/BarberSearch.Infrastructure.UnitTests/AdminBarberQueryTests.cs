@@ -102,8 +102,8 @@ public class AdminBarberQueryTests
 
         Assert.Contains("count", sql, StringComparison.OrdinalIgnoreCase);
         // Чек-лист считает только видимые и одобренные фотографии, как публичная карточка:
-        // Pending/Rejected в счётчик не входят.
-        Assert.Contains("moderation_status = 2", sql, StringComparison.OrdinalIgnoreCase);
+        // Pending/Rejected в счётчик не входят. Enum хранится именем, поэтому в SQL — литерал.
+        Assert.Contains("moderation_status = 'Approved'", sql, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("is_published", sql, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("is_blocked", sql, StringComparison.OrdinalIgnoreCase);
         // Дни расписания схлопываются: пять строк по одному дню — это один день недели.

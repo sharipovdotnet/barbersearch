@@ -126,18 +126,19 @@ public class SalonConfiguration : IEntityTypeConfiguration<Salon>
             .HasMaxLength(Constants.MAX_URL_LENGTH);
         builder.Property(x => x.IsActive).HasColumnName("is_active");
 
-        // Тип места хранится smallint: значений мало, а bigint здесь не нужен. Default 1
-        // (Salon) и true описывают все существующие и админские строки — backfill не нужен.
+        // Тип места хранится именем (Salon/RentalStudio/...), чтобы значение читалось в
+        // таблице без справочника. Default Salon и true описывают все существующие и
+        // админские строки — backfill не нужен.
         builder.Property(x => x.Kind)
             .HasColumnName("kind")
-            .HasConversion<short>()
+            .HasConversion<string>()
             .HasDefaultValue(PlaceKind.Salon);
-        // Торговый формат — smallint с default 1 (Barbershop): все исторические и админские
+        // Торговый формат — имя enum с default Barbershop: все исторические и админские
         // салоны платформы заведены как барбершопы, поэтому backfill не нужен. Значение
         // задаётся только при создании, как и вид места.
         builder.Property(x => x.Type)
             .HasColumnName("type")
-            .HasConversion<short>()
+            .HasConversion<string>()
             .HasDefaultValue(SalonType.Barbershop);
         builder.Property(x => x.IsListed)
             .HasColumnName("is_listed")
@@ -148,7 +149,7 @@ public class SalonConfiguration : IEntityTypeConfiguration<Salon>
         builder.Property(x => x.OwnerUserId).HasColumnName("owner_user_id");
         builder.Property(x => x.ModerationStatus)
             .HasColumnName("moderation_status")
-            .HasConversion<int>()
+            .HasConversion<string>()
             .HasDefaultValue(SalonModerationStatus.Active);
         builder.Property(x => x.RejectionReason)
             .HasColumnName("rejection_reason")

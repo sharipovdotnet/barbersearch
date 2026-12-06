@@ -71,8 +71,9 @@ namespace BarberSearch.Infrastructure.Postgresql.Migrations
                         .HasColumnType("text[]")
                         .HasColumnName("goodies");
 
-                    b.Property<int>("Grade")
-                        .HasColumnType("integer")
+                    b.Property<string>("Grade")
+                        .IsRequired()
+                        .HasColumnType("text")
                         .HasColumnName("grade");
 
                     b.Property<bool>("IsActive")
@@ -83,9 +84,9 @@ namespace BarberSearch.Infrastructure.Postgresql.Migrations
                         .HasColumnType("boolean")
                         .HasColumnName("is_verified");
 
-                    b.PrimitiveCollection<int[]>("Languages")
+                    b.PrimitiveCollection<string[]>("Languages")
                         .IsRequired()
-                        .HasColumnType("integer[]")
+                        .HasColumnType("text[]")
                         .HasColumnName("languages");
 
                     b.Property<string>("LatePolicy")
@@ -94,9 +95,9 @@ namespace BarberSearch.Infrastructure.Postgresql.Migrations
                         .HasColumnType("character varying(500)")
                         .HasColumnName("late_policy");
 
-                    b.PrimitiveCollection<int[]>("PaymentMethods")
+                    b.PrimitiveCollection<string[]>("PaymentMethods")
                         .IsRequired()
-                        .HasColumnType("integer[]")
+                        .HasColumnType("text[]")
                         .HasColumnName("payment_methods");
 
                     b.Property<decimal?>("Rating")
@@ -140,7 +141,7 @@ namespace BarberSearch.Infrastructure.Postgresql.Migrations
 
                             t.HasCheckConstraint("ck_barber_profiles_display_name", "char_length(display_name) BETWEEN 1 AND 120");
 
-                            t.HasCheckConstraint("ck_barber_profiles_grade", "grade BETWEEN 0 AND 10");
+                            t.HasCheckConstraint("ck_barber_profiles_grade", "grade IN ('None', 'Intern', 'JuniorBarber', 'MiddleBarber', 'SeniorBarber', 'ArtDirector', 'BarberSchoolTrainer', 'Manager', 'CompetitionBarber', 'BrandAmbassador', 'BarbershopOwner')");
 
                             t.HasCheckConstraint("ck_barber_profiles_rating", "(rating IS NULL) = (reviews_count = 0) AND (rating IS NULL OR rating BETWEEN 1.00 AND 5.00)");
 
@@ -188,8 +189,9 @@ namespace BarberSearch.Infrastructure.Postgresql.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("reviewed_by_user_id");
 
-                    b.Property<int>("Status")
-                        .HasColumnType("integer")
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasColumnType("text")
                         .HasColumnName("status");
 
                     b.Property<DateTimeOffset>("UpdatedAt")
@@ -215,7 +217,7 @@ namespace BarberSearch.Infrastructure.Postgresql.Migrations
                     b.HasIndex("UserId")
                         .IsUnique()
                         .HasDatabaseName("ux_barber_requests_pending_user")
-                        .HasFilter("status = 1");
+                        .HasFilter("status = 'Pending'");
 
                     b.HasIndex("CreatedAt", "Id")
                         .HasDatabaseName("ix_barber_requests_created_at_id");
@@ -234,7 +236,7 @@ namespace BarberSearch.Infrastructure.Postgresql.Migrations
 
                             t.HasCheckConstraint("ck_barber_requests_rejection_reason", "rejection_reason IS NULL OR char_length(rejection_reason) BETWEEN 1 AND 500");
 
-                            t.HasCheckConstraint("ck_barber_requests_status", "status IN (1, 2, 3)");
+                            t.HasCheckConstraint("ck_barber_requests_status", "status IN ('Pending', 'Approved', 'Rejected')");
 
                             t.HasCheckConstraint("ck_barber_requests_years_of_experience", "years_of_experience BETWEEN 1 AND 70");
                         });
@@ -456,8 +458,9 @@ namespace BarberSearch.Infrastructure.Postgresql.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("start_at");
 
-                    b.Property<int>("Status")
-                        .HasColumnType("integer")
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasColumnType("text")
                         .HasColumnName("status");
 
                     b.Property<DateTimeOffset>("UpdatedAt")
@@ -484,14 +487,14 @@ namespace BarberSearch.Infrastructure.Postgresql.Migrations
 
                     b.HasIndex("BarberProfileId", "StartAt")
                         .HasDatabaseName("ix_bookings_barber_profile_id_start_at_active")
-                        .HasFilter("status IN (1, 2)");
+                        .HasFilter("status IN ('Pending', 'Confirmed')");
 
                     b.HasIndex("SalonId", "StartAt")
                         .HasDatabaseName("ix_bookings_salon_id_start_at");
 
                     b.HasIndex("Status", "StartAt")
                         .HasDatabaseName("ix_bookings_status_start_at")
-                        .HasFilter("status IN (1, 2)");
+                        .HasFilter("status IN ('Pending', 'Confirmed')");
 
                     b.HasIndex("UserId", "IdempotencyKey")
                         .IsUnique()
@@ -518,7 +521,7 @@ namespace BarberSearch.Infrastructure.Postgresql.Migrations
 
                             t.HasCheckConstraint("ck_bookings_price", "price >= 0");
 
-                            t.HasCheckConstraint("ck_bookings_status", "status IN (1, 2, 3, 4, 5)");
+                            t.HasCheckConstraint("ck_bookings_status", "status IN ('Pending', 'Confirmed', 'Cancelled', 'Completed', 'NoShow')");
                         });
                 });
 
@@ -853,8 +856,9 @@ namespace BarberSearch.Infrastructure.Postgresql.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
 
-                    b.Property<short>("Delivery")
-                        .HasColumnType("smallint")
+                    b.Property<string>("Delivery")
+                        .IsRequired()
+                        .HasColumnType("text")
                         .HasColumnName("delivery");
 
                     b.Property<int>("DeliveryAttempts")
@@ -865,8 +869,9 @@ namespace BarberSearch.Infrastructure.Postgresql.Migrations
                         .HasColumnType("date")
                         .HasColumnName("digest_local_date");
 
-                    b.Property<short>("Kind")
-                        .HasColumnType("smallint")
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasColumnType("text")
                         .HasColumnName("kind");
 
                     b.Property<string>("LastError")
@@ -915,11 +920,11 @@ namespace BarberSearch.Infrastructure.Postgresql.Migrations
                     b.HasIndex("BookingId")
                         .IsUnique()
                         .HasDatabaseName("ux_barber_notifications_upcoming")
-                        .HasFilter("kind = 1");
+                        .HasFilter("kind = 'Upcoming'");
 
                     b.HasIndex("NextAttemptAt", "CreatedAt")
                         .HasDatabaseName("ix_barber_notifications_delivery")
-                        .HasFilter("delivery IN (0, 3)");
+                        .HasFilter("delivery IN ('Pending', 'Failed')");
 
                     b.HasIndex("UserId", "CreatedAt")
                         .IsDescending(false, true)
@@ -928,17 +933,17 @@ namespace BarberSearch.Infrastructure.Postgresql.Migrations
                     b.HasIndex("UserId", "DigestLocalDate")
                         .IsUnique()
                         .HasDatabaseName("ux_barber_notifications_digest")
-                        .HasFilter("kind = 2");
+                        .HasFilter("kind = 'Digest'");
 
                     b.ToTable("barber_notifications", null, t =>
                         {
-                            t.HasCheckConstraint("ck_barber_notifications_delivery", "delivery IN (0, 1, 2, 3)");
+                            t.HasCheckConstraint("ck_barber_notifications_delivery", "delivery IN ('Pending', 'Sent', 'Skipped', 'Failed')");
 
                             t.HasCheckConstraint("ck_barber_notifications_delivery_attempts", "delivery_attempts BETWEEN 0 AND 5");
 
-                            t.HasCheckConstraint("ck_barber_notifications_kind", "kind IN (1, 2)");
+                            t.HasCheckConstraint("ck_barber_notifications_kind", "kind IN ('Upcoming', 'Digest')");
 
-                            t.HasCheckConstraint("ck_barber_notifications_shape", "(kind = 1 AND booking_id IS NOT NULL AND start_at IS NOT NULL)\nOR (kind = 2 AND bookings_count IS NOT NULL AND digest_local_date IS NOT NULL)");
+                            t.HasCheckConstraint("ck_barber_notifications_shape", "(kind = 'Upcoming' AND booking_id IS NOT NULL AND start_at IS NOT NULL)\nOR (kind = 'Digest' AND bookings_count IS NOT NULL AND digest_local_date IS NOT NULL)");
                         });
                 });
 
@@ -1096,10 +1101,11 @@ namespace BarberSearch.Infrastructure.Postgresql.Migrations
                         .HasColumnType("boolean")
                         .HasColumnName("is_published");
 
-                    b.Property<short>("ModerationStatus")
+                    b.Property<string>("ModerationStatus")
+                        .IsRequired()
                         .ValueGeneratedOnAdd()
-                        .HasColumnType("smallint")
-                        .HasDefaultValue((short)2)
+                        .HasColumnType("text")
+                        .HasDefaultValue("Approved")
                         .HasColumnName("moderation_status");
 
                     b.Property<string>("RejectionReason")
@@ -1154,7 +1160,7 @@ namespace BarberSearch.Infrastructure.Postgresql.Migrations
 
                     b.ToTable("portfolio_photos", null, t =>
                         {
-                            t.HasCheckConstraint("ck_portfolio_photos_moderation_status", "moderation_status IN (1, 2, 3)");
+                            t.HasCheckConstraint("ck_portfolio_photos_moderation_status", "moderation_status IN ('Pending', 'Approved', 'Rejected')");
 
                             t.HasCheckConstraint("ck_portfolio_photos_rejection_reason", "rejection_reason IS NULL OR char_length(rejection_reason) BETWEEN 1 AND 500");
 
@@ -1178,8 +1184,9 @@ namespace BarberSearch.Infrastructure.Postgresql.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("last_seen_at");
 
-                    b.Property<short>("Platform")
-                        .HasColumnType("smallint")
+                    b.Property<string>("Platform")
+                        .IsRequired()
+                        .HasColumnType("text")
                         .HasColumnName("platform");
 
                     b.Property<string>("Token")
@@ -1208,7 +1215,7 @@ namespace BarberSearch.Infrastructure.Postgresql.Migrations
 
                     b.ToTable("push_device_tokens", null, t =>
                         {
-                            t.HasCheckConstraint("ck_push_device_tokens_platform", "platform IN (1, 2)");
+                            t.HasCheckConstraint("ck_push_device_tokens_platform", "platform IN ('Android', 'Ios')");
 
                             t.HasCheckConstraint("ck_push_device_tokens_token_length", "char_length(token) BETWEEN 1 AND 512");
                         });
@@ -1238,16 +1245,18 @@ namespace BarberSearch.Infrastructure.Postgresql.Migrations
                         .HasColumnType("character varying(200)")
                         .HasColumnName("customer_name");
 
-                    b.Property<short>("Delivery")
-                        .HasColumnType("smallint")
+                    b.Property<string>("Delivery")
+                        .IsRequired()
+                        .HasColumnType("text")
                         .HasColumnName("delivery");
 
                     b.Property<int>("DeliveryAttempts")
                         .HasColumnType("integer")
                         .HasColumnName("delivery_attempts");
 
-                    b.Property<short>("Kind")
-                        .HasColumnType("smallint")
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasColumnType("text")
                         .HasColumnName("kind");
 
                     b.Property<string>("LastError")
@@ -1291,7 +1300,7 @@ namespace BarberSearch.Infrastructure.Postgresql.Migrations
 
                     b.HasIndex("CreatedAt")
                         .HasDatabaseName("ix_push_notifications_dispatch")
-                        .HasFilter("delivery = 0 AND delivery_attempts < 5");
+                        .HasFilter("delivery = 'Pending' AND delivery_attempts < 5");
 
                     b.HasIndex("UserId")
                         .HasDatabaseName("ix_push_notifications_user_id");
@@ -1302,11 +1311,11 @@ namespace BarberSearch.Infrastructure.Postgresql.Migrations
 
                     b.ToTable("push_notifications", null, t =>
                         {
-                            t.HasCheckConstraint("ck_push_notifications_delivery", "delivery IN (0, 1, 2, 3)");
+                            t.HasCheckConstraint("ck_push_notifications_delivery", "delivery IN ('Pending', 'Sent', 'Skipped', 'Failed')");
 
                             t.HasCheckConstraint("ck_push_notifications_delivery_attempts", "delivery_attempts BETWEEN 0 AND 5");
 
-                            t.HasCheckConstraint("ck_push_notifications_kind", "kind IN (1, 2, 3, 4, 5, 6, 7, 8, 9, 10)");
+                            t.HasCheckConstraint("ck_push_notifications_kind", "kind IN ('Reminder', 'BookingCreatedByCustomer', 'BookingCreatedByBarber', 'BookingConfirmed', 'BookingCancelledByBarber', 'BookingRescheduledByBarber', 'BookingCancelledByCustomer', 'BookingRescheduledByCustomer', 'BarberBookingCreated', 'BarberBookingCancelled')");
                         });
                 });
 
@@ -1556,10 +1565,11 @@ namespace BarberSearch.Infrastructure.Postgresql.Migrations
                         .HasDefaultValue(true)
                         .HasColumnName("is_listed");
 
-                    b.Property<short>("Kind")
+                    b.Property<string>("Kind")
+                        .IsRequired()
                         .ValueGeneratedOnAdd()
-                        .HasColumnType("smallint")
-                        .HasDefaultValue((short)1)
+                        .HasColumnType("text")
+                        .HasDefaultValue("Salon")
                         .HasColumnName("kind");
 
                     b.Property<double>("Latitude")
@@ -1570,10 +1580,11 @@ namespace BarberSearch.Infrastructure.Postgresql.Migrations
                         .HasColumnType("double precision")
                         .HasColumnName("longitude");
 
-                    b.Property<int>("ModerationStatus")
+                    b.Property<string>("ModerationStatus")
+                        .IsRequired()
                         .ValueGeneratedOnAdd()
-                        .HasColumnType("integer")
-                        .HasDefaultValue(2)
+                        .HasColumnType("text")
+                        .HasDefaultValue("Active")
                         .HasColumnName("moderation_status");
 
                     b.Property<string>("Name")
@@ -1615,10 +1626,11 @@ namespace BarberSearch.Infrastructure.Postgresql.Migrations
                         .HasColumnType("character varying(100)")
                         .HasColumnName("time_zone_id");
 
-                    b.Property<short>("Type")
+                    b.Property<string>("Type")
+                        .IsRequired()
                         .ValueGeneratedOnAdd()
-                        .HasColumnType("smallint")
-                        .HasDefaultValue((short)1)
+                        .HasColumnType("text")
+                        .HasDefaultValue("Barbershop")
                         .HasColumnName("type");
 
                     b.Property<DateTimeOffset>("UpdatedAt")
@@ -1656,15 +1668,15 @@ namespace BarberSearch.Infrastructure.Postgresql.Migrations
 
                             t.HasCheckConstraint("ck_salons_country", "char_length(btrim(country)) > 0");
 
-                            t.HasCheckConstraint("ck_salons_kind", "kind IN (1, 2, 3, 4, 5)");
+                            t.HasCheckConstraint("ck_salons_kind", "kind IN ('Salon', 'RentalStudio', 'SoloStudio', 'Home', 'Mobile')");
 
                             t.HasCheckConstraint("ck_salons_latitude", "latitude BETWEEN -90 AND 90");
 
-                            t.HasCheckConstraint("ck_salons_listed_kind", "NOT is_listed OR kind IN (1, 2, 3)");
+                            t.HasCheckConstraint("ck_salons_listed_kind", "NOT is_listed OR kind IN ('Salon', 'RentalStudio', 'SoloStudio')");
 
                             t.HasCheckConstraint("ck_salons_longitude", "longitude BETWEEN -180 AND 180");
 
-                            t.HasCheckConstraint("ck_salons_moderation_status", "moderation_status IN (1, 2, 3)");
+                            t.HasCheckConstraint("ck_salons_moderation_status", "moderation_status IN ('Pending', 'Active', 'Rejected')");
 
                             t.HasCheckConstraint("ck_salons_name", "char_length(btrim(name)) > 0");
 
@@ -1672,7 +1684,7 @@ namespace BarberSearch.Infrastructure.Postgresql.Migrations
 
                             t.HasCheckConstraint("ck_salons_time_zone_id", "char_length(btrim(time_zone_id)) > 0");
 
-                            t.HasCheckConstraint("ck_salons_type", "type IN (1, 2, 3, 4)");
+                            t.HasCheckConstraint("ck_salons_type", "type IN ('Barbershop', 'HairdressingSalon', 'ColorStudio', 'BeautySalon')");
                         });
                 });
 
@@ -1686,8 +1698,9 @@ namespace BarberSearch.Infrastructure.Postgresql.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
 
-                    b.Property<int>("DayOfWeek")
-                        .HasColumnType("integer")
+                    b.Property<string>("DayOfWeek")
+                        .IsRequired()
+                        .HasColumnType("text")
                         .HasColumnName("day_of_week");
 
                     b.Property<TimeOnly>("EndTime")
@@ -1725,7 +1738,7 @@ namespace BarberSearch.Infrastructure.Postgresql.Migrations
 
                     b.ToTable("salon_working_hours", null, t =>
                         {
-                            t.HasCheckConstraint("ck_salon_working_hours_day_of_week", "day_of_week BETWEEN 0 AND 6");
+                            t.HasCheckConstraint("ck_salon_working_hours_day_of_week", "day_of_week IN ('Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday')");
 
                             t.HasCheckConstraint("ck_salon_working_hours_time_range", "is_day_off OR end_time > start_time");
                         });
@@ -1737,8 +1750,9 @@ namespace BarberSearch.Infrastructure.Postgresql.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
-                    b.Property<int>("Category")
-                        .HasColumnType("integer")
+                    b.Property<string>("Category")
+                        .IsRequired()
+                        .HasColumnType("text")
                         .HasColumnName("category");
 
                     b.Property<DateTimeOffset>("CreatedAt")
@@ -1779,7 +1793,7 @@ namespace BarberSearch.Infrastructure.Postgresql.Migrations
 
                     b.ToTable("specializations", null, t =>
                         {
-                            t.HasCheckConstraint("ck_specializations_category", "category IN (1, 2, 3, 4, 5, 99)");
+                            t.HasCheckConstraint("ck_specializations_category", "category IN ('Haircut', 'Beard', 'Coloring', 'Styling', 'HairTreatment', 'Other')");
 
                             t.HasCheckConstraint("ck_specializations_name", "char_length(btrim(name)) > 0");
 
@@ -1842,10 +1856,11 @@ namespace BarberSearch.Infrastructure.Postgresql.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
-                    b.Property<short>("AvatarModerationStatus")
+                    b.Property<string>("AvatarModerationStatus")
+                        .IsRequired()
                         .ValueGeneratedOnAdd()
-                        .HasColumnType("smallint")
-                        .HasDefaultValue((short)2)
+                        .HasColumnType("text")
+                        .HasDefaultValue("Approved")
                         .HasColumnName("avatar_moderation_status");
 
                     b.Property<string>("AvatarRejectionReason")
@@ -1949,8 +1964,9 @@ namespace BarberSearch.Infrastructure.Postgresql.Migrations
                         .HasColumnType("character varying(128)")
                         .HasColumnName("password_hash");
 
-                    b.Property<int>("Role")
-                        .HasColumnType("integer")
+                    b.Property<string>("Role")
+                        .IsRequired()
+                        .HasColumnType("text")
                         .HasColumnName("role");
 
                     b.Property<string>("SecurityStamp")
@@ -1988,7 +2004,7 @@ namespace BarberSearch.Infrastructure.Postgresql.Migrations
 
                     b.ToTable("users", null, t =>
                         {
-                            t.HasCheckConstraint("ck_users_avatar_moderation_status", "avatar_moderation_status IN (1, 2, 3)");
+                            t.HasCheckConstraint("ck_users_avatar_moderation_status", "avatar_moderation_status IN ('Pending', 'Approved', 'Rejected')");
 
                             t.HasCheckConstraint("ck_users_avatar_rejection_reason", "avatar_rejection_reason IS NULL OR char_length(avatar_rejection_reason) BETWEEN 1 AND 500");
 
@@ -1998,7 +2014,7 @@ namespace BarberSearch.Infrastructure.Postgresql.Migrations
 
                             t.HasCheckConstraint("ck_users_failed_login_attempts", "failed_login_attempts >= 0");
 
-                            t.HasCheckConstraint("ck_users_role", "role IN (1, 2, 3)");
+                            t.HasCheckConstraint("ck_users_role", "role IN ('Customer', 'Barber', 'Admin')");
 
                             t.HasCheckConstraint("ck_users_security_stamp", "char_length(security_stamp) > 0");
                         });
@@ -2076,8 +2092,9 @@ namespace BarberSearch.Infrastructure.Postgresql.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
 
-                    b.Property<int>("DayOfWeek")
-                        .HasColumnType("integer")
+                    b.Property<string>("DayOfWeek")
+                        .IsRequired()
+                        .HasColumnType("text")
                         .HasColumnName("day_of_week");
 
                     b.Property<TimeOnly>("EndTime")
@@ -2111,7 +2128,7 @@ namespace BarberSearch.Infrastructure.Postgresql.Migrations
 
                     b.ToTable("working_schedules", null, t =>
                         {
-                            t.HasCheckConstraint("ck_working_schedules_day_of_week", "day_of_week BETWEEN 0 AND 6");
+                            t.HasCheckConstraint("ck_working_schedules_day_of_week", "day_of_week IN ('Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday')");
 
                             t.HasCheckConstraint("ck_working_schedules_time_range", "is_day_off OR end_time > start_time");
                         });

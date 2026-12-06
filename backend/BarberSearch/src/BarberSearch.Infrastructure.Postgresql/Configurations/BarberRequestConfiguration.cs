@@ -71,7 +71,7 @@ public class BarberRequestConfiguration : IEntityTypeConfiguration<BarberRequest
         builder.Property(x => x.UpdatedAt).HasColumnName("updated_at");
 
         builder.Property(x => x.UserId).HasColumnName("user_id");
-        builder.Property(x => x.Status).HasColumnName("status").HasConversion<int>();
+        builder.Property(x => x.Status).HasColumnName("status").HasConversion<string>();
         builder.Property(x => x.City)
             .HasColumnName("city")
             .HasMaxLength(Constants.MAX_BARBER_REQUEST_CITY_LENGTH)
@@ -113,12 +113,11 @@ public class BarberRequestConfiguration : IEntityTypeConfiguration<BarberRequest
             .HasConstraintName("fk_barber_requests_users_reviewed_by_user_id")
             .OnDelete(DeleteBehavior.SetNull);
 
-        // Одна активная (Pending = 1) заявка на пользователя. Частичный индекс, а не
+        // Одна активная (Pending) заявка на пользователя. Частичный индекс, а не
         // обычный уникальный: после отказа клиент может подать заявку снова.
         builder.HasIndex(x => x.UserId)
             .IsUnique()
-            .HasFilter(FormattableString.Invariant(
-                $"status = {(int)BarberRequestStatus.Pending}"))
+            .HasFilter($"status = {CheckConstraintSql.EnumLiteral(BarberRequestStatus.Pending)}")
             .HasDatabaseName("ux_barber_requests_pending_user");
 
         // Очередь администратора: оба направления keyset-выдачи (ASC для pending,

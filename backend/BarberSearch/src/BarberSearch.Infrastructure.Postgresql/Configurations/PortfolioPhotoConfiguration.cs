@@ -68,12 +68,12 @@ public class PortfolioPhotoConfiguration : IEntityTypeConfiguration<PortfolioPho
             .HasColumnName("is_blocked")
             .IsRequired();
 
-        // Премодерация: enum хранится числом в smallint (значения стабильны). Default 2
-        // (Approved) описывает все существующие строки — миграция AddPhotoModeration
-        // не перепроверяет старые кадры.
+        // Премодерация: enum хранится именем (Pending/Approved/Rejected), чтобы значение
+        // читалось в таблице без справочника. Default Approved описывает все существующие
+        // строки — миграция AddPhotoModeration не перепроверяет старые кадры.
         builder.Property(x => x.ModerationStatus)
             .HasColumnName("moderation_status")
-            .HasConversion<short>()
+            .HasConversion<string>()
             .HasDefaultValue(PhotoModerationStatus.Approved);
         builder.Property(x => x.RejectionReason)
             .HasColumnName("rejection_reason")

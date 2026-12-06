@@ -93,7 +93,7 @@ public class BookingConfiguration : IEntityTypeConfiguration<Booking>
         builder.Property(x => x.EndAt).HasColumnName("end_at");
         builder.Property(x => x.Price).HasColumnName("price")
             .HasPrecision(ColumnPrecision.MONEY_PRECISION, ColumnPrecision.MONEY_SCALE);
-        builder.Property(x => x.Status).HasColumnName("status").HasConversion<int>();
+        builder.Property(x => x.Status).HasColumnName("status").HasConversion<string>();
         builder.Property(x => x.IdempotencyKey)
             .HasColumnName("idempotency_key")
             .HasMaxLength(Constants.MAX_IDEMPOTENCY_KEY_LENGTH)
@@ -124,8 +124,8 @@ public class BookingConfiguration : IEntityTypeConfiguration<Booking>
             .HasFilter("user_id IS NULL")
             .HasDatabaseName("ux_bookings_barber_profile_id_idempotency_key_guest");
 
-        // Расчёт свободных слотов: range scan по (барбер, день). Отменённые (3), завершённые (4)
-        // и неявившиеся (5) слот не занимают, поэтому индекс частичный.
+        // Расчёт свободных слотов: range scan по (барбер, день). Отменённые, завершённые
+        // и неявившиеся слот не занимают, поэтому индекс частичный.
         // Само пересечение интервалов у одного барбера запрещает exclusion-ограничение
         // ex_bookings_no_overlap из первой миграции: EF Core такие ограничения не выражает,
         // поэтому оно живёт только в SQL миграции и здесь не описано.

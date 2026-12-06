@@ -878,7 +878,10 @@ user.uploadAvatar.fileRequired` / `.tooLarge` (плюс существующие
 
 ### 7.4 Statuses and enums
 
-All persisted enums have **explicit numeric values** (§10.10).
+All persisted enums have **explicit numeric values** in code (§10.10). In PostgreSQL they are
+stored as their **names** (`text`), e.g. `bookings.status = 'Pending'`. Value conversions are
+declared with `HasConversion<string>()`, and enum arrays (`barber_profiles.languages`,
+`payment_methods`) use `text[]`; check constraints and partial-index filters compare quoted names.
 
 - `BookingStatus`: `Pending=1, Confirmed=2, Cancelled=3, Completed=4, NoShow=5` — all reachable:
   `Confirm` (Pending→Confirmed), `Complete` (Confirmed→Completed), `Cancel`
@@ -1447,8 +1450,10 @@ without a constructor call.
    где они родились, и в реестр не дублируются. Messages are in English too.
 8. **Comments and XML docs are in Russian** (matching the existing code).
 9. **Domain constants** live in `BarberSearch.Domain.Constants`, named `SCREAMING_SNAKE_CASE`.
-10. **Enums persisted to the DB use explicit numeric values** (`X = 1, ...`) and an explicit
-    `None = 0` where an "empty" variant is needed.
+10. **Enums persisted to the DB use explicit numeric values in code** (`X = 1, ...`) and an
+    explicit `None = 0` where an "empty" variant is needed. They are mapped with
+    `HasConversion<string>()`, so the database stores the member names in `text` columns (and
+    `text[]` for collections).
 11. **Dates/times are `DateTimeOffset` (UTC) only**, plus `TimeOnly` for times of day.
 12. `ImplicitUsings` covers most cases, but `System.Collections` is **not** included
     (see `Failure.cs`) — add `using System.Collections;` explicitly when needed.

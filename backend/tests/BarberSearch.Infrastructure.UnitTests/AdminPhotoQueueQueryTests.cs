@@ -13,7 +13,7 @@ namespace BarberSearch.Infrastructure.UnitTests;
 /// <remarks>
 /// <c>ToQueryString()</c> не открывает соединение: проверяется трансляция EF Core / Npgsql
 /// без базы (AGENT.md §5.4). Счётчики сводки используют те же предикаты, поэтому условие
-/// <c>moderation_status = 1</c> здесь — часть контракта счётчика.
+/// <c>moderation_status = 'Pending'</c> здесь — часть контракта счётчика.
 /// </remarks>
 public class AdminPhotoQueueQueryTests
 {
@@ -31,7 +31,7 @@ public class AdminPhotoQueueQueryTests
         var sql = UserRepository.BuildAdminAvatarPhotosQuery(context).ToQueryString();
 
         Assert.Contains("from users", sql, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("avatar_moderation_status = 1", sql, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("avatar_moderation_status = 'Pending'", sql, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("avatar_url IS NOT NULL", sql, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("avatar_submitted_at IS NOT NULL", sql, StringComparison.OrdinalIgnoreCase);
 
@@ -80,7 +80,7 @@ public class AdminPhotoQueueQueryTests
         Assert.Contains("from portfolio_photos", sql, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("join barber_profiles", sql, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("join users", sql, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("moderation_status = 1", sql, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("moderation_status = 'Pending'", sql, StringComparison.OrdinalIgnoreCase);
 
         // Отдельной метки поступления у портфолио нет: FIFO по created_at, второй ключ — id.
         Assert.Contains(
@@ -121,7 +121,7 @@ public class AdminPhotoQueueQueryTests
             .WherePendingAvatar(context.Users.AsNoTracking())
             .ToQueryString();
 
-        Assert.Contains("avatar_moderation_status = 1", sql, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("avatar_moderation_status = 'Pending'", sql, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("avatar_url IS NOT NULL", sql, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("avatar_submitted_at IS NOT NULL", sql, StringComparison.OrdinalIgnoreCase);
     }
@@ -135,7 +135,7 @@ public class AdminPhotoQueueQueryTests
             .WherePendingPortfolioPhoto(context.PortfolioPhotos.AsNoTracking())
             .ToQueryString();
 
-        Assert.Contains("moderation_status = 1", sql, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("moderation_status = 'Pending'", sql, StringComparison.OrdinalIgnoreCase);
     }
 
     private static ApplicationDbContext CreateContext()

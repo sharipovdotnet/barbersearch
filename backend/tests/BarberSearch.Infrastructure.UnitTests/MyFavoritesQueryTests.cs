@@ -56,7 +56,7 @@ public class MyFavoritesQueryTests
         Assert.Contains("is_avatar_blocked", sql, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("avatar_moderation_status", sql, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("NOT (", sql, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("= 2", sql, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("= 'Approved'", sql, StringComparison.OrdinalIgnoreCase);
 
         // Профиль не отфильтрован по активности/верификации: выключенный барбер остаётся
         // в закладках (клиент сам решает, что с ним делать). Оба флага только проецируются.

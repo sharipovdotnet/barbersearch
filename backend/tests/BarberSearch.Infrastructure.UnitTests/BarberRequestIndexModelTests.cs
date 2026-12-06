@@ -30,12 +30,13 @@ public class BarberRequestIndexModelTests
             entity.GetIndexes(),
             candidate => candidate.GetDatabaseName() == "ux_barber_requests_pending_user");
 
-        // Одна активная (Pending = 1) заявка на пользователя; после отказа индекс не мешает.
+        // Одна активная (Pending) заявка на пользователя; после отказа индекс не мешает.
+        // Enum хранится именем, поэтому фильтр частичного индекса — текстовый литерал.
         Assert.True(pending.IsUnique);
         var property = Assert.Single(pending.Properties);
         Assert.Equal("UserId", property.Name);
         Assert.Equal("user_id", property.GetColumnName());
-        Assert.Equal("status = 1", pending.GetFilter());
+        Assert.Equal("status = 'Pending'", pending.GetFilter());
 
         var mine = Assert.Single(
             entity.GetIndexes(),
@@ -80,7 +81,9 @@ public class BarberRequestIndexModelTests
                 constraint => constraint.Sql!);
 
         Assert.Equal(6, constraints.Count);
-        Assert.Equal("status IN (1, 2, 3)", constraints["ck_barber_requests_status"]);
+        Assert.Equal(
+            "status IN ('Pending', 'Approved', 'Rejected')",
+            constraints["ck_barber_requests_status"]);
         Assert.Equal(
             "char_length(display_name) BETWEEN 1 AND 120",
             constraints["ck_barber_requests_display_name"]);

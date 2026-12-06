@@ -70,7 +70,7 @@ public sealed class PushDeviceTokenRepository
                  INSERT INTO push_device_tokens (
                      id, user_id, token, platform, last_seen_at, created_at, updated_at)
                  VALUES (
-                     {token.Id}, {token.UserId}, {token.Token}, {(short)token.Platform},
+                     {token.Id}, {token.UserId}, {token.Token}, {token.Platform.ToString()},
                      {token.LastSeenAt}, {token.CreatedAt}, {token.UpdatedAt})
                  ON CONFLICT (token) DO UPDATE
                  SET user_id = EXCLUDED.user_id,

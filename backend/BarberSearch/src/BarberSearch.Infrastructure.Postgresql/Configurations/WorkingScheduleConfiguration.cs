@@ -16,7 +16,7 @@ public class WorkingScheduleConfiguration : IEntityTypeConfiguration<WorkingSche
         {
             table.HasCheckConstraint(
                 "ck_working_schedules_day_of_week",
-                CheckConstraintSql.EnumRange<DayOfWeek>("day_of_week"));
+                CheckConstraintSql.EnumIn<DayOfWeek>("day_of_week"));
 
             // В нерабочий день время не задаётся, в рабочий — конец позже начала.
             table.HasCheckConstraint(
@@ -34,7 +34,7 @@ public class WorkingScheduleConfiguration : IEntityTypeConfiguration<WorkingSche
         builder.Property(x => x.UpdatedAt).HasColumnName("updated_at");
 
         builder.Property(x => x.BarberSalonId).HasColumnName("barber_salon_id");
-        builder.Property(x => x.DayOfWeek).HasColumnName("day_of_week").HasConversion<int>();
+        builder.Property(x => x.DayOfWeek).HasColumnName("day_of_week").HasConversion<string>();
         builder.Property(x => x.StartTime).HasColumnName("start_time");
         builder.Property(x => x.EndTime).HasColumnName("end_time");
         builder.Property(x => x.IsDayOff).HasColumnName("is_day_off");

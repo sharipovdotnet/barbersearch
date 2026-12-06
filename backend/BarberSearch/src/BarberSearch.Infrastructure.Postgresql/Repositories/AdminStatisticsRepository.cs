@@ -1,4 +1,3 @@
-using System.Globalization;
 using BarberSearch.Application.Admin;
 using BarberSearch.Domain.BarberRequests;
 using BarberSearch.Domain.Bookings;
@@ -34,19 +33,19 @@ public sealed class AdminStatisticsRepository : IAdminStatisticsRepository
     private const int TOP_LIMIT = 10;
     private const int MIN_TOP_VISITS = 3;
 
-    private const int PENDING_STATUS = (int)BookingStatus.Pending;
-    private const int CONFIRMED_STATUS = (int)BookingStatus.Confirmed;
-    private const int CANCELLED_STATUS = (int)BookingStatus.Cancelled;
-    private const int COMPLETED_STATUS = (int)BookingStatus.Completed;
-    private const int NO_SHOW_STATUS = (int)BookingStatus.NoShow;
+    private const string PENDING_STATUS = nameof(BookingStatus.Pending);
+    private const string CONFIRMED_STATUS = nameof(BookingStatus.Confirmed);
+    private const string CANCELLED_STATUS = nameof(BookingStatus.Cancelled);
+    private const string COMPLETED_STATUS = nameof(BookingStatus.Completed);
+    private const string NO_SHOW_STATUS = nameof(BookingStatus.NoShow);
 
-    private const int REQUEST_PENDING = (int)BarberRequestStatus.Pending;
-    private const int REQUEST_APPROVED = (int)BarberRequestStatus.Approved;
-    private const int REQUEST_REJECTED = (int)BarberRequestStatus.Rejected;
+    private const string REQUEST_PENDING = nameof(BarberRequestStatus.Pending);
+    private const string REQUEST_APPROVED = nameof(BarberRequestStatus.Approved);
+    private const string REQUEST_REJECTED = nameof(BarberRequestStatus.Rejected);
 
-    private const int SALON_PENDING = (int)SalonModerationStatus.Pending;
-    private const int SALON_ACTIVE = (int)SalonModerationStatus.Active;
-    private const int SALON_REJECTED = (int)SalonModerationStatus.Rejected;
+    private const string SALON_PENDING = nameof(SalonModerationStatus.Pending);
+    private const string SALON_ACTIVE = nameof(SalonModerationStatus.Active);
+    private const string SALON_REJECTED = nameof(SalonModerationStatus.Rejected);
 
     private readonly ApplicationDbContext _context;
 
@@ -340,17 +339,23 @@ public sealed class AdminStatisticsRepository : IAdminStatisticsRepository
     /// <summary>
     /// Салоны по типу места: все строки, включая выключенные и скрытые.
     /// </summary>
+    /// <remarks>
+    /// <c>kind</c> хранится именем перечисления, поэтому порядок строк задаёт не текст
+    /// (алфавитный порядок перемешал бы типы), а позиция имени в <see cref="PlaceKind"/>.
+    /// </remarks>
     private async Task<IReadOnlyList<AdminStatisticsSalonKind>> ReadSalonsByKindAsync(
         CancellationToken cancellationToken)
     {
         var rows = await _context.Database.SqlQueryRaw<SalonKindRow>("""
             SELECT
-                kind::int AS "Kind",
+                kind AS "Kind",
                 count(*) FILTER (WHERE is_listed)::int AS "Listed",
                 count(*) FILTER (WHERE NOT is_listed)::int AS "Unlisted"
             FROM salons
             GROUP BY kind
-            ORDER BY kind
+            ORDER BY array_position(
+                ARRAY['Salon', 'RentalStudio', 'SoloStudio', 'Home', 'Mobile']::text[],
+                kind)
             """)
             .ToListAsync(cancellationToken);
 
@@ -587,13 +592,14 @@ public sealed class AdminStatisticsRepository : IAdminStatisticsRepository
         => new(row.Submitted, row.Approved, row.Rejected, row.MedianDecisionHours);
 
     /// <summary>
-    /// Имя <c>PlaceKind</c> для контракта. Неизвестное число остаётся строкой,
+    /// Имя <c>PlaceKind</c> для контракта. Неизвестное имя остаётся строкой,
     /// а не превращается в «Barbershop»: тип — данные, а не догадка.
     /// </summary>
-    private static string FormatPlaceKind(int kind)
-        => Enum.IsDefined((PlaceKind)kind)
-            ? ((PlaceKind)kind).ToString()
-            : kind.ToString(CultureInfo.InvariantCulture);
+    private static string FormatPlaceKind(string kind)
+        => Enum.TryParse<PlaceKind>(kind, ignoreCase: false, out var parsed)
+           && Enum.IsDefined(parsed)
+            ? parsed.ToString()
+            : kind;
 
     private sealed class CountersRow
     {
@@ -649,7 +655,7 @@ public sealed class AdminStatisticsRepository : IAdminStatisticsRepository
 
     private sealed class SalonKindRow
     {
-        public int Kind { get; set; }
+        public string Kind { get; set; } = string.Empty;
         public int Listed { get; set; }
         public int Unlisted { get; set; }
     }

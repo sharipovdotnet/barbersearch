@@ -59,7 +59,14 @@ public sealed class HairServiceRepository : RepositoryBase<HairService>, IHairSe
         // или неподтверждённый профиль, а также выключенная связь услуги не считаются,
         // иначе подтверждение «N барберов» соврёт.
         var rows = await query
-            .OrderBy(x => x.Specialization.Category)
+            // Категория хранится именем, поэтому обычная сортировка дала бы алфавитный
+            // порядок (Beard раньше Haircut). Ранг повторяет числовые значения enum'а.
+            .OrderBy(x => x.Specialization.Category == ServiceCategory.Haircut ? 1
+                : x.Specialization.Category == ServiceCategory.Beard ? 2
+                : x.Specialization.Category == ServiceCategory.Coloring ? 3
+                : x.Specialization.Category == ServiceCategory.Styling ? 4
+                : x.Specialization.Category == ServiceCategory.HairTreatment ? 5
+                : 99)
             .ThenBy(x => x.HairService.Name)
             .ThenBy(x => x.HairService.Id)
             .Select(x => new AdminHairServiceResponse(
@@ -106,7 +113,13 @@ public sealed class HairServiceRepository : RepositoryBase<HairService>, IHairSe
                 join specialization in Context.Specializations.AsNoTracking()
                     on hairService.SpecializationId equals specialization.Id
                 where hairService.IsActive
-                orderby specialization.Category, hairService.Name
+                orderby specialization.Category == ServiceCategory.Haircut ? 1
+                    : specialization.Category == ServiceCategory.Beard ? 2
+                    : specialization.Category == ServiceCategory.Coloring ? 3
+                    : specialization.Category == ServiceCategory.Styling ? 4
+                    : specialization.Category == ServiceCategory.HairTreatment ? 5
+                    : 99,
+                    hairService.Name
                 select new HairServiceCatalogRow(hairService, specialization.Category))
             .ToListAsync(cancellationToken);
 
@@ -164,7 +177,14 @@ public sealed class HairServiceRepository : RepositoryBase<HairService>, IHairSe
         }
 
         var rows = await query
-            .OrderBy(x => x.Specialization.Category)
+            // Категория хранится именем, поэтому обычная сортировка дала бы алфавитный
+            // порядок (Beard раньше Haircut). Ранг повторяет числовые значения enum'а.
+            .OrderBy(x => x.Specialization.Category == ServiceCategory.Haircut ? 1
+                : x.Specialization.Category == ServiceCategory.Beard ? 2
+                : x.Specialization.Category == ServiceCategory.Coloring ? 3
+                : x.Specialization.Category == ServiceCategory.Styling ? 4
+                : x.Specialization.Category == ServiceCategory.HairTreatment ? 5
+                : 99)
             .ThenBy(x => x.HairService.Name)
             .ThenBy(x => x.HairService.Id)
             .Skip((page - 1) * pageSize)

@@ -143,12 +143,12 @@ public sealed class BarberNotificationsRepository
                      last_error)
                  VALUES (
                      {notification.Id}, {notification.UserId},
-                     {(short)notification.Kind}, {notification.BookingId},
+                     {notification.Kind.ToString()}, {notification.BookingId},
                      {notification.StartAt}, {notification.ServiceName},
                      {notification.SalonName}, {notification.SalonTimeZoneId},
                      {notification.BookingsCount}, {notification.DigestLocalDate},
                      {notification.CreatedAt}, {notification.UpdatedAt},
-                     {notification.ReadAt}, {(short)notification.Delivery},
+                     {notification.ReadAt}, {notification.Delivery.ToString()},
                      {notification.DeliveryAttempts}, {notification.NextAttemptAt},
                      {notification.LastError})
                  ON CONFLICT DO NOTHING
@@ -289,7 +289,9 @@ public sealed class BarberNotificationsRepository
             RETURNING id
             """;
 
-        command.Parameters.Add(new NpgsqlParameter<short>("pending", (short)BarberNotificationDelivery.Pending));
+        command.Parameters.Add(new NpgsqlParameter<string>(
+            "pending",
+            BarberNotificationDelivery.Pending.ToString()));
         command.Parameters.Add(new NpgsqlParameter<int>("max_attempts", Constants.MAX_NOTIFICATION_DELIVERY_ATTEMPTS));
         command.Parameters.Add(new NpgsqlParameter<DateTimeOffset>("now", now));
         command.Parameters.Add(new NpgsqlParameter<DateTimeOffset>("lease_until", leaseUntil));

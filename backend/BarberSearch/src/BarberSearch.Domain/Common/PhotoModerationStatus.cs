@@ -12,10 +12,10 @@ namespace BarberSearch.Domain.Common;
 /// <see cref="BarberSearch.Domain.Users.User.AvatarModerationStatus"/> и
 /// <see cref="BarberSearch.Domain.Users.User.IsAvatarBlocked"/>.
 /// <para>
-/// Числовые значения стабильны для базы: они лежат в <c>smallint</c>-колонках
-/// <c>portfolio_photos.moderation_status</c> и <c>users.avatar_moderation_status</c>
-/// и закреплены check-ограничениями. Переименовать или перенумеровать значения нельзя
-/// без миграции данных.
+/// В коде значения явные и числовые, а в базе они хранятся именами в <c>text</c>-колонках
+/// <c>portfolio_photos.moderation_status</c> и <c>users.avatar_moderation_status</c>:
+/// <c>Pending</c>, <c>Approved</c>, <c>Rejected</c>. Имена закреплены check-ограничениями;
+/// переименовать или перенумеровать значения нельзя без миграции данных.
 /// </para>
 /// </remarks>
 public enum PhotoModerationStatus

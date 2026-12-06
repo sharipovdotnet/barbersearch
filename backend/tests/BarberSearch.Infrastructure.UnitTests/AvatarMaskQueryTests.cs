@@ -35,7 +35,7 @@ public class AvatarMaskQueryTests
 
         // Маска — «заблокирован ИЛИ не одобрен»: второй признак непубличности кадра.
         Assert.Contains("CASE", sql, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("<> 2", sql, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("<> 'Approved'", sql, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("NULL", sql, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("JOIN", sql, StringComparison.OrdinalIgnoreCase);
     }
@@ -54,9 +54,9 @@ public class AvatarMaskQueryTests
         Assert.Contains("is_avatar_blocked", sql, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("avatar_moderation_status", sql, StringComparison.OrdinalIgnoreCase);
 
-        // Публичный кадр — предикат AvatarVisibility: не скрыт и одобрен (Approved = 2).
+        // Публичный кадр — предикат AvatarVisibility: не скрыт и одобрен (Approved).
         // Скрытый кадр не даёт строки, поэтому SingleOrDefaultAsync возвращает null.
-        Assert.Contains("= 2", sql, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("= 'Approved'", sql, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("id =", sql, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("JOIN", sql, StringComparison.OrdinalIgnoreCase);
     }
