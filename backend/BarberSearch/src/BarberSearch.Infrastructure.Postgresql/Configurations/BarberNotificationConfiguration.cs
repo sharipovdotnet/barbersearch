@@ -16,16 +16,16 @@ namespace BarberSearch.Infrastructure.Postgresql.Configurations;
 /// </para>
 /// <para>
 /// Дедупликация — на уровне БД, а не обработчика: частичные уникальные индексы
-/// <c>ux_barber_notifications_upcoming</c> (<c>booking_id where kind = 1</c>) и
+/// <c>ux_barber_notifications_upcoming</c> (<c>booking_id where kind = 'Upcoming'</c>) и
 /// <c>ux_barber_notifications_digest</c>
-/// (<c>user_id, digest_local_date where kind = 2</c>) делают повторный тик и второй
+/// (<c>user_id, digest_local_date where kind = 'Digest'</c>) делают повторный тик и второй
 /// экземпляр приложения безопасными. Вставка идёт <c>ON CONFLICT DO NOTHING</c>.
 /// </para>
 /// <para>
-/// <c>ix_barber_notifications_delivery</c> фильтрует <c>delivery in (0, 3)</c> — ожидающие
-/// и окончательно неудавшиеся строки. Ожидающие — вход доставки; окончательно неудавшиеся
-/// оставлены в индексе, потому что их читает диагностика и будущая поверхность повторной
-/// отправки, а частичный индекс дешевле полного.
+/// <c>ix_barber_notifications_delivery</c> фильтрует <c>delivery in ('Pending', 'Failed')</c> —
+/// ожидающие и окончательно неудавшиеся строки. Ожидающие — вход доставки; окончательно
+/// неудавшиеся оставлены в индексе, потому что их читает диагностика и будущая поверхность
+/// повторной отправки, а частичный индекс дешевле полного.
 /// </para>
 /// </remarks>
 public class BarberNotificationConfiguration : IEntityTypeConfiguration<BarberNotification>
@@ -50,9 +50,9 @@ public class BarberNotificationConfiguration : IEntityTypeConfiguration<BarberNo
             // Домен проверяет то же самое; база — последняя линия защиты от прямого INSERT.
             table.HasCheckConstraint(
                 "ck_barber_notifications_shape",
-                """
-                (kind = 1 AND booking_id IS NOT NULL AND start_at IS NOT NULL)
-                OR (kind = 2 AND bookings_count IS NOT NULL AND digest_local_date IS NOT NULL)
+                $"""
+                (kind = {CheckConstraintSql.EnumLiteral(BarberNotificationKind.Upcoming)} AND booking_id IS NOT NULL AND start_at IS NOT NULL)
+                OR (kind = {CheckConstraintSql.EnumLiteral(BarberNotificationKind.Digest)} AND bookings_count IS NOT NULL AND digest_local_date IS NOT NULL)
                 """);
         });
 
@@ -64,7 +64,7 @@ public class BarberNotificationConfiguration : IEntityTypeConfiguration<BarberNo
         builder.Property(x => x.UpdatedAt).HasColumnName("updated_at");
 
         builder.Property(x => x.UserId).HasColumnName("user_id");
-        builder.Property(x => x.Kind).HasColumnName("kind").HasConversion<short>();
+        builder.Property(x => x.Kind).HasColumnName("kind").HasConversion<string>();
         builder.Property(x => x.BookingId).HasColumnName("booking_id");
         builder.Property(x => x.StartAt).HasColumnName("start_at");
 
@@ -82,7 +82,7 @@ public class BarberNotificationConfiguration : IEntityTypeConfiguration<BarberNo
         builder.Property(x => x.DigestLocalDate).HasColumnName("digest_local_date");
 
         builder.Property(x => x.ReadAt).HasColumnName("read_at");
-        builder.Property(x => x.Delivery).HasColumnName("delivery").HasConversion<short>();
+        builder.Property(x => x.Delivery).HasColumnName("delivery").HasConversion<string>();
         builder.Property(x => x.DeliveryAttempts).HasColumnName("delivery_attempts");
         builder.Property(x => x.NextAttemptAt).HasColumnName("next_attempt_at");
         builder.Property(x => x.LastError)
@@ -94,25 +94,25 @@ public class BarberNotificationConfiguration : IEntityTypeConfiguration<BarberNo
             .IsDescending(false, true)
             .HasDatabaseName("ix_barber_notifications_user_created");
 
-        // Один визит — одно напоминание. Условие совпадает с CHECK kind = 1 (Upcoming).
+        // Один визит — одно напоминание. Условие совпадает с CHECK kind = 'Upcoming'.
         builder.HasIndex(x => x.BookingId)
             .IsUnique()
-            .HasFilter(FormattableString.Invariant(
-                $"kind = {(short)BarberNotificationKind.Upcoming}"))
+            .HasFilter($"kind = {CheckConstraintSql.EnumLiteral(BarberNotificationKind.Upcoming)}")
             .HasDatabaseName("ux_barber_notifications_upcoming");
 
         // Один дайджест в день на барбера, а не на салон (решение D5).
         builder.HasIndex(x => new { x.UserId, x.DigestLocalDate })
             .IsUnique()
-            .HasFilter(FormattableString.Invariant(
-                $"kind = {(short)BarberNotificationKind.Digest}"))
+            .HasFilter($"kind = {CheckConstraintSql.EnumLiteral(BarberNotificationKind.Digest)}")
             .HasDatabaseName("ux_barber_notifications_digest");
 
         // Вход доставки: ожидающие строки в порядке создания; окончательно неудавшиеся
         // оставлены в индексе для диагностики.
         builder.HasIndex(x => new { x.NextAttemptAt, x.CreatedAt })
-            .HasFilter(FormattableString.Invariant(
-                $"delivery IN ({(short)BarberNotificationDelivery.Pending}, {(short)BarberNotificationDelivery.Failed})"))
+            .HasFilter(CheckConstraintSql.EnumIn(
+                "delivery",
+                BarberNotificationDelivery.Pending,
+                BarberNotificationDelivery.Failed))
             .HasDatabaseName("ix_barber_notifications_delivery");
     }
 }

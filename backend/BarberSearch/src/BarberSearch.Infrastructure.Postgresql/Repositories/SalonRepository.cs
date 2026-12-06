@@ -139,7 +139,7 @@ public sealed class SalonRepository : RepositoryBase<Salon>, ISalonRepository
     /// Сколько салонов выключено — ровно <see cref="AdminCatalogueStatus.Hidden"/>.
     /// </summary>
     /// <remarks>
-    /// Предикат <c>is_active = false AND moderation_status = 2</c> — тот же, что у
+    /// Предикат <c>is_active = false AND moderation_status = 'Active'</c> — тот же, что у
     /// <see cref="GetAdminListAsync"/> со статусом <c>Hidden</c>: число в сводке обязано
     /// совпадать с разделом каталога. Салон на проверке тоже неактивен, но он не «выключен
     /// администратором» и в счётчик не входит.

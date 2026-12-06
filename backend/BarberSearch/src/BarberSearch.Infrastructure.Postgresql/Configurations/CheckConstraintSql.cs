@@ -7,33 +7,23 @@ namespace BarberSearch.Infrastructure.Postgresql.Configurations;
 /// чтобы числовые значения не задавались в конфигурациях EF Core магическими числами.
 /// </summary>
 /// <remarks>
-/// Значения берутся из <see cref="Enum.GetValues{TEnum}"/>, поэтому новое значение перечисления
-/// автоматически попадает в ограничение. Готовые строки должны совпадать с уже применёнными
-/// миграциями посимвольно: иное написание EF Core увидит как изменение модели.
+/// В базе перечисления хранятся именами (<c>BookingStatus.Pending</c> → <c>'Pending'</c>),
+/// поэтому ограничения и фильтры сравнивают колонку с текстовыми литералами. Значения берутся
+/// из <see cref="Enum.GetValues{TEnum}"/>, поэтому новое значение перечисления автоматически
+/// попадает в ограничение. Готовые строки должны совпадать с уже применёнными миграциями
+/// посимвольно: иное написание EF Core увидит как изменение модели.
 /// </remarks>
 internal static class CheckConstraintSql
 {
     /// <summary>
-    /// Диапазон значений перечисления: <c>column BETWEEN {min} AND {max}</c>.
-    /// </summary>
-    public static string EnumRange<TEnum>(string column)
-        where TEnum : struct, Enum
-    {
-        var numbers = Enum.GetValues<TEnum>().Select(ToNumber).ToArray();
-
-        return FormattableString.Invariant(
-            $"{column} BETWEEN {numbers.Min()} AND {numbers.Max()}");
-    }
-
-    /// <summary>
-    /// Все значения перечисления: <c>column IN ({value}, ...)</c> в порядке возрастания.
+    /// Все значения перечисления: <c>column IN ('value', ...)</c> в порядке объявления.
     /// </summary>
     public static string EnumIn<TEnum>(string column)
         where TEnum : struct, Enum
         => EnumIn(column, Enum.GetValues<TEnum>());
 
     /// <summary>
-    /// Заданный набор значений перечисления: <c>column IN ({value}, ...)</c> — например,
+    /// Заданный набор значений перечисления: <c>column IN ('value', ...)</c> — например,
     /// активные статусы брони. Порядок аргументов сохраняется.
     /// </summary>
     public static string EnumIn<TEnum>(string column, params TEnum[] values)
@@ -46,11 +36,18 @@ internal static class CheckConstraintSql
             throw new ArgumentException("At least one enum value is required.", nameof(values));
         }
 
-        var numbers = values.Select(
-            value => ToNumber(value).ToString(CultureInfo.InvariantCulture));
+        var names = values.Select(ToLiteral);
 
-        return $"{column} IN ({string.Join(", ", numbers)})";
+        return $"{column} IN ({string.Join(", ", names)})";
     }
+
+    /// <summary>
+    /// Одно значение перечисления как SQL-литерал: <c>'value'</c>. Нужен для равенств
+    /// в фильтрах частичных индексов — <c>kind = 'Upcoming'</c>.
+    /// </summary>
+    public static string EnumLiteral<TEnum>(TEnum value)
+        where TEnum : struct, Enum
+        => ToLiteral(value);
 
     /// <summary>
     /// Числовой диапазон: <c>column BETWEEN {min} AND {max}</c> с двумя знаками после точки
@@ -64,7 +61,7 @@ internal static class CheckConstraintSql
         return $"{column} BETWEEN {minText} AND {maxText}";
     }
 
-    private static long ToNumber<TEnum>(TEnum value)
+    private static string ToLiteral<TEnum>(TEnum value)
         where TEnum : struct, Enum
-        => Convert.ToInt64(value, CultureInfo.InvariantCulture);
+        => $"'{value.ToString().Replace("'", "''", StringComparison.Ordinal)}'";
 }

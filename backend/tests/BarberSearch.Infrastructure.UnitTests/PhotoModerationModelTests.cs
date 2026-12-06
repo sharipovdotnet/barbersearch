@@ -1,5 +1,5 @@
-using System.Globalization;
 using BarberSearch.Domain;
+using BarberSearch.Domain.BarberProfiles;
 using BarberSearch.Domain.Common;
 using BarberSearch.Domain.PortfolioPhotos;
 using BarberSearch.Domain.Users;
@@ -12,7 +12,7 @@ using Xunit;
 namespace BarberSearch.Infrastructure.UnitTests;
 
 /// <summary>
-/// Маппинг премодерации фото без подключения к базе: числовые enum-колонки <c>smallint</c>
+/// Маппинг премодерации фото без подключения к базе: enum-колонки <c>text</c>
 /// с дефолтом <c>Approved</c>, check-ограничения статуса и причины, FK на автора решения
 /// с <c>ON DELETE SET NULL</c> и индексы очередей.
 /// </summary>
@@ -35,8 +35,9 @@ public class PhotoModerationModelTests
         Assert.Equal("moderation_status", status.GetColumnName());
         Assert.Equal(typeof(PhotoModerationStatus), status.ClrType);
         Assert.False(status.IsNullable);
-        Assert.Equal("smallint", status.GetColumnType());
-        Assert.Equal(2, Convert.ToInt32(status.GetDefaultValue(), CultureInfo.InvariantCulture));
+        Assert.Equal("text", status.GetColumnType());
+        // Default задан значением enum, в text-колонку он попадает именем Approved.
+        Assert.Equal("Approved", status.GetDefaultValue()?.ToString());
 
         var reason = RequireProperty(entity, nameof(PortfolioPhoto.RejectionReason));
 
@@ -60,7 +61,7 @@ public class PhotoModerationModelTests
         var entity = RequireEntity(context, typeof(PortfolioPhoto));
 
         Assert.Equal(
-            "moderation_status IN (1, 2, 3)",
+            "moderation_status IN ('Pending', 'Approved', 'Rejected')",
             RequireCheck(entity, "ck_portfolio_photos_moderation_status").Sql);
         Assert.Equal(
             "rejection_reason IS NULL OR char_length(rejection_reason) BETWEEN 1 AND 500",
@@ -127,8 +128,9 @@ public class PhotoModerationModelTests
         Assert.Equal("avatar_moderation_status", status.GetColumnName());
         Assert.Equal(typeof(PhotoModerationStatus), status.ClrType);
         Assert.False(status.IsNullable);
-        Assert.Equal("smallint", status.GetColumnType());
-        Assert.Equal(2, Convert.ToInt32(status.GetDefaultValue(), CultureInfo.InvariantCulture));
+        Assert.Equal("text", status.GetColumnType());
+        // Default задан значением enum, в text-колонку он попадает именем Approved.
+        Assert.Equal("Approved", status.GetDefaultValue()?.ToString());
 
         var reason = RequireProperty(entity, nameof(User.AvatarRejectionReason));
 
@@ -149,7 +151,7 @@ public class PhotoModerationModelTests
         var entity = RequireEntity(context, typeof(User));
 
         Assert.Equal(
-            "avatar_moderation_status IN (1, 2, 3)",
+            "avatar_moderation_status IN ('Pending', 'Approved', 'Rejected')",
             RequireCheck(entity, "ck_users_avatar_moderation_status").Sql);
         Assert.Equal(
             "avatar_rejection_reason IS NULL OR char_length(avatar_rejection_reason) BETWEEN 1 AND 500",
@@ -202,6 +204,40 @@ public class PhotoModerationModelTests
 
         Assert.False(reviewer.IsUnique);
         Assert.Equal("avatar_reviewed_by_user_id", Assert.Single(reviewer.Properties).GetColumnName());
+    }
+
+    [Fact]
+    public void PersistedEnumsAndEnumCollections_AreStoredAsTextNames()
+    {
+        using var context = CreateContext();
+
+        var model = context.GetService<IDesignTimeModel>().Model;
+
+        // Все перечисления в модели — text с именем значения: Booking.Status, User.Role,
+        // Salon.Kind/Type/ModerationStatus, BarberProfile.Grade, PortfolioPhoto.ModerationStatus
+        // и остальные. Новая enum-колонка без HasConversion<string>() уронит этот тест.
+        var enumProperties = model.GetEntityTypes()
+            .SelectMany(entity => entity.GetProperties())
+            .Where(property => (Nullable.GetUnderlyingType(property.ClrType) ?? property.ClrType).IsEnum)
+            .ToArray();
+
+        Assert.NotEmpty(enumProperties);
+        Assert.All(
+            enumProperties,
+            property => Assert.True(
+                property.GetColumnType() == "text",
+                $"{property.DeclaringType.DisplayName()}.{property.Name} хранится как " +
+                $"'{property.GetColumnType()}', а должно быть 'text'."));
+
+        // Коллекции перечислений — text[]: языки и способы оплаты тоже хранятся именами.
+        var profile = RequireEntity(context, typeof(BarberProfile));
+
+        Assert.Equal(
+            "text[]",
+            RequireProperty(profile, nameof(BarberProfile.Languages)).GetColumnType());
+        Assert.Equal(
+            "text[]",
+            RequireProperty(profile, nameof(BarberProfile.PaymentMethods)).GetColumnType());
     }
 
     [Fact]

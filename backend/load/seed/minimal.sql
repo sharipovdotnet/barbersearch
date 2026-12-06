@@ -29,7 +29,7 @@ INSERT INTO specializations
     (id, name, description, is_active, category, created_at, updated_at)
 VALUES
     ('88888888-8888-8888-8888-888888888888',
-     'CI Стрижка', 'CI catalog specialization', true, 1, now(), now())
+     'CI Стрижка', 'CI catalog specialization', true, 'Haircut', now(), now())
 ON CONFLICT (id) DO NOTHING;
 
 INSERT INTO hair_services
@@ -50,7 +50,7 @@ INSERT INTO users
 VALUES
     ('33333333-3333-3333-3333-333333333333',
      'ci-owner@barbersearch.test', 'CI-NOT-A-REAL-PASSWORD-HASH', 'CI', 'Owner',
-     NULL, NULL, true, false, 2, true, NULL, NULL, now(), now(),
+     NULL, NULL, true, false, 'Barber', true, NULL, NULL, now(), now(),
      'ci-owner-security-stamp', 0)
 ON CONFLICT (id) DO NOTHING;
 
@@ -62,9 +62,9 @@ INSERT INTO barber_profiles
 VALUES
     ('44444444-4444-4444-4444-444444444444',
      '33333333-3333-3333-3333-333333333333',
-     'CI Barber', 5, 'CI booking-idempotency profile', ARRAY[1, 2], 10,
+     'CI Barber', 'ArtDirector', 'CI booking-idempotency profile', ARRAY['Ru', 'En'], 10,
      ARRAY['CI certificate'], NULL, 0, ARRAY[]::text[],
-     ARRAY[1, 2], ARRAY['Friendly'], ARRAY['Coffee'], '10 minutes',
+     ARRAY['Cash', 'Card'], ARRAY['Friendly'], ARRAY['Coffee'], '10 minutes',
      true, true, now(), now())
 ON CONFLICT (id) DO NOTHING;
 
@@ -83,7 +83,7 @@ INSERT INTO working_schedules
     (id, barber_salon_id, day_of_week, start_time, end_time, is_day_off, created_at, updated_at)
 SELECT md5('ci-working-schedule:' || d)::uuid,
        '55555555-5555-5555-5555-555555555555'::uuid,
-       d,
+       (ARRAY['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'])[d + 1],
        '09:00'::time,
        '18:00'::time,
        false,

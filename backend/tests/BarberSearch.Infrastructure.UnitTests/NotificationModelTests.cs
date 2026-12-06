@@ -64,7 +64,7 @@ public class NotificationModelTests
             index => index.GetDatabaseName() == "ux_barber_notifications_upcoming");
         Assert.True(upcoming.IsUnique);
         Assert.Equal("booking_id", Assert.Single(upcoming.Properties).GetColumnName());
-        Assert.Equal("kind = 1", upcoming.GetFilter());
+        Assert.Equal("kind = 'Upcoming'", upcoming.GetFilter());
 
         var digest = Assert.Single(
             entity.GetIndexes(),
@@ -73,7 +73,7 @@ public class NotificationModelTests
         Assert.Equal(
             ["user_id", "digest_local_date"],
             digest.Properties.Select(property => property.GetColumnName()).ToArray());
-        Assert.Equal("kind = 2", digest.GetFilter());
+        Assert.Equal("kind = 'Digest'", digest.GetFilter());
 
         var delivery = Assert.Single(
             entity.GetIndexes(),
@@ -82,7 +82,7 @@ public class NotificationModelTests
         Assert.Equal(
             ["next_attempt_at", "created_at"],
             delivery.Properties.Select(property => property.GetColumnName()).ToArray());
-        Assert.Equal("delivery IN (0, 3)", delivery.GetFilter());
+        Assert.Equal("delivery IN ('Pending', 'Failed')", delivery.GetFilter());
     }
 
     [Fact]
@@ -133,8 +133,8 @@ public class NotificationModelTests
         Assert.Equal(
             ["status", "start_at"],
             index.Properties.Select(property => property.GetColumnName()).ToArray());
-        // Значения фильтра — это Pending = 1 и Confirmed = 2 из BookingStatus.
-        Assert.Equal("status IN (1, 2)", index.GetFilter());
+        // Значения фильтра — это Pending и Confirmed из BookingStatus (enum хранится именем).
+        Assert.Equal("status IN ('Pending', 'Confirmed')", index.GetFilter());
     }
 
     [Fact]

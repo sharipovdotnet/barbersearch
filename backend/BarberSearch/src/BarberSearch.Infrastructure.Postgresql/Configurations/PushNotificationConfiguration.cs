@@ -70,7 +70,7 @@ public class PushNotificationConfiguration : IEntityTypeConfiguration<PushNotifi
         builder.Property(x => x.UpdatedAt).HasColumnName("updated_at");
 
         builder.Property(x => x.UserId).HasColumnName("user_id");
-        builder.Property(x => x.Kind).HasColumnName("kind").HasConversion<short>();
+        builder.Property(x => x.Kind).HasColumnName("kind").HasConversion<string>();
         builder.Property(x => x.BookingId).HasColumnName("booking_id");
         builder.Property(x => x.StartAt).HasColumnName("start_at");
 
@@ -90,7 +90,7 @@ public class PushNotificationConfiguration : IEntityTypeConfiguration<PushNotifi
             .HasColumnName("salon_time_zone_id")
             .HasMaxLength(Constants.MAX_NOTIFICATION_TIME_ZONE_ID_LENGTH);
 
-        builder.Property(x => x.Delivery).HasColumnName("delivery").HasConversion<short>();
+        builder.Property(x => x.Delivery).HasColumnName("delivery").HasConversion<string>();
         builder.Property(x => x.DeliveryAttempts).HasColumnName("delivery_attempts");
         builder.Property(x => x.NextAttemptAt).HasColumnName("next_attempt_at");
         builder.Property(x => x.LastError)
@@ -124,7 +124,7 @@ public class PushNotificationConfiguration : IEntityTypeConfiguration<PushNotifi
         // не входят — доставка их не читает.
         builder.HasIndex(x => x.CreatedAt)
             .HasFilter(FormattableString.Invariant(
-                $"delivery = {(short)PushDelivery.Pending} AND delivery_attempts < {Constants.MAX_NOTIFICATION_DELIVERY_ATTEMPTS}"))
+                $"delivery = {CheckConstraintSql.EnumLiteral(PushDelivery.Pending)} AND delivery_attempts < {Constants.MAX_NOTIFICATION_DELIVERY_ATTEMPTS}"))
             .HasDatabaseName("ix_push_notifications_dispatch");
     }
 }

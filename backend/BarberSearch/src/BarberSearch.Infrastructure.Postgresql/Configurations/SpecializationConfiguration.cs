@@ -53,9 +53,9 @@ public class SpecializationConfiguration : IEntityTypeConfiguration<Specializati
             .HasColumnName("description")
             .HasMaxLength(Constants.MAX_TEXT_LENGTH);
 
-        // Категория хранится числом, как и остальные enum'ы домена; список значений
+        // Категория хранится именем, как и остальные enum'ы домена; список значений
         // в check-ограничении строится из перечисления, без магических чисел.
-        builder.Property(x => x.Category).HasColumnName("category").HasConversion<int>();
+        builder.Property(x => x.Category).HasColumnName("category").HasConversion<string>();
 
         builder.Property(x => x.IsActive).HasColumnName("is_active");
 

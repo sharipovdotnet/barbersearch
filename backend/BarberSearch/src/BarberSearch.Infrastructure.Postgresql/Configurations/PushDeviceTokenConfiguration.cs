@@ -52,7 +52,7 @@ public class PushDeviceTokenConfiguration : IEntityTypeConfiguration<PushDeviceT
             .HasColumnName("token")
             .HasMaxLength(Constants.MAX_PUSH_DEVICE_TOKEN_LENGTH)
             .IsRequired();
-        builder.Property(x => x.Platform).HasColumnName("platform").HasConversion<short>();
+        builder.Property(x => x.Platform).HasColumnName("platform").HasConversion<string>();
         builder.Property(x => x.LastSeenAt).HasColumnName("last_seen_at");
 
         // Удаление аккаунта уносит его устройства: без владельца токен бесполезен.

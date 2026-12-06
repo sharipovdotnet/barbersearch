@@ -46,7 +46,7 @@ public class PushModelTests
         Assert.NotNull(entity);
 
         Assert.Equal(
-            "platform IN (1, 2)",
+            "platform IN ('Android', 'Ios')",
             Assert.Single(
                 entity.GetCheckConstraints(),
                 check => check.Name == "ck_push_device_tokens_platform").Sql);
@@ -94,12 +94,12 @@ public class PushModelTests
                 .OrderBy(name => name, StringComparer.Ordinal)
                 .ToArray());
 
-        // Вид уведомления хранится как smallint: по нему стоят check и составной индекс.
+        // Вид уведомления хранится именем enum: по нему стоят check и составной индекс.
         var kind = entity.FindProperty(nameof(PushNotification.Kind));
         Assert.NotNull(kind);
         Assert.Equal("kind", kind.GetColumnName());
         Assert.Equal(typeof(PushNotificationKind), kind.ClrType);
-        Assert.Equal("smallint", kind.GetColumnType());
+        Assert.Equal("text", kind.GetColumnType());
 
         // Имя клиента — снимок только для событий мастеру, поэтому nullable и с пределом 200.
         var customerName = entity.FindProperty(nameof(PushNotification.CustomerName));
@@ -118,12 +118,15 @@ public class PushModelTests
         Assert.NotNull(entity);
 
         Assert.Equal(
-            "kind IN (1, 2, 3, 4, 5, 6, 7, 8, 9, 10)",
+            "kind IN ('Reminder', 'BookingCreatedByCustomer', 'BookingCreatedByBarber', " +
+            "'BookingConfirmed', 'BookingCancelledByBarber', 'BookingRescheduledByBarber', " +
+            "'BookingCancelledByCustomer', 'BookingRescheduledByCustomer', 'BarberBookingCreated', " +
+            "'BarberBookingCancelled')",
             Assert.Single(
                 entity.GetCheckConstraints(),
                 check => check.Name == "ck_push_notifications_kind").Sql);
         Assert.Equal(
-            "delivery IN (0, 1, 2, 3)",
+            "delivery IN ('Pending', 'Sent', 'Skipped', 'Failed')",
             Assert.Single(
                 entity.GetCheckConstraints(),
                 check => check.Name == "ck_push_notifications_delivery").Sql);
@@ -160,7 +163,7 @@ public class PushModelTests
             index => index.GetDatabaseName() == "ix_push_notifications_dispatch");
         Assert.False(dispatch.IsUnique);
         Assert.Equal("created_at", Assert.Single(dispatch.Properties).GetColumnName());
-        Assert.Equal("delivery = 0 AND delivery_attempts < 5", dispatch.GetFilter());
+        Assert.Equal("delivery = 'Pending' AND delivery_attempts < 5", dispatch.GetFilter());
 
         var user = Assert.Single(
             entity.GetIndexes(),

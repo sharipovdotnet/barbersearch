@@ -117,12 +117,13 @@ public class UserConfiguration : IEntityTypeConfiguration<User>
             .IsRequired()
             .HasDefaultValue(false);
 
-        // Премодерация аватара: enum хранится числом в smallint (значения стабильны).
-        // Default 2 (Approved) описывает все существующие строки и аккаунты без аватара:
-        // миграция AddPhotoModeration не перепроверяет старые кадры.
+        // Премодерация аватара: enum хранится именем (Pending/Approved/Rejected), чтобы
+        // значение читалось в таблице без справочника. Default Approved описывает все
+        // существующие строки и аккаунты без аватара: миграция AddPhotoModeration не
+        // перепроверяет старые кадры.
         builder.Property(x => x.AvatarModerationStatus)
             .HasColumnName("avatar_moderation_status")
-            .HasConversion<short>()
+            .HasConversion<string>()
             .HasDefaultValue(PhotoModerationStatus.Approved);
         builder.Property(x => x.AvatarSubmittedAt).HasColumnName("avatar_submitted_at");
         builder.Property(x => x.AvatarReviewedAt).HasColumnName("avatar_reviewed_at");
@@ -133,7 +134,7 @@ public class UserConfiguration : IEntityTypeConfiguration<User>
 
         builder.Property(x => x.IsEmailVerified).HasColumnName("is_email_verified");
         builder.Property(x => x.IsPhoneVerified).HasColumnName("is_phone_verified");
-        builder.Property(x => x.Role).HasColumnName("role").HasConversion<int>();
+        builder.Property(x => x.Role).HasColumnName("role").HasConversion<string>();
         builder.Property(x => x.IsActive).HasColumnName("is_active");
         builder.Property(x => x.LastLoginAt).HasColumnName("last_login_at");
 

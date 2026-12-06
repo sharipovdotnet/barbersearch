@@ -32,7 +32,7 @@ public class BarberProfileConfiguration : IEntityTypeConfiguration<BarberProfile
                     $"years_of_experience BETWEEN {Constants.MIN_YEARS_OF_EXPERIENCE} AND {Constants.MAX_YEARS_OF_EXPERIENCE}"));
             table.HasCheckConstraint(
                 "ck_barber_profiles_grade",
-                CheckConstraintSql.EnumRange<Grade>("grade"));
+                CheckConstraintSql.EnumIn<Grade>("grade"));
 
             // null-рейтинг и нулевой счётчик отзывов — одно и то же состояние («отзывов нет»),
             // поэтому они меняются только вместе.
@@ -62,7 +62,7 @@ public class BarberProfileConfiguration : IEntityTypeConfiguration<BarberProfile
         builder.Property(x => x.UpdatedAt).HasColumnName("updated_at");
 
         builder.Property(x => x.UserId).HasColumnName("user_id");
-        builder.Property(x => x.Grade).HasColumnName("grade").HasConversion<int>();
+        builder.Property(x => x.Grade).HasColumnName("grade").HasConversion<string>();
         builder.Property(x => x.Bio)
             .HasColumnName("bio")
             .HasMaxLength(Constants.MAX_TEXT_LENGTH);
@@ -100,11 +100,13 @@ public class BarberProfileConfiguration : IEntityTypeConfiguration<BarberProfile
         // не требует отдельных таблиц, а фильтровать их позволяет GIN-индекс ниже.
         builder.PrimitiveCollection(x => x.Languages)
             .HasColumnName("languages")
-            .IsRequired();
+            .IsRequired()
+            .ElementType().HasConversion<string>();
 
         builder.PrimitiveCollection(x => x.PaymentMethods)
             .HasColumnName("payment_methods")
-            .IsRequired();
+            .IsRequired()
+            .ElementType().HasConversion<string>();
 
         builder.Property(x => x.CertificatesAndTraining)
             .HasColumnName("certificates_and_training")

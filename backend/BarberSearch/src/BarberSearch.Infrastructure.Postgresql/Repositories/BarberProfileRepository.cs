@@ -2132,7 +2132,7 @@ public sealed class BarberProfileRepository : RepositoryBase<BarberProfile>, IBa
     /// </summary>
     /// <remarks>
     /// Один <c>SELECT avatar_url FROM users WHERE id = @id AND NOT is_avatar_blocked
-    /// AND avatar_moderation_status = 2</c> по первичному ключу <c>users_pkey</c>, без join'а.
+    /// AND avatar_moderation_status = 'Approved'</c> по первичному ключу <c>users_pkey</c>, без join'а.
     /// Скрытый или неодобренный кадр не даёт строки, поэтому <c>SingleOrDefaultAsync</c>
     /// возвращает <c>null</c> — тот же результат, что у прежней <c>CASE</c>-маски, но правило
     /// живёт в одном месте (<see cref="AvatarVisibility.IsPublic"/>). Вынесено в
