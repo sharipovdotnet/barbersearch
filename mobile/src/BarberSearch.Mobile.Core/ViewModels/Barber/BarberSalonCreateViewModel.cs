@@ -57,7 +57,12 @@ public sealed partial class BarberSalonCreateViewModel : ObservableObject
     /// <summary>
     /// Предел длины адреса сайта: домен не принимает длиннее.
     /// </summary>
-    public const int MaxWebsiteLength = WebsiteAddress.MaxLength;
+    /// <remarks>
+    /// Свойство, а не константа: <c>MaxLength</c> поля сайта привязывается к нему, а
+    /// XAML-привязка читает экземплярные члены. Значение по-прежнему одно — из
+    /// <see cref="WebsiteAddress.MaxLength"/>.
+    /// </remarks>
+    public int MaxWebsiteLength { get; } = WebsiteAddress.MaxLength;
 
     /// <summary>
     /// Предел длины названия: колонка <c>Salon.Name</c> домена.

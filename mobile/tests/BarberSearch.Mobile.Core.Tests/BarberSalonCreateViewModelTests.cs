@@ -20,6 +20,7 @@ using BarberSearch.Domain.Salons;
 using BarberSearch.Mobile.Core.Api;
 using BarberSearch.Mobile.Core.Api.Addresses;
 using BarberSearch.Mobile.Core.Api.Salons;
+using BarberSearch.Mobile.Core.Formatting;
 using BarberSearch.Mobile.Core.ViewModels;
 using BarberSearch.Mobile.Core.ViewModels.Barber;
 using DomainPhoneNumber = BarberSearch.Domain.Common.ValueObjects.PhoneNumber;
@@ -481,6 +482,7 @@ public sealed class BarberSalonCreateViewModelTests
         Assert.Equal(Constants.MAX_SALON_COUNTRY_LENGTH, viewModel.MaxCountryLength);
         Assert.Equal(Constants.MAX_TIME_ZONE_ID_LENGTH, viewModel.MaxTimeZoneLength);
         Assert.Equal(DomainPhoneNumber.MAX_INPUT_LENGTH, BarberSalonCreateViewModel.MaxPhoneLength);
+        Assert.Equal(WebsiteAddress.MaxLength, viewModel.MaxWebsiteLength);
     }
 
     /// <summary>

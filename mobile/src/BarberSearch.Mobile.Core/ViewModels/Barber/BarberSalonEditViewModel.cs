@@ -65,12 +65,12 @@ namespace BarberSearch.Mobile.Core.ViewModels.Barber;
 /// <para>
 /// Клиентские проверки — те же, что у создания салона и у веба
 /// (<c>validateSalonForm</c> в <c>frontend/src/lib/salon-form.ts</c>): непустые город и адрес,
-/// телефон не длиннее 32 символов и, если в нём есть цифры национальной части, российский
-/// мобильный, и необязательный сайт с доменной зоной (схема <c>http(s)</c> необязательна и
-/// дописывается перед отправкой). Ошибки контактов показываются под полями, а не общей
-/// строкой: так человек видит, какое поле исправить. Это не заменяет серверную проверку, а
-/// не отправляет два запроса заведомо зря; часовой пояс по-прежнему проверяет домен и
-/// возвращает кодом поля.
+/// длины города, адреса, страны и часового пояса в пределах колонок домена, телефон не
+/// длиннее 32 символов и, если в нём есть цифры национальной части, российский мобильный, и
+/// необязательный сайт с доменной зоной (схема <c>http(s)</c> необязательна и дописывается
+/// перед отправкой). Ошибки полей показываются под полями, а не общей строкой: так человек
+/// видит, какое поле исправить. Это не заменяет серверную проверку, а не отправляет два
+/// запроса заведомо зря; допустимость часового пояса по-прежнему проверяет домен.
 /// </para>
 /// </remarks>
 public sealed partial class BarberSalonEditViewModel : ObservableObject
@@ -114,6 +114,15 @@ public sealed partial class BarberSalonEditViewModel : ObservableObject
     /// </summary>
     public int MaxPostalCodeLength { get; } = Constants.MAX_SALON_POSTAL_CODE_LENGTH;
 
+    /// <summary>
+    /// Предел длины адреса сайта: домен не принимает длиннее.
+    /// </summary>
+    /// <remarks>
+    /// Сайт на правке редактируется тем же полем, что на создании, поэтому предел берётся
+    /// из того же <see cref="WebsiteAddress.MaxLength"/>, а не из числа страницы.
+    /// </remarks>
+    public int MaxWebsiteLength { get; } = WebsiteAddress.MaxLength;
+
     private readonly ISalonsApi _salonsApi;
 
     private Guid _salonId;
@@ -147,6 +156,26 @@ public sealed partial class BarberSalonEditViewModel : ObservableObject
     /// </summary>
     private string? _phoneNumberError;
     private string? _websiteError;
+
+    /// <summary>
+    /// Ошибка длины города: показывается под полем города.
+    /// </summary>
+    private string? _cityError;
+
+    /// <summary>
+    /// Ошибка длины адреса: показывается под полем адреса.
+    /// </summary>
+    private string? _addressError;
+
+    /// <summary>
+    /// Ошибка длины страны: показывается под полем страны.
+    /// </summary>
+    private string? _countryError;
+
+    /// <summary>
+    /// Ошибка длины часового пояса: показывается под пикером.
+    /// </summary>
+    private string? _timeZoneError;
 
     /// <summary>
     /// Ошибка длины почтового индекса: показывается под полем индекса.
@@ -269,16 +298,44 @@ public sealed partial class BarberSalonEditViewModel : ObservableObject
         : string.Empty;
 
     /// <summary>
+    /// Ошибка длины города под полем; <c>null</c>, когда ошибки нет.
+    /// </summary>
+    /// <remarks>
+    /// Город приходит подсказкой или карточкой и может оказаться длиннее колонки домена:
+    /// <c>MaxLength</c> поля ограничивает только ручной ввод. Строка не обрезается —
+    /// подсказка не должна молча менять город.
+    /// </remarks>
+    public string? CityError => _cityError;
+
+    /// <summary>
     /// Адрес: улица и дом без города.
     /// </summary>
     [ObservableProperty]
     private string _address = string.Empty;
 
     /// <summary>
+    /// Ошибка длины адреса под полем; <c>null</c>, когда ошибки нет.
+    /// </summary>
+    /// <remarks>
+    /// Адрес приносят подсказки и карточка, а <c>MaxLength</c> поля ограничивает только
+    /// ручной ввод. Строка не обрезается: сервер отклонил бы её уже после запроса.
+    /// </remarks>
+    public string? AddressError => _addressError;
+
+    /// <summary>
     /// Страна.
     /// </summary>
     [ObservableProperty]
     private string _country = string.Empty;
+
+    /// <summary>
+    /// Ошибка длины страны под полем; <c>null</c>, когда ошибки нет.
+    /// </summary>
+    /// <remarks>
+    /// Страну подставляет подсказка города, и её длина проверяется перед отправкой так же,
+    /// как у города и адреса: предела поля ввода для этого недостаточно.
+    /// </remarks>
+    public string? CountryError => _countryError;
 
     /// <summary>
     /// Телефон салона; пусто — поля нет.
@@ -348,6 +405,15 @@ public sealed partial class BarberSalonEditViewModel : ObservableObject
     /// </summary>
     [ObservableProperty]
     private string _selectedTimeZone = string.Empty;
+
+    /// <summary>
+    /// Ошибка длины часового пояса под пикером; <c>null</c>, когда ошибки нет.
+    /// </summary>
+    /// <remarks>
+    /// Пояс приходит из карточки салона и может быть длиннее колонки домена: пикер
+    /// ограничивает только выбор из списка, поэтому длину проверяет сохранение.
+    /// </remarks>
+    public string? TimeZoneError => _timeZoneError;
 
     /// <summary>
     /// Идёт сохранение: кнопка не нажимается дважды.
@@ -493,6 +559,7 @@ public sealed partial class BarberSalonEditViewModel : ObservableObject
 
             IsSaving = false;
             ClearContactErrors();
+            ClearLocationLengthErrors();
             SetError(ref _postalCodeError, nameof(PostalCodeError));
             ErrorMessage = null;
         }
@@ -610,12 +677,15 @@ public sealed partial class BarberSalonEditViewModel : ObservableObject
     /// </summary>
     /// <remarks>
     /// <para>
-    /// Сначала проверяются город и адрес: без них домен откажет, а второй запрос
-    /// (контакты) всё равно не должен уходить при неудавшемся первом. Затем проверяются
-    /// контакты — телефон и сайт: их ошибки видны под полями, и при них не уходит ни один
-    /// запрос, иначе адрес сохранился бы, а контакты нет. Пустые телефон и сайт
-    /// отправляются как <c>null</c> — так их понимает сервер: «поля нет»; так же уходит
-    /// одно начало <c>+7</c> без цифр национальной части.
+    /// Первыми проверяются длины города, адреса, страны и часового пояса: подсказка города
+    /// или адреса и предзаполнение карточкой кладут строку в обход <c>MaxLength</c> поля, и
+    /// без этой проверки значение ушло бы в <c>PUT</c> и вернулось <c>400</c>. Затем
+    /// проверяются город и адрес: без них домен откажет, а второй запрос (контакты) всё
+    /// равно не должен уходить при неудавшемся первом. Следом проверяются контакты — телефон
+    /// и сайт: их ошибки видны под полями, и при них не уходит ни один запрос, иначе адрес
+    /// сохранился бы, а контакты нет. Пустые телефон и сайт отправляются как <c>null</c> —
+    /// так их понимает сервер: «поля нет»; так же уходит одно начало <c>+7</c> без цифр
+    /// национальной части.
     /// </para>
     /// <para>
     /// Часы идут последними и только когда секции есть что писать: она сама пропускает
@@ -648,8 +718,15 @@ public sealed partial class BarberSalonEditViewModel : ObservableObject
         // Ошибки контактов снимаются до новой проверки: прошлый отказ не должен висеть под
         // полем, которое человек уже исправил.
         ClearContactErrors();
+        ClearLocationLengthErrors();
         SetError(ref _postalCodeError, nameof(PostalCodeError));
 
+        // Длины полей адреса проверяются до формирования тел запросов: подсказка города или
+        // адреса и предзаполнение карточкой кладут строку в обход MaxLength поля, и PUT
+        // вернул бы 400 уже после запроса. Проверки считаются все сразу, чтобы человек
+        // увидел под полями всё, что нужно исправить, а не по одной ошибке за нажатие.
+        // Строки не обрезаются — ошибка встаёт под своим полем.
+        var hasLocationLengthError = !ValidateLocationLengths();
         var hasPostalCodeError = !ValidatePostalCode();
         var hasContactError = !ValidateContacts();
 
@@ -660,7 +737,7 @@ public sealed partial class BarberSalonEditViewModel : ObservableObject
             return;
         }
 
-        if (hasContactError || hasPostalCodeError)
+        if (hasLocationLengthError || hasContactError || hasPostalCodeError)
         {
             // Клиентская причина уже стоит под полем; общая строка не поднимается, иначе
             // человек искал бы её в конце формы, а поле осталось бы без объяснения.
@@ -769,7 +846,8 @@ public sealed partial class BarberSalonEditViewModel : ObservableObject
     }
 
     /// <summary>
-    /// Город изменился вручную: провайдер и подсказанный адрес больше не действительны.
+    /// Город изменился вручную: провайдер и подсказанный адрес больше не действительны, а
+    /// ошибка длины снимается.
     /// </summary>
     /// <remarks>
     /// Снимаются только поля, которые всё ещё равны подсказке: введённое руками остаётся.
@@ -785,6 +863,7 @@ public sealed partial class BarberSalonEditViewModel : ObservableObject
         }
 
         ErrorMessage = null;
+        SetError(ref _cityError, nameof(CityError));
         _cityProviderId = null;
 
         ClearSuggestedAddressFields();
@@ -794,7 +873,8 @@ public sealed partial class BarberSalonEditViewModel : ObservableObject
     }
 
     /// <summary>
-    /// Адрес изменился вручную: индекс выбранного дома к нему больше не относится.
+    /// Адрес изменился вручную: индекс выбранного дома к нему больше не относится, а ошибка
+    /// длины снимается.
     /// </summary>
     /// <remarks>
     /// Подсказки адреса ищутся внутри города, поэтому без города запрос не уходит, а список
@@ -812,6 +892,7 @@ public sealed partial class BarberSalonEditViewModel : ObservableObject
         }
 
         ErrorMessage = null;
+        SetError(ref _addressError, nameof(AddressError));
 
         CitySuggestions.Close();
         DetachSuggestedPostalCode();
@@ -828,10 +909,14 @@ public sealed partial class BarberSalonEditViewModel : ObservableObject
     }
 
     /// <summary>
-    /// Страна изменилась: прошлая причина отказа снимается.
+    /// Страна изменилась: прошлая причина отказа и ошибка длины снимаются.
     /// </summary>
     /// <param name="value">Новая страна.</param>
-    partial void OnCountryChanged(string value) => ErrorMessage = null;
+    partial void OnCountryChanged(string value)
+    {
+        SetError(ref _countryError, nameof(CountryError));
+        ErrorMessage = null;
+    }
 
     /// <summary>
     /// Телефон изменился: ошибка поля и прошлая причина отказа снимаются.
@@ -870,7 +955,8 @@ public sealed partial class BarberSalonEditViewModel : ObservableObject
     }
 
     /// <summary>
-    /// Часовой пояс изменился: прошлая причина отказа снимается, описание часов обновляется.
+    /// Часовой пояс изменился: прошлая причина отказа и ошибка длины снимаются, описание
+    /// часов обновляется.
     /// </summary>
     /// <remarks>
     /// Пояс подставляется в <see cref="HoursDescription"/>, поэтому смена зоны в блоке адреса
@@ -881,6 +967,7 @@ public sealed partial class BarberSalonEditViewModel : ObservableObject
     partial void OnSelectedTimeZoneChanged(string value)
     {
         ErrorMessage = null;
+        SetError(ref _timeZoneError, nameof(TimeZoneError));
         OnPropertyChanged(nameof(HoursDescription));
     }
 
@@ -955,6 +1042,63 @@ public sealed partial class BarberSalonEditViewModel : ObservableObject
     }
 
     /// <summary>
+    /// Проверяет длины города, адреса, страны и часового пояса перед отправкой.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Пределы — колонки домена, те же, что у создания салона. Поле с <c>MaxLength</c>
+    /// ограничивает только ручной ввод, а подсказка города или адреса и предзаполнение
+    /// карточкой кладут строку в обход него: без этой проверки значение ушло бы в <c>PUT</c>
+    /// и вернулось <c>400</c> вместо сообщения под полем.
+    /// </para>
+    /// <para>
+    /// Строки не обрезаются: обрезка молча изменила бы адрес. Ошибка встаёт под своим полем,
+    /// а общий <see cref="ErrorMessage"/> не поднимается — это клиентская причина. Пустые
+    /// город и адрес здесь проходят: их обязательность проверяется ниже, как и раньше.
+    /// </para>
+    /// </remarks>
+    /// <returns><c>true</c>, если все длины в пределах колонок домена.</returns>
+    private bool ValidateLocationLengths()
+    {
+        var isValid = true;
+
+        if (City.Trim().Length > MaxCityLength)
+        {
+            SetError(ref _cityError, nameof(CityError), BarberSalonCreateText.CityTooLong);
+            isValid = false;
+        }
+
+        if (Address.Trim().Length > MaxAddressLength)
+        {
+            SetError(
+                ref _addressError,
+                nameof(AddressError),
+                BarberSalonCreateText.AddressTooLong);
+            isValid = false;
+        }
+
+        if (Country.Trim().Length > MaxCountryLength)
+        {
+            SetError(
+                ref _countryError,
+                nameof(CountryError),
+                BarberSalonCreateText.CountryTooLong);
+            isValid = false;
+        }
+
+        if (SelectedTimeZone.Trim().Length > MaxTimeZoneLength)
+        {
+            SetError(
+                ref _timeZoneError,
+                nameof(TimeZoneError),
+                BarberSalonCreateText.TimeZoneTooLong);
+            isValid = false;
+        }
+
+        return isValid;
+    }
+
+    /// <summary>
     /// Проверяет длину почтового индекса перед отправкой.
     /// </summary>
     /// <remarks>
@@ -1016,6 +1160,18 @@ public sealed partial class BarberSalonEditViewModel : ObservableObject
     {
         SetError(ref _phoneNumberError, nameof(PhoneNumberError));
         SetError(ref _websiteError, nameof(WebsiteError));
+    }
+
+    /// <summary>
+    /// Снимает ошибки длин города, адреса, страны и часового пояса перед новой проверкой
+    /// или предзаполнением.
+    /// </summary>
+    private void ClearLocationLengthErrors()
+    {
+        SetError(ref _cityError, nameof(CityError));
+        SetError(ref _addressError, nameof(AddressError));
+        SetError(ref _countryError, nameof(CountryError));
+        SetError(ref _timeZoneError, nameof(TimeZoneError));
     }
 
     /// <summary>
