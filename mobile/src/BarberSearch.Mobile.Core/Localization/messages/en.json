@@ -147,6 +147,7 @@
   "Время — местное для салона «{0}».": "The time is local to “{0}”.",
   "Комментарий (необязательно)": "Comment (optional)",
   "Комментарий — необязательно": "Comment — optional",
+  "Комментарий — не длиннее {0} символов.": "The comment must be {0} characters or fewer.",
   "Что понравилось, что можно улучшить": "What you liked, what could be improved",
   "Осталось {0}": "{0} left",
   "Записаться": "Book",

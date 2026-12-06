@@ -4,6 +4,7 @@ using BarberSearch.Contracts.BarberProfiles.GetBarberProfile;
 using BarberSearch.Contracts.BarberProfiles.GetBarberSlots;
 using BarberSearch.Contracts.Bookings.CreateBooking;
 using BarberSearch.Contracts.Common;
+using BarberSearch.Domain;
 using BarberSearch.Mobile.Core.Api;
 using BarberSearch.Mobile.Core.Api.Account;
 using BarberSearch.Mobile.Core.Api.Bookings;
@@ -61,10 +62,11 @@ namespace BarberSearch.Mobile.Core.ViewModels;
 public sealed partial class BarberCardViewModel : ObservableObject
 {
     /// <summary>
-    /// Предел комментария клиента: в базе <c>text</c>, серверного ограничения нет, поэтому
-    /// граница повторяет веб.
+    /// Предел комментария клиента: совпадает с доменным <c>Constants.MAX_CUSTOMER_NOTE_LENGTH</c>
+    /// (в базе <c>varchar(500)</c>). Превышение — ошибка поля, а не молчаливая обрезка:
+    /// потерянные данные клиент не увидел бы.
     /// </summary>
-    public const int MaxNoteLength = 500;
+    public const int MaxNoteLength = Constants.MAX_CUSTOMER_NOTE_LENGTH;
 
     /// <summary>
     /// Горизонт записи в днях: сервер разрешает 90, интерфейс повторяет веб — 30.
@@ -83,6 +85,7 @@ public sealed partial class BarberCardViewModel : ObservableObject
     private static string BookingFailedValue => Loc.T("Не удалось записаться.");
     private static string SessionExpiredValue => Loc.T("Сессия истекла — войдите снова.");
     private static string SignInToBookValue => Loc.T("Войдите, чтобы подтвердить запись");
+    private static string NoteTooLongValue => Loc.T("Комментарий — не длиннее {0} символов.", MaxNoteLength);
     private static string OverlapValue => Loc.T("Это время только что заняли. Выберите другое.");
     private static string LockTimeoutValue => Loc.T("Не удалось занять время, попробуйте ещё раз.");
     private static string StartAtInPastValue => Loc.T("Это время уже прошло. Обновите свободное время.");
@@ -738,9 +741,9 @@ public sealed partial class BarberCardViewModel : ObservableObject
             or BookingFailureKind.KeyConflict;
 
     /// <summary>
-    /// Можно ли нажимать основные кнопки.
+    /// Можно ли нажимать основные кнопки: идёт запрос или комментарий длиннее предела.
     /// </summary>
-    public bool IsSubmitEnabled => !IsBooking;
+    public bool IsSubmitEnabled => !IsBooking && !IsNoteTooLong;
 
     /// <summary>
     /// Надпись на основной кнопке: от неё зависит, повтор это или новая попытка.
@@ -781,6 +784,22 @@ public sealed partial class BarberCardViewModel : ObservableObject
     public string NoteHintText => Loc.T(
         "Осталось {0}",
         (MaxNoteLength - CustomerNote.Length).ToString(System.Globalization.CultureInfo.InvariantCulture));
+
+    /// <summary>
+    /// Комментарий длиннее предела: в таком виде он на сервер не уходит.
+    /// </summary>
+    /// <remarks>
+    /// Длина считается без пробелов по краям — ровно то значение, которое ушло бы в запрос.
+    /// Поле в разметке ограничено <c>MaxLength</c>, поэтому руками предел не превысить, но
+    /// проверка живёт здесь: обрезать текст молча нельзя, а другой клиент или будущая
+    /// разметка могут прислать и более длинный.
+    /// </remarks>
+    public bool IsNoteTooLong => CustomerNote.Trim().Length > MaxNoteLength;
+
+    /// <summary>
+    /// Ошибка поля комментария; пустая строка, пока предел не превышен.
+    /// </summary>
+    public string NoteErrorText => IsNoteTooLong ? NoteTooLongValue : string.Empty;
 
     /// <summary>
     /// Открывает карточку: проверяет сессию, грузит профиль и слоты один раз на <paramref name="barberId"/>.
@@ -1146,12 +1165,14 @@ public sealed partial class BarberCardViewModel : ObservableObject
     /// Без сессии запрос не уходит вовсе — панель вместо формы просит войти. После
     /// <c>401</c> обработчик уже погасил пару, поэтому панель сразу переходит в то же
     /// состояние с текстом «Сессия истекла — войдите снова.».
+    /// Комментарий длиннее предела тоже не отправляется: его ошибка стоит у поля, а не
+    /// в <see cref="BookingErrorText"/> — это ошибка ввода, а не ответа сервера.
     /// </remarks>
     /// <param name="cancellationToken">Токен отмены.</param>
     [RelayCommand]
     private async Task BookAsync(CancellationToken cancellationToken)
     {
-        if (IsBooking || _snapshot is null || !IsAuthenticated)
+        if (IsBooking || _snapshot is null || !IsAuthenticated || IsNoteTooLong)
         {
             return;
         }
@@ -1268,7 +1289,13 @@ public sealed partial class BarberCardViewModel : ObservableObject
 
     partial void OnSelectedDateChanged(DateTime value) => OnPropertyChanged(nameof(SelectedDateText));
 
-    partial void OnCustomerNoteChanged(string value) => OnPropertyChanged(nameof(NoteHintText));
+    partial void OnCustomerNoteChanged(string value)
+    {
+        OnPropertyChanged(nameof(NoteHintText));
+        OnPropertyChanged(nameof(IsNoteTooLong));
+        OnPropertyChanged(nameof(NoteErrorText));
+        OnPropertyChanged(nameof(IsSubmitEnabled));
+    }
 
     partial void OnIsSlotsLoadingChanged(bool value) => NotifySlotsState();
 
@@ -2044,16 +2071,15 @@ public sealed partial class BarberCardViewModel : ObservableObject
     /// <summary>
     /// Комментарий для сервера: обрезан по краям, пустой — <c>null</c>.
     /// </summary>
+    /// <remarks>
+    /// Длина здесь не режется: превышение предела ловит <see cref="IsNoteTooLong"/> до
+    /// отправки, поэтому значение либо уходит целиком, либо не уходит вовсе.
+    /// </remarks>
     private string? NormalizedNote()
     {
         var note = CustomerNote.Trim();
 
-        if (note.Length == 0)
-        {
-            return null;
-        }
-
-        return note.Length <= MaxNoteLength ? note : note[..MaxNoteLength];
+        return note.Length == 0 ? null : note;
     }
 
     /// <summary>
