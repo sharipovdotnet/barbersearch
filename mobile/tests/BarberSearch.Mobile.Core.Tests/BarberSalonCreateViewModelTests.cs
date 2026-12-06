@@ -15,12 +15,14 @@ using BarberSearch.Contracts.Salons.UpdateSalonContactInfo;
 using BarberSearch.Contracts.Salons.UpdateSalonLocation;
 using BarberSearch.Contracts.Salons.UpdateSalonWorkingHours;
 using BarberSearch.Contracts.Specializations.GetSpecializations;
+using BarberSearch.Domain;
 using BarberSearch.Domain.Salons;
 using BarberSearch.Mobile.Core.Api;
 using BarberSearch.Mobile.Core.Api.Addresses;
 using BarberSearch.Mobile.Core.Api.Salons;
 using BarberSearch.Mobile.Core.ViewModels;
 using BarberSearch.Mobile.Core.ViewModels.Barber;
+using DomainPhoneNumber = BarberSearch.Domain.Common.ValueObjects.PhoneNumber;
 
 namespace BarberSearch.Mobile.Core.Tests;
 
@@ -462,6 +464,120 @@ public sealed class BarberSalonCreateViewModelTests
 
         Assert.Equal("Не длиннее 32 символов.", harness.ViewModel.PhoneNumberError);
         Assert.Empty(harness.Salons.Requests);
+    }
+
+    /// <summary>
+    /// Пределы полей — константы домена, а не числа формы: расхождение с колонками сервера
+    /// должно падать здесь, а не отказом после отправки.
+    /// </summary>
+    [Fact]
+    public void MaxLengths_MatchDomainConstants()
+    {
+        var viewModel = new Harness().ViewModel;
+
+        Assert.Equal(Constants.MAX_SALON_NAME_LENGTH, viewModel.MaxNameLength);
+        Assert.Equal(Constants.MAX_SALON_ADDRESS_LENGTH, viewModel.MaxAddressLength);
+        Assert.Equal(Constants.MAX_SALON_CITY_LENGTH, viewModel.MaxCityLength);
+        Assert.Equal(Constants.MAX_SALON_COUNTRY_LENGTH, viewModel.MaxCountryLength);
+        Assert.Equal(Constants.MAX_TIME_ZONE_ID_LENGTH, viewModel.MaxTimeZoneLength);
+        Assert.Equal(DomainPhoneNumber.MAX_INPUT_LENGTH, BarberSalonCreateViewModel.MaxPhoneLength);
+    }
+
+    /// <summary>
+    /// Строка ровно в предел домена проходит: форма не режет ввод раньше колонки.
+    /// </summary>
+    [Fact]
+    public async Task SubmitAsync_FieldsAtMaxLength_AreAccepted()
+    {
+        var harness = new Harness();
+        var viewModel = harness.ViewModel;
+
+        harness.FillValid();
+        viewModel.Name = new string('Н', viewModel.MaxNameLength);
+        viewModel.Address = new string('А', viewModel.MaxAddressLength);
+        viewModel.City = new string('Г', viewModel.MaxCityLength);
+        viewModel.Country = new string('С', viewModel.MaxCountryLength);
+        viewModel.TimeZoneId = new string('Z', viewModel.MaxTimeZoneLength);
+
+        await viewModel.SubmitCommand.ExecuteAsync(null);
+
+        var request = Assert.Single(harness.Salons.Requests);
+
+        Assert.Equal(viewModel.MaxNameLength, request.Name.Length);
+        Assert.Equal(viewModel.MaxAddressLength, request.Address.Length);
+        Assert.Equal(viewModel.MaxCityLength, request.City.Length);
+        Assert.Equal(viewModel.MaxCountryLength, request.Country.Length);
+        Assert.Equal(viewModel.MaxTimeZoneLength, request.TimeZoneId.Length);
+        Assert.Null(viewModel.NameError);
+        Assert.Null(viewModel.AddressError);
+        Assert.Null(viewModel.CityError);
+        Assert.Null(viewModel.CountryError);
+        Assert.Null(viewModel.TimeZoneError);
+    }
+
+    /// <summary>
+    /// Строка на символ длиннее предела даёт ошибку своего поля и не отправляет форму:
+    /// молчаливой обрезки нет.
+    /// </summary>
+    /// <param name="field">Поле, которое выходит за предел.</param>
+    [Theory]
+    [InlineData("name")]
+    [InlineData("address")]
+    [InlineData("city")]
+    [InlineData("country")]
+    [InlineData("timezone")]
+    public async Task SubmitAsync_FieldOverMaxLength_ShowsFieldErrorWithoutRequest(string field)
+    {
+        var harness = new Harness();
+        var viewModel = harness.ViewModel;
+
+        harness.FillValid();
+
+        switch (field)
+        {
+            case "name":
+                viewModel.Name = new string('Н', viewModel.MaxNameLength + 1);
+                break;
+            case "address":
+                viewModel.Address = new string('А', viewModel.MaxAddressLength + 1);
+                break;
+            case "city":
+                viewModel.City = new string('Г', viewModel.MaxCityLength + 1);
+                break;
+            case "country":
+                viewModel.Country = new string('С', viewModel.MaxCountryLength + 1);
+                break;
+            case "timezone":
+                viewModel.TimeZoneId = new string('Z', viewModel.MaxTimeZoneLength + 1);
+                break;
+            default:
+                throw new ArgumentOutOfRangeException(nameof(field));
+        }
+
+        await viewModel.SubmitCommand.ExecuteAsync(null);
+
+        var expectedError = field switch
+        {
+            "name" => $"Название — не длиннее {viewModel.MaxNameLength} символов.",
+            "address" => $"Адрес — не длиннее {viewModel.MaxAddressLength} символов.",
+            "city" => $"Город — не длиннее {viewModel.MaxCityLength} символов.",
+            "country" => $"Страна — не длиннее {viewModel.MaxCountryLength} символов.",
+            "timezone" => $"Часовой пояс — не длиннее {viewModel.MaxTimeZoneLength} символов.",
+            _ => throw new ArgumentOutOfRangeException(nameof(field)),
+        };
+        var actualError = field switch
+        {
+            "name" => viewModel.NameError,
+            "address" => viewModel.AddressError,
+            "city" => viewModel.CityError,
+            "country" => viewModel.CountryError,
+            "timezone" => viewModel.TimeZoneError,
+            _ => throw new ArgumentOutOfRangeException(nameof(field)),
+        };
+
+        Assert.Equal(expectedError, actualError);
+        Assert.Empty(harness.Salons.Requests);
+        Assert.False(viewModel.IsSaving);
     }
 
     [Fact]

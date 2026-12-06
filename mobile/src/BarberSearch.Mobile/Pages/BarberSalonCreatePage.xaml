@@ -270,7 +270,9 @@
                 <VerticalStackLayout Spacing="12">
                     <VerticalStackLayout Spacing="4">
                         <Label Text="{loc:Translate Key='Название'}" />
-                        <Entry Text="{Binding Name}" />
+                        <Entry
+                            MaxLength="{Binding MaxNameLength}"
+                            Text="{Binding Name}" />
                         <Label
                             FontSize="12"
                             LineBreakMode="WordWrap"
@@ -306,6 +308,7 @@
                         <Label Text="{loc:Translate Key='Город'}" />
                         <Entry
                             x:Name="CityEntry"
+                            MaxLength="{Binding MaxCityLength}"
                             Placeholder="{loc:Translate Key='Начните вводить город'}"
                             Text="{Binding City}" />
 
@@ -362,6 +365,7 @@
                         <Entry
                             x:Name="AddressEntry"
                             IsEnabled="{Binding CanEnterAddress}"
+                            MaxLength="{Binding MaxAddressLength}"
                             Placeholder="{loc:Translate Key='Начните вводить улицу или дом'}"
                             Text="{Binding Address}" />
                         <Label
@@ -429,7 +433,9 @@
                     <!-- Страна: подсказка города подставляет её сама. -->
                     <VerticalStackLayout Spacing="4">
                         <Label Text="{loc:Translate Key='Страна'}" />
-                        <Entry Text="{Binding Country}" />
+                        <Entry
+                            MaxLength="{Binding MaxCountryLength}"
+                            Text="{Binding Country}" />
                         <Label
                             FontSize="12"
                             LineBreakMode="WordWrap"

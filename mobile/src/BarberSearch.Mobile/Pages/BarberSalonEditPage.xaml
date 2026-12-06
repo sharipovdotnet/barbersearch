@@ -119,6 +119,7 @@
                         <Label Text="{loc:Translate Key='Город'}" />
                         <Entry
                             x:Name="CityEntry"
+                            MaxLength="{Binding MaxCityLength}"
                             Placeholder="{loc:Translate Key='Начните вводить город'}"
                             Text="{Binding City}" />
 
@@ -158,6 +159,7 @@
                         <Label Text="{loc:Translate Key='Адрес'}" />
                         <Entry
                             x:Name="AddressEntry"
+                            MaxLength="{Binding MaxAddressLength}"
                             Placeholder="{loc:Translate Key='Начните вводить улицу или дом'}"
                             Text="{Binding Address}" />
                         <Label
@@ -209,12 +211,30 @@
 
                     <VerticalStackLayout Spacing="4">
                         <Label Text="{loc:Translate Key='Страна'}" />
-                        <Entry Text="{Binding Country}" />
+                        <Entry
+                            MaxLength="{Binding MaxCountryLength}"
+                            Text="{Binding Country}" />
                     </VerticalStackLayout>
 
                     <VerticalStackLayout Spacing="4">
                         <Label Text="{loc:Translate Key='Почтовый индекс'}" />
-                        <Entry Text="{Binding PostalCode}" />
+                        <Entry
+                            MaxLength="{Binding MaxPostalCodeLength}"
+                            Text="{Binding PostalCode}" />
+                        <Label
+                            FontSize="12"
+                            LineBreakMode="WordWrap"
+                            Text="{Binding PostalCodeError}"
+                            TextColor="{AppThemeBinding Light={StaticResource Destructive}, Dark={StaticResource DestructiveDark}}">
+                            <Label.Triggers>
+                                <DataTrigger
+                                    Binding="{Binding PostalCodeError}"
+                                    TargetType="Label"
+                                    Value="{x:Null}">
+                                    <Setter Property="IsVisible" Value="False" />
+                                </DataTrigger>
+                            </Label.Triggers>
+                        </Label>
                     </VerticalStackLayout>
 
                     <!-- Пояс: тот же курированный список, что при создании салона. -->

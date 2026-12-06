@@ -1,4 +1,5 @@
 using System.Net;
+using BarberSearch.Domain;
 using BarberSearch.Domain.Salons;
 using BarberSearch.Mobile.Core.Api;
 using BarberSearch.Mobile.Core.Localization;
@@ -104,6 +105,17 @@ public static class BarberSalonText
     /// <see cref="WebsiteInvalid"/> и общий текст телефона.
     /// </remarks>
     public static string EditLocationRequired => Loc.T("Заполните город и адрес.");
+
+    /// <summary>
+    /// Клиентская проверка правки: почтовый индекс длиннее предела домена.
+    /// </summary>
+    /// <remarks>
+    /// Индекс необязателен и формат не проверяется — только длина колонки
+    /// (<see cref="Constants.MAX_SALON_POSTAL_CODE_LENGTH"/>). Ошибка встаёт под полем
+    /// индекса, и ни один из запросов правки не уходит.
+    /// </remarks>
+    public static string PostalCodeTooLong =>
+        Loc.T("Почтовый индекс — не длиннее {0} символов.", Constants.MAX_SALON_POSTAL_CODE_LENGTH);
 
     /// <summary>
     /// Клиентская проверка сайта на правке: нет доменной зоны, чужая схема или адрес длиннее

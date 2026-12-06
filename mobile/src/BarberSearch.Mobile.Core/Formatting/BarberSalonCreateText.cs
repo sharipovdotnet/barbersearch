@@ -1,4 +1,5 @@
 using System.Net;
+using BarberSearch.Domain;
 using BarberSearch.Mobile.Core.Api;
 using BarberSearch.Mobile.Core.Localization;
 
@@ -17,9 +18,11 @@ namespace BarberSearch.Mobile.Core.Formatting;
 /// </para>
 /// <para>
 /// Клиентские проверки — только те, что веб делает сам: обязательность полей, диапазон
-/// координат, формат сайта, длину телефона и российский мобильный номер. Длину названия,
-/// адреса, города и страны сервер не ограничивает — выдумывать лимит нельзя. Часовой пояс
-/// выбирается из списка, поэтому свободный ввод проверяется как «пусто».
+/// координат, формат сайта, длину телефона и российский мобильный номер. С задачами
+/// «лимиты длины строк» форма проверяет и длины названия, адреса, города, страны и часового
+/// пояса — ровно по константам домена (<see cref="Constants.MAX_SALON_NAME_LENGTH"/> и
+/// соседним), а не по собственным числам. Часовой пояс выбирается из списка, поэтому
+/// свободный ввод проверяется как «пусто» и, на всякий случай, по длине.
 /// </para>
 /// </remarks>
 public static class BarberSalonCreateText
@@ -73,6 +76,36 @@ public static class BarberSalonCreateText
     /// Телефон длиннее 32 символов.
     /// </summary>
     public static string PhoneTooLong => Loc.T("Не длиннее 32 символов.");
+
+    /// <summary>
+    /// Название длиннее предела домена.
+    /// </summary>
+    public static string NameTooLong =>
+        Loc.T("Название — не длиннее {0} символов.", Constants.MAX_SALON_NAME_LENGTH);
+
+    /// <summary>
+    /// Адрес длиннее предела домена.
+    /// </summary>
+    public static string AddressTooLong =>
+        Loc.T("Адрес — не длиннее {0} символов.", Constants.MAX_SALON_ADDRESS_LENGTH);
+
+    /// <summary>
+    /// Город длиннее предела домена.
+    /// </summary>
+    public static string CityTooLong =>
+        Loc.T("Город — не длиннее {0} символов.", Constants.MAX_SALON_CITY_LENGTH);
+
+    /// <summary>
+    /// Страна длиннее предела домена.
+    /// </summary>
+    public static string CountryTooLong =>
+        Loc.T("Страна — не длиннее {0} символов.", Constants.MAX_SALON_COUNTRY_LENGTH);
+
+    /// <summary>
+    /// Идентификатор часового пояса длиннее предела домена.
+    /// </summary>
+    public static string TimeZoneTooLong =>
+        Loc.T("Часовой пояс — не длиннее {0} символов.", Constants.MAX_TIME_ZONE_ID_LENGTH);
 
     /// <summary>
     /// Телефон не является российским мобильным номером.

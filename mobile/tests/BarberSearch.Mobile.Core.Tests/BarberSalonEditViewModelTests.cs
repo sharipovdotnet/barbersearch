@@ -15,6 +15,7 @@ using BarberSearch.Contracts.Salons.UpdateSalonContactInfo;
 using BarberSearch.Contracts.Salons.UpdateSalonLocation;
 using BarberSearch.Contracts.Salons.UpdateSalonWorkingHours;
 using BarberSearch.Contracts.Specializations.GetSpecializations;
+using BarberSearch.Domain;
 using BarberSearch.Domain.Salons;
 using BarberSearch.Mobile.Core.Api;
 using BarberSearch.Mobile.Core.Api.Addresses;
@@ -655,6 +656,65 @@ public sealed class BarberSalonEditViewModelTests
         viewModel.WebsiteUrl = "https://hairo.example";
 
         Assert.Null(viewModel.WebsiteError);
+    }
+
+    /// <summary>
+    /// Пределы полей правки — константы домена, включая индекс, который правится только здесь.
+    /// </summary>
+    [Fact]
+    public void MaxLengths_MatchDomainConstants()
+    {
+        var viewModel = new Harness().ViewModel;
+
+        Assert.Equal(Constants.MAX_SALON_NAME_LENGTH, viewModel.MaxNameLength);
+        Assert.Equal(Constants.MAX_SALON_ADDRESS_LENGTH, viewModel.MaxAddressLength);
+        Assert.Equal(Constants.MAX_SALON_CITY_LENGTH, viewModel.MaxCityLength);
+        Assert.Equal(Constants.MAX_SALON_COUNTRY_LENGTH, viewModel.MaxCountryLength);
+        Assert.Equal(Constants.MAX_TIME_ZONE_ID_LENGTH, viewModel.MaxTimeZoneLength);
+        Assert.Equal(Constants.MAX_SALON_POSTAL_CODE_LENGTH, viewModel.MaxPostalCodeLength);
+    }
+
+    /// <summary>
+    /// Индекс ровно в предел домена сохраняется без обрезки и без ошибки поля.
+    /// </summary>
+    [Fact]
+    public async Task SaveAsync_PostalCodeAtMaxLength_IsAccepted()
+    {
+        var harness = new Harness();
+        var viewModel = harness.ViewModel;
+
+        viewModel.PostalCode = new string('9', viewModel.MaxPostalCodeLength);
+
+        await viewModel.SaveCommand.ExecuteAsync(null);
+
+        var location = Assert.Single(harness.Api.LocationRequests).Request;
+
+        Assert.Equal(viewModel.MaxPostalCodeLength, location.PostalCode!.Length);
+        Assert.Null(viewModel.PostalCodeError);
+        Assert.Equal(LocationThenContacts, harness.Api.Calls);
+    }
+
+    /// <summary>
+    /// Индекс на символ длиннее предела — ошибка под полем, и ни один запрос правки не
+    /// уходит: форма не сохраняет адрес наполовину.
+    /// </summary>
+    [Fact]
+    public async Task SaveAsync_PostalCodeOverMaxLength_ShowsFieldErrorWithoutRequest()
+    {
+        var harness = new Harness();
+        var viewModel = harness.ViewModel;
+
+        viewModel.PostalCode = new string('9', viewModel.MaxPostalCodeLength + 1);
+
+        await viewModel.SaveCommand.ExecuteAsync(null);
+
+        Assert.Equal(
+            $"Почтовый индекс — не длиннее {viewModel.MaxPostalCodeLength} символов.",
+            viewModel.PostalCodeError);
+        Assert.Null(viewModel.ErrorMessage);
+        Assert.False(viewModel.HasError);
+        Assert.Empty(harness.Api.Calls);
+        Assert.False(viewModel.IsSaving);
     }
 
     [Fact]

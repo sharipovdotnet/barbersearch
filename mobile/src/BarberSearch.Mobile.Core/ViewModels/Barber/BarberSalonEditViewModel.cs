@@ -3,6 +3,7 @@ using BarberSearch.Contracts.Addresses.SuggestAddresses;
 using BarberSearch.Contracts.Addresses.SuggestCities;
 using BarberSearch.Contracts.Salons.UpdateSalonContactInfo;
 using BarberSearch.Contracts.Salons.UpdateSalonLocation;
+using BarberSearch.Domain;
 using BarberSearch.Domain.Salons;
 using BarberSearch.Mobile.Core.Api;
 using BarberSearch.Mobile.Core.Api.Salons;
@@ -79,6 +80,40 @@ public sealed partial class BarberSalonEditViewModel : ObservableObject
     /// </summary>
     private const int MaxPhoneLength = BarberSalonCreateViewModel.MaxPhoneLength;
 
+    /// <summary>
+    /// Предел длины названия: колонка <c>Salon.Name</c> домена.
+    /// </summary>
+    /// <remarks>
+    /// Название на правке только для чтения, но предел объявлен здесь так же, как у
+    /// создания: страница и тесты читают одно имя, а не собственное число.
+    /// </remarks>
+    public int MaxNameLength { get; } = Constants.MAX_SALON_NAME_LENGTH;
+
+    /// <summary>
+    /// Предел длины адреса: колонка <c>Salon.Address</c> домена.
+    /// </summary>
+    public int MaxAddressLength { get; } = Constants.MAX_SALON_ADDRESS_LENGTH;
+
+    /// <summary>
+    /// Предел длины города: колонка <c>Salon.City</c> домена.
+    /// </summary>
+    public int MaxCityLength { get; } = Constants.MAX_SALON_CITY_LENGTH;
+
+    /// <summary>
+    /// Предел длины страны: колонка <c>Salon.Country</c> домена.
+    /// </summary>
+    public int MaxCountryLength { get; } = Constants.MAX_SALON_COUNTRY_LENGTH;
+
+    /// <summary>
+    /// Предел длины идентификатора часового пояса: колонка <c>Salon.TimeZoneId</c> домена.
+    /// </summary>
+    public int MaxTimeZoneLength { get; } = Constants.MAX_TIME_ZONE_ID_LENGTH;
+
+    /// <summary>
+    /// Предел длины почтового индекса: колонка <c>Salon.PostalCode</c> домена.
+    /// </summary>
+    public int MaxPostalCodeLength { get; } = Constants.MAX_SALON_POSTAL_CODE_LENGTH;
+
     private readonly ISalonsApi _salonsApi;
 
     private Guid _salonId;
@@ -112,6 +147,11 @@ public sealed partial class BarberSalonEditViewModel : ObservableObject
     /// </summary>
     private string? _phoneNumberError;
     private string? _websiteError;
+
+    /// <summary>
+    /// Ошибка длины почтового индекса: показывается под полем индекса.
+    /// </summary>
+    private string? _postalCodeError;
 
     /// <summary>
     /// Создаёт форму правки салона.
@@ -284,6 +324,15 @@ public sealed partial class BarberSalonEditViewModel : ObservableObject
     private string? _postalCode;
 
     /// <summary>
+    /// Ошибка почтового индекса под полем; <c>null</c>, когда ошибки нет.
+    /// </summary>
+    /// <remarks>
+    /// Индекс необязателен, поэтому пустое поле ошибкой не считается. Проверяется только
+    /// длина: формат индекса — дело страны, и домен его не навязывает.
+    /// </remarks>
+    public string? PostalCodeError => _postalCodeError;
+
+    /// <summary>
     /// Часовые пояса для пикера: пояс устройства первым.
     /// </summary>
     /// <remarks>
@@ -444,6 +493,7 @@ public sealed partial class BarberSalonEditViewModel : ObservableObject
 
             IsSaving = false;
             ClearContactErrors();
+            SetError(ref _postalCodeError, nameof(PostalCodeError));
             ErrorMessage = null;
         }
         finally
@@ -598,7 +648,9 @@ public sealed partial class BarberSalonEditViewModel : ObservableObject
         // Ошибки контактов снимаются до новой проверки: прошлый отказ не должен висеть под
         // полем, которое человек уже исправил.
         ClearContactErrors();
+        SetError(ref _postalCodeError, nameof(PostalCodeError));
 
+        var hasPostalCodeError = !ValidatePostalCode();
         var hasContactError = !ValidateContacts();
 
         if (string.IsNullOrWhiteSpace(City) || string.IsNullOrWhiteSpace(Address))
@@ -608,7 +660,7 @@ public sealed partial class BarberSalonEditViewModel : ObservableObject
             return;
         }
 
-        if (hasContactError)
+        if (hasContactError || hasPostalCodeError)
         {
             // Клиентская причина уже стоит под полем; общая строка не поднимается, иначе
             // человек искал бы её в конце формы, а поле осталось бы без объяснения.
@@ -811,7 +863,11 @@ public sealed partial class BarberSalonEditViewModel : ObservableObject
     /// Почтовый индекс изменился: прошлая причина отказа снимается.
     /// </summary>
     /// <param name="value">Новый индекс; <c>null</c> — поля нет.</param>
-    partial void OnPostalCodeChanged(string? value) => ErrorMessage = null;
+    partial void OnPostalCodeChanged(string? value)
+    {
+        ErrorMessage = null;
+        SetError(ref _postalCodeError, nameof(PostalCodeError));
+    }
 
     /// <summary>
     /// Часовой пояс изменился: прошлая причина отказа снимается, описание часов обновляется.
@@ -896,6 +952,30 @@ public sealed partial class BarberSalonEditViewModel : ObservableObject
         }
 
         return isValid;
+    }
+
+    /// <summary>
+    /// Проверяет длину почтового индекса перед отправкой.
+    /// </summary>
+    /// <remarks>
+    /// Индекс необязателен: пустое поле и строка из пробелов проходят, как и у создания
+    /// салона, где <see cref="Optional"/> превращает их в <c>null</c>. Длина — предел
+    /// колонки домена; строка не обрезается, ошибка встаёт под полем, и запрос не уходит.
+    /// </remarks>
+    /// <returns><c>true</c>, если индекс можно отправлять.</returns>
+    private bool ValidatePostalCode()
+    {
+        if ((PostalCode?.Trim().Length ?? 0) <= MaxPostalCodeLength)
+        {
+            return true;
+        }
+
+        SetError(
+            ref _postalCodeError,
+            nameof(PostalCodeError),
+            BarberSalonText.PostalCodeTooLong);
+
+        return false;
     }
 
     /// <summary>
