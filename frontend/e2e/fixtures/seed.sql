@@ -165,27 +165,27 @@ FROM (
         -- служебные записи вида «+7 000…», и такой пользователь не смог бы сохранить
         -- профиль (PUT api/users/{id}/profile валидирует телефон из формы).
         ('9e000000-0000-4000-8000-000000000001', 'e2e-admin@barbersearch.test',
-         'Арина', 'Админова', '+79000000001', true, true, 3, true,
+         'Арина', 'Админова', '+79000000001', true, true, 'Admin', true,
          '2026-09-01 10:00+00'),
         ('9e000000-0000-4000-8000-000000000002', 'e2e-barber@barbersearch.test',
-         'Тимур', 'Барберов', '+79000000002', true, true, 2, true,
+         'Тимур', 'Барберов', '+79000000002', true, true, 'Barber', true,
          '2026-09-01 10:01+00'),
         ('9e000000-0000-4000-8000-000000000003', 'e2e-customer@barbersearch.test',
-         'Ева', 'Клиентова', '+79000000003', true, true, 1, true,
+         'Ева', 'Клиентова', '+79000000003', true, true, 'Customer', true,
          '2026-09-01 10:02+00'),
         ('9e000000-0000-4000-8000-000000000004', 'e2e-mutations@barbersearch.test',
-         'Марк', 'Правкин', '+79000000004', true, true, 1, true,
+         'Марк', 'Правкин', '+79000000004', true, true, 'Customer', true,
          '2026-09-01 10:03+00'),
         -- Владелец единственного профиля БЕЗ подтверждения (секция 4.1). Профиль
         -- не попадает в публичную выдачу, поэтому остальные спеки он не двигает.
         ('9e000000-0000-4000-8000-000000000113', 'e2e-pending-barber@barbersearch.test',
-         'Егор', 'Неподтверждённый', NULL, true, true, 2, true,
+         'Егор', 'Неподтверждённый', NULL, true, true, 'Barber', true,
          '2026-09-01 10:04+00'),
         -- Клиент без заявки «Стать барбером» (#46). Роль всегда сбрасывается на
         -- Customer: если прошлый прогон дошёл до одобрения, аккаунт стал Barber, и
         -- спек снова не смог бы подать заявку. Заявки этого аккаунта удалены в секции 1.
         ('9e000000-0000-4000-8000-000000000006', 'e2e-applicant@barbersearch.test',
-         'Анна', 'Заявителева', '+79000000006', true, true, 1, true,
+         'Анна', 'Заявителева', '+79000000006', true, true, 'Customer', true,
          '2026-09-01 10:06+00')
 ) AS fixture(id, email, first_name, last_name, phone_number, email_verified, is_active,
              role, _unused, created_at)
@@ -200,7 +200,7 @@ ON CONFLICT (id) DO UPDATE SET
     -- Премодерация фото (#89): без сброса второй прогон унаследовал бы
     -- «На проверке»/«Отклонено» и причину отказа от прошлого прогона, а очередь
     -- `/admin/photos?tab=avatars` начиналась бы не с пустого состояния.
-    avatar_moderation_status = 2,
+    avatar_moderation_status = 'Approved',
     avatar_rejection_reason = NULL,
     avatar_submitted_at = NULL,
     avatar_reviewed_at = NULL,
@@ -239,7 +239,7 @@ VALUES
     ('9e000000-0000-4000-8000-000000000005', 'e2e-new-barber@barbersearch.test',
      'AQAAAAIAAYagAAAAEPI2KBIkNonT1XQgxFg9pgsJsMX97SCCS0mO/jLxqGuhFjZwh4sumyi/WPkW6vG6Ew==',
      'Илья', 'Новиков', '+79000000005', NULL,
-     true, false, 2, true, NULL,
+     true, false, 'Barber', true, NULL,
      NULL,
      timestamptz '2026-09-01 10:05+00', timestamptz '2026-09-01 10:05+00',
      'e2e-stamp-new-barber', 0)
@@ -253,7 +253,7 @@ ON CONFLICT (id) DO UPDATE SET
     -- не может быть «На проверке», и второй прогон начинается с чистого листа.
     avatar_url = EXCLUDED.avatar_url,
     is_avatar_blocked = false,
-    avatar_moderation_status = 2,
+    avatar_moderation_status = 'Approved',
     avatar_rejection_reason = NULL,
     avatar_submitted_at = NULL,
     avatar_reviewed_at = NULL,
@@ -283,7 +283,7 @@ VALUES
     ('9e000000-0000-4000-8000-000000000115', 'e2e-profile-barber@barbersearch.test',
      'AQAAAAIAAYagAAAAEPI2KBIkNonT1XQgxFg9pgsJsMX97SCCS0mO/jLxqGuhFjZwh4sumyi/WPkW6vG6Ew==',
      'Профиль', 'Барберов', '+70000000115', NULL,
-     true, false, 2, true, NULL,
+     true, false, 'Barber', true, NULL,
      NULL,
      timestamptz '2026-09-01 10:07+00', timestamptz '2026-09-01 10:07+00',
      'e2e-stamp-profile-barber', 0)
@@ -297,7 +297,7 @@ ON CONFLICT (id) DO UPDATE SET
     -- грузит его на этом профиле, и второй прогон без пересева начинал бы не с нуля.
     avatar_url = EXCLUDED.avatar_url,
     is_avatar_blocked = false,
-    avatar_moderation_status = 2,
+    avatar_moderation_status = 'Approved',
     avatar_rejection_reason = NULL,
     avatar_submitted_at = NULL,
     avatar_reviewed_at = NULL,
@@ -325,7 +325,7 @@ SELECT
     NULL,
     true,
     false,
-    2,
+    'Barber',
     true,
     NULL,
     NULL,
@@ -337,7 +337,7 @@ FROM generate_series(1, 12) AS n
 ON CONFLICT (id) DO UPDATE SET
     password_hash = EXCLUDED.password_hash,
     is_avatar_blocked = false,
-    avatar_moderation_status = 2,
+    avatar_moderation_status = 'Approved',
     avatar_rejection_reason = NULL,
     avatar_submitted_at = NULL,
     avatar_reviewed_at = NULL,
@@ -361,7 +361,7 @@ SELECT
     NULL,
     NOT (n IN (2, 3)),
     false,
-    1,
+    'Customer',
     NOT (n IN (5, 6)),
     NULL,
     NULL,
@@ -373,7 +373,7 @@ FROM generate_series(1, 8) AS n
 ON CONFLICT (id) DO UPDATE SET
     password_hash = EXCLUDED.password_hash,
     is_avatar_blocked = false,
-    avatar_moderation_status = 2,
+    avatar_moderation_status = 'Approved',
     avatar_rejection_reason = NULL,
     avatar_submitted_at = NULL,
     avatar_reviewed_at = NULL,
@@ -395,7 +395,7 @@ ON CONFLICT (id) DO UPDATE SET
     city = EXCLUDED.city,
     is_active = EXCLUDED.is_active,
     owner_user_id = NULL,
-    moderation_status = 2,
+    moderation_status = 'Active',
     rejection_reason = NULL,
     reviewed_at = NULL,
     reviewed_by_user_id = NULL,
@@ -412,9 +412,9 @@ INSERT INTO specializations
     (id, name, description, is_active, category, created_at, updated_at)
 VALUES
     ('9e600000-0000-4000-8000-000000000001', 'E2E Фейд',
-     'Выключенная специализация E2E-фикстур', false, 1, now(), now()),
+     'Выключенная специализация E2E-фикстур', false, 'Haircut', now(), now()),
     ('9e600000-0000-4000-8000-000000000002', 'E2E Борода',
-     'Выключенная специализация E2E-фикстур', false, 2, now(), now())
+     'Выключенная специализация E2E-фикстур', false, 'Beard', now(), now())
 ON CONFLICT (id) DO UPDATE SET
     name = EXCLUDED.name,
     description = EXCLUDED.description,
@@ -494,7 +494,7 @@ ON CONFLICT (id) DO UPDATE SET
     website_url = EXCLUDED.website_url,
     is_active = EXCLUDED.is_active,
     owner_user_id = NULL,
-    moderation_status = 2,
+    moderation_status = 'Active',
     rejection_reason = NULL,
     reviewed_at = NULL,
     reviewed_by_user_id = NULL,
@@ -510,15 +510,15 @@ SELECT
     profile.id::uuid,
     profile.user_id::uuid,
     profile.display_name,
-    5,
+    'ArtDirector',
     'E2E-профиль ' || profile.display_name,
-    ARRAY[1, 2],
+    ARRAY['Ru', 'En'],
     8,
     ARRAY['E2E certificate'],
     profile.rating,
     profile.reviews_count,
     ARRAY[]::text[],
-    ARRAY[1, 2],
+    ARRAY['Cash', 'Card'],
     ARRAY['Friendly'],
     ARRAY['Coffee'],
     '10 minutes',
@@ -583,15 +583,15 @@ VALUES
     ('9e100000-0000-4000-8000-000000000014',
      '9e000000-0000-4000-8000-000000000113',
      'E2E Барбер Без Подтверждения',
-     5,
+     'ArtDirector',
      NULL,
-     ARRAY[1],
+     ARRAY['Ru'],
      3,
      ARRAY[]::text[],
      NULL,
      0,
      ARRAY[]::text[],
-     ARRAY[]::integer[],
+     ARRAY[]::text[],
      ARRAY[]::text[],
      ARRAY[]::text[],
      '10 minutes',
@@ -650,7 +650,7 @@ INSERT INTO working_schedules
 SELECT
     md5('e2e-working-schedule:' || d)::uuid,
     '9e200000-0000-4000-8000-000000000001'::uuid,
-    d,
+    (ARRAY['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'])[d + 1],
     '09:00'::time,
     '18:00'::time,
     false,
@@ -674,7 +674,7 @@ INSERT INTO working_schedules
 SELECT
     md5('e2e-customer-barber-working-schedule:' || d)::uuid,
     '9e200000-0000-4000-8000-000000000002'::uuid,
-    d,
+    (ARRAY['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'])[d + 1],
     '09:00'::time,
     '18:00'::time,
     false,
@@ -710,7 +710,7 @@ WHERE barber_profile_id = '9e100000-0000-4000-8000-000000000015';
 -- файлы лежат вне PostgreSQL (`Storage:RootPath`), на прогон не влияют и в коммит
 -- не попадают (README, «Portfolio photos»).
 --
--- Премодерация (#89): у `portfolio_photos.moderation_status` дефолт `2`
+-- Премодерация (#89): у `portfolio_photos.moderation_status` дефолт `'Approved'`,
 -- (`Approved`), поэтому любая вставка без явного статуса сразу публична. Удаление
 -- здесь — единственный сид-путь этих строк: кадры создаёт только `POST` загрузки,
 -- и он ставит `Pending`. Повторный прогон не наследует ни `Pending`, ни `Rejected`:
@@ -727,15 +727,15 @@ VALUES
     ('9e100000-0000-4000-8000-000000000015',
      '9e000000-0000-4000-8000-000000000115',
      'E2E Барбер Кабинета',
-     5,
+     'ArtDirector',
      'E2E-профиль: карточка, услуги и специализации.',
-     ARRAY[1, 2],
+     ARRAY['Ru', 'En'],
      7,
      ARRAY['E2E certificate'],
      NULL,
      0,
      ARRAY[]::text[],
-     ARRAY[1, 2],
+     ARRAY['Cash', 'Card'],
      ARRAY['Friendly'],
      ARRAY['Coffee'],
      ARRAY['E2E поиск'],
@@ -787,7 +787,7 @@ INSERT INTO working_schedules
 SELECT
     md5('e2e-profile-working-schedule:' || d)::uuid,
     '9e200000-0000-4000-8000-000000000015'::uuid,
-    d,
+    (ARRAY['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'])[d + 1],
     '09:00'::time,
     '18:00'::time,
     false,
@@ -834,7 +834,7 @@ VALUES
     ('9e000000-0000-4000-8000-000000000116', 'e2e-schedule-barber@barbersearch.test',
      'AQAAAAIAAYagAAAAEPI2KBIkNonT1XQgxFg9pgsJsMX97SCCS0mO/jLxqGuhFjZwh4sumyi/WPkW6vG6Ew==',
      'Расписание', 'Барберов', '+70000000116', NULL,
-     true, false, 2, true, NULL,
+     true, false, 'Barber', true, NULL,
      NULL,
      timestamptz '2026-09-01 10:08+00', timestamptz '2026-09-01 10:08+00',
      'e2e-stamp-schedule-barber', 0)
@@ -846,7 +846,7 @@ ON CONFLICT (id) DO UPDATE SET
     phone_number = EXCLUDED.phone_number,
     avatar_url = EXCLUDED.avatar_url,
     is_avatar_blocked = false,
-    avatar_moderation_status = 2,
+    avatar_moderation_status = 'Approved',
     avatar_rejection_reason = NULL,
     avatar_submitted_at = NULL,
     avatar_reviewed_at = NULL,
@@ -868,15 +868,15 @@ VALUES
     ('9e100000-0000-4000-8000-000000000016',
      '9e000000-0000-4000-8000-000000000116',
      'E2E Барбер Расписания',
-     5,
+     'ArtDirector',
      'E2E-профиль сцены конфликтов расписания.',
-     ARRAY[1, 2],
+     ARRAY['Ru', 'En'],
      5,
      ARRAY[]::text[],
      NULL,
      0,
      ARRAY[]::text[],
-     ARRAY[1, 2],
+     ARRAY['Cash', 'Card'],
      ARRAY['Friendly'],
      ARRAY[]::text[],
      ARRAY['E2E расписание'],
@@ -924,7 +924,7 @@ INSERT INTO working_schedules
 SELECT
     md5('e2e-schedule-working-schedule:' || d)::uuid,
     '9e200000-0000-4000-8000-000000000016'::uuid,
-    d,
+    (ARRAY['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'])[d + 1],
     '09:00'::time,
     '18:00'::time,
     false,
@@ -962,7 +962,7 @@ SET barber_profile_id = '9e100000-0000-4000-8000-000000000016', updated_at = now
 WHERE id = '9e000000-0000-4000-8000-000000000116';
 
 -- 5. Записи. Колонки одинаковые, меняются владелец, барбер и время.
---    Статусы: 1 Pending, 2 Confirmed, 3 Cancelled, 4 Completed, 5 NoShow.
+--    Статусы: Pending, Confirmed, Cancelled, Completed, NoShow.
 
 -- 5.1 Витринный барбер: 12 записей, на которых построены опубликованные отзывы.
 INSERT INTO bookings
@@ -987,7 +987,7 @@ SELECT
     timestamptz '2026-06-01 09:00+00' + ((n * 2) || ' days')::interval,
     timestamptz '2026-06-01 09:30+00' + ((n * 2) || ' days')::interval,
     30.00,
-    4,
+    'Completed',
     'e2e-b1-review-' || n,
     NULL,
     NULL,
@@ -1009,7 +1009,7 @@ SELECT
     timestamptz '2026-01-05 09:00+00' + (n * 3 || ' days')::interval,
     timestamptz '2026-01-05 09:30+00' + (n * 3 || ' days')::interval,
     30.00,
-    4,
+    'Completed',
     'e2e-b1-history-' || n,
     CASE WHEN n % 5 = 0 THEN 'Комментарий клиента ' || n END,
     CASE WHEN n % 7 = 0 THEN 'Заметка барбера ' || n END,
@@ -1032,7 +1032,7 @@ SELECT
     date_trunc('day', now()) + (n || ' days')::interval + interval '9 hours',
     date_trunc('day', now()) + (n || ' days')::interval + interval '9 hours 30 minutes',
     30.00,
-    CASE WHEN n % 2 = 0 THEN 1 ELSE 2 END,
+    CASE WHEN n % 2 = 0 THEN 'Pending' ELSE 'Confirmed' END,
     'e2e-b1-upcoming-' || n,
     CASE WHEN n % 4 = 0 THEN 'Позвоните заранее' END,
     NULL,
@@ -1054,7 +1054,7 @@ SELECT
     timestamptz '2026-03-01 09:00+00' + (n || ' days')::interval,
     timestamptz '2026-03-01 09:30+00' + (n || ' days')::interval,
     30.00,
-    4,
+    'Completed',
     'e2e-customer-booking-' || n,
     NULL,
     NULL,
@@ -1080,7 +1080,7 @@ SELECT
     date_trunc('day', now()) + (n || ' days')::interval + interval '9 hours',
     date_trunc('day', now()) + (n || ' days')::interval + interval '9 hours 30 minutes',
     30.00,
-    CASE WHEN n % 2 = 0 THEN 1 ELSE 2 END,
+    CASE WHEN n % 2 = 0 THEN 'Pending' ELSE 'Confirmed' END,
     'e2e-customer-upcoming-' || n,
     NULL,
     NULL,
@@ -1107,7 +1107,7 @@ SELECT
     now() - ((2 * n) || ' days')::interval + interval '15 hours',
     now() - ((2 * n) || ' days')::interval + interval '15 hours 30 minutes',
     30.00,
-    CASE WHEN n % 2 = 0 THEN 5 ELSE 3 END,
+    CASE WHEN n % 2 = 0 THEN 'NoShow' ELSE 'Cancelled' END,
     'e2e-customer-history-' || n,
     NULL,
     NULL,
@@ -1131,7 +1131,7 @@ SELECT
     timestamptz '2026-04-01 09:00+00' + (n || ' days')::interval,
     timestamptz '2026-04-01 09:30+00' + (n || ' days')::interval,
     30.00,
-    4,
+    'Completed',
     'e2e-mutations-booking-' || n,
     NULL,
     NULL,
@@ -1152,7 +1152,7 @@ SELECT
     timestamptz '2026-05-01 09:00+00' + (n || ' days')::interval,
     timestamptz '2026-05-01 09:30+00' + (n || ' days')::interval,
     30.00,
-    4,
+    'Completed',
     'e2e-mutations-spare-' || n,
     NULL,
     NULL,
@@ -1174,7 +1174,7 @@ SELECT
     timestamptz '2026-07-01 09:00+00' + (n || ' days')::interval,
     timestamptz '2026-07-01 09:30+00' + (n || ' days')::interval,
     30.00,
-    4,
+    'Completed',
     'e2e-moderation-booking-' || n,
     NULL,
     NULL,
@@ -1215,14 +1215,14 @@ VALUES
     ('9e000000-0000-4000-8000-000000000009', 'e2e-bookings@barbersearch.test',
      'AQAAAAIAAYagAAAAEPI2KBIkNonT1XQgxFg9pgsJsMX97SCCS0mO/jLxqGuhFjZwh4sumyi/WPkW6vG6Ew==',
      'Ирина', 'Волкова', '+79000000009', NULL,
-     true, false, 1, true, NULL, NULL,
+     true, false, 'Customer', true, NULL, NULL,
      timestamptz '2026-09-01 10:04+00', timestamptz '2026-09-01 10:04+00',
      'e2e-stamp-bookings', 0)
 ON CONFLICT (id) DO UPDATE SET
     email = EXCLUDED.email,
     password_hash = EXCLUDED.password_hash,
     is_avatar_blocked = false,
-    avatar_moderation_status = 2,
+    avatar_moderation_status = 'Approved',
     avatar_rejection_reason = NULL,
     avatar_submitted_at = NULL,
     avatar_reviewed_at = NULL,
@@ -1257,11 +1257,11 @@ SELECT
     fixture.start_at + interval '30 minutes',
     30.00,
     CASE
-        WHEN fixture.n <= 18 THEN 1 -- Pending: 18 строк, отмена оставляет 17
-        WHEN fixture.n <= 21 THEN 2 -- Confirmed: неявка доступна, начало в прошлом
-        WHEN fixture.n = 22 THEN 4 -- Completed
-        WHEN fixture.n = 23 THEN 3 -- Cancelled
-        ELSE 5                     -- NoShow: самая поздняя строка, первая в списке
+        WHEN fixture.n <= 18 THEN 'Pending' -- Pending: 18 строк, отмена оставляет 17
+        WHEN fixture.n <= 21 THEN 'Confirmed' -- Confirmed: неявка доступна, начало в прошлом
+        WHEN fixture.n = 22 THEN 'Completed'
+        WHEN fixture.n = 23 THEN 'Cancelled'
+        ELSE 'NoShow'                     -- NoShow: самая поздняя строка, первая в списке
     END,
     'e2e-admin-bookings-' || fixture.n,
     CASE WHEN fixture.n = 1 THEN 'Позвоните за час' END,
@@ -1480,26 +1480,26 @@ VALUES
     -- Upcoming, непрочитанное: «Через 30 минут запись» →
     -- «14:00 · стрижка · «Барбершоп на Ленина»».
     ('9ea00000-0000-4000-8000-000000000001',
-     '9e000000-0000-4000-8000-000000000002', 1,
+     '9e000000-0000-4000-8000-000000000002', 'Upcoming',
      md5('e2e-barber-notification-booking')::uuid,
      (date_trunc('day', now() AT TIME ZONE 'Europe/Moscow') + TIME '14:00')
          AT TIME ZONE 'Europe/Moscow',
      'стрижка', 'Барбершоп на Ленина', 'Europe/Moscow',
-     NULL, NULL, NULL, 2, 0, NULL, NULL,
+     NULL, NULL, NULL, 'Skipped', 0, NULL, NULL,
      (date_trunc('day', now() AT TIME ZONE 'Europe/Moscow') + TIME '13:30')
          AT TIME ZONE 'Europe/Moscow',
      (date_trunc('day', now() AT TIME ZONE 'Europe/Moscow') + TIME '13:30')
          AT TIME ZONE 'Europe/Moscow'),
     -- Digest, прочитанное: «Сегодня 4 записи» → «Первая в 10:00».
     ('9ea00000-0000-4000-8000-000000000002',
-     '9e000000-0000-4000-8000-000000000002', 2, NULL,
+     '9e000000-0000-4000-8000-000000000002', 'Digest', NULL,
      (date_trunc('day', now() AT TIME ZONE 'Europe/Moscow') + TIME '10:00')
          AT TIME ZONE 'Europe/Moscow',
      NULL, NULL, 'Europe/Moscow', 4,
      (now() AT TIME ZONE 'Europe/Moscow')::date,
      (date_trunc('day', now() AT TIME ZONE 'Europe/Moscow') + TIME '08:05')
          AT TIME ZONE 'Europe/Moscow',
-     2, 0, NULL, NULL,
+     'Skipped', 0, NULL, NULL,
      (date_trunc('day', now() AT TIME ZONE 'Europe/Moscow') + TIME '08:00')
          AT TIME ZONE 'Europe/Moscow',
      (date_trunc('day', now() AT TIME ZONE 'Europe/Moscow') + TIME '08:00')

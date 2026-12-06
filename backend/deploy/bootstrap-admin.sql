@@ -3,8 +3,8 @@
 -- The API has no public "make me an admin" endpoint on purpose: an admin is created
 -- out of band, once, by the owner. The order is fixed:
 --   1. the stack is up and /health/ready answers 200;
---   2. the future admin registers through the normal API (role Customer = 1);
---   3. this script promotes exactly that account to Admin (role = 3);
+--   2. the future admin registers through the normal API (role Customer);
+--   3. this script promotes exactly that account to Admin;
 --   4. the user signs in again (the security stamp rotated, so old sessions are dead).
 --
 -- Usage (psql runs inside the db container, so no password or port is exposed):
@@ -19,7 +19,7 @@
 -- ambiguous (more than one row, which the citext unique index should make impossible).
 --
 -- What it changes and why:
---   role = 3               — UserRole.Admin.
+--   role = 'Admin'        — UserRole.Admin.
 --   is_email_verified      — an admin must not be blocked by the verification flow, and
 --                            the mailbox was chosen by the owner anyway.
 --   security_stamp         — rotated to a new 32-hex value (same shape as
@@ -51,7 +51,7 @@ DO $$
 DECLARE
   target_email   text := current_setting('barbersearch.bootstrap_admin_email');
   target_id      uuid;
-  target_role    integer;
+  target_role    text;
   target_verified boolean;
   matches        integer;
 BEGIN
@@ -81,13 +81,13 @@ BEGIN
     RETURN;
   END IF;
 
-  IF target_role = 3 AND target_verified THEN
+  IF target_role = 'Admin' AND target_verified THEN
     RAISE NOTICE 'User % (id %) is already an administrator; nothing changed.', target_email, target_id;
     RETURN;
   END IF;
 
   UPDATE users
-     SET role                 = 3,
+     SET role                 = 'Admin',
          is_email_verified    = true,
          security_stamp       = replace(gen_random_uuid()::text, '-', ''),
          failed_login_attempts = 0,
@@ -108,13 +108,13 @@ BEGIN
     jsonb_build_object(
       'source', 'bootstrap-admin.sql',
       'changes', jsonb_build_object(
-        'role', jsonb_build_object('from', target_role::text, 'to', '3'),
+        'role', jsonb_build_object('from', target_role, 'to', 'Admin'),
         'isEmailVerified', jsonb_build_object('from', target_verified, 'to', true)
       )
     )
   );
 
-  RAISE NOTICE 'User % (id %) promoted to administrator; role % -> 3, email verified, security stamp rotated. Sign in again.', target_email, target_id, target_role;
+  RAISE NOTICE 'User % (id %) promoted to administrator; role % -> Admin, email verified, security stamp rotated. Sign in again.', target_email, target_id, target_role;
 END
 $$;
 

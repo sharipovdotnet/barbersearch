@@ -83,16 +83,16 @@ SELECT md5('specialization:' || v.k)::uuid,
        now() - interval '1 year',
        now() - interval '1 year'
 FROM (VALUES
-    (1,  'Barbering',       1),
-    (2,  'Hair Coloring',   3),
-    (3,  'Mens Grooming',   2),
-    (4,  'Beard Design',    2),
-    (5,  'Hair Treatment',  5),
-    (6,  'Bridal Styling',  4),
-    (7,  'Kids Haircut',    1),
-    (8,  'Curly Hair',      1),
-    (9,  'Hair Extensions', 99),
-    (10, 'Scalp Care',      5)
+    (1,  'Barbering',       'Haircut'),
+    (2,  'Hair Coloring',   'Coloring'),
+    (3,  'Mens Grooming',   'Beard'),
+    (4,  'Beard Design',    'Beard'),
+    (5,  'Hair Treatment',  'HairTreatment'),
+    (6,  'Bridal Styling',  'Styling'),
+    (7,  'Kids Haircut',    'Haircut'),
+    (8,  'Curly Hair',      'Haircut'),
+    (9,  'Hair Extensions', 'Other'),
+    (10, 'Scalp Care',      'HairTreatment')
 ) AS v(k, name, category)
 WHERE NOT EXISTS (SELECT 1 FROM load_seed_state WHERE key = 'reference-specializations')
 ON CONFLICT DO NOTHING;
@@ -131,11 +131,11 @@ FROM (VALUES
     (20, 'Head Shave',          2, 30)
 ) AS v(k, name, category, duration)
 JOIN (VALUES
-    (1, 1),
-    (2, 4),
-    (3, 2),
-    (4, 6),
-    (5, 5)
+    (1, 'Haircut',       1),
+    (2, 'Beard',         4),
+    (3, 'Coloring',      2),
+    (4, 'Styling',       6),
+    (5, 'HairTreatment', 5)
 ) AS m(category, specialization_key)
   ON m.category = v.category
 WHERE NOT EXISTS (SELECT 1 FROM load_seed_state WHERE key = 'reference-hair-services')
@@ -161,7 +161,7 @@ SELECT md5('load-customer:' || i)::uuid,
        'LOADTEST-NOT-A-REAL-PASSWORD-HASH',
        'Load',
        'Customer ' || i,
-       NULL, NULL, true, false, 1, true, NULL, NULL,
+       NULL, NULL, true, false, 'Customer', true, NULL, NULL,
        now() - interval '30 days',
        now() - interval '30 days',
        md5('customer-stamp:' || i),
@@ -181,7 +181,7 @@ SELECT md5('load-barber-user:' || b)::uuid,
        'LOADTEST-NOT-A-REAL-PASSWORD-HASH',
        'Load',
        'Barber ' || b,
-       NULL, NULL, true, false, 2, true, NULL,
+       NULL, NULL, true, false, 'Barber', true, NULL,
        md5('barber:' || b)::uuid,
        now() - interval '1 year',
        now() - interval '1 year',
@@ -207,15 +207,19 @@ INSERT INTO barber_profiles
 SELECT md5('barber:' || b)::uuid,
        md5('load-barber-user:' || b)::uuid,
        'Barber ' || lpad(b::text, 5, '0'),
-       b % 11,
+       (ARRAY[
+           'None', 'Intern', 'JuniorBarber', 'MiddleBarber', 'SeniorBarber',
+           'ArtDirector', 'BarberSchoolTrainer', 'Manager', 'CompetitionBarber',
+           'BrandAmbassador', 'BarbershopOwner'
+       ])[(b % 11) + 1],
        'Load-test barber profile #' || b || '.',
-       ARRAY[1, 2],
+       ARRAY['Ru', 'En'],
        1 + (b % 30),
        ARRAY['Certified barber'],
        NULL,
        0,
        ARRAY['Top rated'],
-       ARRAY[1, 2],
+       ARRAY['Cash', 'Card'],
        ARRAY['Friendly'],
        ARRAY['Coffee'],
        '10 minutes',
@@ -271,7 +275,7 @@ INSERT INTO working_schedules
     (id, barber_salon_id, day_of_week, start_time, end_time, is_day_off, created_at, updated_at)
 SELECT md5('schedule:p:' || b || ':' || d)::uuid,
        md5('barber-salon:p:' || b)::uuid,
-       d,
+       (ARRAY['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'])[d + 1],
        '09:00'::time,
        '18:00'::time,
        d = 0,
@@ -286,7 +290,7 @@ INSERT INTO working_schedules
     (id, barber_salon_id, day_of_week, start_time, end_time, is_day_off, created_at, updated_at)
 SELECT md5('schedule:s:' || b || ':' || d)::uuid,
        md5('barber-salon:s:' || b)::uuid,
-       d,
+       (ARRAY['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'])[d + 1],
        '10:00'::time,
        '20:00'::time,
        d NOT BETWEEN 2 AND 5,
@@ -402,10 +406,10 @@ SELECT md5('booking:' || x.b || ':' || x.n)::uuid,
        x.start_at + interval '30 minutes',
        30 + (x.b % 5) * 10,
        CASE
-           WHEN x.n <= 69 THEN 4
-           WHEN x.n <= 89 THEN 3
-           WHEN x.n <= 96 THEN 5
-           ELSE 2
+           WHEN x.n <= 69 THEN 'Completed'
+           WHEN x.n <= 89 THEN 'Cancelled'
+           WHEN x.n <= 96 THEN 'NoShow'
+           ELSE 'Confirmed'
        END,
        'seed-b' || x.b || '-n' || x.n,
        NULL,
