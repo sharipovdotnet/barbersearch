@@ -99,10 +99,12 @@ public sealed class EmailChangePersistenceTests
             WHERE conrelid = 'public.email_change_tokens'::regclass
             """);
 
-        Assert.Contains(
-            "char_length(token_hash) = 64",
-            Assert.Contains("ck_email_change_tokens_token_hash", constraints),
-            StringComparison.Ordinal);
+        // После смены типа колонки (text → varchar(64)) PostgreSQL переписывает предикат с явным
+        // приведением (char_length((token_hash)::text)), поэтому проверяются части предиката.
+        var hashLengthCheck = Assert.Contains("ck_email_change_tokens_token_hash", constraints);
+        Assert.Contains("char_length", hashLengthCheck, StringComparison.Ordinal);
+        Assert.Contains("token_hash", hashLengthCheck, StringComparison.Ordinal);
+        Assert.Contains("64", hashLengthCheck, StringComparison.Ordinal);
 
         // PostgreSQL нормализует запись предиката, поэтому проверяются его части.
         var newEmailCheck = Assert.Contains("ck_email_change_tokens_new_email", constraints);
