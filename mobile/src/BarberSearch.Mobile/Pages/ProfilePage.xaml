@@ -474,12 +474,38 @@
                                 Text="{loc:Translate Key='Записи клиентов, расписание и прайс'}"
                                 TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
                         </VerticalStackLayout>
-                        <Label
+                        <!--
+                            Отклик на тап: пока Shell создаёт страницу кабинета, на месте
+                            шеврона крутится индикатор. Признак один — IsCabinetOpening;
+                            шеврон прячется триггером, без нового конвертера.
+                        -->
+                        <Grid
                             Grid.Column="2"
-                            FontSize="20"
-                            Text="›"
-                            TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}"
-                            VerticalTextAlignment="Center" />
+                            ColumnDefinitions="Auto"
+                            VerticalOptions="Center">
+                            <Label
+                                FontSize="20"
+                                HorizontalTextAlignment="Center"
+                                Text="›"
+                                TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}"
+                                VerticalTextAlignment="Center">
+                                <Label.Triggers>
+                                    <DataTrigger
+                                        Binding="{Binding IsCabinetOpening}"
+                                        TargetType="Label"
+                                        Value="True">
+                                        <Setter Property="IsVisible" Value="False" />
+                                    </DataTrigger>
+                                </Label.Triggers>
+                            </Label>
+                            <ActivityIndicator
+                                HeightRequest="20"
+                                HorizontalOptions="Center"
+                                IsRunning="{Binding IsCabinetOpening}"
+                                IsVisible="{Binding IsCabinetOpening}"
+                                VerticalOptions="Center"
+                                WidthRequest="20" />
+                        </Grid>
                     </Grid>
                 </Border>
 
