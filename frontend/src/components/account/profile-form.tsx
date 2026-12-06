@@ -248,7 +248,7 @@ export function ProfileForm({ profile }: { profile: MyProfile }) {
               <PhoneInput
                 id="profile-phone"
                 name="phoneNumber"
-                maxLength={40}
+                maxLength={FIELD_LIMITS.userPhone}
                 value={values.phoneNumber}
                 disabled={isPending}
                 aria-invalid={Boolean(errors.phoneNumber)}

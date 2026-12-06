@@ -31,6 +31,7 @@ export const FIELD_LIMITS = {
   barberDisplayName: 120,
   userFirstName: 100,
   userLastName: 100,
+  userPhone: 32,
   guestFirstName: 100,
   guestLastName: 100,
   guestPhone: 32,

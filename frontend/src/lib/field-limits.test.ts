@@ -44,12 +44,13 @@ describe('FIELD_LIMITS', () => {
   it('пользователь и гостевая запись', () => {
     expect(FIELD_LIMITS.userFirstName).toBe(100)
     expect(FIELD_LIMITS.userLastName).toBe(100)
+    expect(FIELD_LIMITS.userPhone).toBe(32)
     expect(FIELD_LIMITS.guestFirstName).toBe(100)
     expect(FIELD_LIMITS.guestLastName).toBe(100)
     expect(FIELD_LIMITS.guestPhone).toBe(32)
   })
 
   it('не содержит лишних ключей', () => {
-    expect(Object.keys(FIELD_LIMITS)).toHaveLength(24)
+    expect(Object.keys(FIELD_LIMITS)).toHaveLength(25)
   })
 })
