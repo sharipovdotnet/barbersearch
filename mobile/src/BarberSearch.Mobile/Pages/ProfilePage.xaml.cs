@@ -323,12 +323,35 @@ public partial class ProfilePage : ContentPage
     /// Кабинет — не вкладка, а страница поверх стека «Профиля»: роль мастера редкая. Оба
     /// цикла хаба останавливаются до перехода — push-навигация Shell может не вызвать
     /// <see cref="OnDisappearing"/>, и тихие чтения продолжили бы ходить в сеть под кабинетом.
+    /// Создание страницы кабинета занимает заметное время, поэтому строка сразу включает
+    /// индикатор: <see cref="ProfileViewModel.IsCabinetOpening"/> подтверждает нажатие и
+    /// закрывает переход второму тапу. Пауза в один кадр нужна, чтобы индикатор успел
+    /// отрисоваться до того, как Shell займёт UI созданием страницы, — <c>Task.Yield</c>
+    /// этого не гарантирует.
     /// </remarks>
     private async void OnBarberCabinetRequested(object? sender, EventArgs e)
     {
-        _viewModel.StopAutoRetry();
+        if (_viewModel.IsCabinetOpening)
+        {
+            return;
+        }
 
-        await Shell.Current.GoToAsync(BarberCabinetRoutes.Cabinet);
+        _viewModel.IsCabinetOpening = true;
+
+        try
+        {
+            _viewModel.StopAutoRetry();
+
+            await Task.Delay(16);
+
+            await Shell.Current.GoToAsync(BarberCabinetRoutes.Cabinet);
+        }
+        finally
+        {
+            // Сброс в finally: сбой навигации или возврат на вкладку не оставляют строку
+            // со спиннером навсегда.
+            _viewModel.IsCabinetOpening = false;
+        }
     }
 
     /// <summary>

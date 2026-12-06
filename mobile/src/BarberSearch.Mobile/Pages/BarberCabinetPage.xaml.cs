@@ -21,8 +21,10 @@ namespace BarberSearch.Mobile.Pages;
 /// <para>
 /// Список разделов — единственное место, куда добавляется раздел: запись пары
 /// «ключ подписи» и «фабрика <c>ContentView</c>». Сегменты навигации строятся из того же
-/// списка, поэтому новый раздел появляется одной строкой. Экземпляры создаются из DI при
-/// открытии гейта и живут до конца страницы: переключение — это только <c>IsVisible</c>.
+/// списка, поэтому новый раздел появляется одной строкой. Экземпляр создаётся из DI лениво —
+/// при первом открытии раздела — и живёт до конца страницы: переключение уже созданного
+/// раздела — это только <c>IsVisible</c>. Так гейт не раздувает UI-поток четырьмя
+/// XAML-деревьями сразу: видимый раздел один, остальные появляются, когда их выберут.
 /// </para>
 /// <para>
 /// Жизненный цикл повторяет §5 передачи среза: первый проход — <c>InitializeAsync</c>
@@ -67,6 +69,7 @@ public partial class BarberCabinetPage : ContentPage
     private bool _isActivating;
     private bool _isActivationPending;
     private int _deactivateVersion;
+    private int _sectionLoadingVersion;
     private bool _isShellNavigatedSubscribed;
     private Window? _window;
     private IDispatcherTimer? _bookingsTimer;
@@ -114,7 +117,7 @@ public partial class BarberCabinetPage : ContentPage
     }
 
     /// <summary>
-    /// Активный раздел; <c>null</c>, пока Views не созданы.
+    /// Активный раздел; <c>null</c>, пока его View не создан.
     /// </summary>
     private IBarberCabinetSection? ActiveSection =>
         _sectionViews[_activeIndex]?.BindingContext as IBarberCabinetSection;
@@ -217,8 +220,21 @@ public partial class BarberCabinetPage : ContentPage
     }
 
     /// <summary>
-    /// Переключает раздел: гасит прежний, показывает новый и активирует его.
+    /// Переключает раздел: гасит прежний, создаёт и показывает новый, затем активирует его.
     /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Раздел, открываемый впервые, раздувается здесь: активация получает готовый
+    /// <c>ContentView</c>, а ещё не открытые разделы остаются <c>null</c> до своего сегмента.
+    /// </para>
+    /// <para>
+    /// Сборка первого открытия синхронная и заметная, поэтому перед ней показывается плашка
+    /// «Загружаем раздел…» и отдаётся кадр: тап подтверждён, а не выглядит мёртвым. Плашка
+    /// скрывается до активации, чтобы первый индикатор чтения показал уже сам раздел. Если за
+    /// время кадра страницу погасили, гейт перестал быть готов или выбрали другой раздел,
+    /// сборка не начинается: плашку гасит и работа достаётся более новому выбору.
+    /// </para>
+    /// </remarks>
     /// <param name="index">Индекс раздела в списке.</param>
     /// <returns>Задача активации.</returns>
     private async Task SelectSectionAsync(int index)
@@ -238,71 +254,144 @@ public partial class BarberCabinetPage : ContentPage
 
         if (!_viewModel.IsReady)
         {
+            HideSectionLoading();
+
             return;
         }
 
-        InitializeSections();
+        if (_sectionViews[index] is null)
+        {
+            var loadingVersion = ShowSectionLoading();
+
+            try
+            {
+                await Task.Delay(16);
+
+                if (loadingVersion != _sectionLoadingVersion
+                    || index != _activeIndex
+                    || !_viewModel.IsReady
+                    || !_isVisible)
+                {
+                    return;
+                }
+
+                InitializeSections();
+            }
+            finally
+            {
+                // Устаревший запрос не гасит плашку более нового: её скроет его владелец.
+                if (loadingVersion == _sectionLoadingVersion)
+                {
+                    HideSectionLoading();
+                }
+            }
+        }
+        else
+        {
+            InitializeSections();
+        }
 
         await ActivateActiveAsync();
     }
 
     /// <summary>
-    /// Создаёт разделы из DI при первом открытии гейта и привязывает их к профилю.
+    /// Показывает плашку сборки раздела и делает запрос её владельцем.
+    /// </summary>
+    /// <returns>Версия запроса: устаревший запрос не трогает чужую плашку.</returns>
+    private int ShowSectionLoading()
+    {
+        SectionLoading.IsVisible = true;
+        SectionLoadingIndicator.IsRunning = true;
+
+        return ++_sectionLoadingVersion;
+    }
+
+    /// <summary>
+    /// Скрывает плашку сборки раздела: дальше показывается индикатор чтения самого раздела.
+    /// </summary>
+    private void HideSectionLoading()
+    {
+        SectionLoadingIndicator.IsRunning = false;
+        SectionLoading.IsVisible = false;
+    }
+
+    /// <summary>
+    /// Гасит плашку и отменяет ожидающий её запрос: страница погашена или гейт не готов.
+    /// </summary>
+    private void CancelSectionLoading()
+    {
+        _sectionLoadingVersion++;
+
+        HideSectionLoading();
+    }
+
+    /// <summary>
+    /// Создаёт и привязывает к профилю только активный раздел; остальные ждут своего открытия.
     /// </summary>
     /// <remarks>
-    /// Привязка выполняется только при смене профиля: контракт раздела обещает
-    /// идемпотентность, но «Профиль» внутри <c>Initialize</c> очищает карточку, и
-    /// повторный вызов с тем же профилем сбросил бы показанное в первый скелетон.
-    /// Поэтому метод можно звать после каждого перечитывания <c>/me</c> — в том числе
-    /// после онбординга, когда профиль появился.
+    /// <para>
+    /// Метод можно звать после каждого перечитывания <c>/me</c> и при каждом переключении:
+    /// для уже созданного раздела повторный вызов ничего не создаёт. Невидимые разделы здесь
+    /// не трогаются — иначе гейт снова раздувал бы все четыре XAML-дерева на UI-потоке.
+    /// </para>
+    /// <para>
+    /// Привязка идёт только при смене профиля: контракт раздела обещает идемпотентность, но
+    /// «Профиль» внутри <c>Initialize</c> очищает карточку, и повторный вызов с тем же
+    /// профилем сбросил бы показанное в первый скелетон. Поэтому метод можно звать после
+    /// каждого перечитывания <c>/me</c> — в том числе после онбординга, когда профиль появился.
+    /// </para>
     /// </remarks>
     private void InitializeSections()
     {
-        if (_viewModel.BarberProfileId is not { } profileId)
+        if (_viewModel.BarberProfileId is null)
         {
             return;
         }
 
-        EnsureSectionViews();
-
-        foreach (var view in _sectionViews)
-        {
-            // Повторная привязка к тому же профилю ничего не сбрасывает: «Профиль» при
-            // каждом вызове очищает карточку и показал бы первый скелетон вместо тихого
-            // обновления. Смена профиля (выход, другой аккаунт, онбординг) — новый id,
-            // и раздел инициализируется заново.
-            if (view?.BindingContext is IBarberCabinetSection section
-                && section.BarberProfileId != profileId)
-            {
-                section.Initialize(profileId);
-            }
-        }
+        EnsureSectionView(_activeIndex);
 
         UpdateSectionVisibility();
         UpdateSegmentStyles();
     }
 
     /// <summary>
-    /// Создаёт недостающие Views и добавляет их в общую ячейку.
+    /// Создаёт раздел по индексу, если его ещё нет, и сразу привязывает его к профилю.
     /// </summary>
-    private void EnsureSectionViews()
+    /// <remarks>
+    /// <para>
+    /// Раздел поднимается из DI при первом открытии: его <c>ContentView</c> — это XAML-дерево
+    /// в сотни строк, и создание всех четырёх на гейте (около 2,5 тыс. строк XAML) заметно
+    /// блокировало UI-поток, хотя виден ровно один раздел. Поэтому невидимый раздел создаётся
+    /// только когда его выберут, а в <see cref="SectionsHost"/> лежит столько разделов,
+    /// сколько человек уже открыл.
+    /// </para>
+    /// <para>
+    /// Привязка выполняется только при смене профиля: контракт раздела обещает
+    /// идемпотентность, но «Профиль» внутри <c>Initialize</c> очищает карточку, и
+    /// повторный вызов с тем же профилем сбросил бы показанное в первый скелетон.
+    /// Смена профиля (выход, другой аккаунт, онбординг) — новый id, и раздел
+    /// инициализируется заново.
+    /// </para>
+    /// </remarks>
+    /// <param name="index">Индекс раздела в списке.</param>
+    private void EnsureSectionView(int index)
     {
-        for (var index = 0; index < _sections.Length; index++)
+        if (_sectionViews[index] is not { } view)
         {
-            if (_sectionViews[index] is { } existing)
-            {
-                existing.IsVisible = index == _activeIndex;
-
-                continue;
-            }
-
-            var view = _sections[index].CreateView();
+            view = _sections[index].CreateView();
 
             view.IsVisible = index == _activeIndex;
 
             _sectionViews[index] = view;
 
             SectionsHost.Children.Add(view);
+        }
+
+        if (_viewModel.BarberProfileId is { } profileId
+            && view.BindingContext is IBarberCabinetSection section
+            && section.BarberProfileId != profileId)
+        {
+            section.Initialize(profileId);
         }
     }
 
@@ -400,6 +489,8 @@ public partial class BarberCabinetPage : ContentPage
     private void SuspendActivity()
     {
         _isVisible = false;
+
+        CancelSectionLoading();
 
         StopTimers();
         DeactivateActive();
@@ -657,6 +748,8 @@ public partial class BarberCabinetPage : ContentPage
 
         if (!_viewModel.IsReady)
         {
+            CancelSectionLoading();
+
             DeactivateActive();
             UpdateTimers();
 

@@ -435,8 +435,11 @@ Writes:
 
 ### States
 
-- **Loading** — «Загружаем кабинет…» for the gate; each section has its own indicator on the first
-  read, and a later refresh keeps the content on screen.
+- **Loading** — the first frame is a skeleton of the cabinet (the segment bar and three section
+  rows) with «Загружаем кабинет…», shown until the gate answers. Sections are inflated on first
+  open, so only the active one is laid out; each keeps its own indicator on the first read, and
+  the first open of another section paints a section-level «Загружаем раздел…» placeholder before
+  the synchronous build, so the tap is acknowledged and never looks dead.
 - **Error and auto-retry** — the reason and «Пробуем снова…» while the loop runs; a cabinet card
   has no «Повторить», because the loop is the retry, and a failed attempt keeps the rows and the
   reason until the answer. A failed row action leaves only the reason in the row (a `409` says

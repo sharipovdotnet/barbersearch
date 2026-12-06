@@ -87,23 +87,203 @@
             ColumnSpacing="4"
             IsVisible="{Binding IsReady}" />
 
+        <!--
+            Полоса сегментов на время первой проверки: те же четыре равные доли и
+            ColumnSpacing 4, что у настоящей SegmentBar, и плашки 44 — высота SegmentButton.
+            Она стоит в той же строке 1, поэтому при ответе гейта полоса меняется на месте,
+            а разделы ниже не сдвигаются вниз.
+        -->
+        <Grid
+            Grid.Row="1"
+            ColumnDefinitions="*,*,*,*"
+            ColumnSpacing="4"
+            IsVisible="{Binding IsFirstLoading}">
+            <Border
+                Grid.Column="0"
+                BackgroundColor="{AppThemeBinding Light={StaticResource Muted}, Dark={StaticResource MutedDark}}"
+                HeightRequest="44"
+                Stroke="Transparent"
+                StrokeShape="RoundRectangle 6" />
+            <Border
+                Grid.Column="1"
+                BackgroundColor="{AppThemeBinding Light={StaticResource Muted}, Dark={StaticResource MutedDark}}"
+                HeightRequest="44"
+                Stroke="Transparent"
+                StrokeShape="RoundRectangle 6" />
+            <Border
+                Grid.Column="2"
+                BackgroundColor="{AppThemeBinding Light={StaticResource Muted}, Dark={StaticResource MutedDark}}"
+                HeightRequest="44"
+                Stroke="Transparent"
+                StrokeShape="RoundRectangle 6" />
+            <Border
+                Grid.Column="3"
+                BackgroundColor="{AppThemeBinding Light={StaticResource Muted}, Dark={StaticResource MutedDark}}"
+                HeightRequest="44"
+                Stroke="Transparent"
+                StrokeShape="RoundRectangle 6" />
+        </Grid>
+
         <Grid Grid.Row="2">
 
-            <!-- Первая проверка сессии. -->
+            <!--
+                Первый кадр кабинета: скелетон вместо одного центрированного кружка.
+                Первая проверка сессии и разметка первого раздела занимают заметное
+                время, а до их конца ячейка разделов пуста; силуэт сразу говорит, что
+                открылся кабинет, а не пустая страница. Форма повторяет веб-скелетон
+                (frontend/src/components/barber/barber-cabinet-gates.tsx): подпись и три
+                строки разделов; полоса сегментов на время проверки стоит в строке 1.
+                Анимации и шиммера нет: скелетон живёт до конца первой проверки, а таймер
+                анимации — лишняя работа UI-потока ровно в тот момент, когда он занят
+                разметкой. Плашки — Muted, рамки карточек — Border, подпись —
+                MutedForeground: других цветов в приложении нет (AGENT.md §8.3).
+            -->
             <VerticalStackLayout
+                InputTransparent="True"
                 IsVisible="{Binding IsFirstLoading}"
+                SemanticProperties.Description="{loc:Translate Key='Загружаем кабинет…'}"
+                Spacing="12"
+                VerticalOptions="Start">
+
+                <Label
+                    FontSize="12"
+                    Text="{loc:Translate Key='Загружаем кабинет…'}"
+                    TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
+
+                <!-- Три строки разделов: круг 36 под иконку и две приглушённые линии текста. -->
+                <VerticalStackLayout Spacing="8">
+                    <Border
+                        HeightRequest="68"
+                        Padding="12"
+                        Stroke="{AppThemeBinding Light={StaticResource Border}, Dark={StaticResource BorderDark}}"
+                        StrokeShape="RoundRectangle 10">
+                        <Grid ColumnDefinitions="36,*" ColumnSpacing="12">
+                            <Border
+                                BackgroundColor="{AppThemeBinding Light={StaticResource Muted}, Dark={StaticResource MutedDark}}"
+                                HeightRequest="36"
+                                HorizontalOptions="Start"
+                                Stroke="Transparent"
+                                StrokeShape="RoundRectangle 18"
+                                VerticalOptions="Center"
+                                WidthRequest="36" />
+                            <VerticalStackLayout
+                                Grid.Column="1"
+                                Spacing="8"
+                                VerticalOptions="Center">
+                                <Border
+                                    BackgroundColor="{AppThemeBinding Light={StaticResource Muted}, Dark={StaticResource MutedDark}}"
+                                    HeightRequest="12"
+                                    HorizontalOptions="Start"
+                                    Stroke="Transparent"
+                                    StrokeShape="RoundRectangle 6"
+                                    WidthRequest="120" />
+                                <Border
+                                    BackgroundColor="{AppThemeBinding Light={StaticResource Muted}, Dark={StaticResource MutedDark}}"
+                                    HeightRequest="10"
+                                    HorizontalOptions="Start"
+                                    Stroke="Transparent"
+                                    StrokeShape="RoundRectangle 5"
+                                    WidthRequest="180" />
+                            </VerticalStackLayout>
+                        </Grid>
+                    </Border>
+                    <Border
+                        HeightRequest="68"
+                        Padding="12"
+                        Stroke="{AppThemeBinding Light={StaticResource Border}, Dark={StaticResource BorderDark}}"
+                        StrokeShape="RoundRectangle 10">
+                        <Grid ColumnDefinitions="36,*" ColumnSpacing="12">
+                            <Border
+                                BackgroundColor="{AppThemeBinding Light={StaticResource Muted}, Dark={StaticResource MutedDark}}"
+                                HeightRequest="36"
+                                HorizontalOptions="Start"
+                                Stroke="Transparent"
+                                StrokeShape="RoundRectangle 18"
+                                VerticalOptions="Center"
+                                WidthRequest="36" />
+                            <VerticalStackLayout
+                                Grid.Column="1"
+                                Spacing="8"
+                                VerticalOptions="Center">
+                                <Border
+                                    BackgroundColor="{AppThemeBinding Light={StaticResource Muted}, Dark={StaticResource MutedDark}}"
+                                    HeightRequest="12"
+                                    HorizontalOptions="Start"
+                                    Stroke="Transparent"
+                                    StrokeShape="RoundRectangle 6"
+                                    WidthRequest="120" />
+                                <Border
+                                    BackgroundColor="{AppThemeBinding Light={StaticResource Muted}, Dark={StaticResource MutedDark}}"
+                                    HeightRequest="10"
+                                    HorizontalOptions="Start"
+                                    Stroke="Transparent"
+                                    StrokeShape="RoundRectangle 5"
+                                    WidthRequest="180" />
+                            </VerticalStackLayout>
+                        </Grid>
+                    </Border>
+                    <Border
+                        HeightRequest="68"
+                        Padding="12"
+                        Stroke="{AppThemeBinding Light={StaticResource Border}, Dark={StaticResource BorderDark}}"
+                        StrokeShape="RoundRectangle 10">
+                        <Grid ColumnDefinitions="36,*" ColumnSpacing="12">
+                            <Border
+                                BackgroundColor="{AppThemeBinding Light={StaticResource Muted}, Dark={StaticResource MutedDark}}"
+                                HeightRequest="36"
+                                HorizontalOptions="Start"
+                                Stroke="Transparent"
+                                StrokeShape="RoundRectangle 18"
+                                VerticalOptions="Center"
+                                WidthRequest="36" />
+                            <VerticalStackLayout
+                                Grid.Column="1"
+                                Spacing="8"
+                                VerticalOptions="Center">
+                                <Border
+                                    BackgroundColor="{AppThemeBinding Light={StaticResource Muted}, Dark={StaticResource MutedDark}}"
+                                    HeightRequest="12"
+                                    HorizontalOptions="Start"
+                                    Stroke="Transparent"
+                                    StrokeShape="RoundRectangle 6"
+                                    WidthRequest="120" />
+                                <Border
+                                    BackgroundColor="{AppThemeBinding Light={StaticResource Muted}, Dark={StaticResource MutedDark}}"
+                                    HeightRequest="10"
+                                    HorizontalOptions="Start"
+                                    Stroke="Transparent"
+                                    StrokeShape="RoundRectangle 5"
+                                    WidthRequest="180" />
+                            </VerticalStackLayout>
+                        </Grid>
+                    </Border>
+                </VerticalStackLayout>
+            </VerticalStackLayout>
+
+            <!--
+                Плашка первого открытия раздела: разметка нового ContentView и первый проход
+                его ViewModel стоят синхронно, и до их конца тело кабинета пустое — тап по
+                сегменту выглядел бы мёртвым. Она стоит перед SectionsHost, поэтому созданный
+                раздел всегда перекрывает её; видимость и IsRunning ставит только код.
+            -->
+            <VerticalStackLayout
+                x:Name="SectionLoading"
+                HorizontalOptions="Center"
+                IsVisible="False"
                 Spacing="8"
                 VerticalOptions="Center">
                 <ActivityIndicator
+                    x:Name="SectionLoadingIndicator"
                     HorizontalOptions="Center"
-                    IsRunning="{Binding IsFirstLoading}" />
+                    IsRunning="False" />
                 <Label
+                    FontSize="12"
                     HorizontalTextAlignment="Center"
-                    Text="{loc:Translate Key='Загружаем кабинет…'}"
+                    Text="{loc:Translate Key='Загружаем раздел…'}"
                     TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
             </VerticalStackLayout>
 
-            <!-- Разделы: страница создаёт их из DI, все экземпляры живут до конца страницы. -->
+            <!-- Разделы: страница создаёт каждый из DI при первом открытии; экземпляр живёт до конца страницы. -->
             <Grid x:Name="SectionsHost" IsVisible="{Binding IsReady}" />
 
             <!--

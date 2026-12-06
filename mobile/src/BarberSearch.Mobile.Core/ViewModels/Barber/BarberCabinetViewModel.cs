@@ -76,6 +76,11 @@ public sealed partial class BarberCabinetViewModel : ObservableObject
 
         _autoRetry = autoRetry ?? new AutoRetryLoop();
         _autoRetry.StateChanged += OnAutoRetryStateChanged;
+
+        // Первый кадр страницы — уже загрузка: InitializeAsync вызывается только из
+        // OnAppearing, и до него ячейка разделов осталась бы пустой. Признак сбросит
+        // сама проверка, когда гейт ответит.
+        IsFirstLoading = true;
     }
 
     /// <summary>
@@ -91,8 +96,14 @@ public sealed partial class BarberCabinetViewModel : ObservableObject
     private string _displayName = string.Empty;
 
     /// <summary>
-    /// Идёт первая проверка сессии.
+    /// Идёт первая проверка сессии: страница уже показана, гейт ещё не ответил.
     /// </summary>
+    /// <remarks>
+    /// Признак взведён уже в конструкторе: между открытием страницы и <c>InitializeAsync</c>
+    /// из <c>OnAppearing</c> проходит не один кадр, и первый из них должен показывать
+    /// скелетон кабинета, а не пустую ячейку. Снимается, как только гейт ответил, —
+    /// до счётчика непрочитанных, чтобы скелетон не перекрывал уже открытые разделы.
+    /// </remarks>
     [ObservableProperty]
     private bool _isFirstLoading;
 
@@ -298,6 +309,12 @@ public sealed partial class BarberCabinetViewModel : ObservableObject
             var me = await _accountApi.GetMeAsync(cancellationToken);
 
             ApplyMe(me);
+
+            // Гейт ответил — скелетон больше не нужен. Признак снимается здесь, до чтения
+            // счётчика: бейдж уже не часть первой проверки, а скелетон, оставленный на
+            // время ещё одного запроса, спорил бы с только что показанными сегментами.
+            IsFirstLoading = false;
+
             _lastFailureKind = ApiFailureKind.None;
             ErrorMessage = null;
 

@@ -146,6 +146,21 @@ public sealed class BarberCabinetViewModelTests
         Assert.False(harness.ViewModel.IsNoProfile);
     }
 
+    [Fact]
+    public async Task Constructor_ArmsFirstLoadingUntilInitializeCompletes()
+    {
+        using var harness = new Harness();
+
+        // Первый кадр страницы — уже загрузка: InitializeAsync приходит только из OnAppearing,
+        // и до него в ячейке разделов нечего показать.
+        Assert.True(harness.ViewModel.IsFirstLoading);
+
+        await harness.ViewModel.InitializeAsync();
+
+        Assert.False(harness.ViewModel.IsFirstLoading);
+        Assert.True(harness.ViewModel.IsReady);
+    }
+
     /// <summary>
     /// Собранный гейт: хранилище пары, клиенты и ViewModel.
     /// </summary>
