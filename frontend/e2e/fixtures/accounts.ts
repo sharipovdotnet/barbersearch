@@ -244,6 +244,7 @@ export const fixtures = {
   barberRequest: {
     applicantEmail: 'e2e-applicant@barbersearch.test',
     displayName: 'E2E Заявитель',
+    phoneNumber: '+79991234567',
     yearsOfExperience: 6,
     city: 'Москва',
     rejectionReason: 'E2E: не хватает подтверждённого опыта',

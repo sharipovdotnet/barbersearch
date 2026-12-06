@@ -65,6 +65,7 @@ test.describe('онбординг барбера', () => {
     await page.setViewportSize({ width: 1280, height: 900 })
 
     await page.getByLabel('Как вас представить').fill('E2E Новый Барбер')
+    await page.getByLabel('Рабочий телефон').fill('+79991234567')
     await page.getByLabel('Опыт, лет').fill('6')
     await page.getByLabel('Грейд').selectOption('MiddleBarber')
     await page.getByRole('checkbox', { name: 'Русский' }).click()

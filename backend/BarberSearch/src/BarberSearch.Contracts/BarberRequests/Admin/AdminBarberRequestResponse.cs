@@ -22,6 +22,10 @@ namespace BarberSearch.Contracts.BarberRequests.Admin;
 /// <param name="ReviewedAt">Когда принято решение либо <c>null</c>.</param>
 /// <param name="RejectionReason">Причина отказа либо <c>null</c>.</param>
 /// <param name="ReviewedByUserId">Администратор, принявший решение, либо <c>null</c>.</param>
+/// <param name="PhoneNumber">
+/// Рабочий телефон мастера из заявки в каноническом виде <c>+7XXXXXXXXXX</c> либо <c>null</c>
+/// у legacy-заявок. Личный телефон заявителя — в <see cref="Applicant"/>-аккаунте.
+/// </param>
 /// <param name="Applicant">Аккаунт заявителя.</param>
 public record AdminBarberRequestResponse(
     Guid Id,
@@ -35,4 +39,5 @@ public record AdminBarberRequestResponse(
     DateTimeOffset? ReviewedAt,
     string? RejectionReason,
     Guid? ReviewedByUserId,
+    string? PhoneNumber,
     AdminBarberRequestApplicantResponse Applicant);

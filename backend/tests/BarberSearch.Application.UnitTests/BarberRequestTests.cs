@@ -48,6 +48,7 @@ public class BarberRequestTests
         Assert.Equal(7, result.Value.YearsOfExperience);
         Assert.Equal("Москва", result.Value.City);
         Assert.Equal("Стригу с 2015 года.", result.Value.About);
+        Assert.Equal("+79991234567", result.Value.PhoneNumber);
         Assert.False(result.Value.HasSalon);
         Assert.Equal(Now, result.Value.CreatedAt);
         Assert.Null(result.Value.ReviewedAt);
@@ -150,7 +151,8 @@ public class BarberRequestTests
                 YearsOfExperience: 0,
                 City: " ",
                 About: null,
-                HasSalon: false)),
+                HasSalon: false,
+                PhoneNumber: "9991234567")),
             CancellationToken.None);
 
         Assert.True(result.IsFailure);
@@ -159,6 +161,28 @@ public class BarberRequestTests
             result.Error.Errors,
             error => Assert.Equal(ErrorType.VALIDATION, error.Type));
         Assert.Empty(requests.Requests);
+    }
+
+    [Fact]
+    public async Task Create_WithInvalidPhone_ReturnsValidationAndPersistsNothing()
+    {
+        var customer = CreateCustomer();
+        var users = new FakeUserRepository();
+        users.Add(customer);
+        var requests = new FakeBarberRequestRepository();
+        var handler = CreateHandler(requests, users, customer);
+
+        var result = await handler.Handle(
+            new CreateBarberRequestCommand(NewRequest() with { PhoneNumber = "4951234567" }),
+            CancellationToken.None);
+
+        Assert.True(result.IsFailure);
+        var error = Assert.Single(result.Error.Errors);
+        Assert.Equal(ErrorType.VALIDATION, error.Type);
+        Assert.Equal("barberRequest.phoneNumber", error.Code);
+        Assert.Equal("phoneNumber", error.InvalidField);
+        Assert.Empty(requests.Requests);
+        Assert.Equal(0, requests.AddCallCount);
     }
 
     [Fact]
@@ -729,7 +753,8 @@ public class BarberRequestTests
             YearsOfExperience: 7,
             City: "  Москва  ",
             About: "  Стригу с 2015 года.  ",
-            HasSalon: false);
+            HasSalon: false,
+            PhoneNumber: "9991234567");
 
     private static BarberRequest CreateRequest(
         Guid userId,
@@ -741,7 +766,8 @@ public class BarberRequestTests
             "Москва",
             "Стригу с 2015 года.",
             hasSalon: false,
-            createdAt ?? Now).Value;
+            createdAt ?? Now,
+            "9991234567").Value;
 
     private static async Task<RefreshToken> AddLiveTokenAsync(
         FakeRefreshTokenRepository tokens,

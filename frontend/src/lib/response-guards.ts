@@ -818,6 +818,7 @@ export function isBarberProfile(value: unknown): value is BarberProfile {
     isNonEmptyString(value.userId) &&
     isNullableString(value.avatarUrl) &&
     isString(value.displayName) &&
+    isNullableString(value.phoneNumber) &&
     isBarberGrade(value.grade) &&
     isNullableString(value.bio) &&
     isNumber(value.yearsOfExperience) &&
@@ -1697,10 +1698,12 @@ export function isAdminStatistics(value: unknown): value is AdminStatistics {
  * Общие для своего и админского контракта: админская строка — та же заявка плюс
  * автор решения и заявитель, поэтому поля не дублируются, а дополняются.
  */
-function hasBarberRequestFields(value: Record<string, unknown>): boolean {  return (
+function hasBarberRequestFields(value: Record<string, unknown>): boolean {
+  return (
     isNonEmptyString(value.id) &&
     isBarberRequestStatus(value.status) &&
     isString(value.displayName) &&
+    isNullableString(value.phoneNumber) &&
     isNumber(value.yearsOfExperience) &&
     isString(value.city) &&
     isNullableString(value.about) &&

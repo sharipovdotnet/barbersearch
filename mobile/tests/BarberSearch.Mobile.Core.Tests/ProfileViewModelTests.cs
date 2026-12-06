@@ -2247,6 +2247,7 @@ public sealed class ProfileViewModelTests
             false,
             new DateTimeOffset(2026, 11, 1, 12, 30, 0, TimeSpan.Zero),
             null,
+            null,
             null);
 
     /// <summary>

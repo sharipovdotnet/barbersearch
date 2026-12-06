@@ -3,6 +3,7 @@
     x:Class="BarberSearch.Mobile.Pages.BarberRequestPage"
     xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
     xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+    xmlns:behaviors="clr-namespace:BarberSearch.Mobile.Behaviors"
     xmlns:loc="clr-namespace:BarberSearch.Mobile.Localization"
     xmlns:vm="clr-namespace:BarberSearch.Mobile.Core.ViewModels;assembly=BarberSearch.Mobile.Core"
     x:DataType="vm:BarberRequestViewModel"
@@ -55,6 +56,28 @@
                     LineBreakMode="WordWrap"
                     Text="{Binding DisplayNameError}"
                     TextColor="{AppThemeBinding Light={StaticResource Destructive}, Dark={StaticResource DestructiveDark}}" />
+
+                <Label Text="{loc:Translate Key='Рабочий телефон'}" />
+                <Entry
+                    Keyboard="Telephone"
+                    MaxLength="{Binding MaxPhoneLength}"
+                    Placeholder="+7 900 000-00-00"
+                    Text="{Binding PhoneNumber}">
+                    <Entry.Behaviors>
+                        <behaviors:PhonePrefixBehavior />
+                    </Entry.Behaviors>
+                </Entry>
+                <Label
+                    FontSize="12"
+                    IsVisible="{Binding HasPhoneNumberError}"
+                    LineBreakMode="WordWrap"
+                    Text="{Binding PhoneNumberError}"
+                    TextColor="{AppThemeBinding Light={StaticResource Destructive}, Dark={StaticResource DestructiveDark}}" />
+                <Label
+                    FontSize="12"
+                    LineBreakMode="WordWrap"
+                    Text="{loc:Translate Key='Клиенты увидят этот номер на карточке мастера. Личный телефон — в настройках аккаунта.'}"
+                    TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
 
                 <Label Text="{loc:Translate Key='Опыт, лет'}" />
                 <Entry
@@ -182,6 +205,26 @@
                                 FontSize="14"
                                 LineBreakMode="WordWrap"
                                 Text="{Binding DisplayNameText}" />
+                        </VerticalStackLayout>
+
+                        <!-- «Рабочий телефон» существует только у заявки с номером. -->
+                        <VerticalStackLayout Spacing="2">
+                            <VerticalStackLayout.Triggers>
+                                <DataTrigger
+                                    Binding="{Binding PhoneNumberText}"
+                                    TargetType="VerticalStackLayout"
+                                    Value="">
+                                    <Setter Property="IsVisible" Value="False" />
+                                </DataTrigger>
+                            </VerticalStackLayout.Triggers>
+                            <Label
+                                FontSize="12"
+                                Text="{loc:Translate Key='Рабочий телефон'}"
+                                TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
+                            <Label
+                                FontSize="14"
+                                LineBreakMode="WordWrap"
+                                Text="{Binding PhoneNumberText}" />
                         </VerticalStackLayout>
 
                         <VerticalStackLayout Spacing="2">

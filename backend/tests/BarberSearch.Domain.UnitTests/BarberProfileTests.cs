@@ -72,7 +72,8 @@ public class BarberProfileTests
             latePolicy: request.LatePolicy,
             grade: request.Grade,
             additionalServices: request.AdditionalServices,
-            bufferMinutes: request.BufferMinutes);
+            bufferMinutes: request.BufferMinutes,
+            phoneNumber: request.PhoneNumber);
 
     private static UnitResult<Failure> UpdateProfile(
         BarberProfile profile,
@@ -89,7 +90,8 @@ public class BarberProfileTests
             goodies: request.Goodies,
             latePolicy: request.LatePolicy,
             additionalServices: request.AdditionalServices,
-            bufferMinutes: request.BufferMinutes);
+            bufferMinutes: request.BufferMinutes,
+            phoneNumber: request.PhoneNumber);
 
     private static BarberProfile CreateProfile()
         => CreateProfile(CreateData()).Value;
@@ -111,6 +113,76 @@ public class BarberProfileTests
     public void Create_WithoutBuffer_StartsWithZeroBuffer()
     {
         Assert.Equal(0, CreateProfile().BufferMinutes);
+    }
+
+    [Fact]
+    public void Create_WithWorkPhone_StoresCanonicalValue()
+    {
+        var profile = CreateProfile(CreateData() with { PhoneNumber = "8 (999) 123-45-67" }).Value;
+
+        Assert.Equal("+79991234567", profile.PhoneNumber?.Value);
+    }
+
+    [Fact]
+    public void Create_WithoutWorkPhone_LeavesPhoneNullForLegacyProfile()
+    {
+        var profile = CreateProfile(CreateData()).Value;
+
+        Assert.Null(profile.PhoneNumber);
+    }
+
+    [Fact]
+    public void Create_WithInvalidWorkPhone_FailsWithPhoneNumberField()
+    {
+        var result = CreateProfile(CreateData() with { PhoneNumber = "4951234567" });
+
+        Assert.True(result.IsFailure);
+        var error = Assert.Single(result.Error.Errors);
+        Assert.Equal("barberProfile.phoneNumber", error.Code);
+        Assert.Equal("phoneNumber", error.InvalidField);
+    }
+
+    [Fact]
+    public void UpdateProfile_WithWorkPhone_ReplacesStoredValue()
+    {
+        var profile = CreateProfile(CreateData() with { PhoneNumber = "9991234567" }).Value;
+
+        var result = UpdateProfile(
+            profile,
+            UpdateData() with { PhoneNumber = "8 (999) 765-43-21" });
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal("+79997654321", profile.PhoneNumber?.Value);
+    }
+
+    [Fact]
+    public void UpdateProfile_WithoutWorkPhone_KeepsStoredValue()
+    {
+        var profile = CreateProfile(CreateData() with { PhoneNumber = "9991234567" }).Value;
+
+        var result = UpdateProfile(profile, UpdateData());
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal("+79991234567", profile.PhoneNumber?.Value);
+    }
+
+    [Theory]
+    [InlineData("   ")]
+    [InlineData("4951234567")]
+    public void UpdateProfile_WithEmptyOrInvalidWorkPhone_FailsWithPhoneNumberField(
+        string phoneNumber)
+    {
+        var profile = CreateProfile(CreateData() with { PhoneNumber = "9991234567" }).Value;
+
+        var result = UpdateProfile(
+            profile,
+            UpdateData() with { PhoneNumber = phoneNumber });
+
+        Assert.True(result.IsFailure);
+        var error = Assert.Single(result.Error.Errors);
+        Assert.Equal("barberProfile.phoneNumber", error.Code);
+        Assert.Equal("phoneNumber", error.InvalidField);
+        Assert.Equal("+79991234567", profile.PhoneNumber?.Value);
     }
 
     [Theory]

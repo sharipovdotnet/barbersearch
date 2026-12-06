@@ -39,6 +39,7 @@ public sealed class BarberRequestsApiTests
         "city",
         "displayName",
         "hasSalon",
+        "phoneNumber",
         "yearsOfExperience",
     ];
 
@@ -79,6 +80,7 @@ public sealed class BarberRequestsApiTests
         Assert.Equal(new DateTimeOffset(2026, 11, 1, 12, 30, 0, TimeSpan.Zero), mine.Request.CreatedAt);
         Assert.Equal(new DateTimeOffset(2026, 11, 5, 9, 15, 0, TimeSpan.Zero), mine.Request.ReviewedAt);
         Assert.Equal("Не хватает портфолио.", mine.Request.RejectionReason);
+        Assert.Equal("+79991234567", mine.Request.PhoneNumber);
 
         Assert.Equal(HttpMethod.Get, handler.LastMethod);
         Assert.Equal("/api/barber-requests/mine", handler.LastRequestUri!.AbsolutePath);
@@ -142,7 +144,8 @@ public sealed class BarberRequestsApiTests
             7,
             "Екатеринбург",
             "Стригу с 2019 года.",
-            true);
+            true,
+            "+79991234567");
 
         await api.CreateAsync(request);
 
@@ -162,6 +165,7 @@ public sealed class BarberRequestsApiTests
         Assert.Equal("Екатеринбург", root.GetProperty("city").GetString());
         Assert.Equal("Стригу с 2019 года.", root.GetProperty("about").GetString());
         Assert.True(root.GetProperty("hasSalon").GetBoolean());
+        Assert.Equal("+79991234567", root.GetProperty("phoneNumber").GetString());
 
         // Разбор в контракт бэкенда: клиент не придумал своё поле и не потерял чужое.
         var parsed = JsonSerializer.Deserialize<CreateBarberRequestRequest>(
@@ -182,12 +186,12 @@ public sealed class BarberRequestsApiTests
         using var httpClient = new HttpClient(handler) { BaseAddress = new Uri("http://localhost:5243/") };
         var api = new BarberRequestsApi(httpClient);
 
-        await api.CreateAsync(new CreateBarberRequestRequest("Ева", 1, "Пермь", null, false));
+        await api.CreateAsync(new CreateBarberRequestRequest("Ева", 1, "Пермь", null, false, "+79991234567"));
 
         using var document = JsonDocument.Parse(handler.LastBody!);
         var root = document.RootElement;
 
-        Assert.Equal(5, root.EnumerateObject().Count());
+        Assert.Equal(6, root.EnumerateObject().Count());
         Assert.Equal(JsonValueKind.Null, root.GetProperty("about").ValueKind);
         Assert.False(root.GetProperty("hasSalon").GetBoolean());
     }
@@ -202,7 +206,7 @@ public sealed class BarberRequestsApiTests
         using var httpClient = new HttpClient(handler) { BaseAddress = new Uri("http://localhost:5243/") };
         var api = new BarberRequestsApi(httpClient);
 
-        var created = await api.CreateAsync(new CreateBarberRequestRequest("Ева", 7, "Пермь", null, false));
+        var created = await api.CreateAsync(new CreateBarberRequestRequest("Ева", 7, "Пермь", null, false, "+79991234567"));
 
         Assert.Equal(Guid.Parse(RequestId), created.Id);
         Assert.Equal(BarberRequestStatus.Pending, created.Status);
@@ -236,7 +240,7 @@ public sealed class BarberRequestsApiTests
         var api = new BarberRequestsApi(httpClient);
 
         var exception = await Assert.ThrowsAsync<BarberSearchApiException>(
-            () => api.CreateAsync(new CreateBarberRequestRequest("Ева", 7, "Пермь", null, false)));
+            () => api.CreateAsync(new CreateBarberRequestRequest("Ева", 7, "Пермь", null, false, "+79991234567")));
 
         Assert.Equal(HttpStatusCode.Conflict, exception.StatusCode);
         Assert.Contains("barberRequest.create.alreadyPending", exception.ErrorCodes, StringComparer.Ordinal);
@@ -264,7 +268,7 @@ public sealed class BarberRequestsApiTests
         var api = new BarberRequestsApi(httpClient);
 
         var exception = await Assert.ThrowsAsync<BarberSearchApiException>(
-            () => api.CreateAsync(new CreateBarberRequestRequest("Ева", 7, "Пермь", null, false)));
+            () => api.CreateAsync(new CreateBarberRequestRequest("Ева", 7, "Пермь", null, false, "+79991234567")));
 
         Assert.Equal(HttpStatusCode.Forbidden, exception.StatusCode);
         Assert.Contains("barberRequest.create.forbidden", exception.ErrorCodes, StringComparer.Ordinal);
@@ -294,7 +298,7 @@ public sealed class BarberRequestsApiTests
         var api = new BarberRequestsApi(httpClient);
 
         var exception = await Assert.ThrowsAsync<BarberSearchApiException>(
-            () => api.CreateAsync(new CreateBarberRequestRequest("  ", 7, "Пермь", null, false)));
+            () => api.CreateAsync(new CreateBarberRequestRequest("  ", 7, "Пермь", null, false, "+79991234567")));
 
         Assert.Equal(HttpStatusCode.BadRequest, exception.StatusCode);
         Assert.Contains("barberProfile.displayName", exception.ErrorCodes, StringComparer.Ordinal);
@@ -334,7 +338,7 @@ public sealed class BarberRequestsApiTests
         var api = new BarberRequestsApi(httpClient);
 
         await Assert.ThrowsAsync<InvalidOperationException>(
-            () => api.CreateAsync(new CreateBarberRequestRequest("Ева", 7, "Пермь", null, false)));
+            () => api.CreateAsync(new CreateBarberRequestRequest("Ева", 7, "Пермь", null, false, "+79991234567")));
     }
 
     /// <summary>
@@ -368,7 +372,8 @@ public sealed class BarberRequestsApiTests
           "hasSalon": {{hasSalon}},
           "createdAt": "2026-11-01T12:30:00+00:00",
           "reviewedAt": {{reviewedAt}},
-          "rejectionReason": {{rejectionReason}}
+          "rejectionReason": {{rejectionReason}},
+          "phoneNumber": "+79991234567"
         }
         """;
 

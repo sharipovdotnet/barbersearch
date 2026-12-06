@@ -21,6 +21,10 @@ namespace BarberSearch.Contracts.BarberRequests;
 /// <param name="CreatedAt">Когда заявка подана.</param>
 /// <param name="ReviewedAt">Когда принято решение либо <c>null</c>.</param>
 /// <param name="RejectionReason">Причина отказа либо <c>null</c>.</param>
+/// <param name="PhoneNumber">
+/// Рабочий телефон мастера в каноническом виде <c>+7XXXXXXXXXX</c>; <c>null</c> только
+/// у заявок, поданных до появления поля. Это не личный телефон аккаунта.
+/// </param>
 public record BarberRequestResponse(
     Guid Id,
     BarberRequestStatus Status,
@@ -31,4 +35,5 @@ public record BarberRequestResponse(
     bool HasSalon,
     DateTimeOffset CreatedAt,
     DateTimeOffset? ReviewedAt,
-    string? RejectionReason);
+    string? RejectionReason,
+    string? PhoneNumber);

@@ -5,6 +5,7 @@ using BarberSearch.Domain.BarberSalons;
 using BarberSearch.Domain.BarberServices;
 using BarberSearch.Domain.BarberSpecializations;
 using BarberSearch.Domain.Common;
+using BarberSearch.Domain.Common.ValueObjects;
 using BarberSearch.Domain.PortfolioPhotos;
 using BarberSearch.Domain.TimeOffs;
 using CSharpFunctionalExtensions;
@@ -56,6 +57,20 @@ public class BarberProfile : AggregateRoot
     private const string LATE_POLICY_TOO_LONG_CODE = "barberProfile.latePolicy.tooLong";
 
     public Guid UserId { get; private set; }
+
+    /// <summary>
+    /// Рабочий телефон мастера в каноническом виде <c>+7XXXXXXXXXX</c>; <c>null</c> — номер
+    /// не задан (профиль создан до появления поля).
+    /// </summary>
+    /// <remarks>
+    /// Это <b>не</b> личный телефон пользователя (<c>User.PhoneNumber</c>): тот принадлежит
+    /// аккаунту и нужен для входа и связи с сервисом, а рабочий номер публикуется в карточке
+    /// мастера, чтобы клиенты могли ему позвонить. Поэтому поле живёт на профиле барбера и
+    /// меняется из кабинета независимо от личного номера. <c>null</c> допустим только у
+    /// legacy-профилей, созданных до этой фичи: новый профиль без номера не создаётся
+    /// (<c>CreateBarberProfileHandler</c> требует его заранее).
+    /// </remarks>
+    public PhoneNumber? PhoneNumber { get; private set; }
 
     public DisplayName DisplayName { get; private set; } = null!;
 
@@ -161,6 +176,13 @@ public class BarberProfile : AggregateRoot
     /// поле, получает прежнее поведение сетки. Буфер не входит в длительность визита и не
     /// снимается в snapshot брони — это операционная настройка профиля.
     /// </para>
+    /// <para>
+    /// <paramref name="phoneNumber"/> — рабочий номер мастера, необязательный на уровне домена:
+    /// профили, созданные до появления поля, остаются без него. Обязательность для нового
+    /// профиля обеспечивает <c>CreateBarberProfileHandler</c>: кабинет не создаёт профиль
+    /// без рабочего телефона. Значение нормализуется в <see cref="PhoneNumber"/>; недопустимая
+    /// запись — <c>400 barberProfile.phoneNumber</c>.
+    /// </para>
     /// </remarks>
     public static Result<BarberProfile, Failure> Create(
         Guid userId,
@@ -176,7 +198,8 @@ public class BarberProfile : AggregateRoot
         string? latePolicy,
         Grade grade = Grade.None,
         List<string>? additionalServices = null,
-        int bufferMinutes = 0)
+        int bufferMinutes = 0,
+        string? phoneNumber = null)
     {
         if (!Enum.IsDefined(grade))
         {
@@ -184,6 +207,16 @@ public class BarberProfile : AggregateRoot
                 "barberProfile.grade.unknown",
                 $"Unknown barber grade value {(int)grade}.",
                 nameof(grade)));
+        }
+
+        var phoneNumberError = PhoneNumber.Validate(
+            phoneNumber,
+            "barberProfile.phoneNumber",
+            nameof(phoneNumber),
+            out var validPhoneNumber);
+        if (phoneNumberError is not null)
+        {
+            return new Failure(phoneNumberError);
         }
 
         var inputResult = ValidateInput(
@@ -204,6 +237,7 @@ public class BarberProfile : AggregateRoot
         return new BarberProfile
         {
             UserId = userId,
+            PhoneNumber = validPhoneNumber,
             DisplayName = validDisplayName,
             YearsOfExperience = validYearsOfExperience,
             Bio = bio,
@@ -234,6 +268,13 @@ public class BarberProfile : AggregateRoot
     /// <remarks>
     /// <paramref name="bufferMinutes"/> = <c>null</c> означает «не менять»: старый клиент,
     /// не приславший поле, не должен сбрасывать настроенный перерыв в ноль.
+    /// <para>
+    /// <paramref name="phoneNumber"/> = <c>null</c> означает «не менять»: старый клиент не знает
+    /// о рабочем телефоне и не должен его очищать. Пустая и пробельная строка — ошибка
+    /// <c>400 barberProfile.phoneNumber</c>, а не «очистить»: снять рабочий номер нельзя,
+    /// иначе клиент не сможет связаться с мастером. Допустимое значение заменяет текущее
+    /// и хранится в каноническом виде <c>+7XXXXXXXXXX</c>.
+    /// </para>
     /// </remarks>
     public UnitResult<Failure> UpdateProfile(
         string displayName,
@@ -247,7 +288,8 @@ public class BarberProfile : AggregateRoot
         List<string>? goodies,
         string? latePolicy,
         List<string>? additionalServices,
-        int? bufferMinutes = null)
+        int? bufferMinutes = null,
+        string? phoneNumber = null)
     {
         var inputResult = ValidateInput(
             displayName,
@@ -264,10 +306,38 @@ public class BarberProfile : AggregateRoot
 
         var (validDisplayName, validYearsOfExperience) = inputResult.Value;
 
+        // null — «не менять». Пустое значение — не «очистить»: рабочий телефон обязателен
+        // для нового профиля, поэтому снятие номера отклоняется так же, как неверный формат.
+        var validPhoneNumber = PhoneNumber;
+
+        if (phoneNumber is not null)
+        {
+            if (string.IsNullOrWhiteSpace(phoneNumber))
+            {
+                return new Failure(Error.Validation(
+                    "barberProfile.phoneNumber",
+                    "Phone number cannot be empty.",
+                    nameof(phoneNumber)));
+            }
+
+            var phoneNumberError = PhoneNumber.Validate(
+                phoneNumber,
+                "barberProfile.phoneNumber",
+                nameof(phoneNumber),
+                out var parsedPhoneNumber);
+            if (phoneNumberError is not null)
+            {
+                return new Failure(phoneNumberError);
+            }
+
+            validPhoneNumber = parsedPhoneNumber;
+        }
+
         DisplayName = validDisplayName;
         YearsOfExperience = validYearsOfExperience;
         Bio = bio;
         LatePolicy = latePolicy ?? string.Empty;
+        PhoneNumber = validPhoneNumber;
 
         if (bufferMinutes is { } newBufferMinutes)
         {

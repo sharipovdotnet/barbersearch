@@ -70,6 +70,7 @@ public sealed class BarberRequestTests
         Assert.Equal(7, body.YearsOfExperience);
         Assert.Equal("Москва", body.City);
         Assert.Equal("Стригу с 2015 года.", body.About);
+        Assert.Equal("+79991234567", body.PhoneNumber);
         Assert.False(body.HasSalon);
         Assert.Null(body.ReviewedAt);
         Assert.Null(body.RejectionReason);
@@ -82,6 +83,7 @@ public sealed class BarberRequestTests
             Assert.Equal(customer.Id, row.UserId);
             Assert.Equal(BarberRequestStatus.Pending, row.Status);
             Assert.Equal("Москва", row.City);
+            Assert.Equal("+79991234567", row.PhoneNumber?.Value);
             Assert.Null(row.ReviewedAt);
         }
 
@@ -126,7 +128,8 @@ public sealed class BarberRequestTests
             "Москва",
             null,
             hasSalon: false,
-            BaseTime));
+            BaseTime,
+            "9991234567"));
 
         db.BarberRequests.Add(first);
         await db.SaveChangesAsync();
@@ -141,7 +144,8 @@ public sealed class BarberRequestTests
             "Москва",
             null,
             hasSalon: false,
-            BaseTime.AddMinutes(1)));
+            BaseTime.AddMinutes(1),
+            "9991234567"));
 
         var repository = new BarberRequestRepository(db);
 
@@ -323,6 +327,7 @@ public sealed class BarberRequestTests
         Assert.Equal(admin.Id, approvedBody.ReviewedByUserId);
         Assert.NotNull(approvedBody.ReviewedAt);
         Assert.Null(approvedBody.RejectionReason);
+        Assert.Equal("+79991234567", approvedBody.PhoneNumber);
         Assert.Equal(customer.Id, approvedBody.Applicant.Id);
         Assert.Equal(customer.Email.Value, approvedBody.Applicant.Email);
 
@@ -593,7 +598,8 @@ public sealed class BarberRequestTests
             YearsOfExperience: 7,
             City: "Москва",
             About: "Стригу с 2015 года.",
-            HasSalon: false);
+            HasSalon: false,
+            PhoneNumber: "8 (999) 123-45-67");
 
     private static async Task<Guid> SeedAsync(
         TestApp app,
@@ -612,7 +618,8 @@ public sealed class BarberRequestTests
             "Москва",
             "Стригу с 2015 года.",
             hasSalon: false,
-            createdAt));
+            createdAt,
+            "9991234567"));
 
         if (status == BarberRequestStatus.Approved)
         {

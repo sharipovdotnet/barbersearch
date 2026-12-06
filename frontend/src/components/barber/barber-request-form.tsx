@@ -26,6 +26,7 @@ import {
   type BarberRequestField,
   type BarberRequestFormErrors,
 } from '@/lib/barber-request-form'
+import { canonicalizeRussianMobilePhone } from '@/lib/phone'
 import { useI18n } from '@/i18n'
 
 /**
@@ -45,6 +46,7 @@ export function BarberRequestForm({
 }) {
   const { t } = useI18n()
   const [displayName, setDisplayName] = useState('')
+  const [phoneNumber, setPhoneNumber] = useState('')
   const [yearsOfExperience, setYearsOfExperience] = useState('')
   const [city, setCity] = useState('')
   const [about, setAbout] = useState('')
@@ -54,6 +56,7 @@ export function BarberRequestForm({
   const [isPending, setIsPending] = useState(false)
 
   const displayNameRef = useRef<HTMLInputElement>(null)
+  const phoneRef = useRef<HTMLInputElement>(null)
   const yearsRef = useRef<HTMLInputElement>(null)
   const cityRef = useRef<HTMLInputElement>(null)
   const aboutRef = useRef<HTMLTextAreaElement>(null)
@@ -63,6 +66,7 @@ export function BarberRequestForm({
     RefObject<HTMLInputElement | HTMLTextAreaElement | null>
   > = {
     displayName: displayNameRef,
+    phoneNumber: phoneRef,
     yearsOfExperience: yearsRef,
     city: cityRef,
     about: aboutRef,
@@ -88,6 +92,7 @@ export function BarberRequestForm({
     const trimmedAbout = about.trim()
     const nextErrors = validateBarberRequestForm({
       displayName,
+      phoneNumber,
       yearsOfExperience,
       city,
       about,
@@ -106,6 +111,7 @@ export function BarberRequestForm({
     try {
       const request = await createBarberRequest({
         displayName: displayName.trim(),
+        phoneNumber: canonicalizeRussianMobilePhone(phoneNumber),
         yearsOfExperience: Number(yearsOfExperience.trim()),
         city: city.trim(),
         about: trimmedAbout === '' ? null : trimmedAbout,
@@ -163,6 +169,43 @@ export function BarberRequestForm({
           </FieldDescription>
           <FieldError id="barber-request-display-name-error">
             {errors.displayName}
+          </FieldError>
+        </Field>
+
+        <Field data-invalid={Boolean(errors.phoneNumber)}>
+          <FieldLabel htmlFor="barber-request-phone">
+            {t('Рабочий телефон')}
+          </FieldLabel>
+          <Input
+            ref={phoneRef}
+            id="barber-request-phone"
+            name="phoneNumber"
+            type="tel"
+            inputMode="tel"
+            autoComplete="tel"
+            maxLength={BARBER_REQUEST_LIMITS.phoneNumber}
+            placeholder="+7 999 123-45-67"
+            value={phoneNumber}
+            disabled={isPending}
+            aria-invalid={Boolean(errors.phoneNumber)}
+            aria-describedby={
+              errors.phoneNumber
+                ? 'barber-request-phone-hint barber-request-phone-error'
+                : 'barber-request-phone-hint'
+            }
+            onChange={(event) => {
+              setPhoneNumber(event.target.value)
+              setErrors((current) => ({ ...current, phoneNumber: undefined }))
+              setFailure(null)
+            }}
+          />
+          <FieldDescription id="barber-request-phone-hint">
+            {t(
+              'Клиенты увидят номер на карточке мастера. Это отдельный номер — он не связан с телефоном личного кабинета.'
+            )}
+          </FieldDescription>
+          <FieldError id="barber-request-phone-error">
+            {errors.phoneNumber}
           </FieldError>
         </Field>
 

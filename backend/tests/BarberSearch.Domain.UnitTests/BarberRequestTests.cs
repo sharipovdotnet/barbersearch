@@ -27,7 +27,8 @@ public class BarberRequestTests
             "  Москва  ",
             about,
             hasSalon: false,
-            now ?? Now).Value;
+            now ?? Now,
+            "9991234567").Value;
 
     [Fact]
     public void Create_WithValidData_StartsPendingAndStoresNormalizedText()
@@ -41,7 +42,8 @@ public class BarberRequestTests
             "  Москва  ",
             "  Стригу с 2015 года.  ",
             hasSalon: true,
-            Now);
+            Now,
+            "9991234567");
 
         Assert.True(result.IsSuccess);
         var request = result.Value;
@@ -52,6 +54,7 @@ public class BarberRequestTests
         Assert.Equal(7, request.YearsOfExperience.Value);
         Assert.Equal("Москва", request.City);
         Assert.Equal("Стригу с 2015 года.", request.About);
+        Assert.Equal("+79991234567", request.PhoneNumber?.Value);
         Assert.True(request.HasSalon);
         Assert.Equal(Now, request.CreatedAt);
         Assert.Equal(Now, request.UpdatedAt);
@@ -69,6 +72,61 @@ public class BarberRequestTests
     }
 
     [Fact]
+    public void Create_WithPrettifiedPhone_StoresCanonicalValue()
+    {
+        var result = BarberRequest.Create(
+            Guid.CreateVersion7(),
+            "Алексей Смирнов",
+            7,
+            "Москва",
+            null,
+            hasSalon: false,
+            Now,
+            "8 (999) 123-45-67");
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal("+79991234567", result.Value.PhoneNumber?.Value);
+    }
+
+    [Fact]
+    public void Create_WithoutPhone_FailsWithPhoneNumberField()
+    {
+        var result = BarberRequest.Create(
+            Guid.CreateVersion7(),
+            "Алексей Смирнов",
+            7,
+            "Москва",
+            null,
+            hasSalon: false,
+            Now,
+            "   ");
+
+        Assert.True(result.IsFailure);
+        var error = Assert.Single(result.Error.Errors);
+        Assert.Equal("barberRequest.phoneNumber", error.Code);
+        Assert.Equal("phoneNumber", error.InvalidField);
+    }
+
+    [Fact]
+    public void Create_WithInvalidPhone_FailsWithPhoneNumberField()
+    {
+        var result = BarberRequest.Create(
+            Guid.CreateVersion7(),
+            "Алексей Смирнов",
+            7,
+            "Москва",
+            null,
+            hasSalon: false,
+            Now,
+            "4951234567");
+
+        Assert.True(result.IsFailure);
+        var error = Assert.Single(result.Error.Errors);
+        Assert.Equal("barberRequest.phoneNumber", error.Code);
+        Assert.Equal("phoneNumber", error.InvalidField);
+    }
+
+    [Fact]
     public void Create_WithEmptyDisplayName_Fails()
     {
         var result = BarberRequest.Create(
@@ -78,7 +136,8 @@ public class BarberRequestTests
             "Москва",
             null,
             hasSalon: false,
-            Now);
+            Now,
+            "9991234567");
 
         Assert.True(result.IsFailure);
         Assert.Equal("barberProfile.displayName", result.Error.Errors[0].Code);
@@ -94,7 +153,8 @@ public class BarberRequestTests
             "Москва",
             null,
             hasSalon: false,
-            Now);
+            Now,
+            "9991234567");
 
         Assert.True(result.IsFailure);
         Assert.Equal("barberProfile.displayName.tooLong", result.Error.Errors[0].Code);
@@ -110,7 +170,8 @@ public class BarberRequestTests
             "Москва",
             null,
             false,
-            Now);
+            Now,
+            "9991234567");
 
         Assert.True(result.IsSuccess);
         Assert.Equal("Алексей Смирнов", result.Value.DisplayName.Value);
@@ -130,7 +191,8 @@ public class BarberRequestTests
             "Москва",
             null,
             false,
-            Now);
+            Now,
+            "9991234567");
 
         Assert.True(result.IsSuccess);
         Assert.Equal(name, result.Value.DisplayName.Value);
@@ -140,9 +202,9 @@ public class BarberRequestTests
     public void Create_WithYearsOfExperienceOutOfRange_Fails()
     {
         var tooFew = BarberRequest.Create(
-            Guid.CreateVersion7(), "Алексей", 0, "Москва", null, false, Now);
+            Guid.CreateVersion7(), "Алексей", 0, "Москва", null, false, Now, "9991234567");
         var tooMany = BarberRequest.Create(
-            Guid.CreateVersion7(), "Алексей", 71, "Москва", null, false, Now);
+            Guid.CreateVersion7(), "Алексей", 71, "Москва", null, false, Now, "9991234567");
 
         Assert.True(tooFew.IsFailure);
         Assert.True(tooMany.IsFailure);
@@ -160,7 +222,8 @@ public class BarberRequestTests
             "   ",
             null,
             false,
-            Now);
+            Now,
+            "9991234567");
 
         Assert.True(result.IsFailure);
         Assert.Equal("barberRequest.city", result.Error.Errors[0].Code);
@@ -176,7 +239,8 @@ public class BarberRequestTests
             new string('a', Constants.MAX_BARBER_REQUEST_CITY_LENGTH + 1),
             null,
             false,
-            Now);
+            Now,
+            "9991234567");
 
         Assert.True(result.IsFailure);
         Assert.Equal("barberRequest.city.tooLong", result.Error.Errors[0].Code);
@@ -192,7 +256,8 @@ public class BarberRequestTests
             "Москва",
             new string('a', Constants.MAX_TEXT_LENGTH + 1),
             false,
-            Now);
+            Now,
+            "9991234567");
 
         Assert.True(result.IsFailure);
         Assert.Equal("barberRequest.about.tooLong", result.Error.Errors[0].Code);
@@ -208,7 +273,8 @@ public class BarberRequestTests
             " ",
             new string('a', Constants.MAX_TEXT_LENGTH + 1),
             false,
-            Now);
+            Now,
+            "9991234567");
 
         Assert.True(result.IsFailure);
         Assert.Equal(4, result.Error.Errors.Count);

@@ -2222,6 +2222,24 @@ namespace BarberSearch.Infrastructure.Postgresql.Migrations
                                 .HasForeignKey("BarberProfileId");
                         });
 
+                    b.OwnsOne("BarberSearch.Domain.Common.ValueObjects.PhoneNumber", "PhoneNumber", b1 =>
+                        {
+                            b1.Property<Guid>("BarberProfileId")
+                                .HasColumnType("uuid");
+
+                            b1.Property<string>("Value")
+                                .HasMaxLength(32)
+                                .HasColumnType("character varying(32)")
+                                .HasColumnName("phone_number");
+
+                            b1.HasKey("BarberProfileId");
+
+                            b1.ToTable("barber_profiles");
+
+                            b1.WithOwner()
+                                .HasForeignKey("BarberProfileId");
+                        });
+
                     b.OwnsOne("BarberSearch.Domain.BarberProfiles.ValueObjects.YearsOfExperience", "YearsOfExperience", b1 =>
                         {
                             b1.Property<Guid>("BarberProfileId")
@@ -2241,6 +2259,8 @@ namespace BarberSearch.Infrastructure.Postgresql.Migrations
 
                     b.Navigation("DisplayName")
                         .IsRequired();
+
+                    b.Navigation("PhoneNumber");
 
                     b.Navigation("YearsOfExperience")
                         .IsRequired();
@@ -2280,6 +2300,24 @@ namespace BarberSearch.Infrastructure.Postgresql.Migrations
                                 .HasForeignKey("BarberRequestId");
                         });
 
+                    b.OwnsOne("BarberSearch.Domain.Common.ValueObjects.PhoneNumber", "PhoneNumber", b1 =>
+                        {
+                            b1.Property<Guid>("BarberRequestId")
+                                .HasColumnType("uuid");
+
+                            b1.Property<string>("Value")
+                                .HasMaxLength(32)
+                                .HasColumnType("character varying(32)")
+                                .HasColumnName("phone_number");
+
+                            b1.HasKey("BarberRequestId");
+
+                            b1.ToTable("barber_requests");
+
+                            b1.WithOwner()
+                                .HasForeignKey("BarberRequestId");
+                        });
+
                     b.OwnsOne("BarberSearch.Domain.BarberProfiles.ValueObjects.YearsOfExperience", "YearsOfExperience", b1 =>
                         {
                             b1.Property<Guid>("BarberRequestId")
@@ -2299,6 +2337,8 @@ namespace BarberSearch.Infrastructure.Postgresql.Migrations
 
                     b.Navigation("DisplayName")
                         .IsRequired();
+
+                    b.Navigation("PhoneNumber");
 
                     b.Navigation("YearsOfExperience")
                         .IsRequired();

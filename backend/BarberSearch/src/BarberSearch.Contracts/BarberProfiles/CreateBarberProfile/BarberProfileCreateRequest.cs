@@ -17,6 +17,8 @@ namespace BarberSearch.Contracts.BarberProfiles.CreateBarberProfile;
 /// а пустой список и отсутствие поля означают одно и то же — «дополнительных услуг нет».
 /// <see cref="BufferMinutes"/> необязателен и по умолчанию равен нулю: перерыв между клиентами
 /// сдвигает следующий доступный старт, но не входит в длительность визита и в конец брони.
+/// <see cref="PhoneNumber"/> необязателен на уровне контракта ради старых клиентов, но
+/// обработчик создания требует его: новый профиль без рабочего телефона не создаётся.
 /// </remarks>
 public record BarberProfileCreateRequest(
     string DisplayName,
@@ -31,4 +33,5 @@ public record BarberProfileCreateRequest(
     string? LatePolicy,
     Grade Grade = Grade.None,
     List<string>? AdditionalServices = null,
-    int BufferMinutes = 0);
+    int BufferMinutes = 0,
+    string? PhoneNumber = null);

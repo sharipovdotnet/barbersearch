@@ -13,6 +13,8 @@
   "Пользователь не найден — возможно, аккаунт заблокирован. Повторите поиск.": "User not found — the account may be blocked. Search again.",
   "Выберите зарегистрированного клиента или заполните данные нового — не оба варианта сразу.": "Choose a registered client or fill in the new client's details — not both.",
   "Укажите имя и телефон клиента.": "Provide the client's name and phone number.",
+  "Укажите рабочий телефон.": "Enter a work phone number.",
+  "Похоже, в номере опечатка. Нужен российский мобильный номер, например +7 999 123-45-67.": "The number looks incorrect. Enter a Russian mobile number, for example +7 999 123-45-67.",
   "Это время только что заняли. Выберите другое.": "That time was just booked. Choose another.",
   "Это время уже недоступно. Обновите свободное время.": "That time is no longer available. Refresh the available times.",
   "Услуга или салон больше недоступны. Выберите другой вариант.": "The service or salon is no longer available. Choose another option.",

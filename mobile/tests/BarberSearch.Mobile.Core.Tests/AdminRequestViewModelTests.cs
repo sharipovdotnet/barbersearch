@@ -434,6 +434,7 @@ public sealed class AdminRequestViewModelTests
             reviewedAt,
             rejectionReason,
             null,
+            null,
             new AdminBarberRequestApplicantResponse(
                 Guid.CreateVersion7(),
                 "Игорь Иванов",

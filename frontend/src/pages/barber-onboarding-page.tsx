@@ -378,7 +378,7 @@ function OnboardingScreen({
   )
 }
 
-/** Одобренная заявка даёт имя, опыт и «О себе»; остальные статусы — нет. */
+/** Одобренная заявка даёт имя, телефон, опыт и «О себе»; остальные статусы — нет. */
 function toPrefill(request: BarberRequest | null): BarberProfilePrefill | null {
   if (request === null || request.status !== 'Approved') {
     return null
@@ -386,6 +386,7 @@ function toPrefill(request: BarberRequest | null): BarberProfilePrefill | null {
 
   return {
     displayName: request.displayName,
+    phoneNumber: request.phoneNumber,
     yearsOfExperience: request.yearsOfExperience,
     bio: request.about,
   }
@@ -436,7 +437,7 @@ function ProfileFormCard({
           <CardTitle>{t('Данные профиля')}</CardTitle>
           <CardDescription>
             {t(
-              'Имя, опыт и «О себе» берутся из одобренной заявки, поэтому без неё профиль не создать.'
+              'Имя, рабочий телефон, опыт и «О себе» берутся из одобренной заявки, поэтому без неё профиль не создать.'
             )}
           </CardDescription>
         </CardHeader>
@@ -469,7 +470,7 @@ function ProfileFormCard({
                 'Данные из одобренной заявки уже заполнены и не редактируются. Выберите грейд и языки — остальное можно оставить пустым.'
               )
             : t(
-                'Это увидит клиент в вашей карточке. Обязательны только имя, опыт, грейд и хотя бы один язык — остальное можно оставить пустым.'
+                'Это увидит клиент в вашей карточке. Обязательны только имя, рабочий телефон, опыт, грейд и хотя бы один язык — остальное можно оставить пустым.'
               )}
         </CardDescription>
       </CardHeader>

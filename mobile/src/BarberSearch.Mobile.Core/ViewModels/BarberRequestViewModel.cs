@@ -10,6 +10,7 @@ using BarberSearch.Mobile.Core.Formatting;
 using BarberSearch.Mobile.Core.Localization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using DomainPhoneNumber = BarberSearch.Domain.Common.ValueObjects.PhoneNumber;
 
 namespace BarberSearch.Mobile.Core.ViewModels;
 
@@ -64,6 +65,8 @@ public sealed partial class BarberRequestViewModel : ObservableObject, IDisposab
     private static string ExperienceRangeText => Loc.T("Стаж — целое число от 1 года до 70 лет.");
     private static string CityRequiredText => Loc.T("Укажите город.");
     private static string CityTooLongText => Loc.T("Город — не длиннее 100 символов.");
+    private static string PhoneRequiredText => Loc.T("Укажите рабочий телефон.");
+    private static string PhoneInvalidText => Loc.T("Телефон — российский мобильный в формате +7 999 123-45-67.");
     private static string AboutTooLongText => Loc.T("О себе — не длиннее 2000 символов.");
     private static string RejectionReasonMissingText => Loc.T("Причина не указана.");
     private static string SalonYesText => Loc.T("Да, уже в салоне");
@@ -74,6 +77,7 @@ public sealed partial class BarberRequestViewModel : ObservableObject, IDisposab
     private const string ExperienceCode = "barberProfile.yearsOfExperience";
     private const string CityCode = "barberRequest.city";
     private const string CityTooLongCode = "barberRequest.city.tooLong";
+    private const string PhoneNumberCode = "barberRequest.phoneNumber";
     private const string AboutTooLongCode = "barberRequest.about.tooLong";
 
     /// <summary>
@@ -86,6 +90,15 @@ public sealed partial class BarberRequestViewModel : ObservableObject, IDisposab
     private const int MaxExperienceYears = 70;
     private const int MaxCityLength = 100;
     private const int MaxAboutLength = 2000;
+
+    /// <summary>
+    /// Верхняя граница длины поля «Рабочий телефон»: совпадает с доменом и с сервером.
+    /// </summary>
+    /// <remarks>
+    /// <c>MaxLength</c> поля берётся отсюда, поэтому клиент не даёт набрать строку, которую
+    /// доменный <c>PhoneNumber</c> отвергнет ещё до разбора.
+    /// </remarks>
+    public int MaxPhoneLength { get; } = DomainPhoneNumber.MAX_INPUT_LENGTH;
 
     private readonly IBarberRequestsApi _api;
     private readonly TokenSession _session;
@@ -255,6 +268,12 @@ public sealed partial class BarberRequestViewModel : ObservableObject, IDisposab
     private string _displayNameText = string.Empty;
 
     /// <summary>
+    /// Рабочий телефон из заявки; пусто у заявок, поданных до появления поля.
+    /// </summary>
+    [ObservableProperty]
+    private string _phoneNumberText = string.Empty;
+
+    /// <summary>
     /// Стаж из заявки: «5 лет», «1 год».
     /// </summary>
     [ObservableProperty]
@@ -307,6 +326,15 @@ public sealed partial class BarberRequestViewModel : ObservableObject, IDisposab
     private string _displayName = string.Empty;
 
     /// <summary>
+    /// Рабочий телефон из формы: его увидят клиенты на карточке мастера.
+    /// </summary>
+    /// <remarks>
+    /// Это не личный телефон аккаунта: он остаётся в «Личных данных» и на карточку не попадает.
+    /// </remarks>
+    [ObservableProperty]
+    private string _phoneNumber = string.Empty;
+
+    /// <summary>
     /// Стаж из формы; строка, а не число — так <c>Entry</c> не теряет ввод и показывает
     /// ошибку вместо того, чтобы молча округлить значение.
     /// </summary>
@@ -337,6 +365,13 @@ public sealed partial class BarberRequestViewModel : ObservableObject, IDisposab
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasDisplayNameError))]
     private string? _displayNameError;
+
+    /// <summary>
+    /// Ошибка поля «Рабочий телефон».
+    /// </summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasPhoneNumberError))]
+    private string? _phoneNumberError;
 
     /// <summary>
     /// Ошибка поля «Стаж».
@@ -387,6 +422,11 @@ public sealed partial class BarberRequestViewModel : ObservableObject, IDisposab
     /// Есть ошибка поля «Имя».
     /// </summary>
     public bool HasDisplayNameError => !string.IsNullOrEmpty(DisplayNameError);
+
+    /// <summary>
+    /// Есть ошибка поля «Рабочий телефон».
+    /// </summary>
+    public bool HasPhoneNumberError => !string.IsNullOrEmpty(PhoneNumberError);
 
     /// <summary>
     /// Есть ошибка поля «Стаж».
@@ -507,8 +547,8 @@ public sealed partial class BarberRequestViewModel : ObservableObject, IDisposab
     /// <remarks>
     /// <para>
     /// Сначала клиентские проверки — дословно вебовые: пустое имя, стаж вне 1..70, пустой
-    /// город и слишком длинный рассказ отсекаются до запроса. Если ошибка есть хотя бы в
-    /// одном поле, запроса нет.
+    /// город, рабочий телефон не российский мобильный и слишком длинный рассказ отсекаются
+    /// до запроса. Если ошибка есть хотя бы в одном поле, запроса нет.
     /// </para>
     /// <para>
     /// Запись не повторяется сама: после сбоя исход неизвестен, поэтому решение остаётся за
@@ -527,12 +567,14 @@ public sealed partial class BarberRequestViewModel : ObservableObject, IDisposab
         var displayName = DisplayName.Trim();
         var experienceText = ExperienceYears.Trim();
         var city = City.Trim();
+        var phoneNumber = PhoneNumber.Trim();
         var about = About.Trim();
         var experienceYears = 0;
 
         DisplayNameError = null;
         ExperienceYearsError = null;
         CityError = null;
+        PhoneNumberError = null;
         AboutError = null;
         SubmitError = null;
         CanRetrySubmit = false;
@@ -564,12 +606,28 @@ public sealed partial class BarberRequestViewModel : ObservableObject, IDisposab
             CityError = CityTooLongText;
         }
 
+        if (phoneNumber.Length == 0)
+        {
+            PhoneNumberError = PhoneRequiredText;
+        }
+        else if (!PhoneInput.HasNationalDigits(phoneNumber)
+            || !DomainPhoneNumber.IsValid(phoneNumber))
+        {
+            // Начатый, но неполный номер тоже отвергается: сервер сохранил бы его только
+            // как валидный российский мобильный, а «+7» — это ещё пустое поле.
+            PhoneNumberError = PhoneInvalidText;
+        }
+
         if (about.Length > MaxAboutLength)
         {
             AboutError = AboutTooLongText;
         }
 
-        if (HasDisplayNameError || HasExperienceYearsError || HasCityError || HasAboutError)
+        if (HasDisplayNameError
+            || HasExperienceYearsError
+            || HasCityError
+            || HasPhoneNumberError
+            || HasAboutError)
         {
             return;
         }
@@ -584,7 +642,8 @@ public sealed partial class BarberRequestViewModel : ObservableObject, IDisposab
                     experienceYears,
                     city,
                     about.Length == 0 ? null : about,
-                    HasSalon),
+                    HasSalon,
+                    phoneNumber),
                 CancellationToken.None);
 
             ApplyRequest(request, justCreated: true);
@@ -658,12 +717,14 @@ public sealed partial class BarberRequestViewModel : ObservableObject, IDisposab
         DisplayName = string.Empty;
         ExperienceYears = string.Empty;
         City = string.Empty;
+        PhoneNumber = string.Empty;
         About = string.Empty;
         HasSalon = false;
 
         DisplayNameError = null;
         ExperienceYearsError = null;
         CityError = null;
+        PhoneNumberError = null;
         AboutError = null;
         SubmitError = null;
         CanRetrySubmit = false;
@@ -914,6 +975,7 @@ public sealed partial class BarberRequestViewModel : ObservableObject, IDisposab
         CanReapply = request.Status == BarberRequestStatus.Rejected;
 
         DisplayNameText = request.DisplayName;
+        PhoneNumberText = request.PhoneNumber ?? string.Empty;
         ExperienceText = BarberText.Experience(request.YearsOfExperience);
         CityText = request.City;
         SalonText = request.HasSalon ? SalonYesText : SalonNoText;
@@ -939,6 +1001,7 @@ public sealed partial class BarberRequestViewModel : ObservableObject, IDisposab
         IsJustCreated = false;
 
         DisplayNameText = string.Empty;
+        PhoneNumberText = string.Empty;
         ExperienceText = string.Empty;
         CityText = string.Empty;
         SalonText = string.Empty;
@@ -1076,6 +1139,12 @@ public sealed partial class BarberRequestViewModel : ObservableObject, IDisposab
             hasFieldError = true;
         }
 
+        if (HasCode(exception, PhoneNumberCode))
+        {
+            PhoneNumberError = PhoneInvalidText;
+            hasFieldError = true;
+        }
+
         if (HasCode(exception, AboutTooLongCode))
         {
             AboutError = AboutTooLongText;
@@ -1159,6 +1228,18 @@ public sealed partial class BarberRequestViewModel : ObservableObject, IDisposab
         _ = value;
 
         DisplayNameError = null;
+        OnFormInputChanged();
+    }
+
+    /// <summary>
+    /// Правка рабочего телефона снимает ошибку под полем и общую ошибку отправки.
+    /// </summary>
+    /// <param name="value">Новое значение поля.</param>
+    partial void OnPhoneNumberChanged(string value)
+    {
+        _ = value;
+
+        PhoneNumberError = null;
         OnFormInputChanged();
     }
 
