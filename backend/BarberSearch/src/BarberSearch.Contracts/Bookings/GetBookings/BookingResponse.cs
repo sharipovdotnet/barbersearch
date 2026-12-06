@@ -33,6 +33,12 @@ namespace BarberSearch.Contracts.Bookings.GetBookings;
 /// «Оставить отзыв» и показывает «Отзыв отправлен»; удаление отзыва снова делает
 /// флаг <c>false</c>, потому что уникальный индекс освобождается.
 /// </param>
+/// <param name="BarberPhoneNumber">
+/// Телефон мастера из его профиля пользователя (<c>users.phone_number</c>, канонический
+/// <c>+7XXXXXXXXXX</c>). <c>null</c> — номер не заполнен или строка профиля удалена.
+/// Поле приходит только в закрытом списке <c>GET api/bookings</c>; публичная карточка
+/// барбера этот телефон не отдаёт.
+/// </param>
 public record BookingResponse(
     Guid Id,
     Guid? UserId,
@@ -48,4 +54,5 @@ public record BookingResponse(
     string? BarberNote,
     string? CancellationReason,
     DateTimeOffset CreatedAt,
-    bool HasReview);
+    bool HasReview,
+    string? BarberPhoneNumber = null);

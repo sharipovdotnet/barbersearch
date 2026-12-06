@@ -155,6 +155,17 @@ in Core owns both base addresses.
   loaded a second page: a silent replace would throw those rows away. This is a deliberate deviation
   from §8 "the web is the reference" — the web polls «Предстоящие» once a minute — recorded here
   rather than left as an omission.
+- **«Позвонить» sits after «Перенести» and shows whenever the master has a phone.** The row takes
+  `barberPhoneNumber` from the client's own `GET api/bookings`: it is the master's profile phone
+  (`users.phone_number`), not a snapshot on the booking and not part of the public barber card,
+  so a number changed in the profile applies to old rows as well. `BookingListItem` trims it into
+  `BarberPhoneNumber`, builds `BarberPhoneUri` as `tel:` plus the digits and `+` only (the
+  cabinet's `PhoneUri` rule), and `HasBarberPhone` is true only for a non-empty URI, so a
+  malformed «+» leaves no dead button. Visibility is status-independent: a completed or cancelled
+  booking with a number still offers the call, next to «Отменить»/«Перенести» for upcoming rows
+  and «Оставить отзыв» for history. A failure to open the dialer is swallowed: the screen stays as
+  it was, because a broken system app must not block the list. No new localization key, colour,
+  font or package enters the app — «Позвонить» already exists in `en.json`.
 - **The «Профиль» tab is a hub, not a copy of the web cabinet.** The web wraps every account route
   in its own access gate and renders the avatar card, the email card, the profile form and the
   account details on one page. Mobile keeps one tab: the sign-in form without a session (with a

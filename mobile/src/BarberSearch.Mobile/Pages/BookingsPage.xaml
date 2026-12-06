@@ -348,7 +348,8 @@
                                         Text="{Binding CancellationText}"
                                         TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
 
-                                    <!-- Действия: отмена и перенос в предстоящих, отзыв в истории. -->
+                                    <!-- Действия: отмена и перенос в предстоящих, звонок мастеру в любой
+                                         записи с его номером, отзыв в истории. -->
                                     <FlexLayout
                                         AlignItems="Center"
                                         Direction="Row"
@@ -376,6 +377,13 @@
                                             Clicked="OnRescheduleClicked"
                                             IsVisible="{Binding CanReschedule}"
                                             Text="{loc:Translate Key='Перенести'}"
+                                            TextColor="{AppThemeBinding Light={StaticResource SecondaryForeground}, Dark={StaticResource SecondaryForegroundDark}}" />
+                                        <Button
+                                            Margin="0,0,8,8"
+                                            BackgroundColor="{AppThemeBinding Light={StaticResource Secondary}, Dark={StaticResource SecondaryDark}}"
+                                            Clicked="OnCallClicked"
+                                            IsVisible="{Binding HasBarberPhone}"
+                                            Text="{loc:Translate Key='Позвонить'}"
                                             TextColor="{AppThemeBinding Light={StaticResource SecondaryForeground}, Dark={StaticResource SecondaryForegroundDark}}" />
                                         <Button
                                             Margin="0,0,8,8"

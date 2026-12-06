@@ -239,6 +239,30 @@ public partial class BookingsPage : ContentPage
     }
 
     /// <summary>
+    /// Звонит мастеру: телефон строки собирается в <c>tel:</c> без пробелов и скобок.
+    /// </summary>
+    /// <remarks>
+    /// Набор номера не открылся — экран остаётся как был: сбой системного приложения не должен
+    /// блокировать работу с записями, поэтому причина не показывается.
+    /// </remarks>
+    private async void OnCallClicked(object? sender, EventArgs e)
+    {
+        if (sender is not Button { BindingContext: BookingListItem item } || !item.HasBarberPhone)
+        {
+            return;
+        }
+
+        try
+        {
+            await Launcher.Default.OpenAsync(item.BarberPhoneUri);
+        }
+        catch (Exception)
+        {
+            // Набор номера не открылся: экран остаётся как был, причина не блокирует работу.
+        }
+    }
+
+    /// <summary>
     /// Запускает таймеры отсчёта и тихого обновления.
     /// </summary>
     private void StartTimers()
