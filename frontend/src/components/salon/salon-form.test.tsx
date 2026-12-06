@@ -12,6 +12,7 @@ import { describe, expect, it } from 'vitest'
 import { SalonDialogForm } from '@/components/salon/salon-form'
 import type { AdminSalon } from '@/lib/admin-catalogue'
 import type { AddressSuggestion, CitySuggestion } from '@/lib/address-suggestions'
+import { FIELD_LIMITS } from '@/lib/field-limits'
 import type { SalonFormSalon } from '@/lib/salon-form'
 import { problemDetails } from '@/test/msw/handlers'
 import { recordRequests } from '@/test/msw/requests'
@@ -963,4 +964,138 @@ describe('SalonDialogForm: подсказки адреса', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
     expect(within(dialog).queryByText('Введите город.')).not.toBeInTheDocument()
   })
+})
+
+const MAX_LENGTH_FIELDS = [
+  ['Название', FIELD_LIMITS.salonName],
+  ['Адрес', FIELD_LIMITS.salonAddress],
+  ['Город', FIELD_LIMITS.salonCity],
+  ['Почтовый индекс', FIELD_LIMITS.salonPostalCode],
+  ['Страна', FIELD_LIMITS.salonCountry],
+] as const
+
+/** Короткие валидные значения: на их фоне видна ошибка только одного поля. */
+function fillValidSalonForm(dialog: HTMLElement): void {
+  fireEvent.change(within(dialog).getByLabelText('Название'), {
+    target: { value: 'Место приёма' },
+  })
+  fireEvent.change(within(dialog).getByLabelText('Адрес', { exact: true }), {
+    target: { value: 'ул. Ленина, 1' },
+  })
+  fireEvent.change(within(dialog).getByLabelText('Город'), {
+    target: { value: 'Екатеринбург' },
+  })
+  fireEvent.change(within(dialog).getByLabelText('Почтовый индекс'), {
+    target: { value: '620000' },
+  })
+  fireEvent.change(within(dialog).getByLabelText('Страна'), {
+    target: { value: 'Россия' },
+  })
+  fireEvent.change(within(dialog).getByLabelText('Широта'), {
+    target: { value: '56.8389' },
+  })
+  fireEvent.change(within(dialog).getByLabelText('Долгота'), {
+    target: { value: '60.6057' },
+  })
+}
+
+/**
+ * Пределы длины повторяют домен: поле не принимает длиннее, а вставленное в обход
+ * `maxLength` значение ловит валидация до запроса.
+ */
+describe('SalonDialogForm: пределы длины', () => {
+  it('ограничивает ввод длиной серверных полей', () => {
+    renderForm('admin', 'create')
+
+    const dialog = screen.getByRole('dialog')
+
+    expect(within(dialog).getByLabelText('Название')).toHaveAttribute(
+      'maxlength',
+      String(FIELD_LIMITS.salonName)
+    )
+    expect(
+      within(dialog).getByLabelText('Адрес', { exact: true })
+    ).toHaveAttribute('maxlength', String(FIELD_LIMITS.salonAddress))
+    expect(within(dialog).getByLabelText('Город')).toHaveAttribute(
+      'maxlength',
+      String(FIELD_LIMITS.salonCity)
+    )
+    expect(within(dialog).getByLabelText('Почтовый индекс')).toHaveAttribute(
+      'maxlength',
+      String(FIELD_LIMITS.salonPostalCode)
+    )
+    expect(within(dialog).getByLabelText('Страна')).toHaveAttribute(
+      'maxlength',
+      String(FIELD_LIMITS.salonCountry)
+    )
+    expect(within(dialog).getByLabelText('Сайт')).toHaveAttribute(
+      'maxlength',
+      String(FIELD_LIMITS.salonWebsiteUrl)
+    )
+  })
+
+  it('отправляет значения ровно по пределу сервера', async () => {
+    const user = userEvent.setup()
+    const bodies = captureCreatedSalon()
+
+    renderForm('admin', 'create')
+
+    const dialog = screen.getByRole('dialog')
+
+    fillValidSalonForm(dialog)
+    fireEvent.change(within(dialog).getByLabelText('Название'), {
+      target: { value: 'Н'.repeat(FIELD_LIMITS.salonName) },
+    })
+    fireEvent.change(within(dialog).getByLabelText('Адрес', { exact: true }), {
+      target: { value: 'А'.repeat(FIELD_LIMITS.salonAddress) },
+    })
+    fireEvent.change(within(dialog).getByLabelText('Город'), {
+      target: { value: 'Г'.repeat(FIELD_LIMITS.salonCity) },
+    })
+    fireEvent.change(within(dialog).getByLabelText('Почтовый индекс'), {
+      target: { value: '1'.repeat(FIELD_LIMITS.salonPostalCode) },
+    })
+    fireEvent.change(within(dialog).getByLabelText('Страна'), {
+      target: { value: 'С'.repeat(FIELD_LIMITS.salonCountry) },
+    })
+
+    await user.click(within(dialog).getByRole('button', { name: 'Создать' }))
+
+    await waitFor(() => {
+      expect(bodies).toHaveLength(1)
+    })
+
+    expect(bodies[0]).toMatchObject({
+      name: 'Н'.repeat(FIELD_LIMITS.salonName),
+      address: 'А'.repeat(FIELD_LIMITS.salonAddress),
+      city: 'Г'.repeat(FIELD_LIMITS.salonCity),
+      postalCode: '1'.repeat(FIELD_LIMITS.salonPostalCode),
+      country: 'С'.repeat(FIELD_LIMITS.salonCountry),
+    })
+  })
+
+  it.each(MAX_LENGTH_FIELDS)(
+    '%s: значение длиннее предела показывает ошибку и не отправляет запрос',
+    async (label, max) => {
+      const user = userEvent.setup()
+      const requests = recordRequests()
+
+      renderForm('admin', 'create')
+
+      const dialog = screen.getByRole('dialog')
+
+      fillValidSalonForm(dialog)
+      fireEvent.change(
+        within(dialog).getByLabelText(label, { exact: true }),
+        { target: { value: 'Я'.repeat(max + 1) } }
+      )
+      await user.click(within(dialog).getByRole('button', { name: 'Создать' }))
+
+      expect(
+        within(dialog).getByText(`Не длиннее ${max} символов.`)
+      ).toBeInTheDocument()
+      expect(requests).not.toContain('/api/salons')
+      expect(requests).not.toContain('/api/salons/own')
+    }
+  )
 })

@@ -15,11 +15,12 @@ import { Textarea } from '@/components/ui/textarea'
 import { t, useI18n } from '@/i18n'
 import { ApiError } from '@/lib/api'
 import { describeApiFailure } from '@/lib/errors'
+import { FIELD_LIMITS } from '@/lib/field-limits'
 import { formatDateTime } from '@/lib/format'
 import type { MyReview, UpdateMyReviewInput } from '@/lib/my-reviews'
 import { cn } from '@/lib/utils'
 
-const MAX_TEXT_LENGTH = 2000
+const MAX_TEXT_LENGTH = FIELD_LIMITS.reviewText
 const RATINGS = [1, 2, 3, 4, 5] as const
 
 /**

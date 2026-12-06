@@ -87,10 +87,12 @@ public sealed class EmailVerificationPersistenceTests
             WHERE conrelid = 'public.email_verification_tokens'::regclass
             """);
 
-        Assert.Contains(
-            "char_length(token_hash) = 64",
-            Assert.Contains("ck_email_verification_tokens_token_hash", constraints),
-            StringComparison.Ordinal);
+        // После смены типа колонки (text → varchar(64)) PostgreSQL переписывает предикат с явным
+        // приведением (char_length((token_hash)::text)), поэтому проверяются части предиката.
+        var hashLengthCheck = Assert.Contains("ck_email_verification_tokens_token_hash", constraints);
+        Assert.Contains("char_length", hashLengthCheck, StringComparison.Ordinal);
+        Assert.Contains("token_hash", hashLengthCheck, StringComparison.Ordinal);
+        Assert.Contains("64", hashLengthCheck, StringComparison.Ordinal);
 
         var foreignKey = Assert.Contains("fk_email_verification_tokens_users_user_id", constraints);
         Assert.Contains("ON DELETE CASCADE", foreignKey, StringComparison.Ordinal);

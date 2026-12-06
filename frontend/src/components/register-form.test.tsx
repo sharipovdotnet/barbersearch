@@ -1,18 +1,31 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { beforeEach, describe, expect, it } from 'vitest'
 
 import { RegisterForm } from '@/components/register-form'
 import { SessionProvider } from '@/components/session-provider'
+import { FIELD_LIMITS } from '@/lib/field-limits'
 import { PRIVACY_POLICY_VERSION } from '@/lib/legal'
-import { testUser } from '@/test/msw/handlers'
+import { problemDetails, testUser } from '@/test/msw/handlers'
 import { countRequests } from '@/test/msw/requests'
 import { server } from '@/test/msw/server'
 
 // Литерал, ожидаемый на сервере (PrivacyPolicy.Version): тест падает, если клиент
 // отправит другую редакцию, — иначе живые регистрации начали бы получать 400.
 const EXPECTED_CONSENT_VERSION = '2026-11-18'
+
+// Поля с серверным пределом длины: подпись, предел и id ошибки своего поля.
+const LENGTH_LIMIT_FIELDS = [
+  ['Имя', FIELD_LIMITS.userFirstName, 'register-first-name-error'],
+  ['Фамилия', FIELD_LIMITS.userLastName, 'register-last-name-error'],
+] as const
+
+// Публичные коды домена `User.ValidateNameLengths` (400).
+const SERVER_TOO_LONG_CODES = [
+  ['user.firstName.tooLong', FIELD_LIMITS.userFirstName, 'register-first-name-error'],
+  ['user.lastName.tooLong', FIELD_LIMITS.userLastName, 'register-last-name-error'],
+] as const
 
 /** Форма живёт внутри настоящей сессии: успех регистрации — это `signIn` из провайдера. */
 function renderForm() {
@@ -200,4 +213,76 @@ describe('RegisterForm', () => {
     )
     expect(window.location.search).toBe('?verification=sent')
   })
+
+  it('ограничивает имя и фамилию пределом домена', () => {
+    renderForm()
+
+    expect(screen.getByLabelText('Имя')).toHaveAttribute(
+      'maxlength',
+      String(FIELD_LIMITS.userFirstName)
+    )
+    expect(screen.getByLabelText('Фамилия')).toHaveAttribute(
+      'maxlength',
+      String(FIELD_LIMITS.userLastName)
+    )
+  })
+})
+
+/**
+ * Пределы длины повторяют домен: поле не принимает длиннее, а вставленное в обход
+ * `maxLength` значение ловит валидация до запроса.
+ */
+describe('RegisterForm: пределы длины', () => {
+  it.each(LENGTH_LIMIT_FIELDS)(
+    '%s: 101 символ показывает ошибку у поля и не отправляет запрос',
+    async (label, max, errorId) => {
+      const user = userEvent.setup()
+      const registerCalls = countRequests('/api/auth/register')
+
+      renderForm()
+      await fillValidForm(user)
+      // Вставка в обход `maxLength`: так проверяется клиентская валидация до запроса.
+      fireEvent.change(screen.getByLabelText(label), {
+        target: { value: 'Я'.repeat(max + 1) },
+      })
+      await user.click(screen.getByRole('checkbox', { name: /Я согласен/ }))
+      await user.click(screen.getByRole('button', { name: 'Зарегистрироваться' }))
+
+      expect(screen.getByText(`Не длиннее ${max} символов.`)).toHaveAttribute(
+        'id',
+        errorId
+      )
+      expect(registerCalls()).toBe(0)
+    }
+  )
+
+  it.each(SERVER_TOO_LONG_CODES)(
+    '%s показывается у своего поля, а не общей ошибкой',
+    async (code, max, errorId) => {
+      const user = userEvent.setup()
+
+      server.use(
+        http.post('/api/auth/register', () =>
+          HttpResponse.json(problemDetails(400, { errorCodes: [code] }), {
+            status: 400,
+          })
+        )
+      )
+
+      renderForm()
+      await fillValidForm(user)
+      await user.click(screen.getByRole('checkbox', { name: /Я согласен/ }))
+      await user.click(screen.getByRole('button', { name: 'Зарегистрироваться' }))
+
+      const error = await screen.findByText(`Не длиннее ${max} символов.`)
+      expect(error).toHaveAttribute('id', errorId)
+      // Общий текст формы — признак того, что код не разложен по полю.
+      expect(
+        screen.queryByText('Не удалось создать аккаунт. Попробуйте ещё раз.')
+      ).not.toBeInTheDocument()
+      expect(
+        screen.getByRole('button', { name: 'Зарегистрироваться' })
+      ).toBeEnabled()
+    }
+  )
 })

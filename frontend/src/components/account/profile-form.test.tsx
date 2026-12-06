@@ -8,11 +8,13 @@ import {
 } from '@/components/account/account-profile-context'
 import { ProfileForm } from '@/components/account/profile-form'
 import { ApiError } from '@/lib/api'
+import { FIELD_LIMITS } from '@/lib/field-limits'
 import type { MyProfile, UpdateMyProfileInput } from '@/lib/my-profile'
 
 /**
  * Форма профиля: сохранение только изменённого, клиентская проверка имён и
- * телефона, начало `+7` в поле телефона и привязка серверных кодов к полям.
+ * телефона, начало `+7` в поле телефона, пределы длины и привязка серверных
+ * кодов к полям.
  */
 
 const INVALID_PHONE =
@@ -151,6 +153,15 @@ describe('ProfileForm', () => {
 
     fireEvent.change(phone, { target: { value: '' } })
     expect(phone).toHaveValue('+7')
+  })
+
+  it('ограничивает телефон пределом серверного поля', () => {
+    renderForm()
+
+    expect(screen.getByLabelText('Телефон')).toHaveAttribute(
+      'maxlength',
+      String(FIELD_LIMITS.userPhone)
+    )
   })
 
   it('отклоняет неполный номер и не отправляет его', async () => {

@@ -54,8 +54,14 @@ public class QuickSignInDeviceConfiguration : IEntityTypeConfiguration<QuickSign
 
         builder.Property(x => x.UserId).HasColumnName("user_id");
         builder.Property(x => x.DeviceId).HasColumnName("device_id");
-        builder.Property(x => x.DeviceKeyHash).HasColumnName("device_key_hash").IsRequired();
-        builder.Property(x => x.PinHash).HasColumnName("pin_hash").IsRequired();
+        builder.Property(x => x.DeviceKeyHash)
+            .HasColumnName("device_key_hash")
+            .HasMaxLength(Constants.MAX_QUICK_SIGN_IN_HASH_LENGTH)
+            .IsRequired();
+        builder.Property(x => x.PinHash)
+            .HasColumnName("pin_hash")
+            .HasMaxLength(Constants.MAX_QUICK_SIGN_IN_HASH_LENGTH)
+            .IsRequired();
         builder.Property(x => x.FailedAttempts).HasColumnName("failed_attempts").HasDefaultValue(0);
         builder.Property(x => x.RevokedAt).HasColumnName("revoked_at");
         builder.Property(x => x.LastUsedAt).HasColumnName("last_used_at").IsRequired();

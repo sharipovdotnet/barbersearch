@@ -119,6 +119,7 @@
                         <Label Text="{loc:Translate Key='Город'}" />
                         <Entry
                             x:Name="CityEntry"
+                            MaxLength="{Binding MaxCityLength}"
                             Placeholder="{loc:Translate Key='Начните вводить город'}"
                             Text="{Binding City}" />
 
@@ -152,12 +153,28 @@
                                 Text="{loc:Translate Key='Ничего не найдено.'}"
                                 TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
                         </VerticalStackLayout>
+
+                        <Label
+                            FontSize="12"
+                            LineBreakMode="WordWrap"
+                            Text="{Binding CityError}"
+                            TextColor="{AppThemeBinding Light={StaticResource Destructive}, Dark={StaticResource DestructiveDark}}">
+                            <Label.Triggers>
+                                <DataTrigger
+                                    Binding="{Binding CityError}"
+                                    TargetType="Label"
+                                    Value="{x:Null}">
+                                    <Setter Property="IsVisible" Value="False" />
+                                </DataTrigger>
+                            </Label.Triggers>
+                        </Label>
                     </VerticalStackLayout>
 
                     <VerticalStackLayout Spacing="4">
                         <Label Text="{loc:Translate Key='Адрес'}" />
                         <Entry
                             x:Name="AddressEntry"
+                            MaxLength="{Binding MaxAddressLength}"
                             Placeholder="{loc:Translate Key='Начните вводить улицу или дом'}"
                             Text="{Binding Address}" />
                         <Label
@@ -205,16 +222,63 @@
                                 Text="{loc:Translate Key='Ничего не найдено.'}"
                                 TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
                         </VerticalStackLayout>
+
+                        <Label
+                            FontSize="12"
+                            LineBreakMode="WordWrap"
+                            Text="{Binding AddressError}"
+                            TextColor="{AppThemeBinding Light={StaticResource Destructive}, Dark={StaticResource DestructiveDark}}">
+                            <Label.Triggers>
+                                <DataTrigger
+                                    Binding="{Binding AddressError}"
+                                    TargetType="Label"
+                                    Value="{x:Null}">
+                                    <Setter Property="IsVisible" Value="False" />
+                                </DataTrigger>
+                            </Label.Triggers>
+                        </Label>
                     </VerticalStackLayout>
 
                     <VerticalStackLayout Spacing="4">
                         <Label Text="{loc:Translate Key='Страна'}" />
-                        <Entry Text="{Binding Country}" />
+                        <Entry
+                            MaxLength="{Binding MaxCountryLength}"
+                            Text="{Binding Country}" />
+                        <Label
+                            FontSize="12"
+                            LineBreakMode="WordWrap"
+                            Text="{Binding CountryError}"
+                            TextColor="{AppThemeBinding Light={StaticResource Destructive}, Dark={StaticResource DestructiveDark}}">
+                            <Label.Triggers>
+                                <DataTrigger
+                                    Binding="{Binding CountryError}"
+                                    TargetType="Label"
+                                    Value="{x:Null}">
+                                    <Setter Property="IsVisible" Value="False" />
+                                </DataTrigger>
+                            </Label.Triggers>
+                        </Label>
                     </VerticalStackLayout>
 
                     <VerticalStackLayout Spacing="4">
                         <Label Text="{loc:Translate Key='Почтовый индекс'}" />
-                        <Entry Text="{Binding PostalCode}" />
+                        <Entry
+                            MaxLength="{Binding MaxPostalCodeLength}"
+                            Text="{Binding PostalCode}" />
+                        <Label
+                            FontSize="12"
+                            LineBreakMode="WordWrap"
+                            Text="{Binding PostalCodeError}"
+                            TextColor="{AppThemeBinding Light={StaticResource Destructive}, Dark={StaticResource DestructiveDark}}">
+                            <Label.Triggers>
+                                <DataTrigger
+                                    Binding="{Binding PostalCodeError}"
+                                    TargetType="Label"
+                                    Value="{x:Null}">
+                                    <Setter Property="IsVisible" Value="False" />
+                                </DataTrigger>
+                            </Label.Triggers>
+                        </Label>
                     </VerticalStackLayout>
 
                     <!-- Пояс: тот же курированный список, что при создании салона. -->
@@ -223,6 +287,20 @@
                         <Picker
                             ItemsSource="{Binding TimeZones}"
                             SelectedItem="{Binding SelectedTimeZone, Mode=TwoWay}" />
+                        <Label
+                            FontSize="12"
+                            LineBreakMode="WordWrap"
+                            Text="{Binding TimeZoneError}"
+                            TextColor="{AppThemeBinding Light={StaticResource Destructive}, Dark={StaticResource DestructiveDark}}">
+                            <Label.Triggers>
+                                <DataTrigger
+                                    Binding="{Binding TimeZoneError}"
+                                    TargetType="Label"
+                                    Value="{x:Null}">
+                                    <Setter Property="IsVisible" Value="False" />
+                                </DataTrigger>
+                            </Label.Triggers>
+                        </Label>
                     </VerticalStackLayout>
                 </VerticalStackLayout>
             </Border>
@@ -277,6 +355,7 @@
                         <Label Text="{loc:Translate Key='Сайт'}" />
                         <Entry
                             Keyboard="Url"
+                            MaxLength="{Binding MaxWebsiteLength}"
                             Placeholder="https://example.com"
                             Text="{Binding WebsiteUrl}" />
                         <Label

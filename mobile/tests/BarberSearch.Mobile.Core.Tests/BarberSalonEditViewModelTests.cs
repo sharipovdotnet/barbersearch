@@ -15,10 +15,12 @@ using BarberSearch.Contracts.Salons.UpdateSalonContactInfo;
 using BarberSearch.Contracts.Salons.UpdateSalonLocation;
 using BarberSearch.Contracts.Salons.UpdateSalonWorkingHours;
 using BarberSearch.Contracts.Specializations.GetSpecializations;
+using BarberSearch.Domain;
 using BarberSearch.Domain.Salons;
 using BarberSearch.Mobile.Core.Api;
 using BarberSearch.Mobile.Core.Api.Addresses;
 using BarberSearch.Mobile.Core.Api.Salons;
+using BarberSearch.Mobile.Core.Formatting;
 using BarberSearch.Mobile.Core.ViewModels;
 using BarberSearch.Mobile.Core.ViewModels.Barber;
 
@@ -655,6 +657,168 @@ public sealed class BarberSalonEditViewModelTests
         viewModel.WebsiteUrl = "https://hairo.example";
 
         Assert.Null(viewModel.WebsiteError);
+    }
+
+    /// <summary>
+    /// Пределы полей правки — константы домена, включая индекс, который правится только здесь.
+    /// </summary>
+    [Fact]
+    public void MaxLengths_MatchDomainConstants()
+    {
+        var viewModel = new Harness().ViewModel;
+
+        Assert.Equal(Constants.MAX_SALON_NAME_LENGTH, viewModel.MaxNameLength);
+        Assert.Equal(Constants.MAX_SALON_ADDRESS_LENGTH, viewModel.MaxAddressLength);
+        Assert.Equal(Constants.MAX_SALON_CITY_LENGTH, viewModel.MaxCityLength);
+        Assert.Equal(Constants.MAX_SALON_COUNTRY_LENGTH, viewModel.MaxCountryLength);
+        Assert.Equal(Constants.MAX_TIME_ZONE_ID_LENGTH, viewModel.MaxTimeZoneLength);
+        Assert.Equal(Constants.MAX_SALON_POSTAL_CODE_LENGTH, viewModel.MaxPostalCodeLength);
+        Assert.Equal(WebsiteAddress.MaxLength, viewModel.MaxWebsiteLength);
+    }
+
+    /// <summary>
+    /// Индекс ровно в предел домена сохраняется без обрезки и без ошибки поля.
+    /// </summary>
+    [Fact]
+    public async Task SaveAsync_PostalCodeAtMaxLength_IsAccepted()
+    {
+        var harness = new Harness();
+        var viewModel = harness.ViewModel;
+
+        viewModel.PostalCode = new string('9', viewModel.MaxPostalCodeLength);
+
+        await viewModel.SaveCommand.ExecuteAsync(null);
+
+        var location = Assert.Single(harness.Api.LocationRequests).Request;
+
+        Assert.Equal(viewModel.MaxPostalCodeLength, location.PostalCode!.Length);
+        Assert.Null(viewModel.PostalCodeError);
+        Assert.Equal(LocationThenContacts, harness.Api.Calls);
+    }
+
+    /// <summary>
+    /// Индекс на символ длиннее предела — ошибка под полем, и ни один запрос правки не
+    /// уходит: форма не сохраняет адрес наполовину.
+    /// </summary>
+    [Fact]
+    public async Task SaveAsync_PostalCodeOverMaxLength_ShowsFieldErrorWithoutRequest()
+    {
+        var harness = new Harness();
+        var viewModel = harness.ViewModel;
+
+        viewModel.PostalCode = new string('9', viewModel.MaxPostalCodeLength + 1);
+
+        await viewModel.SaveCommand.ExecuteAsync(null);
+
+        Assert.Equal(
+            $"Почтовый индекс — не длиннее {viewModel.MaxPostalCodeLength} символов.",
+            viewModel.PostalCodeError);
+        Assert.Null(viewModel.ErrorMessage);
+        Assert.False(viewModel.HasError);
+        Assert.Empty(harness.Api.Calls);
+        Assert.False(viewModel.IsSaving);
+    }
+
+    /// <summary>
+    /// Значение на символ длиннее предела даёт ошибку своего поля, и ни один запрос не
+    /// уходит: длины проверяются до формирования тел <c>PUT</c>. Подсказка города или адреса
+    /// и предзаполнение карточкой кладут строку в обход <c>MaxLength</c> поля.
+    /// </summary>
+    /// <param name="field">Поле, которое выходит за предел.</param>
+    [Theory]
+    [InlineData("city")]
+    [InlineData("address")]
+    [InlineData("country")]
+    [InlineData("timezone")]
+    public async Task SaveAsync_LocationFieldOverMaxLength_ShowsFieldErrorWithoutRequest(
+        string field)
+    {
+        var harness = new Harness();
+        var viewModel = harness.ViewModel;
+
+        switch (field)
+        {
+            case "city":
+                viewModel.City = new string('Г', viewModel.MaxCityLength + 1);
+                break;
+            case "address":
+                viewModel.Address = new string('А', viewModel.MaxAddressLength + 1);
+                break;
+            case "country":
+                viewModel.Country = new string('С', viewModel.MaxCountryLength + 1);
+                break;
+            case "timezone":
+                viewModel.SelectedTimeZone = new string('Z', viewModel.MaxTimeZoneLength + 1);
+                break;
+            default:
+                throw new ArgumentOutOfRangeException(nameof(field));
+        }
+
+        await viewModel.SaveCommand.ExecuteAsync(null);
+
+        var expectedError = field switch
+        {
+            "city" => $"Город — не длиннее {viewModel.MaxCityLength} символов.",
+            "address" => $"Адрес — не длиннее {viewModel.MaxAddressLength} символов.",
+            "country" => $"Страна — не длиннее {viewModel.MaxCountryLength} символов.",
+            "timezone" => $"Часовой пояс — не длиннее {viewModel.MaxTimeZoneLength} символов.",
+            _ => throw new ArgumentOutOfRangeException(nameof(field)),
+        };
+        var actualError = field switch
+        {
+            "city" => viewModel.CityError,
+            "address" => viewModel.AddressError,
+            "country" => viewModel.CountryError,
+            "timezone" => viewModel.TimeZoneError,
+            _ => throw new ArgumentOutOfRangeException(nameof(field)),
+        };
+        var otherErrors = field switch
+        {
+            "city" => new[] { viewModel.AddressError, viewModel.CountryError, viewModel.TimeZoneError },
+            "address" => new[] { viewModel.CityError, viewModel.CountryError, viewModel.TimeZoneError },
+            "country" => new[] { viewModel.CityError, viewModel.AddressError, viewModel.TimeZoneError },
+            "timezone" => new[] { viewModel.CityError, viewModel.AddressError, viewModel.CountryError },
+            _ => throw new ArgumentOutOfRangeException(nameof(field)),
+        };
+
+        Assert.Equal(expectedError, actualError);
+        Assert.All(otherErrors, error => Assert.Null(error));
+        Assert.Null(viewModel.PostalCodeError);
+        Assert.Null(viewModel.PhoneNumberError);
+        Assert.Null(viewModel.WebsiteError);
+        Assert.Null(viewModel.ErrorMessage);
+        Assert.Empty(harness.Api.Calls);
+        Assert.False(viewModel.IsSaving);
+    }
+
+    /// <summary>
+    /// Строки ровно в предел домена проходят без обрезки: форма отправляет их как есть и не
+    /// показывает ошибки поля. Пояс берётся из карточки салона, чтобы он был в списке пикера.
+    /// </summary>
+    [Fact]
+    public async Task SaveAsync_LocationFieldsAtMaxLength_AreAccepted()
+    {
+        var harness = new Harness(
+            Salon(timeZoneId: new string('Z', Constants.MAX_TIME_ZONE_ID_LENGTH)));
+        var viewModel = harness.ViewModel;
+
+        viewModel.City = new string('Г', viewModel.MaxCityLength);
+        viewModel.Address = new string('А', viewModel.MaxAddressLength);
+        viewModel.Country = new string('С', viewModel.MaxCountryLength);
+
+        await viewModel.SaveCommand.ExecuteAsync(null);
+
+        var location = Assert.Single(harness.Api.LocationRequests).Request;
+
+        Assert.Equal(viewModel.MaxCityLength, location.City.Length);
+        Assert.Equal(viewModel.MaxAddressLength, location.Address.Length);
+        Assert.Equal(viewModel.MaxCountryLength, location.Country.Length);
+        Assert.Equal(viewModel.MaxTimeZoneLength, location.TimeZoneId.Length);
+        Assert.Null(viewModel.CityError);
+        Assert.Null(viewModel.AddressError);
+        Assert.Null(viewModel.CountryError);
+        Assert.Null(viewModel.TimeZoneError);
+        Assert.NotEmpty(harness.Api.Calls);
     }
 
     [Fact]

@@ -42,7 +42,7 @@ public class HairService : AggregateRoot
     {
         var errors = DomainErrors.Collect();
 
-        Validate(name, specializationId, defaultDurationMinutes, errors);
+        Validate(name, description, specializationId, defaultDurationMinutes, errors);
 
         if (errors.Count != 0)
         {
@@ -74,7 +74,7 @@ public class HairService : AggregateRoot
     {
         var errors = DomainErrors.Collect();
 
-        Validate(name, specializationId, defaultDurationMinutes, errors);
+        Validate(name, description, specializationId, defaultDurationMinutes, errors);
 
         if (errors.Count != 0)
         {
@@ -119,6 +119,7 @@ public class HairService : AggregateRoot
 
     private static void Validate(
         string? name,
+        string? description,
         Guid specializationId,
         int defaultDurationMinutes,
         List<Error> errors)
@@ -129,6 +130,21 @@ public class HairService : AggregateRoot
                 "hairService.name",
                 "Hair service name cannot be empty.",
                 nameof(name)));
+        }
+        else if (name.Length > Constants.MAX_HAIR_SERVICE_NAME_LENGTH)
+        {
+            errors.Add(Error.Validation(
+                "hairService.name.tooLong",
+                $"Hair service name cannot be longer than {Constants.MAX_HAIR_SERVICE_NAME_LENGTH} characters.",
+                nameof(name)));
+        }
+
+        if (description is { Length: > Constants.MAX_TEXT_LENGTH })
+        {
+            errors.Add(Error.Validation(
+                "hairService.description.tooLong",
+                $"Hair service description cannot be longer than {Constants.MAX_TEXT_LENGTH} characters.",
+                nameof(description)));
         }
 
         if (specializationId == Guid.Empty)

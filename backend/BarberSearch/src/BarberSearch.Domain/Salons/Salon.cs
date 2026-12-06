@@ -138,6 +138,12 @@ public class Salon : AggregateRoot
     private const string PHONE_NUMBER_ERROR_CODE = "salon.phoneNumber";
     private const string TIME_ZONE_ID_ERROR_CODE = "salon.timeZoneId";
     private const string WEBSITE_URL_ERROR_CODE = "salon.websiteUrl";
+    private const string NAME_TOO_LONG_CODE = "salon.name.tooLong";
+    private const string ADDRESS_TOO_LONG_CODE = "salon.address.tooLong";
+    private const string CITY_TOO_LONG_CODE = "salon.city.tooLong";
+    private const string POSTAL_CODE_TOO_LONG_CODE = "salon.postalCode.tooLong";
+    private const string COUNTRY_TOO_LONG_CODE = "salon.country.tooLong";
+    private const string TIME_ZONE_ID_TOO_LONG_CODE = "salon.timeZoneId.tooLong";
     private const string REJECTION_REASON_REQUIRED_CODE = "salon.reject.reasonRequired";
     private const string REJECTION_REASON_TOO_LONG_CODE = "salon.reject.reasonTooLong";
     private const string REVIEW_INVALID_STATUS_CODE = "salon.review.invalidStatus";
@@ -302,6 +308,14 @@ public class Salon : AggregateRoot
         ValidateRequired(city, nameof(city), CITY_ERROR_CODE, errors);
         ValidateRequired(country, nameof(country), COUNTRY_ERROR_CODE, errors);
         ValidateRequired(timeZoneId, nameof(timeZoneId), TIME_ZONE_ID_ERROR_CODE, errors);
+        ValidateLocationLengths(address, city, country, postalCode, errors);
+        ValidateMaxLength(
+            name,
+            Constants.MAX_SALON_NAME_LENGTH,
+            nameof(name),
+            NAME_TOO_LONG_CODE,
+            $"Salon name cannot be longer than {Constants.MAX_SALON_NAME_LENGTH} characters.",
+            errors);
         var normalizedTimeZoneId = ValidateTimeZone(timeZoneId, errors);
         ValidateCoordinates(latitude, longitude, errors);
         ValidatePlaceKind(kind, isListed, errors);
@@ -447,6 +461,7 @@ public class Salon : AggregateRoot
         ValidateRequired(city, nameof(city), CITY_ERROR_CODE, errors);
         ValidateRequired(country, nameof(country), COUNTRY_ERROR_CODE, errors);
         ValidateRequired(timeZoneId, nameof(timeZoneId), TIME_ZONE_ID_ERROR_CODE, errors);
+        ValidateLocationLengths(address, city, country, postalCode, errors);
         var normalizedTimeZoneId = ValidateTimeZone(timeZoneId, errors);
         ValidateCoordinates(latitude, longitude, errors);
 
@@ -661,6 +676,74 @@ public class Salon : AggregateRoot
     }
 
     /// <summary>
+    /// Проверяет длину адресных полей салона — общее правило фабрик и
+    /// <see cref="UpdateLocation"/>.
+    /// </summary>
+    /// <remarks>
+    /// <c>null</c> для необязательного <c>postalCode</c> допустим; пустая строка — тоже,
+    /// её обязательность здесь не проверяется. Значение не обрезается: превышение предела
+    /// отклоняется, а не теряется молча.
+    /// </remarks>
+    private static void ValidateLocationLengths(
+        string? address,
+        string? city,
+        string? country,
+        string? postalCode,
+        List<Error> errors)
+    {
+        ValidateMaxLength(
+            address,
+            Constants.MAX_SALON_ADDRESS_LENGTH,
+            nameof(address),
+            ADDRESS_TOO_LONG_CODE,
+            $"Salon address cannot be longer than {Constants.MAX_SALON_ADDRESS_LENGTH} characters.",
+            errors);
+        ValidateMaxLength(
+            city,
+            Constants.MAX_SALON_CITY_LENGTH,
+            nameof(city),
+            CITY_TOO_LONG_CODE,
+            $"City cannot be longer than {Constants.MAX_SALON_CITY_LENGTH} characters.",
+            errors);
+        ValidateMaxLength(
+            country,
+            Constants.MAX_SALON_COUNTRY_LENGTH,
+            nameof(country),
+            COUNTRY_TOO_LONG_CODE,
+            $"Country cannot be longer than {Constants.MAX_SALON_COUNTRY_LENGTH} characters.",
+            errors);
+        ValidateMaxLength(
+            postalCode,
+            Constants.MAX_SALON_POSTAL_CODE_LENGTH,
+            nameof(postalCode),
+            POSTAL_CODE_TOO_LONG_CODE,
+            $"Postal code cannot be longer than {Constants.MAX_SALON_POSTAL_CODE_LENGTH} characters.",
+            errors);
+    }
+
+    /// <summary>
+    /// Добавляет ошибку, если непустая строка длиннее предела.
+    /// </summary>
+    /// <remarks>
+    /// <c>null</c> — «значения нет», это не ошибка длины: обязательность проверяют
+    /// вызывающие методы отдельными кодами. Строка не обрезается — слишком длинное
+    /// значение отклоняется, а не теряется молча.
+    /// </remarks>
+    private static void ValidateMaxLength(
+        string? value,
+        int maxLength,
+        string field,
+        string code,
+        string message,
+        List<Error> errors)
+    {
+        if (value is not null && value.Length > maxLength)
+        {
+            errors.Add(Error.Validation(code, message, field));
+        }
+    }
+
+    /// <summary>
     /// Проверяет, что часовой пояс разрешается в системе, и возвращает его нормализованное
     /// значение: пробелы по краям срезаются, Windows-идентификатор переводится в IANA.
     /// </summary>
@@ -673,6 +756,18 @@ public class Salon : AggregateRoot
     {
         if (string.IsNullOrWhiteSpace(timeZoneId))
         {
+            return null;
+        }
+
+        // Предел колонки проверяется до разрешения пояса: иначе 101-символьный мусор
+        // давал бы только salon.timeZoneId.unknown, а не ошибку длины.
+        if (timeZoneId.Length > Constants.MAX_TIME_ZONE_ID_LENGTH)
+        {
+            errors.Add(Error.Validation(
+                TIME_ZONE_ID_TOO_LONG_CODE,
+                $"Time zone cannot be longer than {Constants.MAX_TIME_ZONE_ID_LENGTH} characters.",
+                nameof(timeZoneId)));
+
             return null;
         }
 

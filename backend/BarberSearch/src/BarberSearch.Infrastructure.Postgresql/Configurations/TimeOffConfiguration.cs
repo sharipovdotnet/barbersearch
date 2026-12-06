@@ -1,3 +1,4 @@
+using BarberSearch.Domain;
 using BarberSearch.Domain.TimeOffs;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
@@ -28,7 +29,9 @@ public class TimeOffConfiguration : IEntityTypeConfiguration<TimeOff>
         builder.Property(x => x.BarberProfileId).HasColumnName("barber_profile_id");
         builder.Property(x => x.StartAt).HasColumnName("start_at");
         builder.Property(x => x.EndAt).HasColumnName("end_at");
-        builder.Property(x => x.Reason).HasColumnName("reason");
+        builder.Property(x => x.Reason)
+            .HasColumnName("reason")
+            .HasMaxLength(Constants.MAX_SCHEDULE_REASON_LENGTH);
 
         builder.HasOne(x => x.BarberProfile)
             .WithMany(profile => profile.TimeOffs)

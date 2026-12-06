@@ -18,10 +18,11 @@ import {
   type BarberActionFailure,
 } from '@/lib/errors'
 import { formatDateTime } from '@/lib/format'
+import { FIELD_LIMITS } from '@/lib/field-limits'
 import { useI18n } from '@/i18n'
 
 /** Предел сервера (`MAX_BARBER_NOTE_LENGTH`); клиент повторяет его для счётчика. */
-const MAX_NOTE_LENGTH = 1000
+const MAX_NOTE_LENGTH = FIELD_LIMITS.bookingBarberNote
 
 /**
  * Заметка барбера к записи.

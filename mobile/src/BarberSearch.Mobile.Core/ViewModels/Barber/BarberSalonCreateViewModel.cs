@@ -3,6 +3,7 @@ using System.Globalization;
 using BarberSearch.Contracts.Addresses.SuggestAddresses;
 using BarberSearch.Contracts.Addresses.SuggestCities;
 using BarberSearch.Contracts.Salons.CreateSalon;
+using BarberSearch.Domain;
 using BarberSearch.Domain.Salons;
 using BarberSearch.Mobile.Core.Api;
 using BarberSearch.Mobile.Core.Api.Salons;
@@ -51,12 +52,46 @@ public sealed partial class BarberSalonCreateViewModel : ObservableObject
     /// <summary>
     /// Предел длины телефона: то же значение объявлено сервером для салона.
     /// </summary>
-    public const int MaxPhoneLength = 32;
+    public const int MaxPhoneLength = DomainPhoneNumber.MAX_INPUT_LENGTH;
 
     /// <summary>
     /// Предел длины адреса сайта: домен не принимает длиннее.
     /// </summary>
-    public const int MaxWebsiteLength = WebsiteAddress.MaxLength;
+    /// <remarks>
+    /// Свойство, а не константа: <c>MaxLength</c> поля сайта привязывается к нему, а
+    /// XAML-привязка читает экземплярные члены. Значение по-прежнему одно — из
+    /// <see cref="WebsiteAddress.MaxLength"/>.
+    /// </remarks>
+    public int MaxWebsiteLength { get; } = WebsiteAddress.MaxLength;
+
+    /// <summary>
+    /// Предел длины названия: колонка <c>Salon.Name</c> домена.
+    /// </summary>
+    public int MaxNameLength { get; } = Constants.MAX_SALON_NAME_LENGTH;
+
+    /// <summary>
+    /// Предел длины адреса: колонка <c>Salon.Address</c> домена.
+    /// </summary>
+    public int MaxAddressLength { get; } = Constants.MAX_SALON_ADDRESS_LENGTH;
+
+    /// <summary>
+    /// Предел длины города: колонка <c>Salon.City</c> домена.
+    /// </summary>
+    public int MaxCityLength { get; } = Constants.MAX_SALON_CITY_LENGTH;
+
+    /// <summary>
+    /// Предел длины страны: колонка <c>Salon.Country</c> домена.
+    /// </summary>
+    public int MaxCountryLength { get; } = Constants.MAX_SALON_COUNTRY_LENGTH;
+
+    /// <summary>
+    /// Предел длины идентификатора часового пояса: колонка <c>Salon.TimeZoneId</c> домена.
+    /// </summary>
+    /// <remarks>
+    /// Пикер не даёт набрать длиннее, но проверка остаётся: значение приходит из списка и
+    /// обязано совпадать с пределом домена так же, как остальные поля.
+    /// </remarks>
+    public int MaxTimeZoneLength { get; } = Constants.MAX_TIME_ZONE_ID_LENGTH;
 
     /// <summary>
     /// Минимальная широта.
@@ -801,6 +836,48 @@ public sealed partial class BarberSalonCreateViewModel : ObservableObject
                 ref _phoneNumberError,
                 nameof(PhoneNumberError),
                 BarberSalonCreateText.PhoneInvalid);
+            isValid = false;
+        }
+
+        // Длины полей адреса и названия — те же пределы, что у колонок домена: форма не
+        // может отправить строку, которую сервер заведомо отклонит. Пустое поле уже
+        // получило свою ошибку выше, и повторно здесь не проверяется.
+        if (Name.Trim().Length > MaxNameLength)
+        {
+            SetError(ref _nameError, nameof(NameError), BarberSalonCreateText.NameTooLong);
+            isValid = false;
+        }
+
+        if (Address.Trim().Length > MaxAddressLength)
+        {
+            SetError(
+                ref _addressError,
+                nameof(AddressError),
+                BarberSalonCreateText.AddressTooLong);
+            isValid = false;
+        }
+
+        if (City.Trim().Length > MaxCityLength)
+        {
+            SetError(ref _cityError, nameof(CityError), BarberSalonCreateText.CityTooLong);
+            isValid = false;
+        }
+
+        if (Country.Trim().Length > MaxCountryLength)
+        {
+            SetError(
+                ref _countryError,
+                nameof(CountryError),
+                BarberSalonCreateText.CountryTooLong);
+            isValid = false;
+        }
+
+        if (TimeZoneId.Trim().Length > MaxTimeZoneLength)
+        {
+            SetError(
+                ref _timeZoneError,
+                nameof(TimeZoneError),
+                BarberSalonCreateText.TimeZoneTooLong);
             isValid = false;
         }
 

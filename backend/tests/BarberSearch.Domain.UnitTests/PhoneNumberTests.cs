@@ -183,4 +183,31 @@ public class PhoneNumberTests
         Assert.Equal("+4930123456", phone.Value);
         Assert.Equal("+4930123456", (string)phone);
     }
+
+    [Fact]
+    public void Create_AtInputLimit_Succeeds()
+    {
+        // 2 символа «+7», 20 пробелов-разделителей и 10 цифр = ровно 32 символа.
+        var input = "+7" + new string(' ', 20) + "9991234567";
+
+        Assert.Equal(PhoneNumber.MAX_INPUT_LENGTH, input.Length);
+
+        var result = PhoneNumber.Create(input);
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal(CANONICAL, result.Value.Value);
+    }
+
+    [Fact]
+    public void Create_AboveInputLimit_Fails()
+    {
+        var input = "+7" + new string(' ', 21) + "9991234567";
+
+        Assert.Equal(PhoneNumber.MAX_INPUT_LENGTH + 1, input.Length);
+
+        var result = PhoneNumber.Create(input);
+
+        Assert.True(result.IsFailure);
+        Assert.Equal(PhoneNumber.DEFAULT_ERROR_CODE, result.Error.Code);
+    }
 }

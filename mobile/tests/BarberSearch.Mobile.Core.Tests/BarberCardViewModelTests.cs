@@ -67,6 +67,13 @@ public sealed class BarberCardViewModelTests
     private const string SignInText = "Войдите, чтобы подтвердить запись";
     private const string SessionExpiredText = "Сессия истекла — войдите снова.";
 
+    /// <summary>
+    /// Ошибка поля комментария: текст предела берётся из <see cref="BarberCardViewModel.MaxNoteLength"/>,
+    /// чтобы новая цифра не разошлась с проверкой.
+    /// </summary>
+    private static readonly string NoteTooLongText =
+        $"Комментарий — не длиннее {BarberCardViewModel.MaxNoteLength} символов.";
+
     [Fact]
     public async Task InitializeAsync_LoadedProfile_PicksPrimarySalonAnyServiceAndSalonToday()
     {
@@ -1043,6 +1050,74 @@ public sealed class BarberCardViewModelTests
         Assert.False(harness.ViewModel.IsSummaryVisible);
         Assert.False(harness.ViewModel.IsBooking);
         Assert.Equal(slotsBefore + 1, harness.Api.SlotsCalls.Count);
+    }
+
+    [Fact]
+    public async Task BookAsync_NoteAtLimit_SendsWholeNote()
+    {
+        using var harness = new Harness();
+        await harness.ViewModel.InitializeAsync(ProfileId);
+        await SelectServiceAndSlotAsync(harness.ViewModel);
+
+        var note = new string('а', BarberCardViewModel.MaxNoteLength);
+        harness.ViewModel.CustomerNote = note;
+
+        Assert.False(harness.ViewModel.IsNoteTooLong);
+        Assert.Equal(string.Empty, harness.ViewModel.NoteErrorText);
+        Assert.True(harness.ViewModel.IsSubmitEnabled);
+
+        await harness.ViewModel.BookCommand.ExecuteAsync(null);
+
+        // Предел — включительно: весь текст уходит в запрос, а не только первые 500 символов.
+        var request = Assert.Single(harness.Bookings.Requests);
+        Assert.Equal(note, request.CustomerNote);
+        Assert.True(harness.ViewModel.IsBooked);
+    }
+
+    [Fact]
+    public async Task BookAsync_NoteOverLimit_ShowsFieldErrorAndSendsNothing()
+    {
+        using var harness = new Harness();
+        await harness.ViewModel.InitializeAsync(ProfileId);
+        await SelectServiceAndSlotAsync(harness.ViewModel);
+
+        harness.ViewModel.CustomerNote = new string('а', BarberCardViewModel.MaxNoteLength + 1);
+
+        // Ошибка видна у поля сразу, а основная кнопка блокируется ещё до нажатия.
+        Assert.True(harness.ViewModel.IsNoteTooLong);
+        Assert.Equal(NoteTooLongText, harness.ViewModel.NoteErrorText);
+        Assert.False(harness.ViewModel.IsSubmitEnabled);
+
+        await harness.ViewModel.BookCommand.ExecuteAsync(null);
+
+        // Запрос не уходит вовсе: обрезанного комментария на сервере не появится.
+        Assert.Empty(harness.Bookings.Requests);
+        Assert.False(harness.ViewModel.IsBooking);
+        Assert.False(harness.ViewModel.IsBooked);
+        Assert.True(harness.ViewModel.IsSummaryVisible);
+        Assert.Null(harness.ViewModel.BookingErrorText);
+
+        // Укороченный текст убирает ошибку и возвращает возможность отправки.
+        harness.ViewModel.CustomerNote = new string('а', BarberCardViewModel.MaxNoteLength);
+
+        Assert.False(harness.ViewModel.IsNoteTooLong);
+        Assert.Equal(string.Empty, harness.ViewModel.NoteErrorText);
+        Assert.True(harness.ViewModel.IsSubmitEnabled);
+    }
+
+    [Fact]
+    public async Task BookAsync_NoteWithSpaces_SendsTrimmedNote()
+    {
+        using var harness = new Harness();
+        await harness.ViewModel.InitializeAsync(ProfileId);
+        await SelectServiceAndSlotAsync(harness.ViewModel);
+
+        harness.ViewModel.CustomerNote = "  Покороче сзади  ";
+
+        await harness.ViewModel.BookCommand.ExecuteAsync(null);
+
+        var request = Assert.Single(harness.Bookings.Requests);
+        Assert.Equal("Покороче сзади", request.CustomerNote);
     }
 
     [Fact]

@@ -42,7 +42,8 @@ namespace BarberSearch.Infrastructure.Postgresql.Migrations
                         .HasColumnName("additional_services");
 
                     b.Property<string>("Bio")
-                        .HasColumnType("text")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
                         .HasColumnName("bio");
 
                     b.Property<int>("BufferMinutes")
@@ -89,7 +90,8 @@ namespace BarberSearch.Infrastructure.Postgresql.Migrations
 
                     b.Property<string>("LatePolicy")
                         .IsRequired()
-                        .HasColumnType("text")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
                         .HasColumnName("late_policy");
 
                     b.PrimitiveCollection<int[]>("PaymentMethods")
@@ -390,7 +392,8 @@ namespace BarberSearch.Infrastructure.Postgresql.Migrations
                         .HasColumnName("id");
 
                     b.Property<string>("BarberNote")
-                        .HasColumnType("text")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
                         .HasColumnName("barber_note");
 
                     b.Property<Guid>("BarberProfileId")
@@ -411,7 +414,8 @@ namespace BarberSearch.Infrastructure.Postgresql.Migrations
                         .HasColumnName("created_at");
 
                     b.Property<string>("CustomerNote")
-                        .HasColumnType("text")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
                         .HasColumnName("customer_note");
 
                     b.Property<DateTimeOffset>("EndAt")
@@ -435,7 +439,8 @@ namespace BarberSearch.Infrastructure.Postgresql.Migrations
 
                     b.Property<string>("IdempotencyKey")
                         .IsRequired()
-                        .HasColumnType("text")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
                         .HasColumnName("idempotency_key");
 
                     b.Property<decimal>("Price")
@@ -551,7 +556,8 @@ namespace BarberSearch.Infrastructure.Postgresql.Migrations
 
                     b.Property<string>("TokenHash")
                         .IsRequired()
-                        .HasColumnType("text")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
                         .HasColumnName("token_hash");
 
                     b.Property<DateTimeOffset>("UpdatedAt")
@@ -613,7 +619,8 @@ namespace BarberSearch.Infrastructure.Postgresql.Migrations
 
                     b.Property<string>("HtmlBody")
                         .IsRequired()
-                        .HasColumnType("text")
+                        .HasMaxLength(1048576)
+                        .HasColumnType("character varying(1048576)")
                         .HasColumnName("html_body");
 
                     b.Property<string>("LastError")
@@ -637,7 +644,8 @@ namespace BarberSearch.Infrastructure.Postgresql.Migrations
 
                     b.Property<string>("TextBody")
                         .IsRequired()
-                        .HasColumnType("text")
+                        .HasMaxLength(1048576)
+                        .HasColumnType("character varying(1048576)")
                         .HasColumnName("text_body");
 
                     b.Property<string>("ToEmail")
@@ -696,7 +704,8 @@ namespace BarberSearch.Infrastructure.Postgresql.Migrations
 
                     b.Property<string>("TokenHash")
                         .IsRequired()
-                        .HasColumnType("text")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
                         .HasColumnName("token_hash");
 
                     b.Property<DateTimeOffset>("UpdatedAt")
@@ -784,7 +793,8 @@ namespace BarberSearch.Infrastructure.Postgresql.Migrations
                         .HasColumnName("default_duration_minutes");
 
                     b.Property<string>("Description")
-                        .HasColumnType("text")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
                         .HasColumnName("description");
 
                     b.Property<bool>("IsActive")
@@ -793,7 +803,8 @@ namespace BarberSearch.Infrastructure.Postgresql.Migrations
 
                     b.Property<string>("Name")
                         .IsRequired()
-                        .HasColumnType("text")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
                         .HasColumnName("name");
 
                     b.Property<Guid>("SpecializationId")
@@ -1025,7 +1036,8 @@ namespace BarberSearch.Infrastructure.Postgresql.Migrations
 
                     b.Property<string>("TokenHash")
                         .IsRequired()
-                        .HasColumnType("text")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
                         .HasColumnName("token_hash");
 
                     b.Property<DateTimeOffset>("UpdatedAt")
@@ -1314,7 +1326,8 @@ namespace BarberSearch.Infrastructure.Postgresql.Migrations
 
                     b.Property<string>("DeviceKeyHash")
                         .IsRequired()
-                        .HasColumnType("text")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
                         .HasColumnName("device_key_hash");
 
                     b.Property<int>("FailedAttempts")
@@ -1329,7 +1342,8 @@ namespace BarberSearch.Infrastructure.Postgresql.Migrations
 
                     b.Property<string>("PinHash")
                         .IsRequired()
-                        .HasColumnType("text")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
                         .HasColumnName("pin_hash");
 
                     b.Property<DateTimeOffset?>("RevokedAt")
@@ -1393,7 +1407,8 @@ namespace BarberSearch.Infrastructure.Postgresql.Migrations
 
                     b.Property<string>("TokenHash")
                         .IsRequired()
-                        .HasColumnType("text")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
                         .HasColumnName("token_hash");
 
                     b.Property<DateTimeOffset>("UpdatedAt")
@@ -1453,7 +1468,8 @@ namespace BarberSearch.Infrastructure.Postgresql.Migrations
                         .HasColumnName("rating");
 
                     b.Property<string>("Text")
-                        .HasColumnType("text")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
                         .HasColumnName("text");
 
                     b.Property<DateTimeOffset>("UpdatedAt")
@@ -1510,17 +1526,20 @@ namespace BarberSearch.Infrastructure.Postgresql.Migrations
 
                     b.Property<string>("Address")
                         .IsRequired()
-                        .HasColumnType("text")
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)")
                         .HasColumnName("address");
 
                     b.Property<string>("City")
                         .IsRequired()
-                        .HasColumnType("text")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
                         .HasColumnName("city");
 
                     b.Property<string>("Country")
                         .IsRequired()
-                        .HasColumnType("text")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
                         .HasColumnName("country");
 
                     b.Property<DateTimeOffset>("CreatedAt")
@@ -1559,7 +1578,8 @@ namespace BarberSearch.Infrastructure.Postgresql.Migrations
 
                     b.Property<string>("Name")
                         .IsRequired()
-                        .HasColumnType("text")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
                         .HasColumnName("name");
 
                     b.Property<Guid?>("OwnerUserId")
@@ -1567,11 +1587,13 @@ namespace BarberSearch.Infrastructure.Postgresql.Migrations
                         .HasColumnName("owner_user_id");
 
                     b.Property<string>("PhoneNumber")
-                        .HasColumnType("text")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
                         .HasColumnName("phone_number");
 
                     b.Property<string>("PostalCode")
-                        .HasColumnType("text")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
                         .HasColumnName("postal_code");
 
                     b.Property<string>("RejectionReason")
@@ -1589,7 +1611,8 @@ namespace BarberSearch.Infrastructure.Postgresql.Migrations
 
                     b.Property<string>("TimeZoneId")
                         .IsRequired()
-                        .HasColumnType("text")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
                         .HasColumnName("time_zone_id");
 
                     b.Property<short>("Type")
@@ -1723,7 +1746,8 @@ namespace BarberSearch.Infrastructure.Postgresql.Migrations
                         .HasColumnName("created_at");
 
                     b.Property<string>("Description")
-                        .HasColumnType("text")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
                         .HasColumnName("description");
 
                     b.Property<bool>("IsActive")
@@ -1732,6 +1756,7 @@ namespace BarberSearch.Infrastructure.Postgresql.Migrations
 
                     b.Property<string>("Name")
                         .IsRequired()
+                        .HasMaxLength(100)
                         .HasColumnType("citext")
                         .HasColumnName("name");
 
@@ -1757,6 +1782,8 @@ namespace BarberSearch.Infrastructure.Postgresql.Migrations
                             t.HasCheckConstraint("ck_specializations_category", "category IN (1, 2, 3, 4, 5, 99)");
 
                             t.HasCheckConstraint("ck_specializations_name", "char_length(btrim(name)) > 0");
+
+                            t.HasCheckConstraint("ck_specializations_name_length", "char_length(name) <= 100");
                         });
                 });
 
@@ -1779,7 +1806,8 @@ namespace BarberSearch.Infrastructure.Postgresql.Migrations
                         .HasColumnName("end_at");
 
                     b.Property<string>("Reason")
-                        .HasColumnType("text")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
                         .HasColumnName("reason");
 
                     b.Property<DateTimeOffset>("StartAt")
@@ -1875,7 +1903,8 @@ namespace BarberSearch.Infrastructure.Postgresql.Migrations
 
                     b.Property<string>("FirstName")
                         .IsRequired()
-                        .HasColumnType("text")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
                         .HasColumnName("first_name");
 
                     b.Property<bool>("IsActive")
@@ -1906,7 +1935,8 @@ namespace BarberSearch.Infrastructure.Postgresql.Migrations
 
                     b.Property<string>("LastName")
                         .IsRequired()
-                        .HasColumnType("text")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
                         .HasColumnName("last_name");
 
                     b.Property<DateTimeOffset?>("LockoutEnd")
@@ -1915,7 +1945,8 @@ namespace BarberSearch.Infrastructure.Postgresql.Migrations
 
                     b.Property<string>("PasswordHash")
                         .IsRequired()
-                        .HasColumnType("text")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
                         .HasColumnName("password_hash");
 
                     b.Property<int>("Role")
@@ -1924,7 +1955,8 @@ namespace BarberSearch.Infrastructure.Postgresql.Migrations
 
                     b.Property<string>("SecurityStamp")
                         .IsRequired()
-                        .HasColumnType("text")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
                         .HasColumnName("security_stamp");
 
                     b.Property<DateTimeOffset>("UpdatedAt")
@@ -2161,7 +2193,8 @@ namespace BarberSearch.Infrastructure.Postgresql.Migrations
 
                             b1.Property<string>("Value")
                                 .IsRequired()
-                                .HasColumnType("text")
+                                .HasMaxLength(120)
+                                .HasColumnType("character varying(120)")
                                 .HasColumnName("display_name");
 
                             b1.HasKey("BarberProfileId");
@@ -2503,7 +2536,8 @@ namespace BarberSearch.Infrastructure.Postgresql.Migrations
                                 .HasColumnType("uuid");
 
                             b1.Property<string>("Value")
-                                .HasColumnType("text")
+                                .HasMaxLength(32)
+                                .HasColumnType("character varying(32)")
                                 .HasColumnName("phone_number");
 
                             b1.HasKey("UserId");

@@ -34,11 +34,12 @@ import {
   describeCreateUserError,
   type AdminUserRole,
 } from '@/lib/admin-users'
+import { FIELD_LIMITS } from '@/lib/field-limits'
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
 // Имена в домене короткие; длиннее сервер всё равно не примет.
-const MAX_NAME_LENGTH = 100
+const MAX_NAME_LENGTH = FIELD_LIMITS.userFirstName
 
 const GENERATED_PASSWORD_LENGTH = 16
 
@@ -321,6 +322,7 @@ function CreateUserForm({
               name="firstName"
               type="text"
               autoComplete="off"
+              maxLength={FIELD_LIMITS.userFirstName}
               value={firstName}
               disabled={isPending}
               aria-invalid={Boolean(errors.firstName)}
@@ -347,6 +349,7 @@ function CreateUserForm({
               name="lastName"
               type="text"
               autoComplete="off"
+              maxLength={FIELD_LIMITS.userLastName}
               value={lastName}
               disabled={isPending}
               aria-invalid={Boolean(errors.lastName)}

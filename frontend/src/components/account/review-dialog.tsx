@@ -17,10 +17,11 @@ import { t, useI18n } from '@/i18n'
 import { ApiError } from '@/lib/api'
 import { createReview } from '@/lib/bookings'
 import { describeApiFailure } from '@/lib/errors'
+import { FIELD_LIMITS } from '@/lib/field-limits'
 import { formatDateTime } from '@/lib/format'
 import { cn } from '@/lib/utils'
 
-const MAX_TEXT_LENGTH = 2000
+const MAX_TEXT_LENGTH = FIELD_LIMITS.reviewText
 const RATINGS = [1, 2, 3, 4, 5] as const
 
 /** Отзыв уходит на модерацию: рейтинг барбера меняется только после публикации. */

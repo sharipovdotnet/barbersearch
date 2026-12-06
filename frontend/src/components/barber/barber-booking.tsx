@@ -13,12 +13,13 @@ import { useSession } from '@/hooks/use-session'
 import type { BarberProfile } from '@/lib/catalog'
 import type { BarberSlot } from '@/lib/barber-slots'
 import { formatPrice, formatSalonDate, formatTime } from '@/lib/format'
+import { FIELD_LIMITS } from '@/lib/field-limits'
 import { isPlainClick, navigate } from '@/lib/router'
 import { cn } from '@/lib/utils'
 import { useI18n } from '@/i18n'
 
-/** UI-лимит комментария: в БД `text`, серверного ограничения нет. */
-const MAX_NOTE_LENGTH = 500
+/** Предел комментария клиента: `Constants.MAX_CUSTOMER_NOTE_LENGTH`. */
+const MAX_NOTE_LENGTH = FIELD_LIMITS.bookingCustomerNote
 
 /** Снимок ответа `/slots` на момент выбора — перезапрос слотов его не меняет. */
 export type BookingSlotSnapshot = {

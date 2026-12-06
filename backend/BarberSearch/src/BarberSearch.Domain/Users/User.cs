@@ -41,6 +41,18 @@ public class User : AggregateRoot
     /// </summary>
     private const string PASSWORD_HASH_REQUIRED = "Password hash cannot be empty.";
 
+    /// <summary>
+    /// Публичный код ошибки «имя длиннее <see cref="Constants.MAX_USER_FIRST_NAME_LENGTH"/>
+    /// символов»; <c>400</c>.
+    /// </summary>
+    private const string FIRST_NAME_TOO_LONG_CODE = "user.firstName.tooLong";
+
+    /// <summary>
+    /// Публичный код ошибки «фамилия длиннее <see cref="Constants.MAX_USER_LAST_NAME_LENGTH"/>
+    /// символов»; <c>400</c>.
+    /// </summary>
+    private const string LAST_NAME_TOO_LONG_CODE = "user.lastName.tooLong";
+
     private const string AVATAR_MODERATION_NO_AVATAR_CODE = "user.avatarModeration.noAvatar";
     private const string AVATAR_MODERATION_INVALID_STATUS_CODE = "user.avatarModeration.invalidStatus";
     private const string AVATAR_MODERATION_REASON_REQUIRED_CODE = "user.avatarModeration.reasonRequired";
@@ -295,6 +307,8 @@ public class User : AggregateRoot
                 LAST_NAME_REQUIRED,
                 nameof(lastName)));
         }
+
+        ValidateNameLengths(firstName, lastName, errors);
 
         var phoneNumberError = PhoneNumber.Validate(
             phoneNumber,
@@ -1009,6 +1023,8 @@ public class User : AggregateRoot
                 nameof(lastName)));
         }
 
+        ValidateNameLengths(firstName, lastName, errors);
+
         if (!Enum.IsDefined(role))
         {
             errors.Add(Error.Validation(
@@ -1024,6 +1040,40 @@ public class User : AggregateRoot
     /// <param name="role">Некорректная роль.</param>
     private static string UnknownRole(UserRole role)
         => $"Unknown user role value {(int)role}.";
+
+    /// <summary>
+    /// Проверяет длину имени и фамилии — общее правило <see cref="Create"/> и
+    /// <see cref="UpdateProfile"/>.
+    /// </summary>
+    /// <remarks>
+    /// Проверяется исходная строка без обрезки: домен не подменяет ввод пользователя.
+    /// Пустое значение здесь не проверяется — за него отвечают отдельные коды
+    /// <c>user.firstName</c>/<c>user.lastName</c> вызывающего сценария.
+    /// </remarks>
+    /// <param name="firstName">Имя.</param>
+    /// <param name="lastName">Фамилия.</param>
+    /// <param name="errors">Список найденных ошибок.</param>
+    private static void ValidateNameLengths(
+        string? firstName,
+        string? lastName,
+        List<Error> errors)
+    {
+        if (firstName is { Length: > Constants.MAX_USER_FIRST_NAME_LENGTH })
+        {
+            errors.Add(Error.Validation(
+                FIRST_NAME_TOO_LONG_CODE,
+                $"User first name cannot be longer than {Constants.MAX_USER_FIRST_NAME_LENGTH} characters.",
+                nameof(firstName)));
+        }
+
+        if (lastName is { Length: > Constants.MAX_USER_LAST_NAME_LENGTH })
+        {
+            errors.Add(Error.Validation(
+                LAST_NAME_TOO_LONG_CODE,
+                $"User last name cannot be longer than {Constants.MAX_USER_LAST_NAME_LENGTH} characters.",
+                nameof(lastName)));
+        }
+    }
 
     private static Failure AvatarModerationNoAvatar()
         => new(Error.Conflict(

@@ -45,6 +45,21 @@ public class Specialization : AggregateRoot
                 DomainMessages.SPECIALIZATION_NAME_REQUIRED,
                 nameof(name)));
         }
+        else if (name.Length > Constants.MAX_SPECIALIZATION_NAME_LENGTH)
+        {
+            errors.Add(Error.Validation(
+                "specialization.name.tooLong",
+                $"Specialization name cannot be longer than {Constants.MAX_SPECIALIZATION_NAME_LENGTH} characters.",
+                nameof(name)));
+        }
+
+        if (description is { Length: > Constants.MAX_TEXT_LENGTH })
+        {
+            errors.Add(Error.Validation(
+                "specialization.description.tooLong",
+                $"Specialization description cannot be longer than {Constants.MAX_TEXT_LENGTH} characters.",
+                nameof(description)));
+        }
 
         ValidateCategory(category, errors);
 
@@ -74,6 +89,22 @@ public class Specialization : AggregateRoot
                 "specialization.rename.name",
                 DomainMessages.SPECIALIZATION_NAME_REQUIRED,
                 nameof(name)));
+        }
+
+        if (name.Length > Constants.MAX_SPECIALIZATION_NAME_LENGTH)
+        {
+            return new Failure(Error.Validation(
+                "specialization.name.tooLong",
+                $"Specialization name cannot be longer than {Constants.MAX_SPECIALIZATION_NAME_LENGTH} characters.",
+                nameof(name)));
+        }
+
+        if (description is { Length: > Constants.MAX_TEXT_LENGTH })
+        {
+            return new Failure(Error.Validation(
+                "specialization.description.tooLong",
+                $"Specialization description cannot be longer than {Constants.MAX_TEXT_LENGTH} characters.",
+                nameof(description)));
         }
 
         Name = name;

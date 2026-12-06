@@ -152,9 +152,15 @@ public sealed partial class AccountProfileViewModel : ObservableObject
     public int MaxNameLength { get; } = 100;
 
     /// <summary>
-    /// Максимальная длина телефона — как в вебе.
+    /// Максимальная длина телефона — предел входа домена, а не длина с форматированием.
     /// </summary>
-    public int MaxPhoneLength { get; } = 40;
+    /// <remarks>
+    /// Было 40 «как в вебе» (там <c>maxLength</c> поля профиля шире валидатора), но домен
+    /// принимает не длиннее <see cref="DomainPhoneNumber.MAX_INPUT_LENGTH"/>, и любой номер
+    /// длиннее этого всё равно отклоняется проверкой. Поле не должно давать набрать строку,
+    /// которую сервер заведомо не примет.
+    /// </remarks>
+    public int MaxPhoneLength { get; } = DomainPhoneNumber.MAX_INPUT_LENGTH;
 
     /// <summary>
     /// Максимальная длина адреса — из серверного валидатора.

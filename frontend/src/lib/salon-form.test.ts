@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import { ApiError } from '@/lib/api'
+import { FIELD_LIMITS } from '@/lib/field-limits'
 import {
   emptySalonForm,
   isWebsiteAddress,
@@ -21,8 +22,8 @@ import { problemDetails } from '@/test/msw/handlers'
  * Общая форма салона: правила полей и сборка тел запросов.
  *
  * Проверяем то, что одинаково важно обоим входам — админскому каталогу и кабинету
- * барбера: обязательные поля, диапазоны координат, доменная зона сайта, телефон до
- * 32 символов и отсутствие выдуманного лимита названия.
+ * барбера: обязательные поля, диапазоны координат, пределы длины строк, доменная зона
+ * сайта, телефон до 32 символов.
  */
 
 function validForm(overrides: Partial<SalonFormValues> = {}): SalonFormValues {
@@ -57,10 +58,57 @@ describe('validateSalonForm', () => {
     expect(validateSalonForm(validForm())).toStrictEqual({})
   })
 
-  it('не выдумывает лимит длины названия', () => {
-    const longName = 'С'.repeat(250)
+  it('принимает значения ровно по серверному пределу', () => {
+    expect(
+      validateSalonForm(
+        validForm({
+          name: 'Н'.repeat(FIELD_LIMITS.salonName),
+          address: 'А'.repeat(FIELD_LIMITS.salonAddress),
+          city: 'Г'.repeat(FIELD_LIMITS.salonCity),
+          country: 'С'.repeat(FIELD_LIMITS.salonCountry),
+          postalCode: '1'.repeat(FIELD_LIMITS.salonPostalCode),
+        })
+      )
+    ).toStrictEqual({})
+  })
 
-    expect(validateSalonForm(validForm({ name: longName }))).toStrictEqual({})
+  it('не пропускает значения длиннее серверного предела', () => {
+    expect(
+      validateSalonForm(
+        validForm({ name: 'Н'.repeat(FIELD_LIMITS.salonName + 1) })
+      ).name
+    ).toBe(`Не длиннее ${FIELD_LIMITS.salonName} символов.`)
+    expect(
+      validateSalonForm(
+        validForm({ address: 'А'.repeat(FIELD_LIMITS.salonAddress + 1) })
+      ).address
+    ).toBe(`Не длиннее ${FIELD_LIMITS.salonAddress} символов.`)
+    expect(
+      validateSalonForm(
+        validForm({ city: 'Г'.repeat(FIELD_LIMITS.salonCity + 1) })
+      ).city
+    ).toBe(`Не длиннее ${FIELD_LIMITS.salonCity} символов.`)
+    expect(
+      validateSalonForm(
+        validForm({ country: 'С'.repeat(FIELD_LIMITS.salonCountry + 1) })
+      ).country
+    ).toBe(`Не длиннее ${FIELD_LIMITS.salonCountry} символов.`)
+    expect(
+      validateSalonForm(
+        validForm({ postalCode: '1'.repeat(FIELD_LIMITS.salonPostalCode + 1) })
+      ).postalCode
+    ).toBe(`Не длиннее ${FIELD_LIMITS.salonPostalCode} символов.`)
+    expect(
+      validateSalonForm(
+        validForm({ timeZoneId: 'Z'.repeat(FIELD_LIMITS.salonTimeZoneId + 1) })
+      ).timeZoneId
+    ).toBe(`Не длиннее ${FIELD_LIMITS.salonTimeZoneId} символов.`)
+  })
+
+  it('пустой необязательный индекс не считается слишком длинным', () => {
+    expect(
+      validateSalonForm(validForm({ postalCode: '  ' })).postalCode
+    ).toBeUndefined()
   })
 
   it('проверяет диапазоны координат', () => {

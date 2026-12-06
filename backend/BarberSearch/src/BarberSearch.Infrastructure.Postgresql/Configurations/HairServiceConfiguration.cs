@@ -38,8 +38,13 @@ public class HairServiceConfiguration : IEntityTypeConfiguration<HairService>
         builder.Property(x => x.CreatedAt).HasColumnName("created_at");
         builder.Property(x => x.UpdatedAt).HasColumnName("updated_at");
 
-        builder.Property(x => x.Name).HasColumnName("name").IsRequired();
-        builder.Property(x => x.Description).HasColumnName("description");
+        builder.Property(x => x.Name)
+            .HasColumnName("name")
+            .HasMaxLength(Constants.MAX_HAIR_SERVICE_NAME_LENGTH)
+            .IsRequired();
+        builder.Property(x => x.Description)
+            .HasColumnName("description")
+            .HasMaxLength(Constants.MAX_TEXT_LENGTH);
 
         // Это граница другого агрегата: навигации на Specialization нет, только идентификатор.
         builder.Property(x => x.SpecializationId).HasColumnName("specialization_id");

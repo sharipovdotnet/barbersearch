@@ -43,6 +43,18 @@ public class BarberProfile : AggregateRoot
     /// </remarks>
     public const string FIND_SALON_NOT_FOUND = "barberProfile.findSalon.notFound";
 
+    /// <summary>
+    /// Публичный код ошибки «блок «О себе» длиннее <see cref="Constants.MAX_TEXT_LENGTH"/>
+    /// символов»; <c>400</c>.
+    /// </summary>
+    private const string BIO_TOO_LONG_CODE = "barberProfile.bio.tooLong";
+
+    /// <summary>
+    /// Публичный код ошибки «правило опозданий длиннее
+    /// <see cref="Constants.MAX_LATE_POLICY_LENGTH"/> символов»; <c>400</c>.
+    /// </summary>
+    private const string LATE_POLICY_TOO_LONG_CODE = "barberProfile.latePolicy.tooLong";
+
     public Guid UserId { get; private set; }
 
     public DisplayName DisplayName { get; private set; } = null!;
@@ -179,7 +191,9 @@ public class BarberProfile : AggregateRoot
             yearsOfExperience,
             languages,
             paymentMethods,
-            bufferMinutes);
+            bufferMinutes,
+            bio,
+            latePolicy);
         if (inputResult.IsFailure)
         {
             return inputResult.Error;
@@ -240,7 +254,9 @@ public class BarberProfile : AggregateRoot
             yearsOfExperience,
             languages,
             paymentMethods,
-            bufferMinutes);
+            bufferMinutes,
+            bio,
+            latePolicy);
         if (inputResult.IsFailure)
         {
             return inputResult.Error;
@@ -880,6 +896,14 @@ public class BarberProfile : AggregateRoot
                 nameof(endAt)));
         }
 
+        if (reason is { Length: > Constants.MAX_SCHEDULE_REASON_LENGTH })
+        {
+            return new Failure(Error.Validation(
+                "barberProfile.addTimeOff.reasonTooLong",
+                $"Time off reason cannot be longer than {Constants.MAX_SCHEDULE_REASON_LENGTH} characters.",
+                nameof(reason)));
+        }
+
         if (_timeOffs.Any(t => t.Overlaps(startAt, endAt)))
         {
             return new Failure(Error.Conflict(
@@ -933,7 +957,9 @@ public class BarberProfile : AggregateRoot
         int yearsOfExperience,
         IEnumerable<Language>? languages,
         IEnumerable<PaymentMethod>? paymentMethods,
-        int? bufferMinutes)
+        int? bufferMinutes,
+        string? bio,
+        string? latePolicy)
     {
         var errors = DomainErrors.Collect();
 
@@ -952,6 +978,22 @@ public class BarberProfile : AggregateRoot
         if (ValidateBufferMinutes(bufferMinutes) is { } bufferError)
         {
             errors.Add(bufferError);
+        }
+
+        if (bio is { Length: > Constants.MAX_TEXT_LENGTH })
+        {
+            errors.Add(Error.Validation(
+                BIO_TOO_LONG_CODE,
+                $"Barber bio cannot be longer than {Constants.MAX_TEXT_LENGTH} characters.",
+                nameof(bio)));
+        }
+
+        if (latePolicy is { Length: > Constants.MAX_LATE_POLICY_LENGTH })
+        {
+            errors.Add(Error.Validation(
+                LATE_POLICY_TOO_LONG_CODE,
+                $"Late policy cannot be longer than {Constants.MAX_LATE_POLICY_LENGTH} characters.",
+                nameof(latePolicy)));
         }
 
         CollectUnknownEnumErrors(

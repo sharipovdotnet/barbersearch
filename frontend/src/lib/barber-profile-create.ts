@@ -4,6 +4,7 @@ import type { BarberGrade } from '@/lib/barber-grade'
 import type { Language, PaymentMethod } from '@/lib/barber-profile-labels'
 import { mutateWithCsrf } from '@/lib/csrf'
 import { describeApiFailure } from '@/lib/errors'
+import { FIELD_LIMITS } from '@/lib/field-limits'
 import { isCreatedId } from '@/lib/response-guards'
 
 /**
@@ -17,13 +18,13 @@ import { isCreatedId } from '@/lib/response-guards'
  */
 
 /** Ограничения домена: те же числа стоят в валидаторах сервера. */
-export const BARBER_PROFILE_DISPLAY_NAME_MAX = 120
+export const BARBER_PROFILE_DISPLAY_NAME_MAX = FIELD_LIMITS.barberDisplayName
 export const BARBER_PROFILE_EXPERIENCE_MIN = 1
 export const BARBER_PROFILE_EXPERIENCE_MAX = 70
 export const BARBER_PROFILE_BUFFER_MIN = 0
 export const BARBER_PROFILE_BUFFER_MAX = 60
-export const BARBER_PROFILE_BIO_MAX = 2000
-export const BARBER_PROFILE_LATE_POLICY_MAX = 500
+export const BARBER_PROFILE_BIO_MAX = FIELD_LIMITS.barberBio
+export const BARBER_PROFILE_LATE_POLICY_MAX = FIELD_LIMITS.barberLatePolicy
 
 /** Тело запроса: строки обрезаны, пустые списки — `[]`, пустые необязательные — `null`. */
 export type BarberProfileDraft = {

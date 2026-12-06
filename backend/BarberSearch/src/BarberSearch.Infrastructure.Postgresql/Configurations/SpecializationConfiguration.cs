@@ -1,3 +1,4 @@
+using BarberSearch.Domain;
 using BarberSearch.Domain.HairServices;
 using BarberSearch.Domain.Specializations;
 using Microsoft.EntityFrameworkCore;
@@ -22,6 +23,10 @@ public class SpecializationConfiguration : IEntityTypeConfiguration<Specializati
                 "ck_specializations_name",
                 "char_length(btrim(name)) > 0");
             table.HasCheckConstraint(
+                "ck_specializations_name_length",
+                FormattableString.Invariant(
+                    $"char_length(name) <= {Constants.MAX_SPECIALIZATION_NAME_LENGTH}"));
+            table.HasCheckConstraint(
                 "ck_specializations_category",
                 CheckConstraintSql.EnumIn<ServiceCategory>("category"));
         });
@@ -37,8 +42,16 @@ public class SpecializationConfiguration : IEntityTypeConfiguration<Specializati
 
         // citext: сравнение без учёта регистра делает сама БД, поэтому обычный уникальный
         // индекс ниже запрещает и «Стрижка», и «стрижка» (решение владельца, AGENT.md §12).
-        builder.Property(x => x.Name).HasColumnName("name").HasColumnType("citext").IsRequired();
-        builder.Property(x => x.Description).HasColumnName("description");
+        // HasMaxLength фиксирует предел в модели, но у citext нет модификатора длины, поэтому
+        // фактическую длину держит check-ограничение ck_specializations_name_length ниже.
+        builder.Property(x => x.Name)
+            .HasColumnName("name")
+            .HasColumnType("citext")
+            .HasMaxLength(Constants.MAX_SPECIALIZATION_NAME_LENGTH)
+            .IsRequired();
+        builder.Property(x => x.Description)
+            .HasColumnName("description")
+            .HasMaxLength(Constants.MAX_TEXT_LENGTH);
 
         // Категория хранится числом, как и остальные enum'ы домена; список значений
         // в check-ограничении строится из перечисления, без магических чисел.

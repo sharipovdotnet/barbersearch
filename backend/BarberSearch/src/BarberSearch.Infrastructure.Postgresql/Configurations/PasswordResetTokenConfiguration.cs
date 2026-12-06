@@ -1,3 +1,4 @@
+using BarberSearch.Domain;
 using BarberSearch.Domain.PasswordResets;
 using BarberSearch.Domain.Users;
 using Microsoft.EntityFrameworkCore;
@@ -42,7 +43,10 @@ public class PasswordResetTokenConfiguration
         builder.Property(x => x.UpdatedAt).HasColumnName("updated_at");
 
         builder.Property(x => x.UserId).HasColumnName("user_id");
-        builder.Property(x => x.TokenHash).HasColumnName("token_hash").IsRequired();
+        builder.Property(x => x.TokenHash)
+            .HasColumnName("token_hash")
+            .HasMaxLength(Constants.MAX_TOKEN_HASH_LENGTH)
+            .IsRequired();
 
         // IssuedAt — бизнес-время из TimeProvider: по нему считается кулдаун, а не по CreatedAt.
         builder.Property(x => x.IssuedAt).HasColumnName("issued_at");

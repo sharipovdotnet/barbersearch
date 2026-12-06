@@ -94,9 +94,16 @@ public class BookingConfiguration : IEntityTypeConfiguration<Booking>
         builder.Property(x => x.Price).HasColumnName("price")
             .HasPrecision(ColumnPrecision.MONEY_PRECISION, ColumnPrecision.MONEY_SCALE);
         builder.Property(x => x.Status).HasColumnName("status").HasConversion<int>();
-        builder.Property(x => x.IdempotencyKey).HasColumnName("idempotency_key").IsRequired();
-        builder.Property(x => x.CustomerNote).HasColumnName("customer_note");
-        builder.Property(x => x.BarberNote).HasColumnName("barber_note");
+        builder.Property(x => x.IdempotencyKey)
+            .HasColumnName("idempotency_key")
+            .HasMaxLength(Constants.MAX_IDEMPOTENCY_KEY_LENGTH)
+            .IsRequired();
+        builder.Property(x => x.CustomerNote)
+            .HasColumnName("customer_note")
+            .HasMaxLength(Constants.MAX_CUSTOMER_NOTE_LENGTH);
+        builder.Property(x => x.BarberNote)
+            .HasColumnName("barber_note")
+            .HasMaxLength(Constants.MAX_BARBER_NOTE_LENGTH);
         builder.Property(x => x.CancellationReason).HasColumnName("cancellation_reason")
             .HasMaxLength(Constants.MAX_CANCELLATION_REASON_LENGTH);
 

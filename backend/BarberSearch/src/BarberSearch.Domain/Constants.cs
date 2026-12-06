@@ -201,4 +201,25 @@ public static class Constants
     public const int MAX_ACTIVE_QUICK_SIGN_IN_DEVICES = 5;
     public const int QUICK_SIGN_IN_DEVICE_KEY_BYTES = 32;
     public const int PIN_PEPPER_MIN_LENGTH = 32;
+
+    // Дополнительные пределы строк (см. prompts/string-lengths/00-overview.md).
+    // Значения совпадают с varchar-колонками схемы: строка сверх предела не пролезет
+    // в колонку, поэтому домен и API обязаны отклонить её раньше, а не получить 500.
+    public const int MAX_LATE_POLICY_LENGTH = 500;
+    public const int MAX_CUSTOMER_NOTE_LENGTH = 500;
+    public const int MAX_SALON_NAME_LENGTH = 200;
+    public const int MAX_SALON_ADDRESS_LENGTH = 255;
+    public const int MAX_SALON_CITY_LENGTH = 100;
+    public const int MAX_SALON_POSTAL_CODE_LENGTH = 20;
+    public const int MAX_SALON_COUNTRY_LENGTH = 100;
+    public const int MAX_TIME_ZONE_ID_LENGTH = 100;
+    public const int MAX_USER_FIRST_NAME_LENGTH = 100;
+    public const int MAX_USER_LAST_NAME_LENGTH = 100;
+    public const int MAX_PASSWORD_HASH_LENGTH = 128;
+    public const int MAX_SECURITY_STAMP_LENGTH = 64;
+    public const int MAX_QUICK_SIGN_IN_HASH_LENGTH = 128;
+    public const int MAX_TOKEN_HASH_LENGTH = 64;
+    public const int MAX_EMAIL_BODY_LENGTH = 1024 * 1024;
+    public const int MAX_HAIR_SERVICE_NAME_LENGTH = 200;
+    public const int MAX_SPECIALIZATION_NAME_LENGTH = 100;
 }

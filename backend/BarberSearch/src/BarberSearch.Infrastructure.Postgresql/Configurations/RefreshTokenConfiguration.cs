@@ -1,3 +1,4 @@
+using BarberSearch.Domain;
 using BarberSearch.Domain.RefreshTokens;
 using BarberSearch.Domain.Users;
 using Microsoft.EntityFrameworkCore;
@@ -32,7 +33,10 @@ public class RefreshTokenConfiguration : IEntityTypeConfiguration<RefreshToken>
         builder.Property(x => x.UpdatedAt).HasColumnName("updated_at");
 
         builder.Property(x => x.UserId).HasColumnName("user_id");
-        builder.Property(x => x.TokenHash).HasColumnName("token_hash").IsRequired();
+        builder.Property(x => x.TokenHash)
+            .HasColumnName("token_hash")
+            .HasMaxLength(Constants.MAX_TOKEN_HASH_LENGTH)
+            .IsRequired();
         builder.Property(x => x.ExpiresAt).HasColumnName("expires_at");
         builder.Property(x => x.RevokedAt).HasColumnName("revoked_at");
 

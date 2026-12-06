@@ -1,6 +1,7 @@
 using BarberSearch.Domain;
 using BarberSearch.Domain.BarberProfiles;
 using BarberSearch.Domain.Common;
+using BarberSearch.Domain.Common.ValueObjects;
 using BarberSearch.Domain.Users;
 using BarberSearch.Domain.Users.ValueObjects;
 using Microsoft.EntityFrameworkCore;
@@ -82,9 +83,18 @@ public class UserConfiguration : IEntityTypeConfiguration<User>
             .HasConversion(
                 email => email.Value,
                 value => Email.FromStorage(value));
-        builder.Property(x => x.PasswordHash).HasColumnName("password_hash").IsRequired();
-        builder.Property(x => x.FirstName).HasColumnName("first_name").IsRequired();
-        builder.Property(x => x.LastName).HasColumnName("last_name").IsRequired();
+        builder.Property(x => x.PasswordHash)
+            .HasColumnName("password_hash")
+            .HasMaxLength(Constants.MAX_PASSWORD_HASH_LENGTH)
+            .IsRequired();
+        builder.Property(x => x.FirstName)
+            .HasColumnName("first_name")
+            .HasMaxLength(Constants.MAX_USER_FIRST_NAME_LENGTH)
+            .IsRequired();
+        builder.Property(x => x.LastName)
+            .HasColumnName("last_name")
+            .HasMaxLength(Constants.MAX_USER_LAST_NAME_LENGTH)
+            .IsRequired();
         // Телефон — owned-тип PhoneNumber в этой же таблице: отдельной сущности у номера
         // нет. Навигация необязательна: аккаунт без телефона хранит phone_number IS NULL.
         // Колонка остаётся nullable text: в базе могли сохраниться свободные записи,
@@ -93,6 +103,7 @@ public class UserConfiguration : IEntityTypeConfiguration<User>
         {
             phone.Property(number => number.Value)
                 .HasColumnName("phone_number")
+                .HasMaxLength(PhoneNumber.MAX_INPUT_LENGTH)
                 .IsRequired(false);
         });
         builder.Property(x => x.AvatarUrl)
@@ -135,7 +146,10 @@ public class UserConfiguration : IEntityTypeConfiguration<User>
         builder.Property(x => x.LockoutEnd).HasColumnName("lockout_end");
 
         // Отпечаток учётных данных: сверяется с claim'ом security_stamp на каждом запросе.
-        builder.Property(x => x.SecurityStamp).HasColumnName("security_stamp").IsRequired();
+        builder.Property(x => x.SecurityStamp)
+            .HasColumnName("security_stamp")
+            .HasMaxLength(Constants.MAX_SECURITY_STAMP_LENGTH)
+            .IsRequired();
 
         // Это граница другого агрегата: навигации на BarberProfile нет, только идентификатор.
         builder.Property(x => x.BarberProfileId).HasColumnName("barber_profile_id");
