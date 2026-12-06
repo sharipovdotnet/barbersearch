@@ -1,5 +1,6 @@
 using BarberSearch.Web.Common;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
 using Shared;
 using Xunit;
 
@@ -62,5 +63,27 @@ public class ErrorMappingTests
         Assert.Equal(
             StatusCodes.Status500InternalServerError,
             FailureProblemDetails.ToStatusCode((ErrorType)int.MaxValue));
+    }
+
+    [Fact]
+    public void TooLongDomainFailure_MapsToBadRequestWithErrorCode()
+    {
+        // Так выглядит превышение длины строки, добавленное в доменнюю валидацию
+        // (prompts/string-lengths/02-backend-validation.md): ответ — 400 с errorCodes,
+        // а не 500 от DbUpdateException. Проверяет настоящий маппинг Web-слоя.
+        var failure = new Failure(Error.Validation(
+            "salon.name.tooLong",
+            "Salon name cannot be longer than 200 characters.",
+            "name"));
+
+        var result = FailureProblemDetails.CreateResult(failure);
+
+        // MVC берёт код ответа из ProblemDetails.Status; ObjectResult.StatusCode при этом
+        // остаётся null — так же отвечают и настоящие контроллеры через ApiController.
+        var problem = Assert.IsType<ValidationProblemDetails>(result.Value);
+        Assert.Equal(StatusCodes.Status400BadRequest, problem.Status);
+        var codes = Assert.IsType<string[]>(
+            problem.Extensions[FailureProblemDetails.ERROR_CODES_EXTENSION]);
+        Assert.Contains("salon.name.tooLong", codes);
     }
 }

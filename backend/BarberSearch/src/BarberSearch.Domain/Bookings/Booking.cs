@@ -26,6 +26,12 @@ public class Booking : AggregateRoot
     private const string CANCELLATION_REASON_TOO_LONG_CODE = "booking.cancel.reasonTooLong";
 
     /// <summary>
+    /// Публичный код ошибки «заметка клиента длиннее
+    /// <see cref="Constants.MAX_CUSTOMER_NOTE_LENGTH"/> символов»; <c>400</c>.
+    /// </summary>
+    private const string CUSTOMER_NOTE_TOO_LONG_CODE = "booking.customerNote.tooLong";
+
+    /// <summary>
     /// Публичный код ошибки «бронь одновременно и для клиента, и для гостя»; <c>400</c>.
     /// </summary>
     private const string CUSTOMER_AMBIGUOUS_CODE = "booking.create.customerAmbiguous";
@@ -243,6 +249,14 @@ public class Booking : AggregateRoot
         if (ValidateIdempotencyKey(normalizedIdempotencyKey) is { } idempotencyKeyError)
         {
             errors.Add(idempotencyKeyError);
+        }
+
+        if (customerNote is { Length: > Constants.MAX_CUSTOMER_NOTE_LENGTH })
+        {
+            errors.Add(Error.Validation(
+                CUSTOMER_NOTE_TOO_LONG_CODE,
+                $"Customer note cannot be longer than {Constants.MAX_CUSTOMER_NOTE_LENGTH} characters.",
+                nameof(customerNote)));
         }
 
         AddCustomerErrors(
