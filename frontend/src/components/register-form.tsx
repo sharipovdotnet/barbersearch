@@ -24,6 +24,7 @@ import {
   type RegistrationInput,
 } from '@/lib/auth'
 import { describeApiFailure } from '@/lib/errors'
+import { FIELD_LIMITS } from '@/lib/field-limits'
 import {
   PRIVACY_PATH,
   PRIVACY_POLICY_DATE,
@@ -108,6 +109,11 @@ function emailLocalPart(email: string): string {
   return email.split('@')[0] ?? ''
 }
 
+/** Единый текст ошибки длины: тот же ключ, что в форме салона и справочниках. */
+function tooLong(max: number): string {
+  return t('Не длиннее {max} символов.', { max })
+}
+
 /**
  * Клиентские проверки формы.
  *
@@ -123,10 +129,14 @@ function validate(values: RegisterValues): RegisterErrors {
 
   if (!firstName) {
     errors.firstName = t(FIRST_NAME_ERROR)
+  } else if (firstName.length > FIELD_LIMITS.userFirstName) {
+    errors.firstName = tooLong(FIELD_LIMITS.userFirstName)
   }
 
   if (!lastName) {
     errors.lastName = t(LAST_NAME_ERROR)
+  } else if (lastName.length > FIELD_LIMITS.userLastName) {
+    errors.lastName = tooLong(FIELD_LIMITS.userLastName)
   }
 
   if (!email) {
@@ -207,8 +217,12 @@ function describeRegisterFailure(error: unknown): RegisterFailure {
       fields.email = t(EMAIL_ERROR)
     } else if (code === 'user.firstName') {
       fields.firstName = t(FIRST_NAME_ERROR)
+    } else if (code === 'user.firstName.tooLong') {
+      fields.firstName = tooLong(FIELD_LIMITS.userFirstName)
     } else if (code === 'user.lastName') {
       fields.lastName = t(LAST_NAME_ERROR)
+    } else if (code === 'user.lastName.tooLong') {
+      fields.lastName = tooLong(FIELD_LIMITS.userLastName)
     } else if (code === 'auth.register.consentRequired') {
       fields.consent = t(CONSENT_REQUIRED_ERROR)
     } else if (code === 'auth.register.consentVersion') {
@@ -374,6 +388,7 @@ export function RegisterForm() {
               type="text"
               autoComplete="given-name"
               value={firstName}
+              maxLength={FIELD_LIMITS.userFirstName}
               disabled={isPending}
               aria-invalid={Boolean(errors.firstName)}
               aria-describedby={
@@ -399,6 +414,7 @@ export function RegisterForm() {
               type="text"
               autoComplete="family-name"
               value={lastName}
+              maxLength={FIELD_LIMITS.userLastName}
               disabled={isPending}
               aria-invalid={Boolean(errors.lastName)}
               aria-describedby={
