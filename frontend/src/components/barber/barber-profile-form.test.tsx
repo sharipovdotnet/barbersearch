@@ -20,6 +20,7 @@ const PROFILE_URL = `/api/barber-profiles/${testBarberProfile.id}`
 /** Тело создания профиля целиком: экран не вправе придумывать лишние поля. */
 const EXPECTED_BODY = {
   displayName: 'Тимур Барберов',
+  phoneNumber: '+79991234567',
   yearsOfExperience: 8,
   grade: 'SeniorBarber',
   bio: 'Стрижки и борода.',
@@ -59,6 +60,7 @@ async function clickOption(name: string) {
 
 async function fillValidForm() {
   change('Как вас представить', 'Тимур Барберов')
+  change('Рабочий телефон', '+7 999 123-45-67')
   change('Опыт, лет', '8')
   change('Грейд', 'SeniorBarber')
   change('О себе', 'Стрижки и борода.')
@@ -94,10 +96,30 @@ describe('BarberProfileForm', () => {
     expect(
       screen.getByText('Укажите, как вас представить.')
     ).toBeInTheDocument()
+    expect(screen.getByText('Укажите рабочий телефон.')).toBeInTheDocument()
     expect(screen.getByText('Укажите опыт работы в годах.')).toBeInTheDocument()
     expect(screen.getByText('Выберите грейд.')).toBeInTheDocument()
     expect(screen.getByText('Выберите хотя бы один язык.')).toBeInTheDocument()
     expect(requests.filter((path) => path.startsWith('/api/barber'))).toEqual([])
+  })
+
+  it('невалидный рабочий телефон: ошибка у поля, запросов нет', async () => {
+    const createCalls = countRequests(CREATE_URL)
+
+    renderForm()
+    change('Как вас представить', 'Тимур')
+    change('Рабочий телефон', '4951234567')
+    change('Опыт, лет', '5')
+    change('Грейд', 'Intern')
+    await clickOption('Русский')
+    await submit()
+
+    expect(
+      screen.getByText(
+        'Похоже, в номере опечатка. Нужен российский мобильный номер, например +7 999 123-45-67.'
+      )
+    ).toBeInTheDocument()
+    expect(createCalls()).toBe(0)
   })
 
   it('грейд обязателен и «Без грейда» в выборе нет', () => {
@@ -285,6 +307,7 @@ describe('BarberProfileForm', () => {
 
     renderForm()
     change('Как вас представить', 'Тимур')
+    change('Рабочий телефон', '+7 999 123-45-67')
     change('Опыт, лет', '1')
     change('Грейд', 'Intern')
     await clickOption('Русский')
@@ -296,6 +319,7 @@ describe('BarberProfileForm', () => {
 
     expect(body).toStrictEqual({
       displayName: 'Тимур',
+      phoneNumber: '+79991234567',
       yearsOfExperience: 1,
       grade: 'Intern',
       bio: null,
@@ -310,9 +334,10 @@ describe('BarberProfileForm', () => {
     })
   })
 
-  it('заявка: имя, опыт и «О себе» заполнены и только для чтения', () => {
+  it('заявка: имя, телефон, опыт и «О себе» заполнены и только для чтения', () => {
     renderForm({
       displayName: 'Тимур Барберов',
+      phoneNumber: '+79991234567',
       yearsOfExperience: 8,
       bio: 'Стрижки и борода.',
     })
@@ -320,21 +345,28 @@ describe('BarberProfileForm', () => {
     expect(screen.getByLabelText('Как вас представить')).toHaveValue(
       'Тимур Барберов'
     )
+    expect(screen.getByLabelText('Рабочий телефон')).toHaveValue('+79991234567')
     expect(screen.getByLabelText('Опыт, лет')).toHaveValue(8)
     expect(screen.getByLabelText('О себе')).toHaveValue('Стрижки и борода.')
 
-    for (const label of ['Как вас представить', 'Опыт, лет', 'О себе']) {
+    for (const label of [
+      'Как вас представить',
+      'Рабочий телефон',
+      'Опыт, лет',
+      'О себе',
+    ]) {
       expect(screen.getByLabelText(label)).toHaveAttribute('readonly')
     }
 
     expect(
       screen.getAllByText('Перенесено из заявки — изменить нельзя.')
-    ).toHaveLength(3)
+    ).toHaveLength(4)
   })
 
   it('заявка без «О себе»: описание остаётся редактируемым', () => {
     renderForm({
       displayName: 'Тимур Барберов',
+      phoneNumber: '+79991234567',
       yearsOfExperience: 8,
       bio: null,
     })
@@ -342,8 +374,26 @@ describe('BarberProfileForm', () => {
     expect(screen.getByLabelText('Как вас представить')).toHaveAttribute(
       'readonly'
     )
+    expect(screen.getByLabelText('Рабочий телефон')).toHaveAttribute('readonly')
     expect(screen.getByLabelText('Опыт, лет')).toHaveAttribute('readonly')
     expect(screen.getByLabelText('О себе')).not.toHaveAttribute('readonly')
+    expect(
+      screen.getAllByText('Перенесено из заявки — изменить нельзя.')
+    ).toHaveLength(3)
+  })
+
+  it('заявка без телефона: поле обязательно и редактируемо', () => {
+    renderForm({
+      displayName: 'Тимур Барберов',
+      phoneNumber: null,
+      yearsOfExperience: 8,
+      bio: null,
+    })
+
+    const phone = screen.getByLabelText('Рабочий телефон')
+
+    expect(phone).toHaveValue('')
+    expect(phone).not.toHaveAttribute('readonly')
     expect(
       screen.getAllByText('Перенесено из заявки — изменить нельзя.')
     ).toHaveLength(2)
@@ -362,6 +412,7 @@ describe('BarberProfileForm', () => {
 
     renderForm({
       displayName: 'Тимур Барберов',
+      phoneNumber: '+79991234567',
       yearsOfExperience: 8,
       bio: null,
     })
@@ -376,6 +427,7 @@ describe('BarberProfileForm', () => {
 
     expect(body).toStrictEqual({
       displayName: 'Тимур Барберов',
+      phoneNumber: '+79991234567',
       yearsOfExperience: 8,
       grade: 'ArtDirector',
       bio: null,
@@ -410,6 +462,7 @@ describe('BarberProfileForm: правка профиля', () => {
     expect(screen.getByLabelText('Как вас представить')).toHaveValue(
       'Иван Петров'
     )
+    expect(screen.getByLabelText('Рабочий телефон')).toHaveValue('+79991234567')
     expect(screen.getByLabelText('Опыт, лет')).toHaveValue(10)
     expect(screen.getByLabelText('О себе')).toHaveValue('Стригу с 2015 года.')
     expect(screen.getByLabelText('Опоздания')).toHaveValue(
@@ -468,10 +521,59 @@ describe('BarberProfileForm: правка профиля', () => {
     expect(body).not.toHaveProperty('grade')
     expect(body).toMatchObject({
       displayName: 'Иван Петров',
+      phoneNumber: '+79991234567',
       yearsOfExperience: 10,
       bio: 'Стрижки, борода и укладка.',
       latePolicy: '',
     })
+  })
+
+  it('правка телефона: каноническое значение уходит в PUT', async () => {
+    let body: unknown = null
+
+    server.use(
+      http.put(PROFILE_URL, async ({ request }) => {
+        body = await request.json()
+
+        return noContent()
+      })
+    )
+
+    const { onSaved } = renderEdit()
+
+    change('Рабочий телефон', '8 (999) 000-11-22')
+    await userEvent.click(screen.getByRole('button', { name: 'Сохранить' }))
+
+    await waitFor(() => {
+      expect(onSaved).toHaveBeenCalledTimes(1)
+    })
+
+    expect(body).toHaveProperty('phoneNumber', '+79990001122')
+  })
+
+  it('400 barberProfile.phoneNumber показывается у поля', async () => {
+    server.use(
+      http.put(PROFILE_URL, () =>
+        HttpResponse.json(
+          problemDetails(400, {
+            errorCodes: ['barberProfile.phoneNumber'],
+          }),
+          { status: 400 }
+        )
+      )
+    )
+
+    const { onSaved } = renderEdit()
+
+    change('О себе', 'Новое описание')
+    await userEvent.click(screen.getByRole('button', { name: 'Сохранить' }))
+
+    expect(
+      await screen.findByText(
+        'Похоже, в номере опечатка. Нужен российский мобильный номер, например +7 999 123-45-67.'
+      )
+    ).toBeInTheDocument()
+    expect(onSaved).not.toHaveBeenCalled()
   })
 
   it('400 «слишком длинное имя» показывается у поля, форма остаётся живой', async () => {

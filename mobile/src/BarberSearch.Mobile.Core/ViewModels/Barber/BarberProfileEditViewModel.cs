@@ -10,6 +10,7 @@ using BarberSearch.Mobile.Core.Formatting;
 using BarberSearch.Mobile.Core.Localization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using DomainPhoneNumber = BarberSearch.Domain.Common.ValueObjects.PhoneNumber;
 
 namespace BarberSearch.Mobile.Core.ViewModels.Barber;
 
@@ -25,7 +26,9 @@ namespace BarberSearch.Mobile.Core.ViewModels.Barber;
 /// </para>
 /// <para>
 /// Клиентские границы совпадают с доменом: имя 1..120, опыт 1..70, хотя бы один язык,
-/// описание до 2000, правило опозданий до 500, пункт списка до 500. Сервер остаётся
+/// описание до 2000, правило опозданий до 500, пункт списка до 500. Рабочий телефон
+/// обязателен: без него сервер не сохранит карточку, а старый профиль без номера просит
+/// ввести его при первой правке. Сервер остаётся
 /// источником истины: его коды раскладываются по тем же полям, а не показываются общей
 /// строкой. <c>latePolicy</c> уходит пустой строкой, а не <c>null</c>, — таков контракт.
 /// </para>
@@ -41,6 +44,8 @@ public sealed partial class BarberProfileEditViewModel : ObservableObject
 
     private static string DisplayNameRequiredText => Loc.T("Укажите, как вас представить.");
     private static string DisplayNameTooLongText => Loc.T("Не длиннее 120 символов.");
+    private static string PhoneRequiredText => Loc.T("Укажите рабочий телефон.");
+    private static string PhoneInvalidText => Loc.T("Телефон — российский мобильный в формате +7 999 123-45-67.");
     private static string ExperienceRequiredText => Loc.T("Укажите опыт работы в годах.");
     private static string ExperienceRangeText => Loc.T("Опыт — от 1 до 70 лет.");
     private static string LanguagesRequiredText => Loc.T("Выберите хотя бы один язык.");
@@ -82,6 +87,17 @@ public sealed partial class BarberProfileEditViewModel : ObservableObject
     /// </summary>
     [ObservableProperty]
     private string _displayName = string.Empty;
+
+    /// <summary>
+    /// Рабочий телефон, который клиенты видят на карточке.
+    /// </summary>
+    /// <remarks>
+    /// Загружается из карточки; у старого профиля без номера поле пустое и обязательное.
+    /// Начало <c>+7</c> держит <c>PhonePrefixBehavior</c>, поэтому после первой правки
+    /// значение в модели каноническое.
+    /// </remarks>
+    [ObservableProperty]
+    private string _phoneNumber = string.Empty;
 
     /// <summary>
     /// Опыт в годах строкой: поле ввода не умеет хранить число.
@@ -156,6 +172,12 @@ public sealed partial class BarberProfileEditViewModel : ObservableObject
     private string? _displayNameError;
 
     /// <summary>
+    /// Ошибка поля «Рабочий телефон».
+    /// </summary>
+    [ObservableProperty]
+    private string? _phoneNumberError;
+
+    /// <summary>
     /// Ошибка поля «Опыт, лет».
     /// </summary>
     [ObservableProperty]
@@ -204,6 +226,15 @@ public sealed partial class BarberProfileEditViewModel : ObservableObject
     private string _gradeText = string.Empty;
 
     /// <summary>
+    /// Верхняя граница длины поля «Рабочий телефон»: совпадает с доменом и с сервером.
+    /// </summary>
+    /// <remarks>
+    /// <c>MaxLength</c> поля берётся отсюда, поэтому клиент не даёт набрать строку, которую
+    /// доменный <c>PhoneNumber</c> отвергнет ещё до разбора.
+    /// </remarks>
+    public int MaxPhoneLength { get; } = DomainPhoneNumber.MAX_INPUT_LENGTH;
+
+    /// <summary>
     /// Языки общения с отметками выбора.
     /// </summary>
     public ObservableCollection<BarberLanguageOption> Languages { get; } = [];
@@ -229,6 +260,11 @@ public sealed partial class BarberProfileEditViewModel : ObservableObject
     public bool HasBufferError => BufferError is not null;
 
     /// <summary>
+    /// Есть ошибка поля «Рабочий телефон».
+    /// </summary>
+    public bool HasPhoneNumberError => PhoneNumberError is not null;
+
+    /// <summary>
     /// Заполняет форму из карточки.
     /// </summary>
     /// <remarks>
@@ -243,6 +279,7 @@ public sealed partial class BarberProfileEditViewModel : ObservableObject
         _profile = profile;
 
         DisplayName = profile.DisplayName;
+        PhoneNumber = profile.PhoneNumber ?? string.Empty;
         ExperienceYears = profile.YearsOfExperience.ToString(CultureInfo.InvariantCulture);
         BufferMinutes = profile.BufferMinutes.ToString(CultureInfo.InvariantCulture);
         Bio = profile.Bio ?? string.Empty;
@@ -324,6 +361,13 @@ public sealed partial class BarberProfileEditViewModel : ObservableObject
         OnPropertyChanged(nameof(HasBufferError));
 
     /// <summary>
+    /// Ошибка поля «Рабочий телефон» появилась или исчезла.
+    /// </summary>
+    /// <param name="value">Текст ошибки.</param>
+    partial void OnPhoneNumberErrorChanged(string? value) =>
+        OnPropertyChanged(nameof(HasPhoneNumberError));
+
+    /// <summary>
     /// Проверяет поля и раскладывает ошибки по ним.
     /// </summary>
     /// <param name="years">Разобранный опыт, если проверка прошла.</param>
@@ -333,6 +377,7 @@ public sealed partial class BarberProfileEditViewModel : ObservableObject
         ClearErrors();
 
         var name = DisplayName.Trim();
+        var phone = PhoneNumber.Trim();
         var isValid = true;
 
         if (name.Length == 0)
@@ -343,6 +388,20 @@ public sealed partial class BarberProfileEditViewModel : ObservableObject
         else if (name.Length > MaxDisplayNameLength)
         {
             DisplayNameError = DisplayNameTooLongText;
+            isValid = false;
+        }
+
+        if (phone.Length == 0)
+        {
+            PhoneNumberError = PhoneRequiredText;
+            isValid = false;
+        }
+        else if (!PhoneInput.HasNationalDigits(phone)
+            || !DomainPhoneNumber.IsValid(phone))
+        {
+            // Начатый, но неполный номер тоже отвергается: сервер сохранил бы его только
+            // как валидный российский мобильный, а «+7» — это ещё пустое поле.
+            PhoneNumberError = PhoneInvalidText;
             isValid = false;
         }
 
@@ -421,7 +480,8 @@ public sealed partial class BarberProfileEditViewModel : ObservableObject
             ToLines(Goodies),
             LatePolicy.Trim(),
             ToLines(AdditionalServices),
-            ParseBufferMinutes());
+            ParseBufferMinutes(),
+            PhoneNumber.Trim());
     }
 
     /// <summary>
@@ -463,6 +523,9 @@ public sealed partial class BarberProfileEditViewModel : ObservableObject
                 case "barberProfile.yearsOfExperience":
                     ExperienceError = ExperienceRangeText;
                     return;
+                case "barberProfile.phoneNumber":
+                    PhoneNumberError = PhoneInvalidText;
+                    return;
                 case "barberProfile.bufferMinutes.range":
                     // Отказ относится к полю: общая строка формы только повторяла бы факт.
                     BufferError = BufferRangeText;
@@ -492,6 +555,7 @@ public sealed partial class BarberProfileEditViewModel : ObservableObject
     private void ClearErrors()
     {
         DisplayNameError = null;
+        PhoneNumberError = null;
         ExperienceError = null;
         BufferError = null;
         LanguagesError = null;

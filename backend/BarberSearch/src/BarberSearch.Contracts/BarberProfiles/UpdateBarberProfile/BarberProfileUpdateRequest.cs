@@ -14,6 +14,8 @@ namespace BarberSearch.Contracts.BarberProfiles.UpdateBarberProfile;
 /// <see cref="AdditionalServices"/> — полная замена списка: пустой список очищает поле.
 /// <see cref="BufferMinutes"/> = <c>null</c> означает «не менять»: старый клиент, не приславший
 /// поле, не сбрасывает настроенный перерыв между клиентами в ноль.
+/// <see cref="PhoneNumber"/> = <c>null</c> означает «не менять»: старый клиент не знает
+/// о рабочем телефоне. Пустое значение — ошибка, снять рабочий телефон нельзя.
 /// </remarks>
 public record BarberProfileUpdateRequest(
     string DisplayName,
@@ -27,4 +29,5 @@ public record BarberProfileUpdateRequest(
     List<string> Goodies,
     string LatePolicy,
     List<string> AdditionalServices,
-    int? BufferMinutes = null);
+    int? BufferMinutes = null,
+    string? PhoneNumber = null);

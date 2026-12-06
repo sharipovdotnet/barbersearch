@@ -33,6 +33,7 @@ const PROFILE_URL = `/api/barber-profiles/${PROFILE_ID}`
 
 const DRAFT: BarberProfileUpdateDraft = {
   displayName: 'Иван Петров',
+  phoneNumber: '+79991234567',
   yearsOfExperience: 10,
   bio: 'Стригу с 2015 года.',
   languages: ['Ru', 'En'],

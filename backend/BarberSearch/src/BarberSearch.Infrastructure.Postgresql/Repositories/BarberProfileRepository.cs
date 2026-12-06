@@ -2124,7 +2124,10 @@ public sealed class BarberProfileRepository : RepositoryBase<BarberProfile>, IBa
             specializations,
             [.. profile.AdditionalServices],
             photos,
-            profile.BufferMinutes);
+            profile.BufferMinutes,
+            // Рабочий телефон мастера, а не личный телефон владельца: публичная и собственная
+            // карточки используют одну проекцию, поэтому поле появляется в обеих.
+            profile.PhoneNumber?.Value);
     }
 
     /// <summary>

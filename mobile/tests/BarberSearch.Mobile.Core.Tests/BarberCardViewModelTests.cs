@@ -2333,7 +2333,8 @@ public sealed class BarberCardViewModelTests
             specializations ?? [],
             additionalServices ?? [],
             photos ?? [],
-            0);
+            0,
+            null);
 
     private static BarberProfilePhotoResponse Photo(
         string url,

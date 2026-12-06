@@ -1,5 +1,6 @@
 using BarberSearch.Domain.BarberProfiles.ValueObjects;
 using BarberSearch.Domain.Common;
+using BarberSearch.Domain.Common.ValueObjects;
 using CSharpFunctionalExtensions;
 using Shared;
 
@@ -72,6 +73,18 @@ public class BarberRequest : AggregateRoot
     public string? About { get; private set; }
 
     /// <summary>
+    /// Рабочий телефон мастера в каноническом виде <c>+7XXXXXXXXXX</c>; <c>null</c> только
+    /// у заявок, поданных до появления поля.
+    /// </summary>
+    /// <remarks>
+    /// Номер хранится в заявке, потому что профиль создаётся позже — после одобрения, —
+    /// и при создании профиля переносится из заявки в <see cref="BarberProfiles.BarberProfile"/>.
+    /// Это <b>не</b> личный телефон заявителя (<c>User.PhoneNumber</c>): рабочий номер
+    /// публикуется в карточке мастера, а личный остаётся свойством аккаунта.
+    /// </remarks>
+    public PhoneNumber? PhoneNumber { get; private set; }
+
+    /// <summary>
     /// Уже работает в салоне. Признак информационный: на решение и на роль он не влияет.
     /// </summary>
     public bool HasSalon { get; private set; }
@@ -113,6 +126,10 @@ public class BarberRequest : AggregateRoot
     /// <param name="about">Рассказ о себе; <c>null</c> или до 2000 символов.</param>
     /// <param name="hasSalon">Уже работает в салоне.</param>
     /// <param name="now">Момент подачи заявки в UTC.</param>
+    /// <param name="phoneNumber">
+    /// Рабочий телефон мастера в любой поддерживаемой записи; обязателен и нормализуется
+    /// в <c>+7XXXXXXXXXX</c>.
+    /// </param>
     public static Result<BarberRequest, Failure> Create(
         Guid userId,
         string displayName,
@@ -120,7 +137,8 @@ public class BarberRequest : AggregateRoot
         string city,
         string? about,
         bool hasSalon,
-        DateTimeOffset now)
+        DateTimeOffset now,
+        string phoneNumber)
     {
         var errors = DomainErrors.Collect();
 
@@ -137,6 +155,17 @@ public class BarberRequest : AggregateRoot
         if (yearsOfExperienceResult.IsFailure)
         {
             errors.Add(yearsOfExperienceResult.Error);
+        }
+
+        // Рабочий телефон обязателен: в профиль мастера он переносится из заявки, и без него
+        // клиент не сможет связаться с мастером. Ошибка — обычный 400 с полем phoneNumber.
+        var phoneNumberResult = PhoneNumber.Create(
+            phoneNumber,
+            code: "barberRequest.phoneNumber",
+            invalidField: nameof(phoneNumber));
+        if (phoneNumberResult.IsFailure)
+        {
+            errors.Add(phoneNumberResult.Error);
         }
 
         var normalizedCity = city?.Trim() ?? string.Empty;
@@ -177,6 +206,7 @@ public class BarberRequest : AggregateRoot
             Status = BarberRequestStatus.Pending,
             DisplayName = displayNameResult.Value,
             YearsOfExperience = yearsOfExperienceResult.Value,
+            PhoneNumber = phoneNumberResult.Value,
             City = normalizedCity,
             About = normalizedAbout,
             HasSalon = hasSalon,

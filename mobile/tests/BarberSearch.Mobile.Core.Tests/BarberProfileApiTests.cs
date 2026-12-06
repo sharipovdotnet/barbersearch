@@ -87,7 +87,8 @@ public sealed class BarberProfileApiTests
             null,
             null,
             null,
-            Grade.SeniorBarber));
+            Grade.SeniorBarber,
+            PhoneNumber: "+79991234567"));
 
         Assert.Equal(CreatedId, id);
         Assert.Equal(HttpMethod.Post, handler.LastMethod);
@@ -103,6 +104,7 @@ public sealed class BarberProfileApiTests
         Assert.Equal([Language.Ru], parsed.Languages);
         Assert.Equal([PaymentMethod.Cash], parsed.PaymentMethods);
         Assert.Equal(Grade.SeniorBarber, parsed.Grade);
+        Assert.Equal("+79991234567", parsed.PhoneNumber);
     }
 
     [Fact]
@@ -134,7 +136,8 @@ public sealed class BarberProfileApiTests
             [],
             "До 10 минут.",
             [],
-            10);
+            10,
+            "+79991234567");
 
         await api.UpdateAsync(BarberProfileId, request);
 
@@ -151,6 +154,7 @@ public sealed class BarberProfileApiTests
         Assert.Equal("Тимур Обновлённый", parsed.DisplayName);
         Assert.Equal(12, parsed.YearsOfExperience);
         Assert.Equal(10, parsed.BufferMinutes);
+        Assert.Equal("+79991234567", parsed.PhoneNumber);
     }
 
     [Fact]
@@ -426,7 +430,8 @@ public sealed class BarberProfileApiTests
                     [],
                     [],
                     "До 10 минут.",
-                    [])));
+                    [],
+                    PhoneNumber: "+79991234567")));
 
         Assert.Equal(HttpStatusCode.Forbidden, exception.StatusCode);
         Assert.Contains("auth.forbidden", exception.ErrorCodes, StringComparer.Ordinal);

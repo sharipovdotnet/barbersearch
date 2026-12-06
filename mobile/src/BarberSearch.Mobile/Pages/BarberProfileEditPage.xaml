@@ -3,6 +3,7 @@
     x:Class="BarberSearch.Mobile.Pages.BarberProfileEditPage"
     xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
     xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+    xmlns:behaviors="clr-namespace:BarberSearch.Mobile.Behaviors"
     xmlns:loc="clr-namespace:BarberSearch.Mobile.Localization"
     xmlns:vm="clr-namespace:BarberSearch.Mobile.Core.ViewModels.Barber;assembly=BarberSearch.Mobile.Core"
     x:DataType="vm:BarberProfileEditViewModel"
@@ -11,11 +12,44 @@
 
     <!--
         Правка карточки: поля разложены по коду сервера, грейд только для чтения.
-        Ошибки полей показываются триггером на null: отдельных Has-свойств у формы нет,
-        а пустая строка ошибки оставляла бы пустое место.
+        Ошибки полей показываются триггером на null — кроме разрыва и телефона, у которых
+        есть Has-свойство: пустая строка ошибки оставляла бы пустое место.
     -->
     <ScrollView>
         <VerticalStackLayout Padding="16" Spacing="16">
+
+            <!--
+                Рабочий телефон — первым: клиенты видят его на карточке, и старый профиль
+                без номера обязан ввести его при первой же правке.
+            -->
+            <VerticalStackLayout Spacing="4">
+                <HorizontalStackLayout Spacing="2">
+                    <Label Text="{loc:Translate Key='Рабочий телефон'}" />
+                    <Label
+                        Text="*"
+                        TextColor="{AppThemeBinding Light={StaticResource Destructive}, Dark={StaticResource DestructiveDark}}" />
+                </HorizontalStackLayout>
+                <Entry
+                    Keyboard="Telephone"
+                    MaxLength="{Binding MaxPhoneLength}"
+                    Placeholder="+7 900 000-00-00"
+                    Text="{Binding PhoneNumber}">
+                    <Entry.Behaviors>
+                        <behaviors:PhonePrefixBehavior />
+                    </Entry.Behaviors>
+                </Entry>
+                <Label
+                    FontSize="12"
+                    LineBreakMode="WordWrap"
+                    Text="{loc:Translate Key='Клиенты увидят этот номер на вашей карточке'}"
+                    TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
+                <Label
+                    FontSize="12"
+                    IsVisible="{Binding HasPhoneNumberError}"
+                    LineBreakMode="WordWrap"
+                    Text="{Binding PhoneNumberError}"
+                    TextColor="{AppThemeBinding Light={StaticResource Destructive}, Dark={StaticResource DestructiveDark}}" />
+            </VerticalStackLayout>
 
             <!-- Грейд только для чтения: его назначает администратор. -->
             <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">

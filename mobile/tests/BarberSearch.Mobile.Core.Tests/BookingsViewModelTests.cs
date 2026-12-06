@@ -1836,7 +1836,8 @@ public sealed class BookingsViewModelTests
             [],
             [],
             [],
-            0);
+            0,
+            null);
 
     private static BarberProfileServiceResponse ServiceResponse() =>
         new(

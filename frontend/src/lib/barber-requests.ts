@@ -19,6 +19,11 @@ export type BarberRequest = {
   id: string
   status: BarberRequestStatus
   displayName: string
+  /**
+   * Рабочий телефон мастера: отдельно от телефона личного кабинета.
+   * `null` — заявка подана до появления поля.
+   */
+  phoneNumber: string | null
   yearsOfExperience: number
   city: string
   about: string | null
@@ -36,6 +41,8 @@ export type MyBarberRequestResponse = {
 /** Тело `POST /api/barber-requests`: роль в нём не передаётся. */
 export type BarberRequestInput = {
   displayName: string
+  /** Рабочий телефон в каноническом виде `+7XXXXXXXXXX`. */
+  phoneNumber: string
   yearsOfExperience: number
   city: string
   about: string | null
@@ -50,12 +57,14 @@ export const BARBER_REQUEST_STATUS_LABELS: Record<BarberRequestStatus, string> =
 }
 
 /**
- * Границы полей формы совпадают с доменом (`DisplayName` 1..120, стаж 1..70,
- * город 1..100, «о себе» ≤ 2000). Сервер остаётся источником истины, но клиент
- * не должен отправлять заведомо невалидное тело.
+ * Границы полей формы совпадают с доменом (`DisplayName` 1..120, телефон —
+ * до 32 символов исходной записи, стаж 1..70, город 1..100, «о себе» ≤ 2000).
+ * Сервер остаётся источником истины, но клиент не должен отправлять заведомо
+ * невалидное тело.
  */
 export const BARBER_REQUEST_LIMITS = {
   displayName: 120,
+  phoneNumber: 32,
   yearsOfExperience: 70,
   city: 100,
   about: 2000,

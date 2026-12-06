@@ -73,6 +73,16 @@ public class CreateBarberProfileHandler : ICommandHandler<Guid, CreateBarberProf
 
         // Сначала доменная валидация, потом запись: невалидный запрос не открывает транзакцию
         // и не делает ни одного запроса в репозитории.
+        // Рабочий телефон обязателен для нового профиля: домен допускает null ради legacy-
+        // профилей, а кабинет обязан прислать номер — иначе клиент не сможет позвонить мастеру.
+        if (string.IsNullOrWhiteSpace(request.PhoneNumber))
+        {
+            return new Failure(Error.Validation(
+                "barberProfile.phoneNumber",
+                "A work phone number is required to create a barber profile.",
+                "phoneNumber"));
+        }
+
         var entity = BarberProfile.Create(
             userId: userIdResult.Value,
             displayName: request.DisplayName,
@@ -87,7 +97,8 @@ public class CreateBarberProfileHandler : ICommandHandler<Guid, CreateBarberProf
             latePolicy: request.LatePolicy,
             grade: request.Grade,
             additionalServices: request.AdditionalServices,
-            bufferMinutes: request.BufferMinutes);
+            bufferMinutes: request.BufferMinutes,
+            phoneNumber: request.PhoneNumber);
         if (entity.IsFailure)
         {
             return entity.Error;

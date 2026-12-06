@@ -14,6 +14,7 @@ using BarberSearch.Mobile.Core.Formatting;
 using BarberSearch.Mobile.Core.Localization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using DomainPhoneNumber = BarberSearch.Domain.Common.ValueObjects.PhoneNumber;
 
 namespace BarberSearch.Mobile.Core.ViewModels.Barber;
 
@@ -35,11 +36,12 @@ namespace BarberSearch.Mobile.Core.ViewModels.Barber;
 /// продление или войти снова.
 /// </para>
 /// <para>
-/// Имя, опыт и «О себе» заявитель уже написал в заявке, поэтому шаг читает
+/// Имя, рабочий телефон, опыт и «О себе» заявитель уже написал в заявке, поэтому шаг читает
 /// <c>GET api/barber-requests/mine</c> и подставляет заполненные значения только для чтения.
 /// Пустое «О себе» — не данные, поэтому поле остаётся редактируемым; остальные поля заявки
-/// сюда не переходят. Неодобренная заявка форму не блокирует: роль уже выдана, и профиль
-/// можно заполнить вручную.
+/// сюда не переходят. Старая одобренная заявка без телефона оставляет поле пустым и
+/// обязательным: сервер не создаёт профиль без рабочего номера. Неодобренная заявка форму
+/// не блокирует: роль уже выдана, и профиль можно заполнить вручную.
 /// </para>
 /// <para>
 /// Шаг «Добавьте место приёма» — тот же поиск по публичному каталогу, что в «Моих салонах»:
@@ -76,6 +78,8 @@ public sealed partial class BarberOnboardingViewModel : ObservableObject
     private static string AddFailedText => Loc.T("Не удалось добавить салон. Попробуйте ещё раз.");
     private static string CatalogFailedText => Loc.T("Не удалось загрузить каталог.");
     private static string AddedText => Loc.T("Салон добавлен.");
+    private static string PhoneRequiredText => Loc.T("Укажите рабочий телефон.");
+    private static string PhoneInvalidText => Loc.T("Телефон — российский мобильный в формате +7 999 123-45-67.");
     private static string DisplayNameRequiredText => Loc.T("Укажите, как вас представить.");
     private static string DisplayNameTooLongText => Loc.T("Не длиннее 120 символов.");
     private static string ExperienceRequiredText => Loc.T("Укажите опыт работы в годах.");
@@ -95,6 +99,7 @@ public sealed partial class BarberOnboardingViewModel : ObservableObject
     private bool _prefilledName;
     private bool _prefilledExperience;
     private bool _prefilledBio;
+    private bool _prefilledPhone;
     private bool _isLoaded;
     private bool _isPageVisible;
     private bool _catalogLoaded;
@@ -208,6 +213,15 @@ public sealed partial class BarberOnboardingViewModel : ObservableObject
     public ObservableCollection<BarberLanguageOption> Languages { get; } = [];
 
     /// <summary>
+    /// Верхняя граница длины поля «Рабочий телефон»: совпадает с доменом и с сервером.
+    /// </summary>
+    /// <remarks>
+    /// <c>MaxLength</c> поля берётся отсюда, поэтому клиент не даёт набрать строку, которую
+    /// доменный <c>PhoneNumber</c> отвергнет ещё до разбора.
+    /// </remarks>
+    public int MaxPhoneLength { get; } = DomainPhoneNumber.MAX_INPUT_LENGTH;
+
+    /// <summary>
     /// Результаты последнего поиска каталога для шага «место приёма».
     /// </summary>
     public ObservableCollection<BarberSalonCatalogItem> Catalog { get; } = [];
@@ -243,6 +257,17 @@ public sealed partial class BarberOnboardingViewModel : ObservableObject
     private string _displayName = string.Empty;
 
     /// <summary>
+    /// Рабочий телефон, который увидят клиенты на карточке.
+    /// </summary>
+    /// <remarks>
+    /// Берётся из одобренной заявки, если мастер указал его там; иначе мастер вводит его
+    /// сам, и без номера профиль не создаётся. Начало <c>+7</c> держит
+    /// <c>PhonePrefixBehavior</c>, поэтому значение в модели каноническое.
+    /// </remarks>
+    [ObservableProperty]
+    private string _phoneNumber = string.Empty;
+
+    /// <summary>
     /// Опыт в годах строкой: поле ввода не умеет хранить число.
     /// </summary>
     [ObservableProperty]
@@ -259,6 +284,12 @@ public sealed partial class BarberOnboardingViewModel : ObservableObject
     /// </summary>
     [ObservableProperty]
     private string? _displayNameError;
+
+    /// <summary>
+    /// Ошибка поля «Рабочий телефон».
+    /// </summary>
+    [ObservableProperty]
+    private string? _phoneNumberError;
 
     /// <summary>
     /// Ошибка поля «Опыт, лет».
@@ -496,9 +527,15 @@ public sealed partial class BarberOnboardingViewModel : ObservableObject
     public bool IsBioLocked => _prefilledBio;
 
     /// <summary>
+    /// Рабочий телефон взят из одобренной заявки и не редактируется.
+    /// </summary>
+    public bool IsPhoneLocked => _prefilledPhone;
+
+    /// <summary>
     /// Хотя бы одно поле перенесено из заявки.
     /// </summary>
-    public bool IsPrefilled => IsDisplayNameLocked || IsExperienceLocked || IsBioLocked;
+    public bool IsPrefilled =>
+        IsDisplayNameLocked || IsExperienceLocked || IsBioLocked || IsPhoneLocked;
 
     /// <summary>
     /// Подсказка под перенесённым полем.
@@ -516,6 +553,11 @@ public sealed partial class BarberOnboardingViewModel : ObservableObject
     /// Есть ошибка поля «Имя».
     /// </summary>
     public bool HasDisplayNameError => DisplayNameError is not null;
+
+    /// <summary>
+    /// Есть ошибка поля «Рабочий телефон».
+    /// </summary>
+    public bool HasPhoneNumberError => PhoneNumberError is not null;
 
     /// <summary>
     /// Есть ошибка поля «Опыт».
@@ -940,12 +982,13 @@ public sealed partial class BarberOnboardingViewModel : ObservableObject
     }
 
     /// <summary>
-    /// Подставляет имя, опыт и «О себе» из одобренной заявки.
+    /// Подставляет имя, телефон, опыт и «О себе» из одобренной заявки.
     /// </summary>
     /// <remarks>
     /// Заполненные значения блокируются: спрашивать одно и то же дважды незачем. Пустое
     /// «О себе» — не данные, поэтому поле остаётся редактируемым; неодобренная заявка не
-    /// блокирует ничего.
+    /// блокирует ничего. Старая одобренная заявка без рабочего телефона оставляет поле
+    /// пустым и обязательным: сервер не создаст профиль без номера.
     /// </remarks>
     /// <param name="request">Заявка из ответа; <c>null</c> — заявки нет.</param>
     private void ApplyPrefill(BarberRequestResponse? request)
@@ -960,6 +1003,7 @@ public sealed partial class BarberOnboardingViewModel : ObservableObject
         _prefilledName = !string.IsNullOrWhiteSpace(request.DisplayName);
         _prefilledExperience = request.YearsOfExperience > 0;
         _prefilledBio = !string.IsNullOrWhiteSpace(request.About);
+        _prefilledPhone = !string.IsNullOrWhiteSpace(request.PhoneNumber);
 
         DisplayName = request.DisplayName;
         ExperienceYears = request.YearsOfExperience.ToString(CultureInfo.InvariantCulture);
@@ -967,6 +1011,11 @@ public sealed partial class BarberOnboardingViewModel : ObservableObject
         if (_prefilledBio)
         {
             Bio = request.About!;
+        }
+
+        if (_prefilledPhone)
+        {
+            PhoneNumber = request.PhoneNumber!;
         }
 
         NotifyFormState();
@@ -1052,6 +1101,7 @@ public sealed partial class BarberOnboardingViewModel : ObservableObject
         ClearErrors();
 
         var name = DisplayName.Trim();
+        var phone = PhoneNumber.Trim();
         var hasError = false;
 
         if (name.Length == 0)
@@ -1062,6 +1112,20 @@ public sealed partial class BarberOnboardingViewModel : ObservableObject
         else if (name.Length > MaxDisplayNameLength)
         {
             DisplayNameError = DisplayNameTooLongText;
+            hasError = true;
+        }
+
+        if (phone.Length == 0)
+        {
+            PhoneNumberError = PhoneRequiredText;
+            hasError = true;
+        }
+        else if (!PhoneInput.HasNationalDigits(phone)
+            || !DomainPhoneNumber.IsValid(phone))
+        {
+            // Начатый, но неполный номер тоже отвергается: сервер сохранил бы его только
+            // как валидный российский мобильный, а «+7» — это ещё пустое поле.
+            PhoneNumberError = PhoneInvalidText;
             hasError = true;
         }
 
@@ -1120,7 +1184,8 @@ public sealed partial class BarberOnboardingViewModel : ObservableObject
             PaymentMethods: [],
             CommunicationFormat: null,
             Goodies: null,
-            LatePolicy: null);
+            LatePolicy: null,
+            PhoneNumber: PhoneNumber.Trim());
 
     /// <summary>
     /// Разбирает отказ создания: коды полей важнее общей строки.
@@ -1144,6 +1209,10 @@ public sealed partial class BarberOnboardingViewModel : ObservableObject
                     break;
                 case "barberProfile.yearsOfExperience":
                     ExperienceError = ExperienceRangeText;
+                    hasFieldError = true;
+                    break;
+                case "barberProfile.phoneNumber":
+                    PhoneNumberError = PhoneInvalidText;
                     hasFieldError = true;
                     break;
                 case "barberProfile.languages.unknown":
@@ -1177,6 +1246,7 @@ public sealed partial class BarberOnboardingViewModel : ObservableObject
     private void ClearErrors()
     {
         DisplayNameError = null;
+        PhoneNumberError = null;
         ExperienceError = null;
         LanguagesError = null;
         BioError = null;
@@ -1490,6 +1560,7 @@ public sealed partial class BarberOnboardingViewModel : ObservableObject
         OnPropertyChanged(nameof(IsDisplayNameLocked));
         OnPropertyChanged(nameof(IsExperienceLocked));
         OnPropertyChanged(nameof(IsBioLocked));
+        OnPropertyChanged(nameof(IsPhoneLocked));
         OnPropertyChanged(nameof(IsPrefilled));
         OnPropertyChanged(nameof(LockedHint));
         OnPropertyChanged(nameof(HasAddSalonError));
@@ -1603,6 +1674,11 @@ public sealed partial class BarberOnboardingViewModel : ObservableObject
     partial void OnDisplayNameChanged(string value) => ClearSubmitFeedback();
 
     /// <summary>
+    /// Рабочий телефон изменился: ошибка поля и общая ошибка снимаются.
+    /// </summary>
+    partial void OnPhoneNumberChanged(string value) => ClearSubmitFeedback();
+
+    /// <summary>
     /// Опыт изменился: ошибка поля и общая ошибка снимаются.
     /// </summary>
     partial void OnExperienceYearsChanged(string value) => ClearSubmitFeedback();
@@ -1617,6 +1693,12 @@ public sealed partial class BarberOnboardingViewModel : ObservableObject
     /// </summary>
     partial void OnDisplayNameErrorChanged(string? value) =>
         OnPropertyChanged(nameof(HasDisplayNameError));
+
+    /// <summary>
+    /// Ошибка поля «Рабочий телефон» появилась или исчезла.
+    /// </summary>
+    partial void OnPhoneNumberErrorChanged(string? value) =>
+        OnPropertyChanged(nameof(HasPhoneNumberError));
 
     /// <summary>
     /// Ошибка поля «Опыт» появилась или исчезла.
@@ -1648,6 +1730,7 @@ public sealed partial class BarberOnboardingViewModel : ObservableObject
     private void ClearSubmitFeedback()
     {
         DisplayNameError = null;
+        PhoneNumberError = null;
         ExperienceError = null;
         LanguagesError = null;
         BioError = null;

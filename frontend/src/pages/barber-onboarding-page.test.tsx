@@ -19,6 +19,7 @@ const APPROVED_REQUEST = {
   id: '55555555-5555-4555-8555-555555555555',
   status: 'Approved',
   displayName: 'E2E Заявитель',
+  phoneNumber: '+79991234567',
   yearsOfExperience: 6,
   city: 'Москва',
   about: 'Стрижки и борода.',
@@ -71,6 +72,7 @@ async function fillMinimalForm(user: ReturnType<typeof userEvent.setup>) {
   // Форма появляется только после чтения заявки (`GET /barber-requests/mine`).
   await screen.findByLabelText('Как вас представить')
   await user.type(screen.getByLabelText('Как вас представить'), 'Тимур')
+  await user.type(screen.getByLabelText('Рабочий телефон'), '+79991234567')
   await user.type(screen.getByLabelText('Опыт, лет'), '5')
   await user.selectOptions(screen.getByLabelText('Грейд'), 'MiddleBarber')
   await user.click(screen.getByRole('checkbox', { name: 'Русский' }))
@@ -192,6 +194,8 @@ describe('BarberOnboardingPage', () => {
 
     expect(displayName).toHaveValue('E2E Заявитель')
     expect(displayName).toHaveAttribute('readonly')
+    expect(screen.getByLabelText('Рабочий телефон')).toHaveValue('+79991234567')
+    expect(screen.getByLabelText('Рабочий телефон')).toHaveAttribute('readonly')
     expect(screen.getByLabelText('Опыт, лет')).toHaveValue(6)
     expect(screen.getByLabelText('Опыт, лет')).toHaveAttribute('readonly')
     expect(screen.getByLabelText('О себе')).toHaveValue('Стрижки и борода.')
@@ -212,6 +216,7 @@ describe('BarberOnboardingPage', () => {
 
     expect(body).toMatchObject({
       displayName: 'E2E Заявитель',
+      phoneNumber: '+79991234567',
       yearsOfExperience: 6,
       grade: 'SeniorBarber',
       bio: 'Стрижки и борода.',

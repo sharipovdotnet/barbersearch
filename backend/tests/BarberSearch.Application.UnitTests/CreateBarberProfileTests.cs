@@ -84,6 +84,77 @@ public class CreateBarberProfileTests
     }
 
     [Fact]
+    public async Task Create_StoresTheCanonicalWorkPhoneFromTheRequest()
+    {
+        var user = CreateBarber();
+        var profiles = new FakeBarberProfileRepository();
+        var users = new FakeUserRepository();
+        users.Add(user);
+        var unitOfWork = new FakeUnitOfWork(profiles, users);
+        var handler = CreateHandler(profiles, users, unitOfWork, new FakeCurrentUser(user.Id));
+
+        var result = await handler.Handle(
+            new CreateBarberProfileCommand(CreateRequest(phoneNumber: "8 (999) 123-45-67")),
+            CancellationToken.None);
+
+        Assert.True(result.IsSuccess);
+
+        var profile = profiles.Find(result.Value);
+        Assert.NotNull(profile);
+        Assert.Equal("+79991234567", profile!.PhoneNumber?.Value);
+    }
+
+    [Fact]
+    public async Task Create_WithoutWorkPhone_ReturnsValidationAndDoesNotTouchRepositories()
+    {
+        var user = CreateBarber();
+        var profiles = new FakeBarberProfileRepository();
+        var users = new FakeUserRepository();
+        users.Add(user);
+        var unitOfWork = new FakeUnitOfWork(profiles, users);
+        var handler = CreateHandler(profiles, users, unitOfWork, new FakeCurrentUser(user.Id));
+
+        var result = await handler.Handle(
+            new CreateBarberProfileCommand(CreateRequest(phoneNumber: "   ")),
+            CancellationToken.None);
+
+        Assert.True(result.IsFailure);
+        var error = Assert.Single(result.Error.Errors);
+        Assert.Equal(ErrorType.VALIDATION, error.Type);
+        Assert.Equal("barberProfile.phoneNumber", error.Code);
+        Assert.Equal("phoneNumber", error.InvalidField);
+        Assert.Empty(profiles.Profiles);
+        Assert.Equal(0, users.GetByIdCallCount);
+        Assert.Equal(0, users.UpdateCallCount);
+        Assert.Equal(0, unitOfWork.CommitCount);
+        Assert.Equal(0, unitOfWork.RollbackCount);
+    }
+
+    [Fact]
+    public async Task Create_WithInvalidWorkPhone_ReturnsValidationAndWritesNothing()
+    {
+        var user = CreateBarber();
+        var profiles = new FakeBarberProfileRepository();
+        var users = new FakeUserRepository();
+        users.Add(user);
+        var unitOfWork = new FakeUnitOfWork(profiles, users);
+        var handler = CreateHandler(profiles, users, unitOfWork, new FakeCurrentUser(user.Id));
+
+        var result = await handler.Handle(
+            new CreateBarberProfileCommand(CreateRequest(phoneNumber: "4951234567")),
+            CancellationToken.None);
+
+        Assert.True(result.IsFailure);
+        var error = Assert.Single(result.Error.Errors);
+        Assert.Equal(ErrorType.VALIDATION, error.Type);
+        Assert.Equal("barberProfile.phoneNumber", error.Code);
+        Assert.Equal("phoneNumber", error.InvalidField);
+        Assert.Empty(profiles.Profiles);
+        Assert.Equal(0, unitOfWork.CommitCount);
+        Assert.Equal(0, unitOfWork.RollbackCount);
+    }
+
+    [Fact]
     public async Task Create_WhenUserAlreadyHasProfile_ReturnsConflictAndWritesNothing()
     {
         var existingProfileId = Guid.CreateVersion7();
@@ -235,7 +306,8 @@ public class CreateBarberProfileTests
     private static BarberProfileCreateRequest CreateRequest(
         string displayName = "Ivan the Barber",
         Grade grade = Grade.None,
-        int bufferMinutes = 0)
+        int bufferMinutes = 0,
+        string? phoneNumber = "9991234567")
         => new(
             displayName,
             5,
@@ -248,7 +320,8 @@ public class CreateBarberProfileTests
             ["Coffee"],
             "Wait 10 minutes max",
             grade,
-            BufferMinutes: bufferMinutes);
+            BufferMinutes: bufferMinutes,
+            PhoneNumber: phoneNumber);
 
     private static User CreateBarber()
         => User.Create(

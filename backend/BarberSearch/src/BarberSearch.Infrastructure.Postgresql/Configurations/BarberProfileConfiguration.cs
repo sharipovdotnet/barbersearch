@@ -2,6 +2,7 @@ using BarberSearch.Domain;
 using BarberSearch.Domain.BarberProfiles;
 using BarberSearch.Domain.BarberProfiles.Enums;
 using BarberSearch.Domain.BarberProfiles.ValueObjects;
+using BarberSearch.Domain.Common.ValueObjects;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
@@ -95,6 +96,18 @@ public class BarberProfileConfiguration : IEntityTypeConfiguration<BarberProfile
             experience.Property(value => value.Value)
                 .HasColumnName("years_of_experience")
                 .IsRequired());
+
+        // Рабочий телефон мастера — owned-тип PhoneNumber в этой же таблице, как у User
+        // и Salon: каноническое значение лежит в phone_number. Колонка nullable: профили,
+        // созданные до появления поля, не должны ронять чтение, а новый профиль без номера
+        // не создаётся на уровне Application.
+        builder.OwnsOne(x => x.PhoneNumber, phone =>
+        {
+            phone.Property(number => number.Value)
+                .HasColumnName("phone_number")
+                .HasMaxLength(PhoneNumber.MAX_INPUT_LENGTH)
+                .IsRequired(false);
+        });
 
         // Списки строк и перечислений хранятся массивами Postgres: это компактно и
         // не требует отдельных таблиц, а фильтровать их позволяет GIN-индекс ниже.

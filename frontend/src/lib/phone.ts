@@ -1,3 +1,5 @@
+import { t } from '@/i18n'
+
 /**
  * Ввод телефона в формах.
  *
@@ -150,6 +152,48 @@ export function isValidRussianMobilePhone(
 
   // Российские мобильные начинаются с 9: городские диапазоны не подходят.
   return digits[start] === '9'
+}
+
+/**
+ * Текст «номер не заполнен»: один источник для заявки и профиля мастера.
+ *
+ * Это константа-источник, как в доменных правилах: на месте вывода её передают
+ * в `t()`, а `check-i18n` находит перевод по значению.
+ */
+export const WORK_PHONE_REQUIRED_MESSAGE = 'Укажите рабочий телефон.'
+
+/** Текст «номер не похож на российский мобильный»: общий для обеих форм. */
+export const WORK_PHONE_INVALID_MESSAGE =
+  'Похоже, в номере опечатка. Нужен российский мобильный номер, например +7 999 123-45-67.'
+
+/**
+ * Проверяет рабочий телефон мастера: обязателен и должен быть российским мобильным.
+ *
+ * Заявка «Стать мастером» и профиль спрашивают одно и то же поле, поэтому правило
+ * живёт здесь, а не дублируется в двух компонентах. `null` — значение корректно,
+ * иначе готовый русский текст ошибки.
+ */
+export function validateWorkPhone(value: string): string | null {
+  if (!hasNationalPhoneDigits(value)) {
+    return t(WORK_PHONE_REQUIRED_MESSAGE)
+  }
+
+  return isValidRussianMobilePhone(value) ? null : t(WORK_PHONE_INVALID_MESSAGE)
+}
+
+/**
+ * Каноническая запись `+7XXXXXXXXXX` из того, что человек ввёл в поле.
+ *
+ * Номер отправляется на сервер только в этом виде: разделители и местная
+ * восьмёрка — детали ввода, а контракт ждёт `+7` и десять цифр. Пустое значение
+ * остаётся пустым — `+7` из одного префикса номером не считается.
+ */
+export function canonicalizeRussianMobilePhone(value: string): string {
+  if (!hasNationalPhoneDigits(value)) {
+    return ''
+  }
+
+  return normalizePhoneInput(value, value.length).text
 }
 
 /**

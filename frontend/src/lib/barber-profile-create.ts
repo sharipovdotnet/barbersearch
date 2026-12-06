@@ -5,6 +5,7 @@ import type { Language, PaymentMethod } from '@/lib/barber-profile-labels'
 import { mutateWithCsrf } from '@/lib/csrf'
 import { describeApiFailure } from '@/lib/errors'
 import { FIELD_LIMITS } from '@/lib/field-limits'
+import { WORK_PHONE_INVALID_MESSAGE } from '@/lib/phone'
 import { isCreatedId } from '@/lib/response-guards'
 
 /**
@@ -19,6 +20,8 @@ import { isCreatedId } from '@/lib/response-guards'
 
 /** Ограничения домена: те же числа стоят в валидаторах сервера. */
 export const BARBER_PROFILE_DISPLAY_NAME_MAX = FIELD_LIMITS.barberDisplayName
+/** Длина исходной записи телефона — как у `PhoneNumber.MAX_INPUT_LENGTH`. */
+export const BARBER_PROFILE_PHONE_MAX = FIELD_LIMITS.userPhone
 export const BARBER_PROFILE_EXPERIENCE_MIN = 1
 export const BARBER_PROFILE_EXPERIENCE_MAX = 70
 export const BARBER_PROFILE_BUFFER_MIN = 0
@@ -29,6 +32,8 @@ export const BARBER_PROFILE_LATE_POLICY_MAX = FIELD_LIMITS.barberLatePolicy
 /** Тело запроса: строки обрезаны, пустые списки — `[]`, пустые необязательные — `null`. */
 export type BarberProfileDraft = {
   displayName: string
+  /** Рабочий телефон в каноническом виде `+7XXXXXXXXXX`. */
+  phoneNumber: string
   yearsOfExperience: number
   grade: BarberGrade
   bio: string | null
@@ -56,6 +61,7 @@ export async function createBarberProfile(
 /** Поля, к которым сервер умеет привязать отказ валидации. */
 export type BarberProfileField =
   | 'displayName'
+  | 'phoneNumber'
   | 'yearsOfExperience'
   | 'bufferMinutes'
   | 'grade'
@@ -91,6 +97,11 @@ const FIELD_ERRORS: readonly {
     code: 'barberProfile.displayName.tooLong',
     field: 'displayName',
     message: 'Не длиннее 120 символов.',
+  },
+  {
+    code: 'barberProfile.phoneNumber',
+    field: 'phoneNumber',
+    message: WORK_PHONE_INVALID_MESSAGE,
   },
   {
     code: 'barberProfile.yearsOfExperience',

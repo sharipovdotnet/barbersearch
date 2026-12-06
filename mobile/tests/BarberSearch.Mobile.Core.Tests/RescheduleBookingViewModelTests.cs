@@ -674,7 +674,8 @@ public sealed class RescheduleBookingViewModelTests
             [],
             [],
             [],
-            0);
+            0,
+            null);
 
     private static BarberProfileServiceResponse BarberService() =>
         new(

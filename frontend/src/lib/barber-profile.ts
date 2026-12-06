@@ -35,6 +35,11 @@ export type BarberServiceInput = {
  */
 export type BarberProfileUpdateDraft = {
   displayName: string
+  /**
+   * Рабочий телефон в каноническом виде `+7XXXXXXXXXX`; UI всегда отправляет
+   * текущее значение, `null`/пропуск поля на сервере означал бы «оставить как есть».
+   */
+  phoneNumber: string
   yearsOfExperience: number
   bio: string | null
   languages: Language[]

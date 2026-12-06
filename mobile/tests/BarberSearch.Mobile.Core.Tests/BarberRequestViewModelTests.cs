@@ -45,6 +45,9 @@ public sealed class BarberRequestViewModelTests
     private const string ExperienceRangeText = "Стаж — целое число от 1 года до 70 лет.";
     private const string CityRequiredText = "Укажите город.";
     private const string CityTooLongText = "Город — не длиннее 100 символов.";
+    private const string PhoneRequiredText = "Укажите рабочий телефон.";
+    private const string PhoneInvalidText =
+        "Телефон — российский мобильный в формате +7 999 123-45-67.";
     private const string AboutTooLongText = "О себе — не длиннее 2000 символов.";
     private const string RejectionReasonMissingText = "Причина не указана.";
     private const string PendingHeading = "Заявка на рассмотрении";
@@ -147,6 +150,7 @@ public sealed class BarberRequestViewModelTests
         var viewModel = harness.ViewModel;
 
         Assert.Equal("Ева Мастерова", viewModel.DisplayNameText);
+        Assert.Equal("+79991234567", viewModel.PhoneNumberText);
         Assert.Equal("5 лет", viewModel.ExperienceText);
         Assert.Equal("Екатеринбург", viewModel.CityText);
         Assert.Equal("Да, уже в салоне", viewModel.SalonText);
@@ -157,6 +161,16 @@ public sealed class BarberRequestViewModelTests
 
         // Решение ещё не принято: строка «Рассмотрена» просто не рисуется.
         Assert.Empty(viewModel.ReviewedAtText);
+    }
+
+    [Fact]
+    public async Task InitializeAsync_LegacyRequestWithoutPhone_HidesPhoneText()
+    {
+        using var harness = await CreateLoadedAsync(Request(phoneNumber: null));
+
+        // Заявки до появления поля телефона: строки «Рабочий телефон» просто нет.
+        Assert.Empty(harness.ViewModel.PhoneNumberText);
+        Assert.True(harness.ViewModel.ShowStatus);
     }
 
     [Fact]
@@ -355,6 +369,7 @@ public sealed class BarberRequestViewModelTests
         Assert.Equal(NameRequiredText, viewModel.DisplayNameError);
         Assert.Equal(ExperienceRequiredText, viewModel.ExperienceYearsError);
         Assert.Equal(CityRequiredText, viewModel.CityError);
+        Assert.Equal(PhoneRequiredText, viewModel.PhoneNumberError);
 
         // «О себе» необязательно: пустое поле не должно считаться ошибкой.
         Assert.False(viewModel.HasAboutError);
@@ -476,6 +491,57 @@ public sealed class BarberRequestViewModelTests
     }
 
     [Fact]
+    public async Task SubmitAsync_EmptyPhone_ShowsRequiredError()
+    {
+        using var harness = await CreateFormAsync();
+
+        FillValidForm(harness.ViewModel);
+        harness.ViewModel.PhoneNumber = "   ";
+
+        await harness.ViewModel.SubmitCommand.ExecuteAsync(null);
+
+        Assert.True(harness.ViewModel.HasPhoneNumberError);
+        Assert.Equal(PhoneRequiredText, harness.ViewModel.PhoneNumberError);
+        Assert.Equal(0, harness.Api.CreateCalls);
+    }
+
+    [Theory]
+    [InlineData("+7")]
+    [InlineData("+7999123")]
+    [InlineData("+7 495 000-00-00")]
+    [InlineData("+8 999 123-45-67")]
+    public async Task SubmitAsync_InvalidPhone_ShowsFormatError(string value)
+    {
+        using var harness = await CreateFormAsync();
+
+        FillValidForm(harness.ViewModel);
+        harness.ViewModel.PhoneNumber = value;
+
+        // Начатый номер и городской диапазон сервер отвергнет: заявка не должна уходить.
+        await harness.ViewModel.SubmitCommand.ExecuteAsync(null);
+
+        Assert.True(harness.ViewModel.HasPhoneNumberError);
+        Assert.Equal(PhoneInvalidText, harness.ViewModel.PhoneNumberError);
+        Assert.Equal(0, harness.Api.CreateCalls);
+    }
+
+    [Fact]
+    public async Task SubmitAsync_ValidPhone_SendsTrimmedNumber()
+    {
+        using var harness = await CreateFormAsync();
+
+        FillValidForm(harness.ViewModel);
+        harness.ViewModel.PhoneNumber = "  8 (999) 123-45-67  ";
+
+        await harness.ViewModel.SubmitCommand.ExecuteAsync(null);
+
+        // Рабочий телефон — отдельное поле заявки, а не личный телефон аккаунта.
+        Assert.False(harness.ViewModel.HasPhoneNumberError);
+        Assert.Equal(1, harness.Api.CreateCalls);
+        Assert.Equal("8 (999) 123-45-67", Assert.Single(harness.Api.CreateRequests).PhoneNumber);
+    }
+
+    [Fact]
     public async Task SubmitAsync_TooLongAbout_ShowsLimitError()
     {
         using var harness = await CreateFormAsync();
@@ -498,6 +564,7 @@ public sealed class BarberRequestViewModelTests
         harness.ViewModel.DisplayName = new string('а', 120);
         harness.ViewModel.ExperienceYears = "70";
         harness.ViewModel.City = new string('г', 100);
+        harness.ViewModel.PhoneNumber = "+7 999 123-45-67";
         harness.ViewModel.About = new string('о', 2000);
         harness.ViewModel.HasSalon = true;
 
@@ -514,6 +581,7 @@ public sealed class BarberRequestViewModelTests
         Assert.Equal(100, request.City.Length);
         Assert.Equal(2000, request.About!.Length);
         Assert.True(request.HasSalon);
+        Assert.Equal("+7 999 123-45-67", request.PhoneNumber);
         Assert.True(harness.ViewModel.ShowStatus);
     }
 
@@ -586,6 +654,7 @@ public sealed class BarberRequestViewModelTests
         harness.ViewModel.DisplayName = "  Ева Мастерова  ";
         harness.ViewModel.ExperienceYears = " 7 ";
         harness.ViewModel.City = "  Пермь  ";
+        harness.ViewModel.PhoneNumber = "  +7 999 123-45-67  ";
         harness.ViewModel.About = "   ";
 
         await harness.ViewModel.SubmitCommand.ExecuteAsync(null);
@@ -595,6 +664,7 @@ public sealed class BarberRequestViewModelTests
         Assert.Equal("Ева Мастерова", request.DisplayName);
         Assert.Equal(7, request.YearsOfExperience);
         Assert.Equal("Пермь", request.City);
+        Assert.Equal("+7 999 123-45-67", request.PhoneNumber);
 
         // Пробельный рассказ — тот же пустой: пустая строка сохранилась бы как текст о себе.
         Assert.Null(request.About);
@@ -760,6 +830,7 @@ public sealed class BarberRequestViewModelTests
     [InlineData("barberProfile.yearsOfExperience", ExperienceRangeText)]
     [InlineData("barberRequest.city", CityRequiredText)]
     [InlineData("barberRequest.city.tooLong", CityTooLongText)]
+    [InlineData("barberRequest.phoneNumber", PhoneInvalidText)]
     [InlineData("barberRequest.about.tooLong", AboutTooLongText)]
     public async Task SubmitAsync_ValidationProblemWithKnownCode_ShowsFieldError(string code, string expected)
     {
@@ -782,6 +853,8 @@ public sealed class BarberRequestViewModelTests
                 (harness.ViewModel.HasExperienceYearsError, harness.ViewModel.ExperienceYearsError),
             "barberRequest.city" or "barberRequest.city.tooLong" =>
                 (harness.ViewModel.HasCityError, harness.ViewModel.CityError),
+            "barberRequest.phoneNumber" =>
+                (harness.ViewModel.HasPhoneNumberError, harness.ViewModel.PhoneNumberError),
             _ => (harness.ViewModel.HasAboutError, harness.ViewModel.AboutError),
         };
 
@@ -819,6 +892,7 @@ public sealed class BarberRequestViewModelTests
         harness.ViewModel.DisplayName = "Прошлое имя";
         harness.ViewModel.ExperienceYears = "9";
         harness.ViewModel.City = "Прошлый город";
+        harness.ViewModel.PhoneNumber = "+7 999 123-45-67";
         harness.ViewModel.About = "Прошлый рассказ";
         harness.ViewModel.HasSalon = true;
 
@@ -833,10 +907,12 @@ public sealed class BarberRequestViewModelTests
         Assert.Empty(viewModel.DisplayName);
         Assert.Empty(viewModel.ExperienceYears);
         Assert.Empty(viewModel.City);
+        Assert.Empty(viewModel.PhoneNumber);
         Assert.Empty(viewModel.About);
         Assert.False(viewModel.HasSalon);
         Assert.False(viewModel.HasDisplayNameError);
         Assert.False(viewModel.HasCityError);
+        Assert.False(viewModel.HasPhoneNumberError);
         Assert.Null(viewModel.SubmitError);
     }
 
@@ -912,6 +988,7 @@ public sealed class BarberRequestViewModelTests
         viewModel.DisplayName = "Ева Мастерова";
         viewModel.ExperienceYears = "5";
         viewModel.City = "Екатеринбург";
+        viewModel.PhoneNumber = "+7 999 123-45-67";
         viewModel.About = "Стригу с 2019 года.";
     }
 
@@ -926,6 +1003,7 @@ public sealed class BarberRequestViewModelTests
     /// <param name="hasSalon">Уже работает в салоне.</param>
     /// <param name="reviewedAt">Когда рассмотрена.</param>
     /// <param name="rejectionReason">Причина отказа.</param>
+    /// <param name="phoneNumber">Рабочий телефон; <c>null</c> — заявка до появления поля.</param>
     private static BarberRequestResponse Request(
         BarberRequestStatus status = BarberRequestStatus.Pending,
         string displayName = "Ева Мастерова",
@@ -934,7 +1012,8 @@ public sealed class BarberRequestViewModelTests
         string? about = null,
         bool hasSalon = false,
         DateTimeOffset? reviewedAt = null,
-        string? rejectionReason = null) =>
+        string? rejectionReason = null,
+        string? phoneNumber = "+79991234567") =>
         new(
             Guid.Parse("0199d3b4-1f2c-7cc5-9c1a-2b3c4d5e6f70"),
             status,
@@ -945,7 +1024,8 @@ public sealed class BarberRequestViewModelTests
             hasSalon,
             CreatedAt,
             reviewedAt,
-            rejectionReason);
+            rejectionReason,
+            phoneNumber);
 
     /// <summary>
     /// Исключение API, собранное так же, как его собирает разбор ответа сервера.

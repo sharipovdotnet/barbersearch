@@ -37,6 +37,7 @@ public class BarberProfileOwnReadTests
         Assert.True(result.IsSuccess);
         Assert.Equal(profileId, result.Value.Id);
         Assert.Equal("Unverified Barber", result.Value.DisplayName);
+        Assert.Equal("+79991234567", result.Value.PhoneNumber);
         Assert.False(result.Value.IsVerified);
         Assert.False(result.Value.IsActive);
     }
@@ -120,5 +121,6 @@ public class BarberProfileOwnReadTests
             [],
             [],
             [],
-            0);
+            0,
+            "+79991234567");
 }

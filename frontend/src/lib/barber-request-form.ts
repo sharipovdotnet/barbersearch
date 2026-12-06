@@ -1,5 +1,6 @@
 import { t } from '@/i18n'
 import { BARBER_REQUEST_LIMITS } from '@/lib/barber-requests'
+import { validateWorkPhone } from '@/lib/phone'
 
 /**
  * Клиентские проверки формы заявки «Стать барбером».
@@ -7,12 +8,14 @@ import { BARBER_REQUEST_LIMITS } from '@/lib/barber-requests'
  * Вынесены из компонента: чистая функция тестируется без рендера, а файл формы
  * остаётся файлом одного компонента (fast refresh). Границы берутся из
  * `BARBER_REQUEST_LIMITS`, то есть из домена: 121-й символ имени или стаж 71
- * отклоняются до запроса. `about` необязателен — пустая строка уходит на сервер
- * как `null`, а не как «».
+ * отклоняются до запроса. Рабочий телефон обязателен и проверяется тем же
+ * правилом, что и в профиле мастера (`validateWorkPhone`). `about` необязателен —
+ * пустая строка уходит на сервер как `null`, а не как «».
  */
 
 export type BarberRequestFormValues = {
   displayName: string
+  phoneNumber: string
   yearsOfExperience: string
   city: string
   about: string
@@ -20,6 +23,7 @@ export type BarberRequestFormValues = {
 
 export const BARBER_REQUEST_FIELD_ORDER = [
   'displayName',
+  'phoneNumber',
   'yearsOfExperience',
   'city',
   'about',
@@ -46,6 +50,11 @@ export function validateBarberRequestForm(
   const displayName = values.displayName.trim()
   const city = values.city.trim()
   const years = values.yearsOfExperience.trim()
+  const phoneError = validateWorkPhone(values.phoneNumber)
+
+  if (phoneError) {
+    errors.phoneNumber = phoneError
+  }
 
   if (!displayName) {
     errors.displayName = t(DISPLAY_NAME_REQUIRED_ERROR)
