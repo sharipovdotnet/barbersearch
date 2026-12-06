@@ -37,6 +37,10 @@ export class BarberProfilePage {
     return this.page.getByLabel('Как вас представить')
   }
 
+  get phoneNumber(): Locator {
+    return this.page.getByLabel('Рабочий телефон')
+  }
+
   get experience(): Locator {
     return this.page.getByLabel('Опыт, лет')
   }
