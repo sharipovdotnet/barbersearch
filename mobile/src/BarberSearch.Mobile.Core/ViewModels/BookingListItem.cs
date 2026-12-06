@@ -291,6 +291,38 @@ public sealed partial class BookingListItem : ObservableObject
     public bool ShowReviewSent => Status == BookingStatus.Completed && HasReview;
 
     /// <summary>
+    /// Телефон мастера из закрытого списка; <c>null</c>, если номер не заполнен.
+    /// </summary>
+    /// <remarks>
+    /// Номер приходит в строке <c>GET api/bookings</c> из профиля пользователя мастера,
+    /// а не из публичной карточки: карточка его не отдаёт.
+    /// </remarks>
+    public string? BarberPhoneNumber =>
+        string.IsNullOrWhiteSpace(_booking.BarberPhoneNumber) ? null : _booking.BarberPhoneNumber.Trim();
+
+    /// <summary>
+    /// Ссылка для звонка: <c>tel:</c> и только цифры со знаком «+».
+    /// </summary>
+    /// <remarks>
+    /// Строка без цифр (например, один «+») даёт пустую ссылку: кнопка звонка не появляется,
+    /// чтобы не открывать пустой набор номера.
+    /// </remarks>
+    public string BarberPhoneUri
+    {
+        get
+        {
+            var digits = new string((BarberPhoneNumber ?? string.Empty).Where(IsPhoneCharacter).ToArray());
+
+            return digits.Any(char.IsDigit) ? string.Concat("tel:", digits) : string.Empty;
+        }
+    }
+
+    /// <summary>
+    /// У записи есть номер мастера, по которому можно позвонить.
+    /// </summary>
+    public bool HasBarberPhone => !string.IsNullOrEmpty(BarberPhoneUri);
+
+    /// <summary>
     /// Есть ли строка заметки мастера.
     /// </summary>
     public bool HasBarberNote => !string.IsNullOrEmpty(BarberNoteText);
@@ -396,6 +428,11 @@ public sealed partial class BookingListItem : ObservableObject
     /// </summary>
     private static string Fallback(string? value, string fallback) =>
         string.IsNullOrWhiteSpace(value) ? fallback : value.Trim();
+
+    /// <summary>
+    /// Оставляет в номере только цифры и знак «+».
+    /// </summary>
+    private static bool IsPhoneCharacter(char value) => char.IsDigit(value) || value == '+';
 
     /// <summary>
     /// Собирает «Город, адрес», опуская отсутствующие части.
