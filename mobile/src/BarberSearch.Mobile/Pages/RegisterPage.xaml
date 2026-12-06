@@ -28,7 +28,10 @@
                     TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
 
                 <Label Text="{loc:Translate Key='Имя'}" />
-                <Entry IsEnabled="{Binding IsFormEnabled}" Text="{Binding FirstName}" />
+                <Entry
+                    IsEnabled="{Binding IsFormEnabled}"
+                    MaxLength="{Binding MaxFirstNameLength}"
+                    Text="{Binding FirstName}" />
                 <Label
                     FontSize="12"
                     IsVisible="{Binding HasFirstNameError}"
@@ -37,7 +40,10 @@
                     TextColor="{AppThemeBinding Light={StaticResource Destructive}, Dark={StaticResource DestructiveDark}}" />
 
                 <Label Text="{loc:Translate Key='Фамилия'}" />
-                <Entry IsEnabled="{Binding IsFormEnabled}" Text="{Binding LastName}" />
+                <Entry
+                    IsEnabled="{Binding IsFormEnabled}"
+                    MaxLength="{Binding MaxLastNameLength}"
+                    Text="{Binding LastName}" />
                 <Label
                     FontSize="12"
                     IsVisible="{Binding HasLastNameError}"

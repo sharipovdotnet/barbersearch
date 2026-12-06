@@ -3,6 +3,7 @@ using System.Net;
 using System.Text.RegularExpressions;
 using BarberSearch.Contracts.Auth.Register;
 using BarberSearch.Contracts.Common;
+using BarberSearch.Domain;
 using BarberSearch.Mobile.Core.Api;
 using BarberSearch.Mobile.Core.Api.Auth;
 using BarberSearch.Mobile.Core.Auth;
@@ -55,6 +56,12 @@ public sealed partial class RegisterViewModel : ObservableObject
     // видеть два разных текста об одном и том же правиле.
     private static string FirstNameRequiredText => Loc.T("Введите имя.");
     private static string LastNameRequiredText => Loc.T("Введите фамилию.");
+    private static string FirstNameTooLongText => Loc.T(
+        "Имя — не длиннее {0} символов.",
+        Constants.MAX_USER_FIRST_NAME_LENGTH);
+    private static string LastNameTooLongText => Loc.T(
+        "Фамилия — не длиннее {0} символов.",
+        Constants.MAX_USER_LAST_NAME_LENGTH);
     private static string EmailRequiredText => Loc.T("Введите email.");
     private static string EmailInvalidText => Loc.T("Проверьте email: нужен адрес вида name@example.com.");
     private static string PasswordRequiredText => Loc.T("Введите пароль.");
@@ -82,7 +89,9 @@ public sealed partial class RegisterViewModel : ObservableObject
     private const string EmailTakenCode = "user.create.emailTaken";
     private const string EmailCode = "user.email";
     private const string FirstNameCode = "user.firstName";
+    private const string FirstNameTooLongCode = "user.firstName.tooLong";
     private const string LastNameCode = "user.lastName";
+    private const string LastNameTooLongCode = "user.lastName.tooLong";
     private const string PasswordRequiredCode = "auth.password.required";
     private const string PasswordTooShortCode = "auth.password.tooShort";
     private const string PasswordTooLongCode = "auth.password.tooLong";
@@ -253,6 +262,16 @@ public sealed partial class RegisterViewModel : ObservableObject
     /// Можно ли править поля и нажимать «Зарегистрироваться».
     /// </summary>
     public bool IsFormEnabled => !IsSubmitting;
+
+    /// <summary>
+    /// Максимальная длина имени — предел домена (<c>User.FirstName</c>).
+    /// </summary>
+    public int MaxFirstNameLength { get; } = Constants.MAX_USER_FIRST_NAME_LENGTH;
+
+    /// <summary>
+    /// Максимальная длина фамилии — предел домена (<c>User.LastName</c>).
+    /// </summary>
+    public int MaxLastNameLength { get; } = Constants.MAX_USER_LAST_NAME_LENGTH;
 
     /// <summary>
     /// Надпись на кнопке регистрации: во время запроса — «Создаём аккаунт…».
@@ -445,10 +464,22 @@ public sealed partial class RegisterViewModel : ObservableObject
     /// <returns><c>true</c>, если запрос можно отправлять.</returns>
     private bool Validate()
     {
+        var firstName = FirstName.Trim();
+        var lastName = LastName.Trim();
         var email = Email.Trim();
 
-        FirstNameError = string.IsNullOrWhiteSpace(FirstName) ? FirstNameRequiredText : null;
-        LastNameError = string.IsNullOrWhiteSpace(LastName) ? LastNameRequiredText : null;
+        // Длина считается по той же строке, что уходит на сервер: пробелы по краям
+        // срезаются, поэтому имя из 100 символов с пробелами остаётся валидным.
+        FirstNameError = string.IsNullOrEmpty(firstName)
+            ? FirstNameRequiredText
+            : firstName.Length > MaxFirstNameLength
+                ? FirstNameTooLongText
+                : null;
+        LastNameError = string.IsNullOrEmpty(lastName)
+            ? LastNameRequiredText
+            : lastName.Length > MaxLastNameLength
+                ? LastNameTooLongText
+                : null;
         EmailError = string.IsNullOrEmpty(email)
             ? EmailRequiredText
             : email.Length > MaxEmailLength || !EmailPattern().IsMatch(email)
@@ -570,8 +601,16 @@ public sealed partial class RegisterViewModel : ObservableObject
                     FirstNameError = FirstNameRequiredText;
                     hasFieldError = true;
                     break;
+                case FirstNameTooLongCode:
+                    FirstNameError = FirstNameTooLongText;
+                    hasFieldError = true;
+                    break;
                 case LastNameCode:
                     LastNameError = LastNameRequiredText;
+                    hasFieldError = true;
+                    break;
+                case LastNameTooLongCode:
+                    LastNameError = LastNameTooLongText;
                     hasFieldError = true;
                     break;
                 case ApiErrorCodes.Auth.RegisterConsentRequired:

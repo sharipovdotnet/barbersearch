@@ -1,6 +1,7 @@
 using System.Net;
 using BarberSearch.Contracts.Auth.Login;
 using BarberSearch.Contracts.Auth.Register;
+using BarberSearch.Domain;
 using BarberSearch.Mobile.Core.Api;
 using BarberSearch.Mobile.Core.Api.Auth;
 using BarberSearch.Mobile.Core.Auth;
@@ -176,6 +177,104 @@ public sealed class RegisterViewModelTests
             "Проверьте email: нужен адрес вида name@example.com.",
             harness.ViewModel.EmailError);
         Assert.Equal(0, harness.AuthApi.RegisterCalls);
+    }
+
+    [Fact]
+    public void NameLimits_ComeFromTheDomainConstants()
+    {
+        var harness = new Harness();
+
+        Assert.Equal(Constants.MAX_USER_FIRST_NAME_LENGTH, harness.ViewModel.MaxFirstNameLength);
+        Assert.Equal(Constants.MAX_USER_LAST_NAME_LENGTH, harness.ViewModel.MaxLastNameLength);
+    }
+
+    [Fact]
+    public async Task RegisterAsync_NamesAtMaxLength_Registers()
+    {
+        var harness = new Harness();
+        FillValid(harness.ViewModel);
+        harness.ViewModel.FirstName = new string('И', harness.ViewModel.MaxFirstNameLength);
+        harness.ViewModel.LastName = new string('Ф', harness.ViewModel.MaxLastNameLength);
+
+        await harness.ViewModel.RegisterCommand.ExecuteAsync(null);
+
+        Assert.Equal(1, harness.AuthApi.RegisterCalls);
+        Assert.Null(harness.ViewModel.FirstNameError);
+        Assert.Null(harness.ViewModel.LastNameError);
+    }
+
+    [Fact]
+    public async Task RegisterAsync_FirstNameLongerThanMax_ShowsFieldErrorAndDoesNotSubmit()
+    {
+        var harness = new Harness();
+        FillValid(harness.ViewModel);
+        harness.ViewModel.FirstName = new string('И', harness.ViewModel.MaxFirstNameLength + 1);
+
+        await harness.ViewModel.RegisterCommand.ExecuteAsync(null);
+
+        Assert.Equal(
+            $"Имя — не длиннее {Constants.MAX_USER_FIRST_NAME_LENGTH} символов.",
+            harness.ViewModel.FirstNameError);
+        Assert.True(harness.ViewModel.HasFirstNameError);
+        Assert.Null(harness.ViewModel.LastNameError);
+        Assert.Equal(0, harness.AuthApi.RegisterCalls);
+    }
+
+    [Fact]
+    public async Task RegisterAsync_LastNameLongerThanMax_ShowsFieldErrorAndDoesNotSubmit()
+    {
+        var harness = new Harness();
+        FillValid(harness.ViewModel);
+        harness.ViewModel.LastName = new string('Ф', harness.ViewModel.MaxLastNameLength + 1);
+
+        await harness.ViewModel.RegisterCommand.ExecuteAsync(null);
+
+        Assert.Equal(
+            $"Фамилия — не длиннее {Constants.MAX_USER_LAST_NAME_LENGTH} символов.",
+            harness.ViewModel.LastNameError);
+        Assert.True(harness.ViewModel.HasLastNameError);
+        Assert.Null(harness.ViewModel.FirstNameError);
+        Assert.Equal(0, harness.AuthApi.RegisterCalls);
+    }
+
+    [Fact]
+    public async Task RegisterAsync_ServerFirstNameTooLong_MapsToField()
+    {
+        var harness = new Harness();
+        harness.AuthApi.Register = _ => Task.FromException<Guid>(
+            ApiError(HttpStatusCode.BadRequest, "user.firstName.tooLong"));
+        FillValid(harness.ViewModel);
+
+        await harness.ViewModel.RegisterCommand.ExecuteAsync(null);
+
+        Assert.Equal(
+            $"Имя — не длиннее {Constants.MAX_USER_FIRST_NAME_LENGTH} символов.",
+            harness.ViewModel.FirstNameError);
+        Assert.Null(harness.ViewModel.LastNameError);
+        Assert.Null(harness.ViewModel.FormError);
+        Assert.False(harness.ViewModel.HasFormError);
+        Assert.Equal(0, harness.AuthApi.LoginCalls);
+        Assert.False(harness.Session.IsAuthenticated);
+    }
+
+    [Fact]
+    public async Task RegisterAsync_ServerLastNameTooLong_MapsToField()
+    {
+        var harness = new Harness();
+        harness.AuthApi.Register = _ => Task.FromException<Guid>(
+            ApiError(HttpStatusCode.BadRequest, "user.lastName.tooLong"));
+        FillValid(harness.ViewModel);
+
+        await harness.ViewModel.RegisterCommand.ExecuteAsync(null);
+
+        Assert.Equal(
+            $"Фамилия — не длиннее {Constants.MAX_USER_LAST_NAME_LENGTH} символов.",
+            harness.ViewModel.LastNameError);
+        Assert.Null(harness.ViewModel.FirstNameError);
+        Assert.Null(harness.ViewModel.FormError);
+        Assert.False(harness.ViewModel.HasFormError);
+        Assert.Equal(0, harness.AuthApi.LoginCalls);
+        Assert.False(harness.Session.IsAuthenticated);
     }
 
     [Fact]

@@ -336,6 +336,8 @@
   "Введите пароль.": "Enter your password.",
   "Пароль должен быть не короче {0} символов.": "The password must be at least {0} characters.",
   "Пароль должен быть не длиннее {0} символов.": "The password must be at most {0} characters.",
+  "Имя — не длиннее {0} символов.": "The first name must be {0} characters or fewer.",
+  "Фамилия — не длиннее {0} символов.": "The last name must be {0} characters or fewer.",
   "Этот пароль слишком распространён. Выберите другой.": "This password is too common. Choose another one.",
   "Пароль не должен совпадать с email.": "The password must not match your email.",
   "Пароль не должен совпадать с именем или фамилией.": "The password must not match your first or last name.",
