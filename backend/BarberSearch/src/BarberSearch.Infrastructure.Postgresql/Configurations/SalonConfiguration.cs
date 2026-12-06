@@ -80,15 +80,32 @@ public class SalonConfiguration : IEntityTypeConfiguration<Salon>
         builder.Property(x => x.CreatedAt).HasColumnName("created_at");
         builder.Property(x => x.UpdatedAt).HasColumnName("updated_at");
 
-        builder.Property(x => x.Name).HasColumnName("name").IsRequired();
-        builder.Property(x => x.Address).HasColumnName("address").IsRequired();
-        builder.Property(x => x.City).HasColumnName("city").IsRequired();
-        builder.Property(x => x.PostalCode).HasColumnName("postal_code");
-        builder.Property(x => x.Country).HasColumnName("country").IsRequired();
+        builder.Property(x => x.Name)
+            .HasColumnName("name")
+            .HasMaxLength(Constants.MAX_SALON_NAME_LENGTH)
+            .IsRequired();
+        builder.Property(x => x.Address)
+            .HasColumnName("address")
+            .HasMaxLength(Constants.MAX_SALON_ADDRESS_LENGTH)
+            .IsRequired();
+        builder.Property(x => x.City)
+            .HasColumnName("city")
+            .HasMaxLength(Constants.MAX_SALON_CITY_LENGTH)
+            .IsRequired();
+        builder.Property(x => x.PostalCode)
+            .HasColumnName("postal_code")
+            .HasMaxLength(Constants.MAX_SALON_POSTAL_CODE_LENGTH);
+        builder.Property(x => x.Country)
+            .HasColumnName("country")
+            .HasMaxLength(Constants.MAX_SALON_COUNTRY_LENGTH)
+            .IsRequired();
 
         // Идентификатор часового пояса IANA, например Europe/Moscow. Разрешимость
         // проверяет домен при записи (Salon.Create / UpdateLocation, R-01).
-        builder.Property(x => x.TimeZoneId).HasColumnName("time_zone_id").IsRequired();
+        builder.Property(x => x.TimeZoneId)
+            .HasColumnName("time_zone_id")
+            .HasMaxLength(Constants.MAX_TIME_ZONE_ID_LENGTH)
+            .IsRequired();
 
         builder.Property(x => x.Latitude).HasColumnName("latitude");
         builder.Property(x => x.Longitude).HasColumnName("longitude");
@@ -99,6 +116,7 @@ public class SalonConfiguration : IEntityTypeConfiguration<Salon>
         // PhoneNumber.FromStorage и чтение не роняют.
         builder.Property(x => x.PhoneNumber)
             .HasColumnName("phone_number")
+            .HasMaxLength(PhoneNumber.MAX_INPUT_LENGTH)
             .HasConversion(
                 phone => phone!.Value,
                 value => PhoneNumber.FromStorage(value))

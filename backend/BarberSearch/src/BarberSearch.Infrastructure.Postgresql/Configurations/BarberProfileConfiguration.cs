@@ -63,11 +63,16 @@ public class BarberProfileConfiguration : IEntityTypeConfiguration<BarberProfile
 
         builder.Property(x => x.UserId).HasColumnName("user_id");
         builder.Property(x => x.Grade).HasColumnName("grade").HasConversion<int>();
-        builder.Property(x => x.Bio).HasColumnName("bio");
+        builder.Property(x => x.Bio)
+            .HasColumnName("bio")
+            .HasMaxLength(Constants.MAX_TEXT_LENGTH);
         builder.Property(x => x.Rating).HasColumnName("rating")
             .HasPrecision(ColumnPrecision.RATING_PRECISION, ColumnPrecision.RATING_SCALE);
         builder.Property(x => x.ReviewsCount).HasColumnName("reviews_count");
-        builder.Property(x => x.LatePolicy).HasColumnName("late_policy").IsRequired();
+        builder.Property(x => x.LatePolicy)
+            .HasColumnName("late_policy")
+            .HasMaxLength(Constants.MAX_LATE_POLICY_LENGTH)
+            .IsRequired();
 
         // Перерыв между клиентами: default 0 — у существующих профилей прежнее поведение.
         // Значение не входит в длительность визита и в Booking.EndAt, поэтому в броне
@@ -83,6 +88,7 @@ public class BarberProfileConfiguration : IEntityTypeConfiguration<BarberProfile
         builder.OwnsOne(x => x.DisplayName, displayName =>
             displayName.Property(value => value.Value)
                 .HasColumnName("display_name")
+                .HasMaxLength(DisplayName.MAX_LENGTH)
                 .IsRequired());
 
         builder.OwnsOne(x => x.YearsOfExperience, experience =>

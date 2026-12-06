@@ -37,7 +37,9 @@ public class ReviewConfiguration : IEntityTypeConfiguration<Review>
         builder.Property(x => x.BarberProfileId).HasColumnName("barber_profile_id");
         builder.Property(x => x.UserId).HasColumnName("user_id");
         builder.Property(x => x.Rating).HasColumnName("rating");
-        builder.Property(x => x.Text).HasColumnName("text");
+        builder.Property(x => x.Text)
+            .HasColumnName("text")
+            .HasMaxLength(Constants.MAX_TEXT_LENGTH);
         builder.Property(x => x.IsPublished).HasColumnName("is_published");
 
         // У одной брони может быть только один отзыв: правило домен не выражает.

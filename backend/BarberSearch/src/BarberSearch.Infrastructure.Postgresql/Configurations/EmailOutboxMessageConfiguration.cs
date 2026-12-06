@@ -1,3 +1,4 @@
+using BarberSearch.Domain;
 using BarberSearch.Domain.EmailOutbox;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
@@ -58,8 +59,14 @@ public class EmailOutboxMessageConfiguration : IEntityTypeConfiguration<EmailOut
             .HasColumnName("subject")
             .HasMaxLength(EmailOutboxMessage.MAX_SUBJECT_LENGTH)
             .IsRequired();
-        builder.Property(x => x.HtmlBody).HasColumnName("html_body").IsRequired();
-        builder.Property(x => x.TextBody).HasColumnName("text_body").IsRequired();
+        builder.Property(x => x.HtmlBody)
+            .HasColumnName("html_body")
+            .HasMaxLength(Constants.MAX_EMAIL_BODY_LENGTH)
+            .IsRequired();
+        builder.Property(x => x.TextBody)
+            .HasColumnName("text_body")
+            .HasMaxLength(Constants.MAX_EMAIL_BODY_LENGTH)
+            .IsRequired();
 
         builder.Property(x => x.NextAttemptAt).HasColumnName("next_attempt_at");
         builder.Property(x => x.Attempts).HasColumnName("attempts");

@@ -62,7 +62,10 @@ public class EmailChangeTokenConfiguration
             .HasMaxLength(Constants.MAX_EMAIL_LENGTH)
             .IsRequired();
 
-        builder.Property(x => x.TokenHash).HasColumnName("token_hash").IsRequired();
+        builder.Property(x => x.TokenHash)
+            .HasColumnName("token_hash")
+            .HasMaxLength(Constants.MAX_TOKEN_HASH_LENGTH)
+            .IsRequired();
 
         // IssuedAt — бизнес-время из TimeProvider: по нему считается кулдаун, а не по CreatedAt.
         builder.Property(x => x.IssuedAt).HasColumnName("issued_at");
