@@ -38,6 +38,8 @@ export type SuggestionComboboxProps<T> = {
   getLabel: (suggestion: T) => string
   fetchSuggestions: (query: string, signal: AbortSignal) => Promise<T[]>
   minLength: number
+  /** Верхняя граница ввода: подсказка не должна обходить серверный лимит поля. */
+  maxLength?: number
   /** `aria-label` выпадающего списка: у него нет видимой подписи. */
   listLabel: string
   placeholder?: string
@@ -83,6 +85,7 @@ export function SuggestionCombobox<T>({
   getLabel,
   fetchSuggestions,
   minLength,
+  maxLength,
   listLabel,
   placeholder,
   hint,
@@ -167,6 +170,7 @@ export function SuggestionCombobox<T>({
         <ComboboxPrimitive.Input
           id={id}
           render={<Input className={inputClassName} />}
+          maxLength={maxLength}
           placeholder={placeholder}
           disabled={disabled}
           autoFocus={autoFocus}

@@ -29,6 +29,7 @@ import {
 } from '@/lib/admin-catalogue'
 import { ApiError } from '@/lib/api'
 import { SERVICE_CATEGORY_LABELS } from '@/lib/barber-profile-labels'
+import { FIELD_LIMITS } from '@/lib/field-limits'
 
 /** Границы домена: `Constants.MIN/MAX_DURATION_MINUTES`. */
 const MIN_DURATION = 1
@@ -41,6 +42,7 @@ type FormErrors = {
   name?: string
   specializationId?: string
   defaultDurationMinutes?: string
+  description?: string
 }
 
 /**
@@ -109,11 +111,22 @@ export function HairServiceDialog({
     event.preventDefault()
 
     const trimmedName = name.trim()
+    const trimmedDescription = description.trim()
     const minutes = Number(duration)
     const nextErrors: FormErrors = {}
 
     if (trimmedName === '') {
       nextErrors.name = t('Введите название услуги.')
+    } else if (trimmedName.length > FIELD_LIMITS.hairServiceName) {
+      nextErrors.name = t('Не длиннее {max} символов.', {
+        max: FIELD_LIMITS.hairServiceName,
+      })
+    }
+
+    if (trimmedDescription.length > FIELD_LIMITS.hairServiceDescription) {
+      nextErrors.description = t('Не длиннее {max} символов.', {
+        max: FIELD_LIMITS.hairServiceDescription,
+      })
     }
 
     if (effectiveSpecializationId === '') {
@@ -142,7 +155,7 @@ export function HairServiceDialog({
 
     const payload = {
       name: trimmedName,
-      description: description.trim() === '' ? null : description.trim(),
+      description: trimmedDescription === '' ? null : trimmedDescription,
       defaultDurationMinutes: minutes,
       specializationId: effectiveSpecializationId,
     }
@@ -231,6 +244,7 @@ export function HairServiceDialog({
               <Input
                 id="catalogue-service-name"
                 name="name"
+                maxLength={FIELD_LIMITS.hairServiceName}
                 value={name}
                 disabled={isPending}
                 aria-invalid={Boolean(errors.name)}
@@ -377,7 +391,7 @@ export function HairServiceDialog({
               </FieldError>
             </Field>
 
-            <Field>
+            <Field data-invalid={Boolean(errors.description)}>
               <FieldLabel htmlFor="catalogue-service-description">
                 {t('Описание')}
               </FieldLabel>
@@ -385,10 +399,27 @@ export function HairServiceDialog({
                 id="catalogue-service-description"
                 name="description"
                 rows={3}
+                maxLength={FIELD_LIMITS.hairServiceDescription}
                 value={description}
                 disabled={isPending}
-                onChange={(event) => setDescription(event.target.value)}
+                aria-invalid={Boolean(errors.description)}
+                aria-describedby={
+                  errors.description
+                    ? 'catalogue-service-description-error'
+                    : undefined
+                }
+                onChange={(event) => {
+                  setDescription(event.target.value)
+                  setErrors((current) => ({
+                    ...current,
+                    description: undefined,
+                  }))
+                  setFormError(null)
+                }}
               />
+              <FieldError id="catalogue-service-description-error">
+                {errors.description}
+              </FieldError>
             </Field>
           </FieldGroup>
 

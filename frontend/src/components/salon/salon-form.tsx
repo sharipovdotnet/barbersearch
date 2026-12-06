@@ -50,6 +50,7 @@ import {
   type SuggestedAddressField,
 } from '@/lib/address-suggestions'
 import { createOwnSalon } from '@/lib/barber-salons'
+import { FIELD_LIMITS } from '@/lib/field-limits'
 import {
   defaultIsListed,
   isListedAllowed,
@@ -452,6 +453,7 @@ export function SalonDialogForm({
               <Input
                 id="salon-name"
                 name="name"
+                maxLength={FIELD_LIMITS.salonName}
                 value={form.name}
                 readOnly={isEdit}
                 disabled={isPending || isEdit}
@@ -497,6 +499,7 @@ export function SalonDialogForm({
                 })
               }
               minLength={ADDRESS_SUGGESTIONS_MIN_LENGTH}
+              maxLength={FIELD_LIMITS.salonAddress}
               listLabel={t('Подсказки адреса')}
               placeholder={t('Начните вводить улицу или дом')}
               hint={
@@ -519,6 +522,7 @@ export function SalonDialogForm({
               getLabel={(suggestion) => suggestion.display}
               fetchSuggestions={fetchCitySuggestions}
               minLength={CITY_SUGGESTIONS_MIN_LENGTH}
+              maxLength={FIELD_LIMITS.salonCity}
               listLabel={t('Подсказки города')}
               placeholder={t('Начните вводить город')}
               enabled={!isPending}
@@ -534,6 +538,7 @@ export function SalonDialogForm({
               <Input
                 id="salon-country"
                 name="country"
+                maxLength={FIELD_LIMITS.salonCountry}
                 value={form.country}
                 disabled={isPending}
                 aria-invalid={Boolean(errors.country)}
@@ -546,19 +551,30 @@ export function SalonDialogForm({
             </Field>
 
             {showPostalCode && (
-              <Field className="sm:col-span-2">
+              <Field
+                className="sm:col-span-2"
+                data-invalid={Boolean(errors.postalCode)}
+              >
                 <FieldLabel htmlFor="salon-postal-code">
                   {t('Почтовый индекс')}
                 </FieldLabel>
                 <Input
                   id="salon-postal-code"
                   name="postalCode"
+                  maxLength={FIELD_LIMITS.salonPostalCode}
                   value={form.postalCode}
                   disabled={isPending}
+                  aria-invalid={Boolean(errors.postalCode)}
+                  aria-describedby={
+                    errors.postalCode ? 'salon-postal-code-error' : undefined
+                  }
                   onChange={(event) =>
                     updateSuggested('postalCode', event.target.value)
                   }
                 />
+                <FieldError id="salon-postal-code-error">
+                  {errors.postalCode}
+                </FieldError>
               </Field>
             )}
 
@@ -677,6 +693,7 @@ export function SalonDialogForm({
                 id="salon-website"
                 name="websiteUrl"
                 inputMode="url"
+                maxLength={FIELD_LIMITS.salonWebsiteUrl}
                 placeholder="example.ru"
                 spellCheck={false}
                 value={form.websiteUrl}

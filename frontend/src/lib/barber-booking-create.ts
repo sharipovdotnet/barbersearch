@@ -1,4 +1,5 @@
 import { mutateWithCsrf } from '@/lib/csrf'
+import { FIELD_LIMITS } from '@/lib/field-limits'
 import { isCreatedId } from '@/lib/response-guards'
 
 /**
@@ -13,9 +14,9 @@ import { isCreatedId } from '@/lib/response-guards'
  */
 
 /** Пределы гостевых полей совпадают с серверными (`booking.create.guest*`). */
-export const MAX_GUEST_FIRST_NAME_LENGTH = 100
-export const MAX_GUEST_LAST_NAME_LENGTH = 100
-export const MAX_GUEST_PHONE_LENGTH = 32
+export const MAX_GUEST_FIRST_NAME_LENGTH = FIELD_LIMITS.guestFirstName
+export const MAX_GUEST_LAST_NAME_LENGTH = FIELD_LIMITS.guestLastName
+export const MAX_GUEST_PHONE_LENGTH = FIELD_LIMITS.guestPhone
 
 type CreateBarberBookingBase = {
   barberServiceId: string

@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from 'vitest'
 
 import { HairServiceDialog } from '@/components/admin/hair-service-dialog'
 import type { AdminSpecialization } from '@/lib/admin-catalogue'
+import { FIELD_LIMITS } from '@/lib/field-limits'
 import {
   adminCatalogueHairService,
   adminCatalogueSpecialization,
@@ -218,4 +219,99 @@ describe('HairServiceDialog: специализация', () => {
         .length
     ).toBeGreaterThan(0)
   })
+})
+
+const LENGTH_FIELDS = [
+  ['Название', FIELD_LIMITS.hairServiceName],
+  ['Описание', FIELD_LIMITS.hairServiceDescription],
+] as const
+
+/**
+ * Пределы услуги повторяют домен: длиннее поле не вводится, а вставленное в обход
+ * `maxLength` значение ловит валидация до запроса.
+ */
+describe('HairServiceDialog: пределы длины', () => {
+  it('ограничивает название и описание длиной домена', () => {
+    renderDialog()
+
+    const form = dialog()
+
+    expect(within(form).getByLabelText('Название')).toHaveAttribute(
+      'maxlength',
+      String(FIELD_LIMITS.hairServiceName)
+    )
+    expect(within(form).getByLabelText('Описание')).toHaveAttribute(
+      'maxlength',
+      String(FIELD_LIMITS.hairServiceDescription)
+    )
+  })
+
+  it('принимает значения ровно по пределу', async () => {
+    const bodies: unknown[] = []
+    const user = userEvent.setup()
+
+    server.use(
+      http.post('/api/hair-services', async ({ request }) => {
+        bodies.push(await request.json())
+
+        return HttpResponse.json({ id: 'created-id' }, { status: 201 })
+      })
+    )
+
+    renderDialog()
+    const form = dialog()
+
+    fireEvent.change(within(form).getByLabelText('Название'), {
+      target: { value: 'Н'.repeat(FIELD_LIMITS.hairServiceName) },
+    })
+    fireEvent.change(within(form).getByLabelText('Описание'), {
+      target: { value: 'О'.repeat(FIELD_LIMITS.hairServiceDescription) },
+    })
+    await user.click(within(form).getByRole('button', { name: 'Создать' }))
+
+    await waitFor(() => {
+      expect(bodies).toHaveLength(1)
+    })
+
+    expect(bodies[0]).toMatchObject({
+      name: 'Н'.repeat(FIELD_LIMITS.hairServiceName),
+      description: 'О'.repeat(FIELD_LIMITS.hairServiceDescription),
+    })
+  })
+
+  it.each(LENGTH_FIELDS)(
+    '%s: значение длиннее предела показывает ошибку и не отправляет запрос',
+    async (label, max) => {
+      const posts = vi.fn()
+      const user = userEvent.setup()
+
+      server.use(
+        http.post('/api/hair-services', () => {
+          posts()
+
+          return HttpResponse.json({ id: 'created-id' }, { status: 201 })
+        })
+      )
+
+      renderDialog()
+      const form = dialog()
+      const field = within(form).getByLabelText(label)
+
+      if (label !== 'Название') {
+        fireEvent.change(within(form).getByLabelText('Название'), {
+          target: { value: 'Фейд' },
+        })
+      }
+
+      fireEvent.change(field, {
+        target: { value: 'Я'.repeat(max + 1) },
+      })
+      await user.click(within(form).getByRole('button', { name: 'Создать' }))
+
+      expect(
+        within(form).getByText(`Не длиннее ${max} символов.`)
+      ).toBeInTheDocument()
+      expect(posts).not.toHaveBeenCalled()
+    }
+  )
 })

@@ -22,6 +22,7 @@ import { useAccountProfile } from '@/components/account/account-profile-context'
 import { t, useI18n } from '@/i18n'
 import { ApiError } from '@/lib/api'
 import { describeApiFailure } from '@/lib/errors'
+import { FIELD_LIMITS } from '@/lib/field-limits'
 import type { MyProfile } from '@/lib/my-profile'
 import {
   hasNationalPhoneDigits,
@@ -205,7 +206,7 @@ export function ProfileForm({ profile }: { profile: MyProfile }) {
                   id="profile-first-name"
                   name="firstName"
                   autoComplete="given-name"
-                  maxLength={100}
+                  maxLength={FIELD_LIMITS.userFirstName}
                   value={values.firstName}
                   disabled={isPending}
                   aria-invalid={Boolean(errors.firstName)}
@@ -227,7 +228,7 @@ export function ProfileForm({ profile }: { profile: MyProfile }) {
                   id="profile-last-name"
                   name="lastName"
                   autoComplete="family-name"
-                  maxLength={100}
+                  maxLength={FIELD_LIMITS.userLastName}
                   value={values.lastName}
                   disabled={isPending}
                   aria-invalid={Boolean(errors.lastName)}

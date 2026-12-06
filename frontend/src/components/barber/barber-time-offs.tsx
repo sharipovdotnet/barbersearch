@@ -23,6 +23,7 @@ import {
   removeTimeOff,
   type BarberScheduleTimeOff,
 } from '@/lib/barber-schedule'
+import { FIELD_LIMITS } from '@/lib/field-limits'
 
 type Props = {
   barberProfileId: string
@@ -170,7 +171,7 @@ export function BarberTimeOffs({
           <Input
             id="time-off-reason"
             value={reason}
-            maxLength={500}
+            maxLength={FIELD_LIMITS.timeOffReason}
             placeholder={t('Например, отпуск')}
             className="h-11 sm:h-8"
             onChange={(event) => {

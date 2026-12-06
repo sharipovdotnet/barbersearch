@@ -31,6 +31,7 @@ import {
   SERVICE_CATEGORY_LABELS,
   type ServiceCategory,
 } from '@/lib/barber-profile-labels'
+import { FIELD_LIMITS } from '@/lib/field-limits'
 
 const CATEGORIES = Object.keys(SERVICE_CATEGORY_LABELS) as ServiceCategory[]
 
@@ -64,6 +65,9 @@ export function SpecializationDialog({
   const [categoryError, setCategoryError] = useState<string | undefined>(
     undefined
   )
+  const [descriptionError, setDescriptionError] = useState<string | undefined>(
+    undefined
+  )
   const [formError, setFormError] = useState<string | null>(null)
   const [isPending, setIsPending] = useState(false)
 
@@ -71,21 +75,43 @@ export function SpecializationDialog({
     event.preventDefault()
 
     const trimmedName = name.trim()
+    const trimmedDescription = description.trim()
 
     if (trimmedName === '') {
       setNameError(t('Введите название специализации.'))
       return
     }
 
+    if (trimmedName.length > FIELD_LIMITS.specializationName) {
+      setNameError(
+        t('Не длиннее {max} символов.', {
+          max: FIELD_LIMITS.specializationName,
+        })
+      )
+      return
+    }
+
+    if (
+      trimmedDescription.length > FIELD_LIMITS.specializationDescription
+    ) {
+      setDescriptionError(
+        t('Не длиннее {max} символов.', {
+          max: FIELD_LIMITS.specializationDescription,
+        })
+      )
+      return
+    }
+
     setNameError(undefined)
     setCategoryError(undefined)
+    setDescriptionError(undefined)
     setFormError(null)
     setIsPending(true)
 
     const payload = {
       name: trimmedName,
       category,
-      description: description.trim() === '' ? null : description.trim(),
+      description: trimmedDescription === '' ? null : trimmedDescription,
     }
 
     try {
@@ -155,6 +181,7 @@ export function SpecializationDialog({
               <Input
                 id="catalogue-specialization-name"
                 name="name"
+                maxLength={FIELD_LIMITS.specializationName}
                 value={name}
                 disabled={isPending}
                 aria-invalid={Boolean(nameError)}
@@ -210,7 +237,7 @@ export function SpecializationDialog({
               </FieldError>
             </Field>
 
-            <Field>
+            <Field data-invalid={Boolean(descriptionError)}>
               <FieldLabel htmlFor="catalogue-specialization-description">
                 {t('Описание')}
               </FieldLabel>
@@ -218,10 +245,24 @@ export function SpecializationDialog({
                 id="catalogue-specialization-description"
                 name="description"
                 rows={3}
+                maxLength={FIELD_LIMITS.specializationDescription}
                 value={description}
                 disabled={isPending}
-                onChange={(event) => setDescription(event.target.value)}
+                aria-invalid={Boolean(descriptionError)}
+                aria-describedby={
+                  descriptionError
+                    ? 'catalogue-specialization-description-error'
+                    : undefined
+                }
+                onChange={(event) => {
+                  setDescription(event.target.value)
+                  setDescriptionError(undefined)
+                  setFormError(null)
+                }}
               />
+              <FieldError id="catalogue-specialization-description-error">
+                {descriptionError}
+              </FieldError>
             </Field>
           </FieldGroup>
 

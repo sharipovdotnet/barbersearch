@@ -1,9 +1,10 @@
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { describe, expect, it, vi } from 'vitest'
 
 import { SpecializationDialog } from '@/components/admin/specialization-dialog'
+import { FIELD_LIMITS } from '@/lib/field-limits'
 import {
   adminCatalogueSpecialization,
   adminDisabledSpecialization,
@@ -175,4 +176,99 @@ describe('данные для правки', () => {
 
     expect(screen.getByLabelText('Категория')).toHaveValue('Haircut')
   })
+})
+
+const LENGTH_FIELDS = [
+  ['Название', FIELD_LIMITS.specializationName],
+  ['Описание', FIELD_LIMITS.specializationDescription],
+] as const
+
+/**
+ * Пределы специализации повторяют домен: длиннее поле не вводится, а вставленное в
+ * обход `maxLength` значение ловит валидация до запроса.
+ */
+describe('SpecializationDialog: пределы длины', () => {
+  it('ограничивает название и описание длиной домена', () => {
+    renderDialog()
+
+    const form = dialog()
+
+    expect(within(form).getByLabelText('Название')).toHaveAttribute(
+      'maxlength',
+      String(FIELD_LIMITS.specializationName)
+    )
+    expect(within(form).getByLabelText('Описание')).toHaveAttribute(
+      'maxlength',
+      String(FIELD_LIMITS.specializationDescription)
+    )
+  })
+
+  it('принимает значения ровно по пределу', async () => {
+    const bodies: unknown[] = []
+    const user = userEvent.setup()
+
+    server.use(
+      http.post('/api/specializations', async ({ request }) => {
+        bodies.push(await request.json())
+
+        return HttpResponse.json({ id: 'created-id' }, { status: 201 })
+      })
+    )
+
+    renderDialog()
+    const form = dialog()
+
+    fireEvent.change(within(form).getByLabelText('Название'), {
+      target: { value: 'Н'.repeat(FIELD_LIMITS.specializationName) },
+    })
+    fireEvent.change(within(form).getByLabelText('Описание'), {
+      target: { value: 'О'.repeat(FIELD_LIMITS.specializationDescription) },
+    })
+    await user.click(within(form).getByRole('button', { name: 'Создать' }))
+
+    await waitFor(() => {
+      expect(bodies).toHaveLength(1)
+    })
+
+    expect(bodies[0]).toMatchObject({
+      name: 'Н'.repeat(FIELD_LIMITS.specializationName),
+      description: 'О'.repeat(FIELD_LIMITS.specializationDescription),
+    })
+  })
+
+  it.each(LENGTH_FIELDS)(
+    '%s: значение длиннее предела показывает ошибку и не отправляет запрос',
+    async (label, max) => {
+      const posts = vi.fn()
+      const user = userEvent.setup()
+
+      server.use(
+        http.post('/api/specializations', () => {
+          posts()
+
+          return HttpResponse.json({ id: 'created-id' }, { status: 201 })
+        })
+      )
+
+      renderDialog()
+      const form = dialog()
+      const field = within(form).getByLabelText(label)
+
+      if (label !== 'Название') {
+        fireEvent.change(within(form).getByLabelText('Название'), {
+          target: { value: 'Массаж' },
+        })
+      }
+
+      fireEvent.change(field, {
+        target: { value: 'Я'.repeat(max + 1) },
+      })
+      await user.click(within(form).getByRole('button', { name: 'Создать' }))
+
+      expect(
+        within(form).getByText(`Не длиннее ${max} символов.`)
+      ).toBeInTheDocument()
+      expect(posts).not.toHaveBeenCalled()
+    }
+  )
 })

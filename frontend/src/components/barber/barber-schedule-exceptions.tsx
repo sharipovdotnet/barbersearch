@@ -27,6 +27,7 @@ import {
   toTimeInputValue,
   type BarberScheduleSalon,
 } from '@/lib/barber-schedule'
+import { FIELD_LIMITS } from '@/lib/field-limits'
 
 type Props = {
   barberProfileId: string
@@ -213,7 +214,7 @@ export function BarberScheduleExceptions({
           <Input
             id={`exception-reason-${salon.salonId}`}
             value={reason}
-            maxLength={500}
+            maxLength={FIELD_LIMITS.timeOffReason}
             placeholder={t('Например, личные дела')}
             className="h-11 sm:h-8"
             onChange={(event) => {

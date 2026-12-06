@@ -1,6 +1,7 @@
 import { t } from '@/i18n'
 import { ApiError } from '@/lib/api'
 import { describeApiFailure } from '@/lib/errors'
+import { FIELD_LIMITS } from '@/lib/field-limits'
 import {
   hasNationalPhoneDigits,
   isValidRussianMobilePhone,
@@ -102,8 +103,8 @@ export type SalonInput = SalonLocationInput &
     isListed: boolean
   }
 
-export const MAX_PHONE_LENGTH = 32
-export const MAX_URL_LENGTH = 2048
+export const MAX_PHONE_LENGTH = FIELD_LIMITS.salonPhone
+export const MAX_URL_LENGTH = FIELD_LIMITS.salonWebsiteUrl
 export const MIN_LATITUDE = -90
 export const MAX_LATITUDE = 90
 export const MIN_LONGITUDE = -180
@@ -180,28 +181,59 @@ export function salonFormValues(
   }
 }
 
+/** Единый текст ошибки длины: то же сообщение, что у телефона и у полей справочника. */
+function tooLong(max: number): string {
+  return t('Не длиннее {max} символов.', { max })
+}
+
 export function validateSalonForm(values: SalonFormValues): SalonFormErrors {
   const errors: SalonFormErrors = {}
 
-  // Длину названия сервер не ограничивает — выдумывать лимит нельзя.
-  if (values.name.trim() === '') {
+  const name = values.name.trim()
+
+  if (name === '') {
     errors.name = t('Введите название.')
+  } else if (name.length > FIELD_LIMITS.salonName) {
+    errors.name = tooLong(FIELD_LIMITS.salonName)
   }
 
-  if (values.address.trim() === '') {
+  const address = values.address.trim()
+
+  if (address === '') {
     errors.address = t('Введите адрес.')
+  } else if (address.length > FIELD_LIMITS.salonAddress) {
+    errors.address = tooLong(FIELD_LIMITS.salonAddress)
   }
 
-  if (values.city.trim() === '') {
+  const city = values.city.trim()
+
+  if (city === '') {
     errors.city = t('Введите город.')
+  } else if (city.length > FIELD_LIMITS.salonCity) {
+    errors.city = tooLong(FIELD_LIMITS.salonCity)
   }
 
-  if (values.country.trim() === '') {
+  const country = values.country.trim()
+
+  if (country === '') {
     errors.country = t('Введите страну.')
+  } else if (country.length > FIELD_LIMITS.salonCountry) {
+    errors.country = tooLong(FIELD_LIMITS.salonCountry)
   }
 
-  if (values.timeZoneId.trim() === '') {
+  // Индекс необязателен: ограничиваем только непустое значение.
+  const postalCode = values.postalCode.trim()
+
+  if (postalCode.length > FIELD_LIMITS.salonPostalCode) {
+    errors.postalCode = tooLong(FIELD_LIMITS.salonPostalCode)
+  }
+
+  const timeZoneId = values.timeZoneId.trim()
+
+  if (timeZoneId === '') {
     errors.timeZoneId = t('Выберите часовой пояс из списка.')
+  } else if (timeZoneId.length > FIELD_LIMITS.salonTimeZoneId) {
+    errors.timeZoneId = tooLong(FIELD_LIMITS.salonTimeZoneId)
   }
 
   const latitude = Number(values.latitude)
@@ -243,9 +275,7 @@ export function validateSalonForm(values: SalonFormValues): SalonFormErrors {
   const phone = values.phoneNumber.trim()
 
   if (phone.length > MAX_PHONE_LENGTH) {
-    errors.phoneNumber = t('Не длиннее {max} символов.', {
-      max: MAX_PHONE_LENGTH,
-    })
+    errors.phoneNumber = tooLong(MAX_PHONE_LENGTH)
   } else if (
     hasNationalPhoneDigits(phone) &&
     !isValidRussianMobilePhone(phone)

@@ -48,6 +48,7 @@ import {
 } from '@/lib/barber-slots'
 import type { BarberProfileSalon, BarberProfileService } from '@/lib/catalog'
 import { describeBarberBookingCreateFailure } from '@/lib/errors'
+import { FIELD_LIMITS } from '@/lib/field-limits'
 import {
   formatPrice,
   formatSalonDate,
@@ -58,7 +59,7 @@ import { cn } from '@/lib/utils'
 import { useI18n } from '@/i18n'
 
 /** UI-лимит комментария совпадает с публичной записью. */
-const MAX_NOTE_LENGTH = 500
+const MAX_NOTE_LENGTH = FIELD_LIMITS.bookingCustomerNote
 
 /** Горизонт выбора даты: как на публичной карточке, 30 дней. */
 const DATE_HORIZON_DAYS = 30
