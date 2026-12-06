@@ -34,6 +34,7 @@ import {
   BARBER_PROFILE_EXPERIENCE_MAX,
   BARBER_PROFILE_EXPERIENCE_MIN,
   BARBER_PROFILE_LATE_POLICY_MAX,
+  BARBER_PROFILE_PHONE_MAX,
   createBarberProfile,
   describeBarberProfileCreateError,
   type BarberProfileDraft,
@@ -48,6 +49,10 @@ import {
   type PaymentMethod,
 } from '@/lib/barber-profile-labels'
 import type { BarberProfile } from '@/lib/catalog'
+import {
+  canonicalizeRussianMobilePhone,
+  validateWorkPhone,
+} from '@/lib/phone'
 import { cn } from '@/lib/utils'
 
 /**
@@ -58,19 +63,22 @@ import { cn } from '@/lib/utils'
  * `barber_profile_id` ещё старый, и продлением сессии занимается экран, который знает,
  * куда вернуться. Такую же форму переиспользует редактирование профиля.
  *
- * Клиентские правила совпадают с доменными: имя 1..120, опыт 1..70, минимум один язык
- * и выбранный грейд. `languages` пустым не отправляется, хотя сервер подставил бы `Ru`:
+ * Клиентские правила совпадают с доменными: имя 1..120, рабочий телефон —
+ * российский мобильный и обязателен, опыт 1..70, минимум один язык и выбранный
+ * грейд. `languages` пустым не отправляется, хотя сервер подставил бы `Ru`:
  * человек должен понимать, что именно попадёт в карточку. `Grade.None` в выборе нет:
  * барбер выбирает настоящий грейд, а сбросить его в «Без грейда» может администратор.
  *
- * Одобренная заявка «Стать барбером» — второй источник тех же трёх значений. Всё, что
- * в ней заполнено, приходит сюда готовым и помечается `readOnly`: одно и то же нельзя
- * спрашивать дважды. Пустое «О себе» в заявке — не данные, поэтому поле остаётся
- * редактируемым: иначе профиль навсегда остался бы без описания.
+ * Одобренная заявка «Стать барбером» — второй источник тех же значений. Всё, что
+ * в ней заполнено (включая рабочий телефон), приходит сюда готовым и помечается
+ * `readOnly`: одно и то же нельзя спрашивать дважды. Пустое «О себе» в заявке — не
+ * данные, поэтому поле остаётся редактируемым: иначе профиль навсегда остался бы
+ * без описания.
  */
 
 type FormValues = {
   displayName: string
+  phoneNumber: string
   yearsOfExperience: string
   bufferMinutes: string
   grade: BarberGrade | ''
@@ -89,6 +97,7 @@ type ProfileErrors = Partial<Record<BarberProfileField, string>>
 
 const INITIAL_VALUES: FormValues = {
   displayName: '',
+  phoneNumber: '',
   yearsOfExperience: '',
   bufferMinutes: '',
   grade: '',
@@ -118,6 +127,10 @@ const IDS = {
   displayName: 'barber-profile-display-name',
   displayNameError: 'barber-profile-display-name-error',
   displayNameLocked: 'barber-profile-display-name-locked',
+  phoneNumber: 'barber-profile-phone',
+  phoneNumberError: 'barber-profile-phone-error',
+  phoneNumberLocked: 'barber-profile-phone-locked',
+  phoneNumberHint: 'barber-profile-phone-hint',
   yearsOfExperience: 'barber-profile-experience',
   yearsOfExperienceError: 'barber-profile-experience-error',
   yearsOfExperienceLocked: 'barber-profile-experience-locked',
@@ -142,6 +155,8 @@ const LOCKED_HINT = 'Перенесено из заявки — изменить
 
 export type BarberProfilePrefill = {
   displayName: string
+  /** Рабочий телефон из заявки; `null` — его не было, поле нужно заполнить. */
+  phoneNumber: string | null
   yearsOfExperience: number
   /** `null` — в заявке «О себе» не заполняли, поле остаётся редактируемым. */
   bio: string | null
@@ -153,9 +168,9 @@ function isFilled(value: string | null | undefined): value is string {
 }
 
 /**
- * Начальные значения: обязательные имя и опыт всегда перекрываются заявкой, а
- * «О себе» — только когда оно в ней есть. Вычисляется при монтировании, поэтому
- * форма должна создаваться после загрузки заявки (см. `barber-onboarding-page`).
+ * Начальные значения: обязательные имя, телефон и опыт всегда перекрываются
+ * заявкой, а «О себе» — только когда оно в ней есть. Вычисляется при монтировании,
+ * поэтому форма должна создаваться после загрузки заявки (см. `barber-onboarding-page`).
  */
 function toInitialValues(
   prefill: BarberProfilePrefill | null | undefined
@@ -167,6 +182,7 @@ function toInitialValues(
   return {
     ...INITIAL_VALUES,
     displayName: prefill.displayName,
+    phoneNumber: prefill.phoneNumber ?? '',
     yearsOfExperience: String(prefill.yearsOfExperience),
     bio: isFilled(prefill.bio) ? prefill.bio : '',
   }
@@ -181,6 +197,7 @@ function toInitialValues(
 function toEditValues(profile: BarberProfile): FormValues {
   return {
     displayName: profile.displayName,
+    phoneNumber: profile.phoneNumber ?? '',
     yearsOfExperience: String(profile.yearsOfExperience),
     bufferMinutes: String(profile.bufferMinutes),
     grade: profile.grade,
@@ -270,6 +287,11 @@ function validate(
 ): ProfileErrors {
   const errors: ProfileErrors = {}
   const displayName = values.displayName.trim()
+  const phoneError = validateWorkPhone(values.phoneNumber)
+
+  if (phoneError) {
+    errors.phoneNumber = phoneError
+  }
 
   if (!displayName) {
     errors.displayName = t(DISPLAY_NAME_REQUIRED_ERROR)
@@ -318,6 +340,7 @@ function toDraft(
 ): BarberProfileDraft {
   return {
     displayName: values.displayName.trim(),
+    phoneNumber: canonicalizeRussianMobilePhone(values.phoneNumber),
     yearsOfExperience: years,
     grade,
     bio: toNullable(values.bio),
@@ -340,6 +363,7 @@ function toUpdateDraft(
 ): BarberProfileUpdateDraft {
   return {
     displayName: values.displayName.trim(),
+    phoneNumber: canonicalizeRussianMobilePhone(values.phoneNumber),
     yearsOfExperience: years,
     bio: toNullable(values.bio),
     languages: values.languages,
@@ -386,6 +410,7 @@ export function BarberProfileForm({
   const isDirty = !isSameValues(values, baseline)
 
   const isDisplayNameLocked = !isEdit && isFilled(prefill?.displayName)
+  const isPhoneLocked = !isEdit && isFilled(prefill?.phoneNumber)
   const isExperienceLocked =
     !isEdit && prefill !== null && prefill.yearsOfExperience > 0
   const isBioLocked = !isEdit && isFilled(prefill?.bio)
@@ -399,6 +424,7 @@ export function BarberProfileForm({
 
     if (
       key === 'displayName' ||
+      key === 'phoneNumber' ||
       key === 'yearsOfExperience' ||
       key === 'bufferMinutes' ||
       key === 'grade' ||
@@ -503,6 +529,45 @@ export function BarberProfileForm({
       }}
     >
       <FieldGroup>
+        <Field data-invalid={Boolean(errors.phoneNumber)}>
+          <FieldLabel htmlFor={IDS.phoneNumber}>
+            {t('Рабочий телефон')}
+          </FieldLabel>
+          <Input
+            id={IDS.phoneNumber}
+            name="phoneNumber"
+            type="tel"
+            inputMode="tel"
+            autoComplete="tel"
+            maxLength={BARBER_PROFILE_PHONE_MAX}
+            placeholder="+7 999 123-45-67"
+            value={values.phoneNumber}
+            readOnly={isPhoneLocked}
+            className={cn(isPhoneLocked && 'bg-muted/50 dark:bg-muted/40')}
+            disabled={isPending}
+            aria-invalid={Boolean(errors.phoneNumber)}
+            aria-describedby={describedBy(
+              IDS.phoneNumberHint,
+              isPhoneLocked ? IDS.phoneNumberLocked : undefined,
+              errors.phoneNumber ? IDS.phoneNumberError : undefined
+            )}
+            onChange={(event) => {
+              setValue('phoneNumber', event.target.value)
+            }}
+          />
+          <FieldDescription id={IDS.phoneNumberHint}>
+            {t('Клиенты увидят этот номер на вашей карточке')}
+          </FieldDescription>
+          {isPhoneLocked && (
+            <FieldDescription id={IDS.phoneNumberLocked}>
+              {t(LOCKED_HINT)}
+            </FieldDescription>
+          )}
+          <FieldError id={IDS.phoneNumberError}>
+            {errors.phoneNumber}
+          </FieldError>
+        </Field>
+
         <div className="grid gap-4 sm:grid-cols-2">
           <Field data-invalid={Boolean(errors.displayName)}>
             <FieldLabel htmlFor={IDS.displayName}>

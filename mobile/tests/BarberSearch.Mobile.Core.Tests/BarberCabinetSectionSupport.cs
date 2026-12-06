@@ -319,7 +319,8 @@ internal static class BarberCabinetData
             specializations ?? [ProfileSpecialization(BarberCabinetFixtures.ServiceSpecializationId)],
             additionalServices ?? [],
             photos ?? [],
-            bufferMinutes);
+            bufferMinutes,
+            null);
 
     /// <summary>
     /// Профиль текущего пользователя с состоянием аватара.
@@ -555,7 +556,8 @@ internal static class BarberCabinetData
             status == BarberRequestStatus.Pending
                 ? null
                 : new DateTimeOffset(2026, 10, 3, 9, 0, 0, TimeSpan.Zero),
-            status == BarberRequestStatus.Rejected ? "Мало опыта" : null);
+            status == BarberRequestStatus.Rejected ? "Мало опыта" : null,
+            "+79991234567");
 
     /// <summary>
     /// Ответ сервера на продление пары.

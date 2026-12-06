@@ -31,6 +31,7 @@ const PROFILE: BarberProfile = {
   userId: USER_ID,
   avatarUrl: null,
   displayName: 'Тимур Барберов',
+  phoneNumber: '+79991234567',
   grade: 'SeniorBarber',
   bio: null,
   yearsOfExperience: 8,

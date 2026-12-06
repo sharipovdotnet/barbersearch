@@ -26,6 +26,8 @@ public sealed class BarberOnboardingViewModelTests
 
     private const string LockedHintText = "Перенесено из заявки — изменить нельзя.";
 
+    private const string ValidPhone = "+79991234567";
+
     [Fact]
     public async Task InitializeAsync_WithoutRequest_ShowsEmptyFormWithRussianSelected()
     {
@@ -43,10 +45,12 @@ public sealed class BarberOnboardingViewModelTests
         Assert.True(viewModel.IsFormEnabled);
         Assert.Equal("Создать профиль", viewModel.SubmitButtonText);
         Assert.Equal(string.Empty, viewModel.DisplayName);
+        Assert.Equal(string.Empty, viewModel.PhoneNumber);
         Assert.Equal(string.Empty, viewModel.ExperienceYears);
         Assert.True(viewModel.Languages.Single(option => option.Language == Language.Ru).IsSelected);
         Assert.False(viewModel.IsPrefilled);
         Assert.False(viewModel.IsDisplayNameLocked);
+        Assert.False(viewModel.IsPhoneLocked);
         Assert.Equal(string.Empty, viewModel.LockedHint);
     }
 
@@ -64,13 +68,41 @@ public sealed class BarberOnboardingViewModelTests
 
         Assert.True(viewModel.ShowForm);
         Assert.Equal("Тимур Мастеров", viewModel.DisplayName);
+        Assert.Equal("+79991234567", viewModel.PhoneNumber);
         Assert.Equal("8", viewModel.ExperienceYears);
         Assert.Equal("Стригу с 2014 года.", viewModel.Bio);
         Assert.True(viewModel.IsDisplayNameLocked);
+        Assert.True(viewModel.IsPhoneLocked);
         Assert.True(viewModel.IsExperienceLocked);
         Assert.True(viewModel.IsBioLocked);
         Assert.True(viewModel.IsPrefilled);
         Assert.Equal(LockedHintText, viewModel.LockedHint);
+    }
+
+    [Fact]
+    public async Task InitializeAsync_ApprovedRequestWithoutPhone_LeavesFieldEditableAndRequired()
+    {
+        var harness = new Harness();
+
+        // Старая одобренная заявка: телефона в ней ещё не было, и профиль без него
+        // сервер не создаст — поле остаётся пустым, доступным и обязательным.
+        harness.Requests.Mine = _ => Task.FromResult(new MyBarberRequestResponse(
+            BarberCabinetData.Request() with { PhoneNumber = null }));
+
+        await harness.ViewModel.InitializeAsync();
+
+        var viewModel = harness.ViewModel;
+
+        Assert.True(viewModel.ShowForm);
+        Assert.Equal(string.Empty, viewModel.PhoneNumber);
+        Assert.False(viewModel.IsPhoneLocked);
+
+        // Имя из заявки уже стоит, поэтому отправка упирается именно в телефон.
+        await viewModel.SubmitCommand.ExecuteAsync(null);
+
+        Assert.Equal("Укажите рабочий телефон.", viewModel.PhoneNumberError);
+        Assert.True(viewModel.HasPhoneNumberError);
+        Assert.Empty(harness.Profile.CreateRequests);
     }
 
     [Fact]
@@ -157,6 +189,7 @@ public sealed class BarberOnboardingViewModelTests
         var viewModel = harness.ViewModel;
 
         viewModel.DisplayName = "  Тимур Мастеров  ";
+        viewModel.PhoneNumber = "  +79991234567  ";
         viewModel.ExperienceYears = " 8 ";
         viewModel.Bio = "  Стригу с 2014 года.  ";
 
@@ -165,6 +198,7 @@ public sealed class BarberOnboardingViewModelTests
         var request = Assert.Single(harness.Profile.CreateRequests);
 
         Assert.Equal("Тимур Мастеров", request.DisplayName);
+        Assert.Equal("+79991234567", request.PhoneNumber);
         Assert.Equal(8, request.YearsOfExperience);
         Assert.Equal("Стригу с 2014 года.", request.Bio);
         Assert.Equal([Language.Ru], request.Languages);
@@ -180,6 +214,54 @@ public sealed class BarberOnboardingViewModelTests
         Assert.False(viewModel.ShowForm);
         Assert.Equal("Добавьте место приёма", viewModel.SalonStepTitle);
         Assert.True(viewModel.IsFormEnabled == false);
+    }
+
+    [Fact]
+    public async Task SubmitAsync_InvalidPhone_ShowsFieldErrorWithoutRequest()
+    {
+        var harness = new Harness();
+
+        await harness.PrepareFormAsync();
+
+        var viewModel = harness.ViewModel;
+
+        viewModel.DisplayName = "Тимур";
+        viewModel.ExperienceYears = "8";
+        viewModel.PhoneNumber = "+7";
+
+        await viewModel.SubmitCommand.ExecuteAsync(null);
+
+        Assert.Equal(
+            "Телефон — российский мобильный в формате +7 999 123-45-67.",
+            viewModel.PhoneNumberError);
+        Assert.True(viewModel.HasPhoneNumberError);
+        Assert.Empty(harness.Profile.CreateRequests);
+    }
+
+    [Fact]
+    public async Task SubmitAsync_ServerPhoneCode_LandsOnPhoneField()
+    {
+        var harness = new Harness();
+
+        await harness.PrepareFormAsync();
+
+        harness.Profile.Create = _ => Task.FromException<Guid>(
+            BarberCabinetApiError.Create(
+                HttpStatusCode.BadRequest,
+                "barberProfile.phoneNumber"));
+
+        var viewModel = harness.ViewModel;
+
+        viewModel.DisplayName = "Тимур";
+        viewModel.ExperienceYears = "8";
+
+        await viewModel.SubmitCommand.ExecuteAsync(null);
+
+        Assert.Equal(
+            "Телефон — российский мобильный в формате +7 999 123-45-67.",
+            viewModel.PhoneNumberError);
+        Assert.True(viewModel.HasPhoneNumberError);
+        Assert.Null(viewModel.FormError);
     }
 
     [Fact]
@@ -385,7 +467,14 @@ public sealed class BarberOnboardingViewModelTests
         /// Читает заявку и заполняет форму минимально верными значениями.
         /// </summary>
         /// <returns>Задача подготовки.</returns>
-        public Task PrepareFormAsync() => ViewModel.InitializeAsync();
+        public async Task PrepareFormAsync()
+        {
+            await ViewModel.InitializeAsync();
+
+            // Заявки по умолчанию нет, поэтому телефон вводится как в пустой форме:
+            // без него сервер профиль не создаст.
+            ViewModel.PhoneNumber = ValidPhone;
+        }
 
         /// <summary>
         /// Создаёт профиль и доходит до шага «Добавьте место приёма».
@@ -397,6 +486,7 @@ public sealed class BarberOnboardingViewModelTests
 
             ViewModel.DisplayName = "Тимур Мастеров";
             ViewModel.ExperienceYears = "8";
+            ViewModel.PhoneNumber = ValidPhone;
 
             await ViewModel.SubmitCommand.ExecuteAsync(null);
         }

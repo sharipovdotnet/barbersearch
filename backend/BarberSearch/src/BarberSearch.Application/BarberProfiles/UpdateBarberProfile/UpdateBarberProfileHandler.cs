@@ -66,7 +66,10 @@ public class UpdateBarberProfileHandler : ICommandHandler<UpdateBarberProfileCom
             latePolicy: request.LatePolicy,
             additionalServices: request.AdditionalServices,
             // null = «не менять»: старый клиент, не приславший поле, не сбрасывает буфер в 0.
-            bufferMinutes: request.BufferMinutes ?? profile.BufferMinutes);
+            bufferMinutes: request.BufferMinutes ?? profile.BufferMinutes,
+            // null = «не менять»: старый клиент не знает о рабочем телефоне. Пустое значение
+            // домен отклонит: снять рабочий номер нельзя.
+            phoneNumber: request.PhoneNumber);
         if (updated.IsFailure)
         {
             return updated.Error;

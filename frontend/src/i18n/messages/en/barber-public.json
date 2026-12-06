@@ -93,6 +93,8 @@
   "Заявка одобрена": "Request approved",
   "Заявка отклонена": "Request rejected",
   "Имя увидят клиенты в поиске и на карточке мастера.": "Clients will see this name in search and on the barber card.",
+  "Рабочий телефон": "Work phone",
+  "Клиенты увидят номер на карточке мастера. Это отдельный номер — он не связан с телефоном личного кабинета.": "Clients will see this number on your barber card. It is a separate number — not the phone in your personal account.",
   "Работает в салоне": "Works at a salon",
   "Да, уже в салоне": "Yes, already at a salon",
   "Нет, работает сам": "No, works independently",

@@ -1,6 +1,7 @@
 using BarberSearch.Domain;
 using BarberSearch.Domain.BarberRequests;
 using BarberSearch.Domain.BarberProfiles.ValueObjects;
+using BarberSearch.Domain.Common.ValueObjects;
 using BarberSearch.Domain.Users;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
@@ -96,6 +97,17 @@ public class BarberRequestConfiguration : IEntityTypeConfiguration<BarberRequest
             experience.Property(value => value.Value)
                 .HasColumnName("years_of_experience")
                 .IsRequired());
+
+        // Рабочий телефон мастера — тот же owned-тип PhoneNumber, что у профиля и User.
+        // Колонка nullable: заявки, поданные до появления поля, остаются читаемыми, хотя
+        // новая заявка без номера не создаётся доменом.
+        builder.OwnsOne(x => x.PhoneNumber, phone =>
+        {
+            phone.Property(number => number.Value)
+                .HasColumnName("phone_number")
+                .HasMaxLength(PhoneNumber.MAX_INPUT_LENGTH)
+                .IsRequired(false);
+        });
 
         // Заявитель удаляется — его заявки уходят вместе с ним: история заявки не имеет
         // смысла без аккаунта, а каскад не оставляет висящих строк.

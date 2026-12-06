@@ -36,6 +36,7 @@ const REQUEST: AdminBarberRequest = {
   id: REQUEST_ID,
   status: 'Pending',
   displayName: 'Иван Петров',
+  phoneNumber: '+79991234567',
   yearsOfExperience: 7,
   city: 'Москва',
   about: 'Стригу и брею',

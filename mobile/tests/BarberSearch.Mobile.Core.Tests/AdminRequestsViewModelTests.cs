@@ -379,6 +379,7 @@ public sealed class AdminRequestsViewModelTests
             reviewedAt,
             rejectionReason,
             null,
+            null,
             new AdminBarberRequestApplicantResponse(
                 Guid.CreateVersion7(),
                 applicantName,

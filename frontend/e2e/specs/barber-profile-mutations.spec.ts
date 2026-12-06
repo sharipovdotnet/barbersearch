@@ -42,14 +42,18 @@ test.use({ storageState: storageStatePath('profileBarber') })
 test.describe.configure({ mode: 'serial' })
 
 test.describe('профиль барбера: мутации', () => {
-  test('правка «О себе» переживает перезагрузку', async ({ page }) => {
+  test('правка «О себе» и рабочего телефона переживает перезагрузку', async ({
+    page,
+  }) => {
     const profile = new BarberProfilePage(page)
     const bio = `E2E-био ${Date.now()}`
+    const phone = '+79991234567'
 
     await profile.goto()
     await profile.waitForReady()
 
     await profile.bio.fill(bio)
+    await profile.phoneNumber.fill(phone)
     await expect(profile.saveProfile).toBeEnabled()
     await profile.saveProfile.click()
 
@@ -58,6 +62,7 @@ test.describe('профиль барбера: мутации', () => {
     await page.reload()
     await profile.waitForReady()
     await expect(profile.bio).toHaveValue(bio)
+    await expect(profile.phoneNumber).toHaveValue(phone)
   })
 
   test('услуга из «E2E Стрижка» появляется в прайсе и на публичной карточке', async ({

@@ -20,6 +20,7 @@ using BarberSearch.Domain.BarberProfiles.Enums;
 using BarberSearch.Domain.Salons;
 using BarberSearch.Domain.WorkingSchedules;
 using Microsoft.Extensions.Logging.Abstractions;
+using Shared;
 using Xunit;
 
 namespace BarberSearch.Application.UnitTests;
@@ -30,7 +31,10 @@ namespace BarberSearch.Application.UnitTests;
 /// </summary>
 public class BarberProfileNarrowReadTests
 {
-    private static BarberProfile CreateProfile(Guid userId, int bufferMinutes = 0)
+    private static BarberProfile CreateProfile(
+        Guid userId,
+        int bufferMinutes = 0,
+        string? phoneNumber = null)
         => BarberProfile.Create(
             userId,
             "Master Barber",
@@ -43,7 +47,8 @@ public class BarberProfileNarrowReadTests
             null,
             null,
             null,
-            bufferMinutes: bufferMinutes).Value;
+            bufferMinutes: bufferMinutes,
+            phoneNumber: phoneNumber).Value;
 
     private static (BarberProfile Profile, FakeBarberProfileRepository Repository, Guid OwnerId) CreateOwner()
     {
@@ -133,6 +138,113 @@ public class BarberProfileNarrowReadTests
         Assert.True(result.IsSuccess);
         // null в запросе — «не менять»: старый клиент не сбрасывает буфер в ноль.
         Assert.Equal(15, profile.BufferMinutes);
+    }
+
+    [Fact]
+    public async Task UpdateProfile_ChangesWorkPhoneToCanonicalValue()
+    {
+        var ownerId = Guid.CreateVersion7();
+        var profile = CreateProfile(ownerId, phoneNumber: "9991234567");
+        var repository = new FakeBarberProfileRepository();
+        repository.Add(profile);
+        var handler = new UpdateBarberProfileHandler(
+            repository,
+            NullLogger<UpdateBarberProfileHandler>.Instance,
+            new FakeCurrentUser(ownerId));
+        var request = new BarberProfileUpdateRequest(
+            DisplayName: "Updated Barber",
+            YearsOfExperience: 7,
+            Bio: "New bio",
+            Languages: [Language.Ru],
+            CertificatesAndTraining: [],
+            Achievements: [],
+            PaymentMethods: [],
+            CommunicationFormat: [],
+            Goodies: [],
+            LatePolicy: "10 minutes",
+            AdditionalServices: [],
+            PhoneNumber: "8 (999) 765-43-21");
+
+        var result = await handler.Handle(
+            new UpdateBarberProfileCommand(profile.Id, request),
+            CancellationToken.None);
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal("+79997654321", profile.PhoneNumber?.Value);
+        Assert.Equal(1, repository.UpdateCallCount);
+    }
+
+    [Fact]
+    public async Task UpdateProfile_WithoutWorkPhone_KeepsStoredValue()
+    {
+        var ownerId = Guid.CreateVersion7();
+        var profile = CreateProfile(ownerId, phoneNumber: "9991234567");
+        var repository = new FakeBarberProfileRepository();
+        repository.Add(profile);
+        var handler = new UpdateBarberProfileHandler(
+            repository,
+            NullLogger<UpdateBarberProfileHandler>.Instance,
+            new FakeCurrentUser(ownerId));
+        var request = new BarberProfileUpdateRequest(
+            DisplayName: "Updated Barber",
+            YearsOfExperience: 7,
+            Bio: "New bio",
+            Languages: [Language.Ru],
+            CertificatesAndTraining: [],
+            Achievements: [],
+            PaymentMethods: [],
+            CommunicationFormat: [],
+            Goodies: [],
+            LatePolicy: "10 minutes",
+            AdditionalServices: []);
+
+        var result = await handler.Handle(
+            new UpdateBarberProfileCommand(profile.Id, request),
+            CancellationToken.None);
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal("+79991234567", profile.PhoneNumber?.Value);
+    }
+
+    [Theory]
+    [InlineData("   ")]
+    [InlineData("4951234567")]
+    public async Task UpdateProfile_WithEmptyOrInvalidWorkPhone_ReturnsValidationAndDoesNotSave(
+        string phoneNumber)
+    {
+        var ownerId = Guid.CreateVersion7();
+        var profile = CreateProfile(ownerId, phoneNumber: "9991234567");
+        var repository = new FakeBarberProfileRepository();
+        repository.Add(profile);
+        var handler = new UpdateBarberProfileHandler(
+            repository,
+            NullLogger<UpdateBarberProfileHandler>.Instance,
+            new FakeCurrentUser(ownerId));
+        var request = new BarberProfileUpdateRequest(
+            DisplayName: "Updated Barber",
+            YearsOfExperience: 7,
+            Bio: "New bio",
+            Languages: [Language.Ru],
+            CertificatesAndTraining: [],
+            Achievements: [],
+            PaymentMethods: [],
+            CommunicationFormat: [],
+            Goodies: [],
+            LatePolicy: "10 minutes",
+            AdditionalServices: [],
+            PhoneNumber: phoneNumber);
+
+        var result = await handler.Handle(
+            new UpdateBarberProfileCommand(profile.Id, request),
+            CancellationToken.None);
+
+        Assert.True(result.IsFailure);
+        var error = Assert.Single(result.Error.Errors);
+        Assert.Equal(ErrorType.VALIDATION, error.Type);
+        Assert.Equal("barberProfile.phoneNumber", error.Code);
+        Assert.Equal("phoneNumber", error.InvalidField);
+        Assert.Equal("+79991234567", profile.PhoneNumber?.Value);
+        Assert.Equal(0, repository.UpdateCallCount);
     }
 
     [Fact]

@@ -34,7 +34,8 @@ public static class BarberRequestResponseMapper
             request.HasSalon,
             request.CreatedAt,
             request.ReviewedAt,
-            request.RejectionReason);
+            request.RejectionReason,
+            request.PhoneNumber?.Value);
     }
 
     /// <summary>
@@ -96,6 +97,7 @@ public static class BarberRequestResponseMapper
             request.ReviewedAt,
             request.RejectionReason,
             request.ReviewedByUserId,
+            request.PhoneNumber?.Value,
             new AdminBarberRequestApplicantResponse(
                 applicantId,
                 string.IsNullOrWhiteSpace(fullName) ? applicantEmail : fullName,

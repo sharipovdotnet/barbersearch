@@ -1,4 +1,5 @@
 using System.Net;
+using BarberSearch.Contracts.BarberProfiles.GetBarberProfile;
 using BarberSearch.Contracts.BarberProfiles.UpdateBarberProfile;
 using BarberSearch.Domain.BarberProfiles.Enums;
 using BarberSearch.Mobile.Core.Api;
@@ -19,6 +20,11 @@ public sealed class BarberProfileEditViewModelTests
 {
     private const string SaveFailedText = "Не удалось сохранить профиль. Попробуйте ещё раз.";
 
+    private const string ValidPhone = "+79991234567";
+
+    private const string PhoneInvalidText =
+        "Телефон — российский мобильный в формате +7 999 123-45-67.";
+
     [Fact]
     public void Initialize_FillsFormFromProfile()
     {
@@ -26,13 +32,14 @@ public sealed class BarberProfileEditViewModelTests
         var profile = BarberCabinetData.Profile(
             certificates: ["Сертификат", "Курс"],
             achievements: ["Победа"],
-            additionalServices: ["Отец и сын"]);
+            additionalServices: ["Отец и сын"]) with { PhoneNumber = ValidPhone };
 
         harness.ViewModel.Initialize(profile);
 
         var viewModel = harness.ViewModel;
 
         Assert.Equal("Тимур Мастеров", viewModel.DisplayName);
+        Assert.Equal(ValidPhone, viewModel.PhoneNumber);
         Assert.Equal("8", viewModel.ExperienceYears);
         Assert.Equal("Стригу с 2014 года.", viewModel.Bio);
         Assert.Equal("Опаздывающих жду 10 минут.", viewModel.LatePolicy);
@@ -62,7 +69,7 @@ public sealed class BarberProfileEditViewModelTests
     {
         var harness = new Harness();
 
-        harness.ViewModel.Initialize(BarberCabinetData.Profile());
+        harness.ViewModel.Initialize(Profile());
 
         var viewModel = harness.ViewModel;
 
@@ -86,7 +93,7 @@ public sealed class BarberProfileEditViewModelTests
     {
         var harness = new Harness();
 
-        harness.ViewModel.Initialize(BarberCabinetData.Profile());
+        harness.ViewModel.Initialize(Profile());
 
         var viewModel = harness.ViewModel;
 
@@ -103,7 +110,7 @@ public sealed class BarberProfileEditViewModelTests
     {
         var harness = new Harness();
 
-        harness.ViewModel.Initialize(BarberCabinetData.Profile());
+        harness.ViewModel.Initialize(Profile());
 
         var viewModel = harness.ViewModel;
 
@@ -123,7 +130,7 @@ public sealed class BarberProfileEditViewModelTests
     {
         var harness = new Harness();
 
-        harness.ViewModel.Initialize(BarberCabinetData.Profile());
+        harness.ViewModel.Initialize(Profile());
 
         var viewModel = harness.ViewModel;
 
@@ -141,12 +148,13 @@ public sealed class BarberProfileEditViewModelTests
         var harness = new Harness();
         var saved = 0;
 
-        harness.ViewModel.Initialize(BarberCabinetData.Profile());
+        harness.ViewModel.Initialize(Profile());
         harness.ViewModel.Saved += (_, _) => saved++;
 
         var viewModel = harness.ViewModel;
 
         viewModel.DisplayName = "  Тимур Мастеров  ";
+        viewModel.PhoneNumber = "  +79991234567  ";
         viewModel.ExperienceYears = " 9 ";
         viewModel.Bio = "  Новая история  ";
         viewModel.LatePolicy = "  Жду 5 минут  ";
@@ -172,6 +180,7 @@ public sealed class BarberProfileEditViewModelTests
 
         Assert.Equal(BarberCabinetFixtures.BarberProfileId, write.ProfileId);
         Assert.Equal("Тимур Мастеров", request.DisplayName);
+        Assert.Equal(ValidPhone, request.PhoneNumber);
         Assert.Equal(9, request.YearsOfExperience);
         Assert.Equal("Новая история", request.Bio);
         Assert.Equal("Жду 5 минут", request.LatePolicy);
@@ -192,7 +201,7 @@ public sealed class BarberProfileEditViewModelTests
     {
         var harness = new Harness();
 
-        harness.ViewModel.Initialize(BarberCabinetData.Profile());
+        harness.ViewModel.Initialize(Profile());
 
         var viewModel = harness.ViewModel;
 
@@ -214,11 +223,73 @@ public sealed class BarberProfileEditViewModelTests
     }
 
     [Fact]
+    public void Initialize_ProfileWithoutPhone_LeavesFieldEmptyAndRequired()
+    {
+        var harness = new Harness();
+
+        // Старый профиль без рабочего телефона: поле пустое, и первое сохранение
+        // попросит его ввести — сервер не примет карточку без номера.
+        harness.ViewModel.Initialize(
+            BarberCabinetData.Profile() with { PhoneNumber = null });
+
+        Assert.Equal(string.Empty, harness.ViewModel.PhoneNumber);
+        Assert.False(harness.ViewModel.HasPhoneNumberError);
+    }
+
+    [Theory]
+    [InlineData("", "Укажите рабочий телефон.")]
+    [InlineData("   ", "Укажите рабочий телефон.")]
+    [InlineData("+7", PhoneInvalidText)]
+    [InlineData("12345", PhoneInvalidText)]
+    public async Task SaveAsync_InvalidPhone_ShowsFieldErrorWithoutRequest(
+        string value,
+        string expected)
+    {
+        var harness = new Harness();
+
+        harness.ViewModel.Initialize(Profile());
+
+        var viewModel = harness.ViewModel;
+
+        viewModel.PhoneNumber = value;
+
+        await viewModel.SaveCommand.ExecuteAsync(null);
+
+        Assert.Equal(expected, viewModel.PhoneNumberError);
+        Assert.True(viewModel.HasPhoneNumberError);
+        Assert.Empty(harness.Profile.UpdateRequests);
+    }
+
+    [Fact]
+    public async Task SaveAsync_ServerPhoneCode_ShowsFieldErrorWithoutSaved()
+    {
+        var harness = new Harness();
+        var saved = 0;
+
+        harness.ViewModel.Initialize(Profile());
+        harness.ViewModel.Saved += (_, _) => saved++;
+
+        var viewModel = harness.ViewModel;
+
+        // Клиентская проверка может пропустить значение, которого не знает домен:
+        // серверный отказ принадлежит полю, а не общей строке формы.
+        harness.Profile.Update = (_, _) => Task.FromException(
+            BarberCabinetApiError.Create(HttpStatusCode.BadRequest, "barberProfile.phoneNumber"));
+
+        await viewModel.SaveCommand.ExecuteAsync(null);
+
+        Assert.Equal(PhoneInvalidText, viewModel.PhoneNumberError);
+        Assert.True(viewModel.HasPhoneNumberError);
+        Assert.Null(viewModel.FormError);
+        Assert.Equal(0, saved);
+    }
+
+    [Fact]
     public async Task SaveAsync_Forbidden_ShowsPermissionReason()
     {
         var harness = new Harness();
 
-        harness.ViewModel.Initialize(BarberCabinetData.Profile());
+        harness.ViewModel.Initialize(Profile());
 
         harness.Profile.Update = (_, _) => Task.FromException(
             BarberCabinetApiError.Create(HttpStatusCode.Forbidden, "barberProfile.forbidden"));
@@ -233,7 +304,7 @@ public sealed class BarberProfileEditViewModelTests
     {
         var harness = new Harness();
 
-        harness.ViewModel.Initialize(BarberCabinetData.Profile());
+        harness.ViewModel.Initialize(Profile());
 
         harness.Profile.Update = (_, _) => Task.FromException(
             new HttpRequestException("offline"));
@@ -251,7 +322,7 @@ public sealed class BarberProfileEditViewModelTests
     {
         var harness = new Harness();
 
-        harness.ViewModel.Initialize(BarberCabinetData.Profile(bufferMinutes: 15));
+        harness.ViewModel.Initialize(Profile(bufferMinutes: 15));
 
         Assert.Equal("15", harness.ViewModel.BufferMinutes);
         Assert.Null(harness.ViewModel.BufferError);
@@ -266,7 +337,7 @@ public sealed class BarberProfileEditViewModelTests
     {
         var harness = new Harness();
 
-        harness.ViewModel.Initialize(BarberCabinetData.Profile());
+        harness.ViewModel.Initialize(Profile());
         harness.ViewModel.BufferMinutes = value;
 
         await harness.ViewModel.SaveCommand.ExecuteAsync(null);
@@ -282,7 +353,7 @@ public sealed class BarberProfileEditViewModelTests
     {
         var harness = new Harness();
 
-        harness.ViewModel.Initialize(BarberCabinetData.Profile());
+        harness.ViewModel.Initialize(Profile());
 
         Assert.Equal("0", harness.ViewModel.BufferMinutes);
 
@@ -299,7 +370,7 @@ public sealed class BarberProfileEditViewModelTests
         var harness = new Harness();
         var saved = 0;
 
-        harness.ViewModel.Initialize(BarberCabinetData.Profile());
+        harness.ViewModel.Initialize(Profile());
         harness.ViewModel.Saved += (_, _) => saved++;
 
         var viewModel = harness.ViewModel;
@@ -320,6 +391,14 @@ public sealed class BarberProfileEditViewModelTests
         Assert.Null(viewModel.FormError);
         Assert.Equal(0, saved);
     }
+
+    /// <summary>
+    /// Карточка с заполненным рабочим телефоном: без него форма не сохраняется.
+    /// </summary>
+    /// <param name="bufferMinutes">Перерыв между клиентами.</param>
+    /// <returns>Карточка для правки.</returns>
+    private static BarberProfileResponse Profile(int bufferMinutes = 0) =>
+        BarberCabinetData.Profile(bufferMinutes: bufferMinutes) with { PhoneNumber = ValidPhone };
 
     /// <summary>
     /// Собранная форма: подменённый клиент профиля и заполненная карточка.

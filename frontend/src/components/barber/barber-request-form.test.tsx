@@ -23,6 +23,7 @@ const CREATED: BarberRequest = {
   id: '9ea00000-0000-4000-8000-000000000001',
   status: 'Pending',
   displayName: 'Иван Петров',
+  phoneNumber: '+79991234567',
   yearsOfExperience: 7,
   city: 'Москва',
   about: 'Стригу и брею',
@@ -92,6 +93,7 @@ async function fillValidForm() {
   const user = userEvent.setup()
 
   await user.type(screen.getByLabelText('Как вас представить'), 'Иван Петров')
+  await user.type(screen.getByLabelText('Рабочий телефон'), '+7 999 123-45-67')
   await user.type(screen.getByLabelText('Опыт, лет'), '7')
   await user.type(screen.getByLabelText('Город'), 'Москва')
 
@@ -109,8 +111,29 @@ describe('BarberRequestForm', () => {
     expect(
       screen.getByText('Введите имя, которое увидят клиенты.')
     ).toBeInTheDocument()
+    expect(screen.getByText('Укажите рабочий телефон.')).toBeInTheDocument()
     expect(screen.getByText('Укажите стаж в годах.')).toBeInTheDocument()
     expect(screen.getByText('Укажите город.')).toBeInTheDocument()
+    expect(captured).toHaveLength(0)
+  })
+
+  it('невалидный рабочий телефон отклоняется до запроса', async () => {
+    const user = userEvent.setup()
+    const captured = mockCreate()
+
+    renderForm()
+
+    await user.type(screen.getByLabelText('Как вас представить'), 'Иван Петров')
+    await user.type(screen.getByLabelText('Рабочий телефон'), '4951234567')
+    await user.type(screen.getByLabelText('Опыт, лет'), '7')
+    await user.type(screen.getByLabelText('Город'), 'Москва')
+    await user.click(screen.getByRole('button', { name: 'Отправить заявку' }))
+
+    expect(
+      screen.getByText(
+        'Похоже, в номере опечатка. Нужен российский мобильный номер, например +7 999 123-45-67.'
+      )
+    ).toBeInTheDocument()
     expect(captured).toHaveLength(0)
   })
 
@@ -192,6 +215,7 @@ describe('BarberRequestForm', () => {
     // Роль в теле не передаётся: её выдаёт только администратор.
     expect(captured[0].body).toStrictEqual({
       displayName: 'Иван Петров',
+      phoneNumber: '+79991234567',
       yearsOfExperience: 7,
       city: 'Москва',
       about: 'Стригу и брею',

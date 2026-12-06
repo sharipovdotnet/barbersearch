@@ -440,7 +440,8 @@ public sealed class AdminSummaryReadTests
             "Berlin",
             null,
             hasSalon: false,
-            DateTimeOffset.UtcNow));
+            DateTimeOffset.UtcNow,
+            "9991234567"));
 
         db.BarberRequests.Add(request);
         await db.SaveChangesAsync();

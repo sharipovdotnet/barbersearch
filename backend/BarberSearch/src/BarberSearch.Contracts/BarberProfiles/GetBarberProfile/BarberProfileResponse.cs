@@ -47,6 +47,12 @@ namespace BarberSearch.Contracts.BarberProfiles.GetBarberProfile;
 /// поэтому отдаётся и публичной карточкой — это не персональные данные, а параметр
 /// расчёта слотов.
 /// </param>
+/// <param name="PhoneNumber">
+/// Рабочий телефон мастера в каноническом виде <c>+7XXXXXXXXXX</c> либо <c>null</c>, если он
+/// не задан (legacy-профиль). Это телефон, по которому клиент может связаться с мастером;
+/// личный телефон аккаунта (<c>User.PhoneNumber</c>) сюда не попадает. Поле отдаётся и
+/// публичной карточкой, поэтому клиенты могут его видеть.
+/// </param>
 public record BarberProfileResponse(
     Guid Id,
     Guid UserId,
@@ -71,4 +77,5 @@ public record BarberProfileResponse(
     IReadOnlyList<BarberProfileSpecializationResponse> Specializations,
     IReadOnlyList<string> AdditionalServices,
     IReadOnlyList<BarberProfilePhotoResponse> Photos,
-    int BufferMinutes);
+    int BufferMinutes,
+    string? PhoneNumber);

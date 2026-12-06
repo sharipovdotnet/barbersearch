@@ -75,6 +75,11 @@ export type BarberProfile = {
   /** Аватар владельца профиля: `null`, пока он не загружен; инициалы — fallback. */
   avatarUrl: string | null
   displayName: string
+  /**
+   * Рабочий телефон мастера: `null`, если он ещё не заполнен. Это не телефон
+   * личного кабинета — тот живёт в `my-profile` и сюда не попадает.
+   */
+  phoneNumber: string | null
   grade: BarberGrade
   bio: string | null
   yearsOfExperience: number

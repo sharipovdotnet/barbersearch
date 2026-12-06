@@ -37,6 +37,7 @@ export const testBarberProfile: BarberProfile = {
   userId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
   avatarUrl: null,
   displayName: 'Иван Петров',
+  phoneNumber: '+79991234567',
   grade: 'SeniorBarber',
   bio: 'Стригу с 2015 года.',
   yearsOfExperience: 10,

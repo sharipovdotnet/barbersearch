@@ -108,7 +108,8 @@ public sealed class CreateBarberRequestHandler
             request.City,
             request.About,
             request.HasSalon,
-            _timeProvider.GetUtcNow());
+            _timeProvider.GetUtcNow(),
+            request.PhoneNumber);
         if (created.IsFailure)
         {
             return created.Error;

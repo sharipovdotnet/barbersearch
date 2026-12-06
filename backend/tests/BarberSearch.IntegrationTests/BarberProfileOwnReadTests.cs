@@ -59,6 +59,7 @@ public sealed class BarberProfileOwnReadTests
         Assert.Equal(seeded.Profile.Id, card.Id);
         Assert.Equal(seeded.User.Id, card.UserId);
         Assert.Equal("Unverified Profile Barber", card.DisplayName);
+        Assert.Equal("+79991234567", card.PhoneNumber);
         Assert.False(card.IsVerified);
 
         // Скрытая услуга обязана прийти в собственном чтении: иначе барбер не увидит,
@@ -132,7 +133,8 @@ public sealed class BarberProfileOwnReadTests
                 PaymentMethods: [PaymentMethod.Cash],
                 CommunicationFormat: [],
                 Goodies: [],
-                LatePolicy: null),
+                LatePolicy: null,
+                PhoneNumber: "8 (999) 123-45-67"),
             JsonOptions);
 
         Assert.Equal(HttpStatusCode.Created, create.StatusCode);
@@ -155,6 +157,9 @@ public sealed class BarberProfileOwnReadTests
         Assert.NotNull(card);
         Assert.Equal(created.Id, card.Id);
         Assert.False(card.IsVerified);
+
+        // Рабочий телефон создаётся из заявки и нормализуется в канонический вид.
+        Assert.Equal("+79991234567", card.PhoneNumber);
 
         // Старый клиент не присылает поле буфера: действует default 0 из контракта,
         // а не отсутствующее значение в ответе карточки.
@@ -206,7 +211,8 @@ public sealed class BarberProfileOwnReadTests
             paymentMethods: null,
             communicationFormat: null,
             goodies: null,
-            latePolicy: null));
+            latePolicy: null,
+            phoneNumber: "9991234567"));
 
         Require(profile.AddSalon(salon.Id, isPrimary: true));
         Require(profile.AddService(hairService.Id, price: 1500m, durationMinutes: 45));

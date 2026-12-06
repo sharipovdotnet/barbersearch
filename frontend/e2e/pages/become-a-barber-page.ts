@@ -40,6 +40,10 @@ export class BecomeABarberPage {
     return this.page.getByLabel('Как вас представить')
   }
 
+  get phoneNumber(): Locator {
+    return this.page.getByLabel('Рабочий телефон')
+  }
+
   get yearsOfExperience(): Locator {
     return this.page.getByLabel('Опыт, лет')
   }
@@ -94,6 +98,7 @@ export class BecomeABarberPage {
     const request = fixtures.barberRequest
 
     await this.displayName.fill(values.displayName ?? request.displayName)
+    await this.phoneNumber.fill(request.phoneNumber)
     await this.yearsOfExperience.fill(
       String(values.yearsOfExperience ?? request.yearsOfExperience)
     )
