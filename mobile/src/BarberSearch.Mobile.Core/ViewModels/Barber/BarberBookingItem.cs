@@ -360,10 +360,15 @@ public sealed partial class BarberBookingItem : ObservableObject
         && StartAt > _now;
 
     /// <summary>
-    /// Цену меняют у всего, кроме отменённой записи и неявки.
+    /// Цену меняют только у активного визита: ожидающего или подтверждённого.
     /// </summary>
+    /// <remarks>
+    /// Завершённый визит — терминальное состояние: в истории цена заморожена, и мастер
+    /// не переписывает стоимость уже состоявшейся стрижки. Отменённая запись и неявка
+    /// не оплачиваются — цены у них нет. Окно между визитами тоже вне цены.
+    /// </remarks>
     public bool CanChangePrice => !IsGap
-        && Status is not (BookingStatus.Cancelled or BookingStatus.NoShow);
+        && Status is BookingStatus.Pending or BookingStatus.Confirmed;
 
     /// <summary>
     /// Заметку пишут к активному визиту.

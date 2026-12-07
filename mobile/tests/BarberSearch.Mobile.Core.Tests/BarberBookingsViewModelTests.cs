@@ -251,6 +251,53 @@ public sealed class BarberBookingsViewModelTests
             harness.ViewModel.Announcement);
     }
 
+    /// <summary>
+    /// Завершённая запись — терминальное состояние: ViewModel не ходит в API и не трогает цену.
+    /// </summary>
+    [Fact]
+    public async Task ChangePriceAsync_CompletedRow_DoesNotCallApiAndKeepsPrice()
+    {
+        var harness = new Harness();
+        var completed = Booking(
+            BarberCabinetFixtures.BookingId,
+            BookingStatus.Completed,
+            BarberCabinetFixtures.TodayAt(10));
+
+        harness.Bookings.Page = (scope, _, _, _) => Task.FromResult(
+            scope == "past" ? Page([completed]) : EmptyPage());
+
+        harness.ViewModel.Initialize(BarberCabinetFixtures.BarberProfileId);
+        await harness.ViewModel.ActivateAsync();
+        await harness.ViewModel.SelectPastCommand.ExecuteAsync(null);
+
+        var item = harness.ViewModel.Items.Single(row => !row.IsGap);
+
+        var changed = await harness.ViewModel.ChangePriceAsync(item, 3000m);
+
+        Assert.False(changed);
+        Assert.Empty(harness.Bookings.PriceRequests);
+        Assert.Equal(2400m, item.Price);
+        Assert.False(item.IsBusy);
+    }
+
+    /// <summary>
+    /// Подтверждённая запись — активный визит: цена уходит на сервер и применяется локально.
+    /// </summary>
+    [Fact]
+    public async Task ChangePriceAsync_ConfirmedRow_AppliesPrice()
+    {
+        var harness = new Harness();
+        var item = await harness.LoadSingleUpcomingAsync(BookingStatus.Confirmed);
+
+        var changed = await harness.ViewModel.ChangePriceAsync(item, 3200m);
+
+        Assert.True(changed);
+        Assert.Equal([(item.Id, 3200m)], harness.Bookings.PriceRequests);
+        Assert.Equal(3200m, item.Price);
+        Assert.Equal("Цена визита обновлена.", harness.ViewModel.Announcement);
+        Assert.False(item.IsBusy);
+    }
+
     [Fact]
     public async Task OnBookingCreated_FromPast_SwitchesToTodayAndReloadsBothScopes()
     {
