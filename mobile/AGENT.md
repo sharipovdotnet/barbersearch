@@ -1032,7 +1032,9 @@ in Core owns both base addresses.
   opened and closed once. `BarberCabinetRoutes.IsCabinetLocation` owns that rule. The buttons
   follow the server's rules: confirm a pending row, complete or mark a
   no-show after the start, cancel with a reason, reschedule an active visit that has not started,
-  write a note and change the price everywhere except a cancelled or no-show visit. «Записать
+  write a note and change the price only on an active visit — a pending or confirmed one; a
+  completed visit in «История» has no «Цена» button, because the master does not change the
+  price after the visit, and a cancelled or no-show visit is still never priced. «Записать
   клиента» is offered by the day and «Ближайшие» but not by «История»: a new visit lands in
   «Ближайшие» anyway, and the past list is read, not appended to. The action starts the list in
   the day (under the summary) and in «Ближайшие» (above the first card), so a visit can be added
