@@ -388,7 +388,13 @@
                                             Действия: подтверждение — главное, остальные вторичные.
                                             Необратимые (отмена, неявка) — вторичные кнопки с
                                             красным текстом, а не главная кнопка карточки.
-                                            Блок гаснет целиком, пока по строке идёт запрос.
+                                            В ряду две равные кнопки: подпись 16 pt, высота 52 pt.
+                                            Каждая кнопка лежит в своей ячейке Grid с Basis 50%,
+                                            а отступы даёт padding обёртки, не Margin кнопки:
+                                            Margin прибавился бы к базису, и в строку влезала бы
+                                            одна кнопка. «Отменить» — последняя: действие необратимо,
+                                            ей не место среди безопасных. Блок гаснет целиком,
+                                            пока по строке идёт запрос.
                                         -->
                                         <FlexLayout
                                             AlignItems="Center"
@@ -403,59 +409,94 @@
                                                     <Setter Property="IsEnabled" Value="False" />
                                                 </DataTrigger>
                                             </FlexLayout.Triggers>
-                                            <Button
-                                                Margin="0,0,8,8"
-                                                Clicked="OnConfirmClicked"
+                                            <Grid
+                                                FlexLayout.Basis="50%"
                                                 IsVisible="{Binding CanConfirm}"
-                                                Text="{loc:Translate Key='Подтвердить'}" />
-                                            <Button
-                                                Margin="0,0,8,8"
-                                                BackgroundColor="{AppThemeBinding Light={StaticResource Secondary}, Dark={StaticResource SecondaryDark}}"
-                                                Clicked="OnCompleteClicked"
+                                                Padding="4,0,4,8">
+                                                <Button
+                                                    Clicked="OnConfirmClicked"
+                                                    FontSize="16"
+                                                    HeightRequest="52"
+                                                    Text="{loc:Translate Key='Подтвердить'}" />
+                                            </Grid>
+                                            <Grid
+                                                FlexLayout.Basis="50%"
                                                 IsVisible="{Binding CanComplete}"
-                                                Text="{loc:Translate Key='Завершить'}"
-                                                TextColor="{AppThemeBinding Light={StaticResource SecondaryForeground}, Dark={StaticResource SecondaryForegroundDark}}" />
-                                            <Button
-                                                Margin="0,0,8,8"
-                                                BackgroundColor="{AppThemeBinding Light={StaticResource Secondary}, Dark={StaticResource SecondaryDark}}"
-                                                Clicked="OnNoShowClicked"
+                                                Padding="4,0,4,8">
+                                                <Button
+                                                    BackgroundColor="{AppThemeBinding Light={StaticResource Secondary}, Dark={StaticResource SecondaryDark}}"
+                                                    Clicked="OnCompleteClicked"
+                                                    FontSize="16"
+                                                    HeightRequest="52"
+                                                    Text="{loc:Translate Key='Завершить'}"
+                                                    TextColor="{AppThemeBinding Light={StaticResource SecondaryForeground}, Dark={StaticResource SecondaryForegroundDark}}" />
+                                            </Grid>
+                                            <Grid
+                                                FlexLayout.Basis="50%"
                                                 IsVisible="{Binding CanNoShow}"
-                                                Text="{loc:Translate Key='Неявка'}"
-                                                TextColor="{AppThemeBinding Light={StaticResource Destructive}, Dark={StaticResource DestructiveDark}}" />
-                                            <Button
-                                                Margin="0,0,8,8"
-                                                BackgroundColor="{AppThemeBinding Light={StaticResource Secondary}, Dark={StaticResource SecondaryDark}}"
-                                                Clicked="OnCancelClicked"
-                                                IsVisible="{Binding CanCancel}"
-                                                Text="{loc:Translate Key='Отменить'}"
-                                                TextColor="{AppThemeBinding Light={StaticResource Destructive}, Dark={StaticResource DestructiveDark}}" />
-                                            <Button
-                                                Margin="0,0,8,8"
-                                                BackgroundColor="{AppThemeBinding Light={StaticResource Secondary}, Dark={StaticResource SecondaryDark}}"
-                                                Clicked="OnRescheduleClicked"
+                                                Padding="4,0,4,8">
+                                                <Button
+                                                    BackgroundColor="{AppThemeBinding Light={StaticResource Secondary}, Dark={StaticResource SecondaryDark}}"
+                                                    Clicked="OnNoShowClicked"
+                                                    FontSize="16"
+                                                    HeightRequest="52"
+                                                    Text="{loc:Translate Key='Неявка'}"
+                                                    TextColor="{AppThemeBinding Light={StaticResource Destructive}, Dark={StaticResource DestructiveDark}}" />
+                                            </Grid>
+                                            <Grid
+                                                FlexLayout.Basis="50%"
                                                 IsVisible="{Binding CanReschedule}"
-                                                Text="{loc:Translate Key='Перенести'}"
-                                                TextColor="{AppThemeBinding Light={StaticResource SecondaryForeground}, Dark={StaticResource SecondaryForegroundDark}}" />
-                                            <Button
-                                                Margin="0,0,8,8"
-                                                BackgroundColor="{AppThemeBinding Light={StaticResource Secondary}, Dark={StaticResource SecondaryDark}}"
-                                                Clicked="OnNoteClicked"
+                                                Padding="4,0,4,8">
+                                                <Button
+                                                    BackgroundColor="{AppThemeBinding Light={StaticResource Secondary}, Dark={StaticResource SecondaryDark}}"
+                                                    Clicked="OnRescheduleClicked"
+                                                    FontSize="16"
+                                                    HeightRequest="52"
+                                                    Text="{loc:Translate Key='Перенести'}"
+                                                    TextColor="{AppThemeBinding Light={StaticResource SecondaryForeground}, Dark={StaticResource SecondaryForegroundDark}}" />
+                                            </Grid>
+                                            <Grid
+                                                FlexLayout.Basis="50%"
                                                 IsVisible="{Binding CanWriteNote}"
-                                                Text="{loc:Translate Key='Заметка'}"
-                                                TextColor="{AppThemeBinding Light={StaticResource SecondaryForeground}, Dark={StaticResource SecondaryForegroundDark}}" />
-                                            <Button
-                                                Margin="0,0,8,8"
-                                                BackgroundColor="{AppThemeBinding Light={StaticResource Secondary}, Dark={StaticResource SecondaryDark}}"
-                                                Clicked="OnPriceClicked"
+                                                Padding="4,0,4,8">
+                                                <Button
+                                                    BackgroundColor="{AppThemeBinding Light={StaticResource Secondary}, Dark={StaticResource SecondaryDark}}"
+                                                    Clicked="OnNoteClicked"
+                                                    FontSize="16"
+                                                    HeightRequest="52"
+                                                    Text="{loc:Translate Key='Заметка'}"
+                                                    TextColor="{AppThemeBinding Light={StaticResource SecondaryForeground}, Dark={StaticResource SecondaryForegroundDark}}" />
+                                            </Grid>
+                                            <Grid
+                                                FlexLayout.Basis="50%"
                                                 IsVisible="{Binding CanChangePrice}"
-                                                Text="{loc:Translate Key='Цена'}"
-                                                TextColor="{AppThemeBinding Light={StaticResource SecondaryForeground}, Dark={StaticResource SecondaryForegroundDark}}" />
-                                            <ActivityIndicator
-                                                Margin="0,0,8,8"
-                                                IsRunning="{Binding IsBusy}"
-                                                IsVisible="{Binding IsBusy}"
-                                                VerticalOptions="Center" />
+                                                Padding="4,0,4,8">
+                                                <Button
+                                                    BackgroundColor="{AppThemeBinding Light={StaticResource Secondary}, Dark={StaticResource SecondaryDark}}"
+                                                    Clicked="OnPriceClicked"
+                                                    FontSize="16"
+                                                    HeightRequest="52"
+                                                    Text="{loc:Translate Key='Цена'}"
+                                                    TextColor="{AppThemeBinding Light={StaticResource SecondaryForeground}, Dark={StaticResource SecondaryForegroundDark}}" />
+                                            </Grid>
+                                            <Grid
+                                                FlexLayout.Basis="50%"
+                                                IsVisible="{Binding CanCancel}"
+                                                Padding="4,0,4,8">
+                                                <Button
+                                                    BackgroundColor="{AppThemeBinding Light={StaticResource Secondary}, Dark={StaticResource SecondaryDark}}"
+                                                    Clicked="OnCancelClicked"
+                                                    FontSize="16"
+                                                    HeightRequest="52"
+                                                    Text="{loc:Translate Key='Отменить'}"
+                                                    TextColor="{AppThemeBinding Light={StaticResource Destructive}, Dark={StaticResource DestructiveDark}}" />
+                                            </Grid>
                                         </FlexLayout>
+
+                                        <!-- Спиннер вне FlexLayout: иначе он занимал бы ячейку 50%. -->
+                                        <HorizontalStackLayout HorizontalOptions="Center" IsVisible="{Binding IsBusy}">
+                                            <ActivityIndicator IsRunning="{Binding IsBusy}" />
+                                        </HorizontalStackLayout>
 
                                         <!-- Ошибка действия принадлежит строке: 409 одной строки не ломает список. -->
                                         <Label
