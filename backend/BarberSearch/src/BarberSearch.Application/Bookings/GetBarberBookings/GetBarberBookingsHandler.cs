@@ -16,7 +16,11 @@ namespace BarberSearch.Application.Bookings.GetBarberBookings;
 /// <c>BarberOnly</c> уже отсекла клиента и администратора; здесь закрывается случай
 /// «роль есть, профиль не привязан» — <c>403 auth.forbidden</c>.
 /// <para>
-/// Граница скоупов считается от <see cref="TimeProvider"/>, а не от системных часов:
+/// Граница скоупов — <c>EndAt</c> плюс
+/// <see cref="BarberSearch.Domain.Constants.BARBER_BOOKING_HISTORY_DELAY_MINUTES"/> минут:
+/// активная бронь остаётся в «ближайших», пока <c>EndAt</c> больше этой границы,
+/// и попадает в историю при <c>EndAt</c> меньше или равном ей (граница включительно
+/// на стороне истории). Считается от <see cref="TimeProvider"/>, а не от системных часов:
 /// «сейчас» — бизнес-решение (AGENT.md §7.6), и в тестах оно управляемое.
 /// </para>
 /// </remarks>

@@ -7,6 +7,7 @@ import {
   mergeDayBookings,
   MIN_VISIBLE_GAP_MINUTES,
   selectDayFeedBookings,
+  selectVisibleDayBookings,
 } from '@/lib/barber-day'
 import type { BarberBooking } from '@/lib/barber-bookings'
 
@@ -167,6 +168,37 @@ describe('barber-day: видимые строки дня', () => {
     selectDayFeedBookings(day)
 
     expect(day).toHaveLength(1)
+  })
+
+  it('набор upcoming убирает активную строку, которую сервер уже отдал в past', () => {
+    const ended = booking('ended', at(10, 0), at(10, 30), 'Confirmed')
+    const upcomingIds = new Set(['ended'])
+
+    expect(
+      selectDayFeedBookings([ended], upcomingIds).map((item) => item.id)
+    ).toStrictEqual(['ended'])
+    expect(selectDayFeedBookings([ended], new Set()).map((item) => item.id)).toStrictEqual(
+      []
+    )
+    // Без набора параметр необязателен: прежнее поведение фильтра по статусу.
+    expect(selectDayFeedBookings([ended]).map((item) => item.id)).toStrictEqual([
+      'ended',
+    ])
+  })
+})
+
+describe('barber-day: видимые строки из двух списков', () => {
+  it('активная строка только из past в день не попадает, та же строка из upcoming — попадает', () => {
+    const ended = booking('ended', at(10, 0), at(10, 30), 'Confirmed')
+
+    // После 10-минутной паузы сервер увёл активную бронь в past: в «Сегодня» её нет.
+    expect(
+      selectVisibleDayBookings([], [ended], NOW).map((item) => item.id)
+    ).toStrictEqual([])
+    // Пока grace не истёк, та же строка приходит в upcoming и видна в дне.
+    expect(
+      selectVisibleDayBookings([ended], [], NOW).map((item) => item.id)
+    ).toStrictEqual(['ended'])
   })
 })
 

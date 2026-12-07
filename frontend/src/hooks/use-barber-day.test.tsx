@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useBarberBookings } from '@/hooks/use-barber-bookings'
 import { PARTIAL_ERROR, useBarberDay } from '@/hooks/use-barber-day'
 import type { BarberBooking } from '@/lib/barber-bookings'
+import { describeBarberBookingsChange } from '@/lib/booking-changes'
 import { problemDetails } from '@/test/msw/handlers'
 import { server } from '@/test/msw/server'
 
@@ -306,6 +307,37 @@ describe('useBarberDay: день из двух списков', () => {
 
     expect(change?.added).toStrictEqual([])
     expect(change?.removed.map((item) => item.id)).toStrictEqual(['active'])
+  })
+
+  it('активная строка, уехавшая в «Историю» по времени, уходит из дня без объявления отмены', async () => {
+    const lists: Lists = {
+      upcoming: [booking('active', at(11, 0), at(11, 30), 'Confirmed')],
+      past: [],
+    }
+
+    serveLists(lists)
+
+    const { result } = renderHook(() => useCabinet())
+
+    await waitFor(() => {
+      expect(result.current.day.items).toHaveLength(1)
+    })
+
+    // 10 минут после конца визита истекли: сервер увёл активную строку в past,
+    // статус при этом не менялся. Кэш «Истории» обновится при её открытии.
+    lists.upcoming = []
+    lists.past = [booking('active', at(11, 0), at(11, 30), 'Confirmed')]
+
+    const change = await act(async () => result.current.day.refresh())
+
+    expect(result.current.day.items).toStrictEqual([])
+    expect(result.current.day.nextBooking).toBeNull()
+    expect(change?.added).toStrictEqual([])
+    expect(change?.removed.map((item) => item.id)).toStrictEqual(['active'])
+    // Начало визита уже в прошлом: как отмену такую строку не объявляем.
+    expect(
+      change === null ? null : describeBarberBookingsChange(change, Date.now())
+    ).toBeNull()
   })
 
   it('401 любого из двух списков — гейт входа', async () => {

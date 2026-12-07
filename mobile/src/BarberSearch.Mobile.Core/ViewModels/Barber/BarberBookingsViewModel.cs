@@ -555,10 +555,11 @@ public sealed partial class BarberBookingsViewModel : ObservableObject, IBarberC
     /// Тихо перечитывает день или активный список по таймеру страницы.
     /// </summary>
     /// <remarks>
-    /// Вызывается каждые тридцать секунд, пока раздел виден. История не обновляется:
-    /// прошедшие визиты меняются только действием, а действие и так перечитывает список.
-    /// Обновление уступает первому чтению, свайпу, действию и циклам повтора; список,
-    /// долистанный человеком, не трогается — тихий ответ отбросил бы его страницу.
+    /// Вызывается каждые тридцать секунд, пока раздел виден. Вкладка «История» таймером
+    /// не обновляется: её первая страница перечитывается при открытии, потому что запись
+    /// может уехать туда по времени, без действия мастера. Обновление уступает первому
+    /// чтению, свайпу, действию и циклам повтора; список, долистанный человеком, не
+    /// трогается — тихий ответ отбросил бы его страницу.
     /// </remarks>
     /// <returns>Задача чтения.</returns>
     public async Task AutoRefreshAsync()
@@ -1228,6 +1229,10 @@ public sealed partial class BarberBookingsViewModel : ObservableObject, IBarberC
     /// <summary>
     /// Переключает вид; «Сегодня» возвращает оба списка на первые страницы из кэша.
     /// </summary>
+    /// <remarks>
+    /// «История» при открытии перечитывает первую страницу: карточка может переехать туда
+    /// по времени, без действия мастера, и закэшированный список окажется устаревшим.
+    /// </remarks>
     private async Task SelectViewAsync(BarberBookingsView view)
     {
         if (View == view)
@@ -1249,7 +1254,14 @@ public sealed partial class BarberBookingsViewModel : ObservableObject, IBarberC
 
         var state = ActiveState;
 
-        if (view != BarberBookingsView.Today && !state.HasLoaded && !state.IsFirstLoading)
+        if (view == BarberBookingsView.Past && state.HasLoaded && !state.IsFirstLoading)
+        {
+            // Живая запись уходит в историю после десяти минут грейса, без действия мастера,
+            // поэтому открытие вкладки должно перечитать её, а не показать кэш.
+            await LoadFirstPageAsync(state, FirstPageMode.Silent, CancellationToken.None);
+            TryStartAutoRetry(state);
+        }
+        else if (view != BarberBookingsView.Today && !state.HasLoaded && !state.IsFirstLoading)
         {
             await LoadFirstPageAsync(state, FirstPageMode.Initial, CancellationToken.None);
             TryStartAutoRetry(state);
@@ -1408,9 +1420,17 @@ public sealed partial class BarberBookingsViewModel : ObservableObject, IBarberC
     /// Собирает день: фильтр по дате устройства, слияние, сортировка и окна.
     /// </summary>
     /// <remarks>
+    /// <para>
     /// В ленту попадают только живые записи — ожидающие подтверждения и подтверждённые.
     /// Завершённые, отменённые и неявки мастеру в «Сегодня» не нужны: они остаются в
     /// «Истории», а в дне занимали бы место рядом с работой, которую ещё нужно сделать.
+    /// </para>
+    /// <para>
+    /// Сервер держит живую запись в «Ближайших» ещё десять минут после окончания визита,
+    /// а затем отдаёт её только в «Истории», не меняя статус. Поэтому строка показывает
+    /// день, только пока сервер вернул её в «Ближайших»: после грейса она уходит из
+    /// «Сегодня» и ждёт мастера в «Истории».
+    /// </para>
     /// </remarks>
     private DaySnapshot BuildDaySnapshot(DateTimeOffset now)
     {
@@ -1434,7 +1454,7 @@ public sealed partial class BarberBookingsViewModel : ObservableObject, IBarberC
         }
 
         var ordered = byId.Values
-            .Where(booking => IsActiveStatus(booking.Status))
+            .Where(booking => IsActiveStatus(booking.Status) && booking.IsUpcoming)
             .OrderBy(booking => booking.StartAt)
             .ThenBy(booking => booking.Id.ToString("D", CultureInfo.InvariantCulture), StringComparer.Ordinal)
             .ToList();

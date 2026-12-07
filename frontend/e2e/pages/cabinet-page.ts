@@ -122,6 +122,29 @@ export class CabinetPage {
   }
 
   /**
+   * Открывает «Историю» и ждёт её тихого обновления.
+   *
+   * Вкладка сама перечитывает список при открытии: запись может переехать в
+   * историю по времени, без действия мастера. Ждём именно новый запрос первой
+   * страницы `scope=past` без курсора, а не ответ стартовой загрузки, — иначе
+   * следующая страница списка могла бы обогнать это обновление.
+   */
+  async openPastAndWaitForRefresh(): Promise<void> {
+    const refreshed = this.page.waitForRequest((request) => {
+      const url = new URL(request.url())
+
+      return (
+        url.pathname === '/api/barber/bookings' &&
+        url.searchParams.get('scope') === 'past' &&
+        !url.searchParams.has('cursor')
+      )
+    })
+
+    await this.openTab('История')
+    await (await refreshed).response()
+  }
+
+  /**
    * Большинство сцен ждёт серверный список из двадцати строк: кабинет теперь
    * открывается на «Сегодня», поэтому сначала переключаем вид.
    */

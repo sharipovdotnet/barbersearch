@@ -43,13 +43,15 @@ public class BarberBookingReadTests
     }
 
     [Fact]
-    public async Task Upcoming_ExcludesActiveBookingWhoseEndHasPassed()
+    public async Task Upcoming_ExcludesActiveBookingWhoseGraceExpired()
     {
         var bookings = new FakeBookingRepository();
+        // EndAt = Now + 50: the visit is still running.
         var running = CreateBooking(Now.AddMinutes(-10), BookingStatus.Confirmed);
-        var endedNow = CreateBooking(Now.AddMinutes(-60), BookingStatus.Confirmed);
+        // EndAt = Now - 15: the 10-minute grace after the end has expired.
+        var graceExpired = CreateBooking(Now.AddMinutes(-75), BookingStatus.Confirmed);
         bookings.Add(running);
-        bookings.Add(endedNow);
+        bookings.Add(graceExpired);
 
         var result = await CreateHandler(bookings)
             .Handle(new GetBarberBookingsQuery(null, null, null), CancellationToken.None);
@@ -57,6 +59,37 @@ public class BarberBookingReadTests
         Assert.True(result.IsSuccess);
         var item = Assert.Single(result.Value.Items);
         Assert.Equal(running.Id, item.Id);
+    }
+
+    [Fact]
+    public async Task Scope_GraceAfterEnd_MovesActiveBookingToPastOnlyWhenTenMinutesExpired()
+    {
+        var bookings = new FakeBookingRepository();
+        // EndAt = Now - 5: still inside the 10-minute grace, so «ближайшие».
+        var withinGrace = CreateBooking(Now.AddMinutes(-65), BookingStatus.Confirmed);
+        // EndAt = Now - 10: the boundary is inclusive on the history side.
+        var graceExpired = CreateBooking(Now.AddMinutes(-70), BookingStatus.Confirmed);
+        bookings.Add(withinGrace);
+        bookings.Add(graceExpired);
+
+        var handler = CreateHandler(bookings);
+
+        var upcoming = await handler.Handle(
+            new GetBarberBookingsQuery("upcoming", null, null), CancellationToken.None);
+        var past = await handler.Handle(
+            new GetBarberBookingsQuery("past", null, null), CancellationToken.None);
+
+        Assert.True(upcoming.IsSuccess);
+        Assert.True(past.IsSuccess);
+
+        var upcomingItem = Assert.Single(upcoming.Value.Items);
+        Assert.Equal(withinGrace.Id, upcomingItem.Id);
+        var pastItem = Assert.Single(past.Value.Items);
+        Assert.Equal(graceExpired.Id, pastItem.Id);
+
+        // Переход через границу грейс-окна не меняет статус записи.
+        Assert.Equal(BookingStatus.Confirmed, upcomingItem.Status);
+        Assert.Equal(BookingStatus.Confirmed, pastItem.Status);
     }
 
     [Fact]

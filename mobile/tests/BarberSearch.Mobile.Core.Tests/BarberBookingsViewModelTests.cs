@@ -107,6 +107,43 @@ public sealed class BarberBookingsViewModelTests
             viewModel.TodaySummaryText);
     }
 
+    /// <summary>
+    /// Активная запись, которую сервер уже отдаёт только в «Истории», из дня уходит:
+    /// грейс после окончания визита истёк, а статус при этом не изменился.
+    /// </summary>
+    [Fact]
+    public async Task ActivateAsync_ActiveRowOnlyInPast_IsHiddenFromDay()
+    {
+        var harness = new Harness();
+        var inHistory = Booking(
+            BarberCabinetFixtures.BookingId,
+            BookingStatus.Confirmed,
+            BarberCabinetFixtures.TodayAt(1));
+        var upcoming = Booking(
+            BarberCabinetFixtures.SecondBookingId,
+            start: BarberCabinetFixtures.TodayAt(10));
+
+        harness.Bookings.Page = (scope, _, _, _) => Task.FromResult(
+            scope == "past" ? Page([inHistory]) : Page([upcoming]));
+
+        harness.ViewModel.Initialize(BarberCabinetFixtures.BarberProfileId);
+
+        await harness.ViewModel.ActivateAsync();
+
+        var viewModel = harness.ViewModel;
+
+        // «TodayAt(1)» уже прошёл: сервер держит такую запись в «Ближайших» только десять
+        // минут после конца визита, поэтому в дне она не показывается и не считается.
+        Assert.DoesNotContain(
+            viewModel.Items,
+            item => !item.IsGap && item.Id == inHistory.Id);
+        Assert.Equal(
+            [BarberCabinetFixtures.SecondBookingId],
+            viewModel.Items.Where(item => !item.IsGap).Select(item => item.Id));
+        Assert.Contains("1 визит", viewModel.DaySubtitleText, StringComparison.Ordinal);
+        Assert.Equal(BarberCabinetText.Summary(1, 2400m), viewModel.TodaySummaryText);
+    }
+
     [Fact]
     public async Task SelectUpcomingCommand_ShowsOnlyUpcomingFirstPage()
     {
@@ -157,7 +194,54 @@ public sealed class BarberBookingsViewModelTests
 
         Assert.True(viewModel.IsPast);
         Assert.Equal([BarberCabinetFixtures.SecondBookingId], viewModel.Items.Select(item => item.Id));
-        Assert.Equal(2, harness.Bookings.PageRequests.Count);
+        // Две первых страницы при открытии раздела и перечитывание истории при переходе
+        // на вкладку: карточка могла уехать сюда по времени, без действия мастера.
+        Assert.Equal(3, harness.Bookings.PageRequests.Count);
+        Assert.Equal("past", harness.Bookings.PageRequests[^1].Scope);
+        Assert.Null(harness.Bookings.PageRequests[^1].Cursor);
+    }
+
+    /// <summary>
+    /// Открытие «Истории» перечитывает первую страницу: активная запись могла переехать
+    /// туда по времени, пока мастер был на «Ближайших», и закэшированный список устарел.
+    /// </summary>
+    [Fact]
+    public async Task SelectPastCommand_ReReadsPast_ShowsActiveRowMovedByTime()
+    {
+        var harness = new Harness();
+        var upcoming = Booking(
+            BarberCabinetFixtures.BookingId,
+            start: BarberCabinetFixtures.TodayAt(10));
+        var moved = Booking(
+            BarberCabinetFixtures.SecondBookingId,
+            BookingStatus.Confirmed,
+            BarberCabinetFixtures.TodayAt(9));
+
+        harness.Bookings.Page = (scope, _, _, _) => Task.FromResult(
+            scope == "past" ? EmptyPage() : Page([upcoming]));
+
+        harness.ViewModel.Initialize(BarberCabinetFixtures.BarberProfileId);
+        await harness.ViewModel.ActivateAsync();
+
+        // Грейс истёк: сервер отдаёт подтверждённую запись уже только в истории.
+        harness.Bookings.Page = (scope, _, _, _) => Task.FromResult(
+            scope == "past" ? Page([moved]) : Page([upcoming]));
+
+        var requestsBefore = harness.Bookings.PageRequests.Count;
+
+        await harness.ViewModel.SelectPastCommand.ExecuteAsync(null);
+
+        Assert.True(harness.ViewModel.IsPast);
+        Assert.Equal(
+            [BarberCabinetFixtures.SecondBookingId],
+            harness.ViewModel.Items.Select(item => item.Id));
+        Assert.Equal(requestsBefore + 1, harness.Bookings.PageRequests.Count);
+
+        var request = harness.Bookings.PageRequests[^1];
+
+        Assert.Equal("past", request.Scope);
+        Assert.Null(request.Cursor);
+        Assert.False(harness.ViewModel.Items[0].IsUpcoming);
     }
 
     [Fact]
@@ -485,17 +569,17 @@ public sealed class BarberBookingsViewModelTests
         var secondCallStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var history = Booking(
             BarberCabinetFixtures.SecondBookingId,
-            BookingStatus.Confirmed,
+            BookingStatus.Completed,
             BarberCabinetFixtures.TodayAt(9));
         var upcoming = Booking(BarberCabinetFixtures.BookingId, start: BarberCabinetFixtures.TodayAt(10));
-        var harness = new Harness(BarberCabinetRetry.Gated(retryGate.Task));
+        var harness = new Harness(pastRetry: BarberCabinetRetry.Gated(retryGate.Task));
         var calls = 0;
 
         harness.Bookings.Page = (scope, _, _, _) =>
         {
-            if (scope == "past")
+            if (scope == "upcoming")
             {
-                return Task.FromResult(Page([history]));
+                return Task.FromResult(Page([upcoming]));
             }
 
             calls++;
@@ -515,9 +599,9 @@ public sealed class BarberBookingsViewModelTests
 
         await harness.ViewModel.ActivateAsync();
 
-        // День частичный: строка истории осталась, причина «Ближайших» ждёт ответа.
+        // День частичный: строка «Ближайших» осталась, причина «Истории» ждёт ответа.
         Assert.Single(harness.ViewModel.Items);
-        Assert.NotNull(harness.ViewModel.UpcomingError);
+        Assert.NotNull(harness.ViewModel.PastError);
         Assert.True(harness.ViewModel.IsAutoRetrying);
 
         retryGate.SetResult();
@@ -526,18 +610,19 @@ public sealed class BarberBookingsViewModelTests
 
         // Тихая попытка не стирает ни строки, ни причину и не показывает индикатор загрузки.
         Assert.Single(harness.ViewModel.Items);
-        Assert.NotNull(harness.ViewModel.UpcomingError);
+        Assert.NotNull(harness.ViewModel.PastError);
         Assert.False(harness.ViewModel.IsFirstLoading);
         Assert.True(harness.ViewModel.ShowList);
 
-        secondCall.SetResult(Page([upcoming]));
+        secondCall.SetResult(Page([history]));
 
         await harness.ViewModel.AutoRetryCompletion;
 
+        // История перечиталась, но день строится из живых строк «Ближайших».
         Assert.Equal(
-            [BarberCabinetFixtures.SecondBookingId, BarberCabinetFixtures.BookingId],
+            [BarberCabinetFixtures.BookingId],
             harness.ViewModel.Items.Select(item => item.Id));
-        Assert.Null(harness.ViewModel.UpcomingError);
+        Assert.Null(harness.ViewModel.PastError);
         Assert.False(harness.ViewModel.IsAutoRetrying);
     }
 

@@ -6,6 +6,7 @@ using BarberSearch.Contracts.Bookings.Admin;
 using BarberSearch.Contracts.Bookings.Barber;
 using BarberSearch.Contracts.Bookings.GetBookings;
 using BarberSearch.Contracts.Common;
+using BarberSearch.Domain;
 using BarberSearch.Domain.Bookings;
 using CSharpFunctionalExtensions;
 using Shared;
@@ -317,15 +318,18 @@ public sealed class FakeBookingRepository : IBookingRepository
         IEnumerable<Booking> query = _bookings.Values
             .Where(booking => booking.BarberProfileId == barberProfileId);
 
-        // Тот же фильтр, что и в настоящем репозитории: скоуп решается временем окончания,
-        // а не только статусом.
+        // Тот же фильтр, что и в настоящем репозитории: скоуп решается временем окончания
+        // с 10-минутным грейс-окном, а не только статусом. Активная бронь остаётся
+        // в «ближайших», пока EndAt > historyCutoff, и на границе EndAt <= historyCutoff
+        // уходит в историю без смены статуса.
+        var historyCutoff = now.AddMinutes(-Constants.BARBER_BOOKING_HISTORY_DELAY_MINUTES);
         query = scope == BarberBookingScope.Upcoming
             ? query.Where(booking =>
                 (booking.Status == BookingStatus.Pending || booking.Status == BookingStatus.Confirmed)
-                && booking.EndAt > now)
+                && booking.EndAt > historyCutoff)
             : query.Where(booking =>
                 (booking.Status != BookingStatus.Pending && booking.Status != BookingStatus.Confirmed)
-                || booking.EndAt <= now);
+                || booking.EndAt <= historyCutoff);
 
         if (cursor is { } position)
         {

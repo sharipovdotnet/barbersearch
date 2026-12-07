@@ -6,6 +6,7 @@ using BarberSearch.Contracts.Bookings.Admin;
 using BarberSearch.Contracts.Bookings.Barber;
 using BarberSearch.Contracts.Bookings.GetBookings;
 using BarberSearch.Contracts.Common;
+using BarberSearch.Domain;
 using BarberSearch.Domain.Bookings;
 using BarberSearch.Domain.Common;
 using BarberSearch.Infrastructure.Postgresql.Audit;
@@ -440,17 +441,21 @@ public sealed class BookingRepository : RepositoryBase<Booking>, IBookingReposit
                          salon
                      };
 
-        // Граница скоупа — EndAt, а не статус: активная бронь с прошедшим концом уже история,
+        // Граница скоупа — EndAt с грейс-окном 10 минут после планового окончания: мастер
+        // обычно ещё обслуживает клиента, поэтому активный визит остаётся в «ближайших»,
+        // пока EndAt > historyCutoff, и уходит в историю при EndAt <= historyCutoff
+        // (граница включительно на стороне истории). Статус при этом не меняется,
         // а терминальный статус никогда не попадает в «ближайшие».
+        var historyCutoff = now.AddMinutes(-Constants.BARBER_BOOKING_HISTORY_DELAY_MINUTES);
         joined = scope == BarberBookingScope.Upcoming
             ? joined.Where(row =>
                 (row.booking.Status == BookingStatus.Pending
                  || row.booking.Status == BookingStatus.Confirmed)
-                && row.booking.EndAt > now)
+                && row.booking.EndAt > historyCutoff)
             : joined.Where(row =>
                 (row.booking.Status != BookingStatus.Pending
                  && row.booking.Status != BookingStatus.Confirmed)
-                || row.booking.EndAt <= now);
+                || row.booking.EndAt <= historyCutoff);
 
         // Направление keyset-сравнения задаёт скоуп: «ближайшие» идут вперёд,
         // история — назад, поэтому и курсор сравнивается в ту же сторону.
