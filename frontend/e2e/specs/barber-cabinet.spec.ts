@@ -12,7 +12,7 @@ import { CabinetPage } from '../pages/cabinet-page'
 test.use({ storageState: storageStatePath('barber') })
 
 test.describe('кабинет барбера', () => {
-  test('вкладки: переключение не делает запросов, «Сегодня» возвращает списки к началу', async ({
+  test('вкладки: «История» тихо перечитывается при открытии, «Сегодня» возвращает списки к началу', async ({
     page,
   }) => {
     const cabinet = new CabinetPage(page)
@@ -31,13 +31,27 @@ test.describe('кабинет барбера', () => {
     await cabinet.pager.clickNext()
     await expect(cabinet.pager.range).not.toHaveText('1–20')
 
-    // «История» — свой контроллер: первая страница и другой заголовок.
+    // «История» — свой контроллер. При открытии вкладка тихо перечитывает первую
+    // страницу: активная запись после серверной паузы в 10 минут могла переехать
+    // сюда по времени, без действия мастера.
     let before = requests.length
-    await cabinet.openTab('История')
+    await cabinet.openPastAndWaitForRefresh()
     await expect(cabinet.listHeading).toHaveText('История записей')
     await expect(cabinet.rows).toHaveCount(20)
     await cabinet.pager.expectRange('1–20')
-    expect(requests.length - before, 'вкладки не ходят в сеть').toBe(0)
+
+    expect(
+      requests.length - before,
+      'открытие «Истории» — одно перечитывание первой страницы'
+    ).toBe(1)
+
+    const refreshedUrl = new URL(requests[before])
+
+    expect(refreshedUrl.searchParams.get('scope')).toBe('past')
+    expect(
+      refreshedUrl.searchParams.has('cursor'),
+      'перечитывается первая страница — без курсора'
+    ).toBe(false)
 
     // Возврат в «Ближайшие»: страница и кэш на месте, запроса тоже нет.
     before = requests.length
@@ -46,7 +60,7 @@ test.describe('кабинет барбера', () => {
     const bounds = await cabinet.pager.expectRangeFrom(21)
 
     expect(bounds.from).toBe(21)
-    expect(requests.length - before, 'вкладки не ходят в сеть').toBe(0)
+    expect(requests.length - before, '«Ближайшие» не ходят в сеть').toBe(0)
 
     // Лента дня читает первые страницы, поэтому сбрасывает номер страницы.
     before = requests.length
@@ -55,7 +69,7 @@ test.describe('кабинет барбера', () => {
     await cabinet.openTab('Ближайшие')
     await expect(cabinet.listHeading).toHaveText('Ближайшие записи')
     await cabinet.pager.expectRange('1–20')
-    expect(requests.length - before, 'переключение вкладок не делает запросов').toBe(0)
+    expect(requests.length - before, '«Сегодня» не делает запросов').toBe(0)
 
     // «Дальше» берёт уже загруженную страницу из кэша — без запроса.
     before = requests.length
@@ -76,7 +90,7 @@ test.describe('кабинет барбера', () => {
 
     await cabinet.goto()
     await cabinet.waitForUpcoming()
-    await cabinet.openTab('История')
+    await cabinet.openPastAndWaitForRefresh()
 
     await expect(cabinet.rows).toHaveCount(20)
     await cabinet.pager.expectRange('1–20')
@@ -104,7 +118,7 @@ test.describe('кабинет барбера', () => {
 
     await cabinet.goto()
     await cabinet.waitForUpcoming()
-    await cabinet.openTab('История')
+    await cabinet.openPastAndWaitForRefresh()
     await expect(cabinet.rows).toHaveCount(20)
 
     await page.route(

@@ -125,6 +125,56 @@ public sealed class BarberBookingReadTests
     }
 
     [Fact(Timeout = 180_000)]
+    public async Task Active_bookings_leave_upcoming_only_after_ten_minute_grace()
+    {
+        await using var app = await TestApp.StartAsync(_database);
+        var data = new TestData(app);
+        var barber = await data.CreateBookableBarberAsync("Grace Barber");
+        await LinkBarberProfileAsync(app, barber);
+        var customer = await app.CreateUserAsync(
+            $"barber-books-grace-{Guid.NewGuid():N}@barbersearch.test");
+
+        var now = DateTimeOffset.UtcNow;
+
+        // Отрезки активных броней одного барбера не пересекаются (ex_bookings_no_overlap),
+        // поэтому у «свежей» брони визит короче: оба конца — примерно 5 и 15 минут назад.
+        // Смещения, а не точное равенство: часы настоящие.
+        var withinGrace = await SeedBookingAsync(
+            app,
+            barber,
+            customer.Id,
+            now.AddMinutes(-15),
+            BookingStatus.Confirmed,
+            durationMinutes: 10);
+        var graceExpired = await SeedBookingAsync(
+            app,
+            barber,
+            customer.Id,
+            now.AddMinutes(-45),
+            BookingStatus.Confirmed);
+
+        await app.AuthenticateAsync(barber.User.Email.Value);
+
+        using var upcoming = await app.Client.GetAsync("api/barber/bookings?scope=upcoming");
+        Assert.Equal(HttpStatusCode.OK, upcoming.StatusCode);
+        var upcomingPage = await upcoming.Content
+            .ReadFromJsonAsync<PagedResponse<BarberBookingResponse>>(JsonOptions);
+        Assert.NotNull(upcomingPage);
+        var upcomingItem = Assert.Single(upcomingPage.Items);
+        Assert.Equal(withinGrace.Id, upcomingItem.Id);
+        Assert.Equal(BookingStatus.Confirmed, upcomingItem.Status);
+
+        using var past = await app.Client.GetAsync("api/barber/bookings?scope=past");
+        Assert.Equal(HttpStatusCode.OK, past.StatusCode);
+        var pastPage = await past.Content
+            .ReadFromJsonAsync<PagedResponse<BarberBookingResponse>>(JsonOptions);
+        Assert.NotNull(pastPage);
+        var pastItem = Assert.Single(pastPage.Items);
+        Assert.Equal(graceExpired.Id, pastItem.Id);
+        Assert.Equal(BookingStatus.Confirmed, pastItem.Status);
+    }
+
+    [Fact(Timeout = 180_000)]
     public async Task Barber_bookings_paginate_with_cursor_and_reject_bad_parameters()
     {
         await using var app = await TestApp.StartAsync(_database);
@@ -225,7 +275,8 @@ public sealed class BarberBookingReadTests
         SeededBarber barber,
         Guid customerId,
         DateTimeOffset startAt,
-        BookingStatus status)
+        BookingStatus status,
+        int durationMinutes = 30)
     {
         await using var scope = app.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
@@ -236,7 +287,7 @@ public sealed class BarberBookingReadTests
             barber.Service.Id,
             barber.Salon.Id,
             startAt,
-            startAt.AddMinutes(30),
+            startAt.AddMinutes(durationMinutes),
             45m,
             $"barber-books-{Guid.NewGuid():N}"));
 

@@ -3558,9 +3558,12 @@ Read endpoints (added 2026-10-19):
   `[Authorize(Policy = BarberOnly)]`: anonymous `401`, `Customer`/`Admin` `403`. The barber profile
   comes from the `barber_profile_id` claim, not from the query, so one barber cannot read another
   barber's rows; a `Barber` whose account has no linked profile gets `403 auth.forbidden`.
-  `scope=upcoming` (default) is `Status IN (Pending, Confirmed) AND end_at > now`, ordered
-  `start_at ASC, id ASC`; `scope=past` is everything else (terminal status or `end_at <= now`),
-  ordered `start_at DESC, id DESC`. The boundary is `TimeProvider.GetUtcNow()`. The cursor is the
+  `scope=upcoming` (default) is `Status IN (Pending, Confirmed) AND end_at > now - 10 min`, ordered
+  `start_at ASC, id ASC`; `scope=past` is everything else (terminal status or
+  `end_at <= now - 10 min`), ordered `start_at DESC, id DESC`. The 10-minute grace after `EndAt`
+  (the domain constant `Constants.BARBER_BOOKING_HISTORY_DELAY_MINUTES`) keeps a just-finished
+  active visit in `upcoming` and then moves it to history **without a status change**; the
+  boundary is `TimeProvider.GetUtcNow()`. The cursor is the
   existing `BookingCursor` `(start_at, id)` and its comparison direction follows the scope
   (strictly greater for `upcoming`, strictly smaller for `past`); `nextCursor` is the last row of
   the page and `null` on the last page. `pageSize` defaults to 20 and is capped at 100; an unknown

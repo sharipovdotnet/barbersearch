@@ -7,7 +7,7 @@ import {
   findDayGaps,
   findNextBooking,
   mergeDayBookings,
-  selectDayFeedBookings,
+  selectVisibleDayBookings,
   type DayGap,
 } from '@/lib/barber-day'
 import {
@@ -23,7 +23,10 @@ export const PARTIAL_ERROR = 'Не удалось обновить часть з
 const DAY_FALLBACK = 'Не удалось загрузить записи.'
 
 export type BarberDayController = {
-  /** Видимые строки дня по возрастанию: только `Pending` и `Confirmed`. */
+  /**
+   * Видимые строки дня по возрастанию: `Pending`/`Confirmed`, которые сервер ещё
+   * отдаёт в `upcoming`. Переехавшая в `past` активная строка в день не входит.
+   */
   items: BarberBooking[]
   gaps: DayGap[]
   nextBooking: BarberBooking | null
@@ -119,15 +122,20 @@ export function useBarberDay(
   const { items: pastItems, refresh: refreshPast } = past
 
   /**
-   * «Сегодня» показывает только живые заявки (`Pending`/`Confirmed`): закрытые
-   * визиты живут в «Истории». Окна считаются по всему дню, поэтому визит, который
+   * «Сегодня» показывает только живые заявки (`Pending`/`Confirmed`), которые
+   * сервер ещё отдаёт в `upcoming`: после 10-минутной паузы после конца визита
+   * активная строка переезжает в `past` (статус не меняется) и уходит из дня, но
+   * остаётся в «Истории». Окна считаются по всему дню, поэтому визит, который
    * только что завершили, оставляет после себя доступное время.
    */
   const today = useMemo(
     () => mergeDayBookings(upcomingItems, pastItems, now),
     [upcomingItems, pastItems, now]
   )
-  const items = useMemo(() => selectDayFeedBookings(today), [today])
+  const items = useMemo(
+    () => selectVisibleDayBookings(upcomingItems, pastItems, now),
+    [upcomingItems, pastItems, now]
+  )
   const visibleStarts = useMemo(
     () => new Set(items.map((booking) => booking.startAt)),
     [items]
@@ -136,7 +144,9 @@ export function useBarberDay(
     () => findDayGaps(today).filter((gap) => visibleStarts.has(gap.endAt)),
     [today, visibleStarts]
   )
-  const nextBooking = useMemo(() => findNextBooking(today, now), [today, now])
+  // «Следующий клиент» — из видимых строк: скрытая устаревшая бронь из `past`
+  // не должна становиться следующим клиентом.
+  const nextBooking = useMemo(() => findNextBooking(items, now), [items, now])
 
   const hasFailed = upcoming.status === 'error' || past.status === 'error'
   const isLoading = isListLoading(upcoming) && isListLoading(past)
@@ -172,14 +182,19 @@ export function useBarberDay(
   /**
    * Тихое обновление обоих списков и diff по видимым строкам дня.
    *
-   * Сравниваются только живые строки: завершение визита (в том числе своё же
+   * Сравниваются только видимые строки: завершение визита (в том числе своё же
    * действие) не объявляется как отмена, а чужая отмена активной записи — да.
+   * Строка, которая после паузы сервера переехала из `upcoming` в `past`, для дня
+   * именно исчезла, поэтому попадает в `removed`; баннера не будет — её начало уже
+   * в прошлом, а `describeBarberBookingsChange` такие строки не объявляет.
    * `null` — оба запроса не удались: объявлять нечего.
    */
   const refresh = useCallback(async (): Promise<PageChange<BarberBooking> | null> => {
     const moment = Date.now()
-    const before = selectDayFeedBookings(
-      mergeDayBookings(upcoming.items, past.items, moment)
+    const before = selectVisibleDayBookings(
+      upcoming.items,
+      past.items,
+      moment
     )
 
     const [upcomingChange, pastChange] = await Promise.all([
@@ -191,14 +206,12 @@ export function useBarberDay(
       return null
     }
 
-    const after = selectDayFeedBookings(
-      mergeDayBookings(
-        upcomingChange === null
-          ? upcoming.items
-          : applyChange(upcoming.items, upcomingChange),
-        pastChange === null ? past.items : applyChange(past.items, pastChange),
-        moment
-      )
+    const after = selectVisibleDayBookings(
+      upcomingChange === null
+        ? upcoming.items
+        : applyChange(upcoming.items, upcomingChange),
+      pastChange === null ? past.items : applyChange(past.items, pastChange),
+      moment
     )
 
     return diffPageItems(before, after, getId, statusChanged)

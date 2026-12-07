@@ -98,11 +98,42 @@ export function mergeDayBookings(
 /**
  * Строки ленты «Сегодня»: только живые брони.
  * Завершённые, отменённые и неявки остаются в «Истории».
+ *
+ * `upcomingIds` — `id` строк, которые сервер ещё отдаёт в скоупе `upcoming`.
+ * С серверной паузой в 10 минут после конца визита активная бронь (статус не
+ * меняется) сначала живёт в `upcoming`, а потом переезжает в `past`. Поэтому
+ * `Pending`/`Confirmed` из одного лишь `past` в «Сегодня» не показываем: визит уже
+ * прошёл, и мастер увидит его в «Истории». Без набора фильтр прежний.
  */
 export function selectDayFeedBookings(
-  bookings: readonly BarberBooking[]
+  bookings: readonly BarberBooking[],
+  upcomingIds?: ReadonlySet<string>
 ): BarberBooking[] {
-  return bookings.filter((booking) => isActiveBooking(booking.status))
+  return bookings.filter(
+    (booking) =>
+      isActiveBooking(booking.status) &&
+      (upcomingIds === undefined || upcomingIds.has(booking.id))
+  )
+}
+
+/**
+ * Видимые строки дня из двух сырых скоупов.
+ *
+ * Слияние по дате плюс отбор живых строк, которые сервер всё ещё держит в
+ * `upcoming`. После 10-минутной паузы активная бронь остаётся только в `past` и
+ * уходит из «Сегодня», но не теряется — она ждёт в «Истории».
+ */
+export function selectVisibleDayBookings(
+  upcoming: readonly BarberBooking[],
+  past: readonly BarberBooking[],
+  now: number
+): BarberBooking[] {
+  const upcomingIds = new Set(upcoming.map((booking) => booking.id))
+
+  return selectDayFeedBookings(
+    mergeDayBookings(upcoming, past, now),
+    upcomingIds
+  )
 }
 
 /**

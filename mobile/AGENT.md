@@ -1014,9 +1014,12 @@ in Core owns both base addresses.
   deduplicated by id with the upcoming row winning, sorted by `startAt`, with the free windows of
   at least 20 minutes between visits given a «свободно N мин» row and a «Занять» action that
   opens the create form at that instant. The day shows only live requests — `Pending` and
-  `Confirmed`; completed, cancelled and no-show rows stay in «История» and never clutter the
-  working feed, and the day's counters, revenue, windows and «Следующий клиент» are computed from
-  the same live rows. The day also carries a summary — «2 визита · 4 800 ₽» —
+  `Confirmed` — and only while the server still returns them in `upcoming`: once the ten-minute
+  grace after a visit's end expires, an active row comes back only in `past`, leaves the day and
+  waits in «История», which re-reads its first page silently when opened; completed, cancelled and
+  no-show rows stay in «История» and never clutter the working feed, and the day's counters,
+  revenue, windows and «Следующий клиент» are computed from the same live rows. The day also
+  carries a summary — «2 визита · 4 800 ₽» —
   and a «Следующий клиент» line and badge on the first future visit, because a barber's phone is
   read between clients, not at a desk. The client's phone is a `tel:` link, the only place where a
   client's number becomes a call; the row also carries the customer's comment, the barber's note
