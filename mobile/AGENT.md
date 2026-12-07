@@ -1808,6 +1808,24 @@ in Core owns both base addresses.
   raises no `Saved`, the clear round trip, the busy/button text reaction, and the two `force` cases
   on the section (it writes the template, but never an invalid week).
 
+- **The master cabinet's «Записи» rows give every action a half-row button in its own cell,
+  with the spacing on the wrapper.** In «Сегодня» and «Ближайшие» each action — «Подтвердить»,
+  «Завершить», «Неявка», «Перенести», «Заметка», «Цена», «Отменить» — sits in its own `Grid`
+  with `FlexLayout.Basis="50%"` and `Padding="4,0,4,8"` inside the existing wrapping `FlexLayout`,
+  so the visible ones pack two per row: 8 pt between a pair, 4 pt at the outer edges, 8 pt under
+  each cell, every label 16 pt and every button 52 pt tall instead of the style's 14/44 default.
+  The padding sits on that wrapper, not in a `Margin` on the `Button`, for the arithmetic the
+  «Работы» tiles record at `Basis="48%"`: a margin adds to the flex basis, so two half-width
+  buttons would each claim more than half the row and wrap one per line, and the wrapper also
+  keeps the padding out of the button's own measure. `IsVisible` moved onto the wrapper too,
+  because a hidden `Button` inside a still-visible wrapper would leave its cell in the line:
+  hidden actions must leave no holes. «Отменить» is last because it is irreversible; the same
+  template serves «История», where a past confirmed row cannot be cancelled and a completed,
+  cancelled or no-show row shows at most «Цена», so the order changes nothing there. The spinner
+  left the `FlexLayout` for a centred row below it; inside, it would take a 50% cell. The compact
+  «Занять» and the pinned «Записать клиента» keep their own sizes: different controls, not part
+  of the row's action set. No new colour, font, radius, package or localization key enters the app.
+
 ## 6. What the backend still lacks
 
 The mobile MVP is blocked by two backend changes (`backend/`) that do not exist yet:
