@@ -2,7 +2,10 @@ import { render, screen, waitFor } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 
 import { CabinetBookingRow } from '@/components/barber/cabinet-booking-row'
-import type { BarberBooking } from '@/lib/barber-bookings'
+import type {
+  BarberBooking,
+  BarberBookingScope,
+} from '@/lib/barber-bookings'
 import { stubImageLoading } from '@/test/image'
 
 /**
@@ -40,12 +43,16 @@ function booking(avatarUrl: string | null): BarberBooking {
   }
 }
 
-function renderRow(value: BarberBooking, now = Date.UTC(2026, 10, 8, 12, 0, 0)) {
+function renderRow(
+  value: BarberBooking,
+  now = Date.UTC(2026, 10, 8, 12, 0, 0),
+  scope: BarberBookingScope = 'upcoming'
+) {
   return render(
     <ul>
       <CabinetBookingRow
         booking={value}
-        scope="upcoming"
+        scope={scope}
         now={now}
         onConfirm={vi.fn(async () => undefined)}
         onComplete={vi.fn(async () => undefined)}
@@ -116,7 +123,7 @@ describe('CabinetBookingRow: перенос', () => {
 })
 
 describe('CabinetBookingRow: цена визита', () => {
-  it('предлагает правку цены у подтверждённой записи', () => {
+  it('предлагает правку цены у подтверждённой записи в «Ближайших»', () => {
     renderRow(booking(null))
 
     const button = screen.getByRole('button', {
@@ -126,15 +133,23 @@ describe('CabinetBookingRow: цена визита', () => {
     expect(button).toHaveAttribute('title', 'Изменить цену визита')
   })
 
-  it('предлагает правку цены у завершённой записи: блок действий там не рисуется', () => {
-    renderRow({ ...booking(null), status: 'Completed' })
+  it('не предлагает правку цены у завершённого визита в «Истории»', () => {
+    renderRow({ ...booking(null), status: 'Completed' }, undefined, 'past')
 
-    // Блока подтверждения/завершения/отмены у завершённой строки нет,
-    // но кнопка цены живёт рядом с суммой и остаётся.
-    expect(screen.queryByRole('button', { name: 'Отменить' })).not.toBeInTheDocument()
+    // Сумма остаётся на месте, а кнопки рядом с ней нет: визит уже состоялся.
     expect(
-      screen.getByRole('button', { name: /^Изменить цену визита/ })
-    ).toBeInTheDocument()
+      screen.queryByRole('button', { name: /^Изменить цену визита/ })
+    ).not.toBeInTheDocument()
+    expect(screen.getByText(/2\s*400/)).toBeInTheDocument()
+  })
+
+  it('не предлагает правку цены у подтверждённой записи в «Истории»', () => {
+    renderRow({ ...booking(null), status: 'Confirmed' }, undefined, 'past')
+
+    // Статус активный, но история важнее: в прошедшем визите цену не меняют.
+    expect(
+      screen.queryByRole('button', { name: /^Изменить цену визита/ })
+    ).not.toBeInTheDocument()
   })
 
   it('не предлагает правку цены у отменённой записи и у неявки', () => {
