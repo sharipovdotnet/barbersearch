@@ -1,6 +1,7 @@
 import { useRef, useState, type FormEvent, type RefObject } from 'react'
 import { Loader2 } from 'lucide-react'
 
+import { PhoneInput } from '@/components/phone-input'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import {
@@ -26,7 +27,10 @@ import {
   type BarberRequestField,
   type BarberRequestFormErrors,
 } from '@/lib/barber-request-form'
-import { canonicalizeRussianMobilePhone } from '@/lib/phone'
+import {
+  canonicalizeRussianMobilePhone,
+  hasNationalPhoneDigits,
+} from '@/lib/phone'
 import { useI18n } from '@/i18n'
 
 /**
@@ -131,6 +135,22 @@ export function BarberRequestForm({
     void submit()
   }
 
+  /**
+   * Ошибку снимаем только с первой национальной цифры: одинокий `+7` (и пустое
+   * поле) — не правка номера, поэтому сообщение «Укажите рабочий телефон.» не
+   * исчезает в том же такте, когда `focusFirstError` ставит фокус в пустое поле.
+   */
+  function handlePhoneChange(value: string) {
+    if (!hasNationalPhoneDigits(value)) {
+      setPhoneNumber(value)
+      return
+    }
+
+    setPhoneNumber(value)
+    setErrors((current) => ({ ...current, phoneNumber: undefined }))
+    setFailure(null)
+  }
+
   return (
     <form
       className="flex flex-col gap-4"
@@ -176,13 +196,10 @@ export function BarberRequestForm({
           <FieldLabel htmlFor="barber-request-phone">
             {t('Рабочий телефон')}
           </FieldLabel>
-          <Input
+          <PhoneInput
             ref={phoneRef}
             id="barber-request-phone"
             name="phoneNumber"
-            type="tel"
-            inputMode="tel"
-            autoComplete="tel"
             maxLength={BARBER_REQUEST_LIMITS.phoneNumber}
             placeholder="+7 999 123-45-67"
             value={phoneNumber}
@@ -193,11 +210,7 @@ export function BarberRequestForm({
                 ? 'barber-request-phone-hint barber-request-phone-error'
                 : 'barber-request-phone-hint'
             }
-            onChange={(event) => {
-              setPhoneNumber(event.target.value)
-              setErrors((current) => ({ ...current, phoneNumber: undefined }))
-              setFailure(null)
-            }}
+            onValueChange={handlePhoneChange}
           />
           <FieldDescription id="barber-request-phone-hint">
             {t(

@@ -14,6 +14,7 @@ import {
 } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
+import { PhoneInput } from '@/components/phone-input'
 import { t, useI18n } from '@/i18n'
 import { ApiError } from '@/lib/api'
 import {
@@ -51,6 +52,7 @@ import {
 import type { BarberProfile } from '@/lib/catalog'
 import {
   canonicalizeRussianMobilePhone,
+  PHONE_MOBILE_PREFIX,
   validateWorkPhone,
 } from '@/lib/phone'
 import { cn } from '@/lib/utils'
@@ -213,9 +215,22 @@ function toEditValues(profile: BarberProfile): FormValues {
   }
 }
 
+/** Один только префикс `+7` — ещё не правка: иначе кнопка «Сохранить» просыпалась бы от фокуса. */
+function comparablePhone(value: string): string {
+  return value === PHONE_MOBILE_PREFIX ? '' : value
+}
+
+/** Копия значений с телефоном, приведённым к сравнимому виду: остальные поля как есть. */
+function withComparablePhone(values: FormValues): FormValues {
+  return { ...values, phoneNumber: comparablePhone(values.phoneNumber) }
+}
+
 /** Сравнение с baseline: порядок пунктов списка тоже значим, как в полях формы. */
 function isSameValues(current: FormValues, baseline: FormValues): boolean {
-  return JSON.stringify(current) === JSON.stringify(baseline)
+  return (
+    JSON.stringify(withComparablePhone(current)) ===
+    JSON.stringify(withComparablePhone(baseline))
+  )
 }
 
 /** `aria-describedby` из подсказки и ошибки: пустая строка не нужна. */
@@ -533,12 +548,9 @@ export function BarberProfileForm({
           <FieldLabel htmlFor={IDS.phoneNumber}>
             {t('Рабочий телефон')}
           </FieldLabel>
-          <Input
+          <PhoneInput
             id={IDS.phoneNumber}
             name="phoneNumber"
-            type="tel"
-            inputMode="tel"
-            autoComplete="tel"
             maxLength={BARBER_PROFILE_PHONE_MAX}
             placeholder="+7 999 123-45-67"
             value={values.phoneNumber}
@@ -551,8 +563,8 @@ export function BarberProfileForm({
               isPhoneLocked ? IDS.phoneNumberLocked : undefined,
               errors.phoneNumber ? IDS.phoneNumberError : undefined
             )}
-            onChange={(event) => {
-              setValue('phoneNumber', event.target.value)
+            onValueChange={(value) => {
+              setValue('phoneNumber', value)
             }}
           />
           <FieldDescription id={IDS.phoneNumberHint}>

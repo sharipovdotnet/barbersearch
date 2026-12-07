@@ -117,6 +117,68 @@ describe('BarberRequestForm', () => {
     expect(captured).toHaveLength(0)
   })
 
+  it('фокус на пустом рабочем телефоне оставляет +7 и ставит каретку после начала', async () => {
+    const user = userEvent.setup()
+
+    renderForm()
+
+    const phone = screen.getByLabelText<HTMLInputElement>('Рабочий телефон')
+
+    await user.click(phone)
+
+    expect(phone).toHaveValue('+7')
+    expect(phone.selectionStart).toBe(2)
+  })
+
+  it('рабочий телефон отбрасывает разделители и буквы, а восьмёрку сворачивает в +7', () => {
+    renderForm()
+
+    const phone = screen.getByLabelText<HTMLInputElement>('Рабочий телефон')
+
+    fireEvent.change(phone, { target: { value: '+7 (999) 123-45-67' } })
+    expect(phone).toHaveValue('+79991234567')
+
+    fireEvent.change(phone, { target: { value: '8 (999) 000-11-22' } })
+    expect(phone).toHaveValue('+79990001122')
+
+    fireEvent.change(phone, { target: { value: 'abc' } })
+    expect(phone).toHaveValue('+7')
+  })
+
+  it('потеря фокуса на одном +7 очищает рабочий телефон и возвращает подсказку', async () => {
+    const user = userEvent.setup()
+
+    renderForm()
+
+    const phone = screen.getByLabelText<HTMLInputElement>('Рабочий телефон')
+
+    await user.click(phone)
+    expect(phone).toHaveValue('+7')
+
+    await user.tab()
+
+    expect(phone).toHaveValue('')
+    expect(screen.getByPlaceholderText('+7 999 123-45-67')).toBe(phone)
+  })
+
+  it('отправка с пустым рабочим телефоном фокусирует поле и не стирает ошибку', async () => {
+    const user = userEvent.setup()
+    const captured = mockCreate()
+
+    renderForm()
+
+    await user.type(screen.getByLabelText('Как вас представить'), 'Иван Петров')
+    await user.click(screen.getByRole('button', { name: 'Отправить заявку' }))
+
+    const phone = screen.getByLabelText<HTMLInputElement>('Рабочий телефон')
+
+    expect(phone).toHaveFocus()
+    expect(phone).toHaveValue('+7')
+    // Сообщение не должно исчезнуть из-за того, что фокус дописал начало +7.
+    expect(screen.getByText('Укажите рабочий телефон.')).toBeInTheDocument()
+    expect(captured).toHaveLength(0)
+  })
+
   it('невалидный рабочий телефон отклоняется до запроса', async () => {
     const user = userEvent.setup()
     const captured = mockCreate()
