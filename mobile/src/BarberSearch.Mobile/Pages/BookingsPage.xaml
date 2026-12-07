@@ -350,55 +350,88 @@
 
                                     <!-- Действия: перенос в предстоящих, звонок мастеру в любой
                                          записи с его номером, отзыв в истории. Отмена — последней:
-                                         необратимое действие не должно стоять первым под пальцем. -->
+                                         необратимое действие не должно стоять первым под пальцем.
+                                         В ряду две равные кнопки: подпись 16 pt, высота 52 pt.
+                                         Каждая кнопка лежит в своей ячейке Grid с Basis 50%,
+                                         а отступы даёт padding обёртки, не Margin кнопки:
+                                         Margin прибавился бы к базису, и в строку влезала бы
+                                         одна кнопка. IsVisible — на ячейке: скрытая кнопка
+                                         внутри видимой ячейки оставляла бы пустое место.
+                                         У «Оставить отзыв» поля 4,10 вместо стилевых 14,10
+                                         и TailTruncation: подпись в 125 pt не влезает в половину
+                                         строки с прежними полями. -->
                                     <FlexLayout
                                         AlignItems="Center"
                                         Direction="Row"
                                         Wrap="Wrap">
-                                        <Button
-                                            Margin="0,0,8,8"
-                                            BackgroundColor="{AppThemeBinding Light={StaticResource Secondary}, Dark={StaticResource SecondaryDark}}"
-                                            Clicked="OnRescheduleClicked"
+                                        <Grid
+                                            FlexLayout.Basis="50%"
                                             IsVisible="{Binding CanReschedule}"
-                                            Text="{loc:Translate Key='Перенести'}"
-                                            TextColor="{AppThemeBinding Light={StaticResource SecondaryForeground}, Dark={StaticResource SecondaryForegroundDark}}" />
-                                        <Button
-                                            Margin="0,0,8,8"
-                                            BackgroundColor="{AppThemeBinding Light={StaticResource Secondary}, Dark={StaticResource SecondaryDark}}"
-                                            Clicked="OnCallClicked"
+                                            Padding="4,0,4,8">
+                                            <Button
+                                                BackgroundColor="{AppThemeBinding Light={StaticResource Secondary}, Dark={StaticResource SecondaryDark}}"
+                                                Clicked="OnRescheduleClicked"
+                                                FontSize="16"
+                                                HeightRequest="52"
+                                                Text="{loc:Translate Key='Перенести'}"
+                                                TextColor="{AppThemeBinding Light={StaticResource SecondaryForeground}, Dark={StaticResource SecondaryForegroundDark}}" />
+                                        </Grid>
+                                        <Grid
+                                            FlexLayout.Basis="50%"
                                             IsVisible="{Binding HasBarberPhone}"
-                                            Text="{loc:Translate Key='Позвонить'}"
-                                            TextColor="{AppThemeBinding Light={StaticResource SecondaryForeground}, Dark={StaticResource SecondaryForegroundDark}}" />
-                                        <Button
-                                            Margin="0,0,8,8"
-                                            Clicked="OnReviewClicked"
+                                            Padding="4,0,4,8">
+                                            <Button
+                                                BackgroundColor="{AppThemeBinding Light={StaticResource Secondary}, Dark={StaticResource SecondaryDark}}"
+                                                Clicked="OnCallClicked"
+                                                FontSize="16"
+                                                HeightRequest="52"
+                                                Text="{loc:Translate Key='Позвонить'}"
+                                                TextColor="{AppThemeBinding Light={StaticResource SecondaryForeground}, Dark={StaticResource SecondaryForegroundDark}}" />
+                                        </Grid>
+                                        <Grid
+                                            FlexLayout.Basis="50%"
                                             IsVisible="{Binding CanReview}"
-                                            Text="{loc:Translate Key='Оставить отзыв'}" />
-                                        <Label
-                                            Margin="0,0,8,8"
-                                            FontSize="12"
-                                            IsVisible="{Binding ShowReviewSent}"
-                                            Text="{loc:Translate Key='Отзыв отправлен'}"
-                                            TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}"
-                                            VerticalOptions="Center" />
-                                        <Button
-                                            Margin="0,0,8,8"
-                                            BackgroundColor="{AppThemeBinding Light={StaticResource Secondary}, Dark={StaticResource SecondaryDark}}"
-                                            Clicked="OnCancelClicked"
-                                            IsEnabled="{Binding CanCancel}"
+                                            Padding="4,0,4,8">
+                                            <Button
+                                                Clicked="OnReviewClicked"
+                                                FontSize="16"
+                                                HeightRequest="52"
+                                                LineBreakMode="TailTruncation"
+                                                Padding="4,10"
+                                                Text="{loc:Translate Key='Оставить отзыв'}" />
+                                        </Grid>
+                                        <Grid
+                                            FlexLayout.Basis="50%"
                                             IsVisible="{Binding CanCancel}"
-                                            Text="{loc:Translate Key='Отменить'}"
-                                            TextColor="{AppThemeBinding Light={StaticResource Destructive}, Dark={StaticResource DestructiveDark}}">
-                                            <Button.Triggers>
-                                                <DataTrigger
-                                                    Binding="{Binding IsCancelling}"
-                                                    TargetType="Button"
-                                                    Value="True">
-                                                    <Setter Property="IsEnabled" Value="False" />
-                                                </DataTrigger>
-                                            </Button.Triggers>
-                                        </Button>
+                                            Padding="4,0,4,8">
+                                            <Button
+                                                BackgroundColor="{AppThemeBinding Light={StaticResource Secondary}, Dark={StaticResource SecondaryDark}}"
+                                                Clicked="OnCancelClicked"
+                                                FontSize="16"
+                                                HeightRequest="52"
+                                                IsEnabled="{Binding CanCancel}"
+                                                Text="{loc:Translate Key='Отменить'}"
+                                                TextColor="{AppThemeBinding Light={StaticResource Destructive}, Dark={StaticResource DestructiveDark}}">
+                                                <Button.Triggers>
+                                                    <DataTrigger
+                                                        Binding="{Binding IsCancelling}"
+                                                        TargetType="Button"
+                                                        Value="True">
+                                                        <Setter Property="IsEnabled" Value="False" />
+                                                    </DataTrigger>
+                                                </Button.Triggers>
+                                            </Button>
+                                        </Grid>
                                     </FlexLayout>
+
+                                    <!-- «Отзыв отправлен» — статус, а не действие: строка под
+                                         рядом кнопок во всю ширину, чтобы не занимать ячейку 50%. -->
+                                    <Label
+                                        Margin="4,0,4,0"
+                                        FontSize="12"
+                                        IsVisible="{Binding ShowReviewSent}"
+                                        Text="{loc:Translate Key='Отзыв отправлен'}"
+                                        TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
 
                                 </VerticalStackLayout>
                             </Border>

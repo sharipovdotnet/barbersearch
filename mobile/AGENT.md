@@ -1828,6 +1828,27 @@ in Core owns both base addresses.
   «Занять» and the pinned «Записать клиента» keep their own sizes: different controls, not part
   of the row's action set. No new colour, font, radius, package or localization key enters the app.
 
+- **The customer «Записи» card reuses the master cabinet's half-row action cells.** In
+  «Предстоящие» and «История» each action — «Перенести», «Позвонить», «Оставить отзыв», «Отменить»
+  — sits in its own `Grid` with `FlexLayout.Basis="50%"` and `Padding="4,0,4,8"` inside the card's
+  wrapping `FlexLayout`, exactly as `BarberBookingsView` does: the visible buttons pack two per
+  row, 8 pt between a pair, 4 pt at the outer edges, 8 pt under each cell, every label 16 pt and
+  every button 52 pt tall instead of the style's 14/44 default. The padding stays on the wrapper
+  and `IsVisible` on the wrapper — never a `Margin` on the button and never a hidden `Button`
+  inside a live cell — for the flex-basis and hole reasons the cabinet bullet records. «Отменить»
+  remains last. «Оставить отзыв» is the one label the cabinet's 14,10 inset cannot hold at 16 pt —
+  about 125 pt of text against 116 pt of a half row on a 360 pt phone and 96 pt on a 320 pt one —
+  so that button alone carries `Padding="4,10"` (136 pt of text room at 360, 161 pt at 411) and
+  `LineBreakMode="TailTruncation"`, because even zero padding leaves it 1 pt short of a 320 pt
+  half-cell and `WordWrap` cannot fit two 16 pt lines into the 52 − 20 pt content box; its outer
+  size and font do not change, so the row stays uniform. «Отзыв отправлен» is a status, not an
+  action, and moved out of the `FlexLayout` to a full-width 12 pt `MutedForeground` caption under
+  the buttons: inside it would take a 50% cell, the argument that moved the cabinet's spinner out.
+  Unlike the cabinet there is no `IsBusy` on the customer item, so no wrapper trigger and no
+  spinner, and the `IsCancelling` trigger stays on «Отменить»; a lone visible action stays
+  half-width, as in the cabinet, because stretching it would make the same button a different size
+  per status. No new colour, font, radius, package or localization key enters the app.
+
 ## 6. What the backend still lacks
 
 The mobile MVP is blocked by two backend changes (`backend/`) that do not exist yet:
