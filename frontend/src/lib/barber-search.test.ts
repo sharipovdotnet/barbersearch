@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest'
 import {
   BARBER_SEARCH_PAGE_SIZE,
   emptyBarberSearchFilters,
+  excludeOwnBarberProfile,
   normalizeBarberSearchFilters,
   searchBarbers,
   type BarberSearchItem,
@@ -25,6 +26,11 @@ const ITEM: BarberSearchItem = {
   city: null,
   additionalServices: ['Бритьё головы', 'Уход за бородой'],
   avatarUrl: null,
+}
+
+/** Строка выдачи с другим id: остальные поля для проверок не важны. */
+function itemWithId(id: string, displayName: string): BarberSearchItem {
+  return { ...ITEM, id, displayName }
 }
 
 /** Фильтры с одним изменённым полем — остальные остаются «без фильтра». */
@@ -56,6 +62,50 @@ describe('normalizeBarberSearchFilters', () => {
       additionalService: 'борода',
       salonType: 'BeautySalon',
     })
+  })
+})
+
+describe('excludeOwnBarberProfile', () => {
+  it('убирает свою карточку, а остальные оставляет в прежнем порядке', () => {
+    const first = itemWithId(
+      '22222222-2222-4222-8222-222222222222',
+      'Алексей Смирнов'
+    )
+    const own = itemWithId('33333333-3333-4333-8333-333333333333', 'Иван Петров')
+    const last = itemWithId(
+      '44444444-4444-4444-8444-444444444444',
+      'Рустам Каримов'
+    )
+
+    expect(
+      excludeOwnBarberProfile([first, own, last], own.id)
+    ).toStrictEqual([first, last])
+  })
+
+  it('без профиля барбера и с пустым id не трогает список', () => {
+    const items = [
+      itemWithId('22222222-2222-4222-8222-222222222222', 'Алексей Смирнов'),
+      itemWithId('33333333-3333-4333-8333-333333333333', 'Иван Петров'),
+    ]
+
+    // Тот же массив, а не копия: витрина перерисовывается часто.
+    expect(excludeOwnBarberProfile(items, null)).toBe(items)
+    expect(excludeOwnBarberProfile(items, '')).toBe(items)
+  })
+
+  it('чужой id, которого нет в выдаче, не меняет список', () => {
+    const items = [
+      itemWithId('22222222-2222-4222-8222-222222222222', 'Алексей Смирнов'),
+      itemWithId('33333333-3333-4333-8333-333333333333', 'Иван Петров'),
+    ]
+
+    expect(
+      excludeOwnBarberProfile(items, '99999999-9999-4999-8999-999999999999')
+    ).toBe(items)
+  })
+
+  it('единственная своя карточка даёт пустой список', () => {
+    expect(excludeOwnBarberProfile([ITEM], ITEM.id)).toStrictEqual([])
   })
 })
 

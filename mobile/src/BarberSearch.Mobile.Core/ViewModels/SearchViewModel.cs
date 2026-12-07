@@ -6,6 +6,8 @@ using BarberSearch.Contracts.HairServices.GetHairServices;
 using BarberSearch.Contracts.Specializations.GetSpecializations;
 using BarberSearch.Domain.BarberProfiles.Enums;
 using BarberSearch.Mobile.Core.Api;
+using BarberSearch.Mobile.Core.Api.Account;
+using BarberSearch.Mobile.Core.Auth;
 using BarberSearch.Mobile.Core.Formatting;
 using BarberSearch.Mobile.Core.Localization;
 using BarberSearch.Mobile.Core.Location;
@@ -53,6 +55,13 @@ namespace BarberSearch.Mobile.Core.ViewModels;
 /// двух запросов упали: частичный успех сохраняется, и заново запрашивается только упавшая
 /// часть. <c>429</c> в справочниках окончателен — лимитер не лечится повтором, и его текст
 /// «Слишком много запросов…» остаётся на экране.
+/// </para>
+/// <para>
+/// Своя карточка в выдаче не показывается: вошедший мастер не должен записываться к себе.
+/// Признак берётся из <c>GET api/auth/me</c> при каждом поиске
+/// (<see cref="ResolveOwnBarberProfileIdAsync"/>), поэтому вход, выход и смена роли действуют
+/// со следующего поиска, без кэша. Без входа и при сбое чтения аккаунта выдача не меняется:
+/// фильтр — удобство, а не условие поиска.
 /// </para>
 /// </remarks>
 public sealed partial class SearchViewModel : ObservableObject
@@ -113,6 +122,25 @@ public sealed partial class SearchViewModel : ObservableObject
     private readonly ICityLocator _cityLocator;
     private readonly TimeProvider _timeProvider;
     private readonly ISearchStateStore _stateStore;
+
+    /// <summary>
+    /// Аккаунт текущей сессии: из него берётся профиль мастера, чью карточку не показывать.
+    /// </summary>
+    /// <remarks>
+    /// Необязателен, чтобы позиционные вызовы (DI, тесты, дизайнер) не менялись: без него
+    /// поиск работает как раньше и свою карточку не скрывает. DI передаёт его вместе с сессией.
+    /// </remarks>
+    private readonly IAccountApi? _accountApi;
+
+    /// <summary>
+    /// Сессия — источник правды о входе; без неё аккаунт не читается.
+    /// </summary>
+    /// <remarks>
+    /// Хранится рядом с <see cref="_accountApi"/>: читать <c>/me</c> без входа нельзя, а
+    /// <see cref="TokenSession.IsAuthenticated"/> до <see cref="TokenSession.EnsureLoadedAsync"/>
+    /// на первом запуске ответил бы «нет» при живой сохранённой паре.
+    /// </remarks>
+    private readonly TokenSession? _session;
 
     private bool _isInitialized;
     private bool _hasSearched;
@@ -290,6 +318,15 @@ public sealed partial class SearchViewModel : ObservableObject
     /// Хранилище последнего отправленного поиска; <c>null</c> — хранилище в памяти, то есть
     /// снимка нет. Так существующие вызовы (тесты и дизайнер) не меняются.
     /// </param>
+    /// <param name="accountApi">
+    /// Текущий аккаунт: из него берётся свой <c>barberProfileId</c>, чтобы не показывать
+    /// собственную карточку. Необязателен и стоит последним, как и остальные концы:
+    /// без него поиск работает как раньше.
+    /// </param>
+    /// <param name="session">
+    /// Сессия — источник правды о входе. Необязательна вместе с
+    /// <paramref name="accountApi"/>: без пары аккаунт не читается.
+    /// </param>
     public SearchViewModel(
         IBarberSearchApi api,
         ILocationService locationService,
@@ -298,7 +335,9 @@ public sealed partial class SearchViewModel : ObservableObject
         ICityLocator cityLocator,
         AutoRetryLoop? autoRetry = null,
         AutoRetryLoop? catalogsAutoRetry = null,
-        ISearchStateStore? stateStore = null)
+        ISearchStateStore? stateStore = null,
+        IAccountApi? accountApi = null,
+        TokenSession? session = null)
     {
         ArgumentNullException.ThrowIfNull(api);
         ArgumentNullException.ThrowIfNull(locationService);
@@ -311,6 +350,8 @@ public sealed partial class SearchViewModel : ObservableObject
         _timeProvider = timeProvider;
         _cityLocator = cityLocator;
         _stateStore = stateStore ?? new InMemorySearchStateStore();
+        _accountApi = accountApi;
+        _session = session;
         CitySuggestions = citySuggestions;
 
         _autoRetry = autoRetry ?? new AutoRetryLoop();
@@ -1148,10 +1189,22 @@ public sealed partial class SearchViewModel : ObservableObject
 
             var page = await _api.SearchBarbersAsync(filters, cancellationToken: cancellationToken);
 
+            // Своя карточка скрывается до раскладки: счётчик и пустое состояние считаются по
+            // Barbers, поэтому выдача из одной своей карточки покажет «никого не нашли», а не
+            // пустой список. Идентичность читается на каждый поиск — вход, выход и смена роли
+            // применяются к следующей выдаче без кэша.
+            var ownBarberProfileId = await ResolveOwnBarberProfileIdAsync(cancellationToken);
+
             Barbers.Clear();
 
             foreach (var barber in page.Items)
             {
+                if (barber.Id == ownBarberProfileId)
+                {
+                    // Мастер не должен записываться к себе: его карточку не показываем вовсе.
+                    continue;
+                }
+
                 Barbers.Add(barber);
             }
 
@@ -1190,6 +1243,59 @@ public sealed partial class SearchViewModel : ObservableObject
         _lastFailureKind = kind;
 
         return kind;
+    }
+
+    /// <summary>
+    /// Возвращает профиль мастера текущего аккаунта: его карточку поиск не показывает.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Кэша нет намеренно: идентичность читается на каждый поиск, поэтому вход, выход и смена
+    /// роли применяются к следующей выдаче без перезапуска экрана. Лишнее чтение случается
+    /// только у вошедшего человека — до <c>/me</c> дело доходит после проверки сессии.
+    /// </para>
+    /// <para>
+    /// Сбой чтения аккаунта не роняет поиск и не показывает ошибку: без идентификатора фильтр
+    /// просто не применяется, и выдача остаётся полной. Отмена отличается от сбоя — она
+    /// прекращает и поиск, как везде на экране: токен отменён, экран уже ушёл.
+    /// </para>
+    /// </remarks>
+    /// <param name="cancellationToken">Токен отмены.</param>
+    /// <returns>
+    /// <c>barberProfileId</c> текущего аккаунта; <c>null</c> — гость, не барбер, чтение не
+    /// удалось или зависимости не переданы.
+    /// </returns>
+    private async Task<Guid?> ResolveOwnBarberProfileIdAsync(CancellationToken cancellationToken)
+    {
+        if (_accountApi is null || _session is null)
+        {
+            return null;
+        }
+
+        try
+        {
+            await _session.EnsureLoadedAsync(cancellationToken);
+
+            if (!_session.IsAuthenticated)
+            {
+                return null;
+            }
+
+            var me = await _accountApi.GetMeAsync(cancellationToken);
+
+            return me.BarberProfileId;
+        }
+        catch (Exception exception)
+        {
+            // Отмена — не сбой: экран ушёл, и поиск не должен продолжаться. Любой другой сбой
+            // идентичности не мешает выдаче: своя карточка не скрыта, зато список есть.
+            if (ApiFailureClassifier.Classify(exception, cancellationToken) == ApiFailureKind.None)
+            {
+                throw;
+            }
+
+            return null;
+        }
     }
 
     /// <summary>

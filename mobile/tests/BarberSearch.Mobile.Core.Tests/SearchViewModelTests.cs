@@ -1,5 +1,6 @@
 using System.Net;
 using BarberSearch.Contracts.Addresses.SuggestCities;
+using BarberSearch.Contracts.Auth.Me;
 using BarberSearch.Contracts.BarberProfiles.GetBarberProfile;
 using BarberSearch.Contracts.BarberProfiles.GetBarberSlots;
 using BarberSearch.Contracts.BarberProfiles.SearchBarbers;
@@ -11,6 +12,8 @@ using BarberSearch.Domain.BarberProfiles.Enums;
 using BarberSearch.Domain.HairServices;
 using BarberSearch.Domain.Salons;
 using BarberSearch.Mobile.Core.Api;
+using BarberSearch.Mobile.Core.Api.Account;
+using BarberSearch.Mobile.Core.Auth;
 using BarberSearch.Mobile.Core.Location;
 using BarberSearch.Mobile.Core.Search;
 using BarberSearch.Mobile.Core.ViewModels;
@@ -32,6 +35,8 @@ public sealed class SearchViewModelTests
     private static readonly Guid BeardServiceId = Guid.Parse("a1000000-0000-4000-8000-000000000022");
     private static readonly Guid StylingServiceId = Guid.Parse("a1000000-0000-4000-8000-000000000023");
     private static readonly Guid UnknownServiceId = Guid.Parse("a1000000-0000-4000-8000-0000000000fe");
+    private static readonly Guid OwnBarberProfileId = Guid.Parse("a1000000-0000-4000-8000-0000000000b1");
+    private static readonly Guid AccountUserId = Guid.Parse("a1000000-0000-4000-8000-0000000000b2");
 
     [Fact]
     public async Task SearchAsync_FillsBarbersAndClearsError()
@@ -2316,6 +2321,105 @@ public sealed class SearchViewModelTests
     }
 
     /// <summary>
+    /// Своя карточка вошедшего барбера не показывается, остальные сохраняют порядок выдачи.
+    /// </summary>
+    /// <remarks>
+    /// Счётчик тоже считается по отфильтрованному списку: человек видит «Показаны 2 мастера»,
+    /// а не 3 при двух карточках на экране.
+    /// </remarks>
+    [Fact]
+    public async Task SearchAsync_SignedInBarber_HidesOwnCardAndKeepsOthersInOrder()
+    {
+        var api = FakeApi.Returning(Page(
+            Barber("Алиса", id: OwnBarberProfileId),
+            Barber("Борис"),
+            Barber("Вера")));
+        var identity = new FakeIdentity(ownBarberProfileId: OwnBarberProfileId);
+        var viewModel = Create(api, accountApi: identity.Account, session: identity.Session);
+
+        await viewModel.SearchCommand.ExecuteAsync(null);
+
+        Assert.Collection(
+            viewModel.Barbers,
+            barber => Assert.Equal("Борис", barber.DisplayName),
+            barber => Assert.Equal("Вера", barber.DisplayName));
+        Assert.Equal("Показаны 2 мастера", viewModel.ResultsCountText);
+        Assert.False(viewModel.ShowEmptyState);
+        Assert.Null(viewModel.ErrorMessage);
+    }
+
+    /// <summary>
+    /// Выдача из одной своей карточки — это пустое состояние, а не список с одной строкой.
+    /// </summary>
+    [Fact]
+    public async Task SearchAsync_OwnCardOnly_ShowsEmptyState()
+    {
+        var api = FakeApi.Returning(Page(Barber("Алиса", id: OwnBarberProfileId)));
+        var identity = new FakeIdentity(ownBarberProfileId: OwnBarberProfileId);
+        var viewModel = Create(api, accountApi: identity.Account, session: identity.Session);
+
+        await viewModel.SearchCommand.ExecuteAsync(null);
+
+        Assert.Empty(viewModel.Barbers);
+        Assert.True(viewModel.ShowEmptyState);
+        Assert.True(viewModel.HasEmptyTitle);
+        Assert.False(viewModel.HasError);
+    }
+
+    /// <summary>
+    /// Аккаунт без профиля мастера (<c>BarberProfileId == null</c>) видит всю выдачу.
+    /// </summary>
+    [Fact]
+    public async Task SearchAsync_SignedInNonBarber_ShowsAllCards()
+    {
+        var api = FakeApi.Returning(Page(Barber("Алиса"), Barber("Борис")));
+        var identity = new FakeIdentity(ownBarberProfileId: null);
+        var viewModel = Create(api, accountApi: identity.Account, session: identity.Session);
+
+        await viewModel.SearchCommand.ExecuteAsync(null);
+
+        Assert.Equal(2, viewModel.Barbers.Count);
+        Assert.Equal("Алиса", viewModel.Barbers[0].DisplayName);
+        Assert.Equal("Борис", viewModel.Barbers[1].DisplayName);
+        Assert.Equal(1, identity.Account.Calls);
+    }
+
+    /// <summary>
+    /// Без входа аккаунт не читается: фильтровать нечего, и лишнего запроса нет.
+    /// </summary>
+    [Fact]
+    public async Task SearchAsync_SignedOut_DoesNotReadAccount()
+    {
+        var api = FakeApi.Returning(Page(Barber("Алиса"), Barber("Борис")));
+        var identity = new FakeIdentity(withTokens: false, ownBarberProfileId: OwnBarberProfileId);
+        var viewModel = Create(api, accountApi: identity.Account, session: identity.Session);
+
+        await viewModel.SearchCommand.ExecuteAsync(null);
+
+        Assert.Equal(2, viewModel.Barbers.Count);
+        Assert.Equal(0, identity.Account.Calls);
+    }
+
+    /// <summary>
+    /// Сбой чтения аккаунта не роняет поиск: выдача показывается целиком, без текста ошибки.
+    /// </summary>
+    [Fact]
+    public async Task SearchAsync_AccountReadFails_StillShowsResults()
+    {
+        var api = FakeApi.Returning(Page(Barber("Алиса"), Barber("Борис")));
+        var identity = new FakeIdentity(ownBarberProfileId: OwnBarberProfileId);
+        identity.Account.Me = () => Task.FromException<MeResponse>(new HttpRequestException("refused"));
+        var viewModel = Create(api, accountApi: identity.Account, session: identity.Session);
+
+        await viewModel.SearchCommand.ExecuteAsync(null);
+
+        Assert.Equal(2, viewModel.Barbers.Count);
+        Assert.Null(viewModel.ErrorMessage);
+        Assert.False(viewModel.HasError);
+        Assert.False(viewModel.ShowEmptyState);
+    }
+
+    /// <summary>
     /// Снимок последнего поиска для проверок: пустые фильтры по умолчанию и «снят» в полдень
     /// «сегодня» по UTC.
     /// </summary>
@@ -2398,7 +2502,9 @@ public sealed class SearchViewModelTests
         ICityLocator? cityLocator = null,
         AutoRetryLoop? autoRetry = null,
         AutoRetryLoop? catalogsAutoRetry = null,
-        ISearchStateStore? stateStore = null) =>
+        ISearchStateStore? stateStore = null,
+        IAccountApi? accountApi = null,
+        TokenSession? session = null) =>
         new(
             api,
             locationService ?? new FakeLocationService(LocationResult.Unavailable()),
@@ -2408,7 +2514,9 @@ public sealed class SearchViewModelTests
             cityLocator ?? new FakeCityLocator(),
             autoRetry,
             catalogsAutoRetry,
-            stateStore);
+            stateStore,
+            accountApi,
+            session);
 
     /// <summary>
     /// Цикл с мгновенной паузой: секунды расписания в тесте не тратятся.
@@ -2518,8 +2626,11 @@ public sealed class SearchViewModelTests
     private static PagedResponse<BarberSearchItemResponse> Page(params BarberSearchItemResponse[] items) =>
         new(items, NextCursor: null);
 
-    private static BarberSearchItemResponse Barber(string displayName, double? distanceKm = null) => new(
-        Guid.CreateVersion7(),
+    private static BarberSearchItemResponse Barber(
+        string displayName,
+        double? distanceKm = null,
+        Guid? id = null) => new(
+        id ?? Guid.CreateVersion7(),
         displayName,
         Grade.SeniorBarber,
         7,
@@ -2772,5 +2883,102 @@ public sealed class SearchViewModelTests
                 string? search,
                 CancellationToken cancellationToken = default) =>
             throw new NotSupportedException("Поиск не читает каталог салонов.");
+    }
+
+    /// <summary>
+    /// Аккаунт и сессия поиска: пара, без которой своя карточка не фильтруется.
+    /// </summary>
+    private sealed class FakeIdentity
+    {
+        public FakeIdentity(bool withTokens = true, Guid? ownBarberProfileId = null)
+        {
+            Store = new FakeTokenStore
+            {
+                Tokens = withTokens ? new StoredTokens("access-1", "refresh-1") : null,
+            };
+            Session = new TokenSession(Store);
+            Account = new FakeAccountApi
+            {
+                Me = () => Task.FromResult(
+                    new MeResponse(AccountUserId, "barber@example.com", "Barber", ownBarberProfileId, true)),
+            };
+        }
+
+        public FakeTokenStore Store { get; }
+
+        public TokenSession Session { get; }
+
+        public FakeAccountApi Account { get; }
+    }
+
+    /// <summary>
+    /// Подменённый аккаунт: <c>/me</c> отдаёт заданного пользователя.
+    /// </summary>
+    private sealed class FakeAccountApi : IAccountApi
+    {
+        public Func<Task<MeResponse>> Me { get; set; } = () => Task.FromResult(
+            new MeResponse(AccountUserId, "client@example.com", "Customer", null, true));
+
+        public int Calls { get; private set; }
+
+        public Task<MeResponse> GetMeAsync(CancellationToken cancellationToken = default)
+        {
+            Calls++;
+
+            return Me();
+        }
+
+        public Task<BarberSearch.Contracts.Users.Me.MyProfileResponse> GetMyProfileAsync(
+            CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException("Поиск не читает профиль аккаунта.");
+
+        public Task UpdateProfileAsync(
+            Guid userId,
+            string firstName,
+            string lastName,
+            string? phoneNumber,
+            string? avatarUrl,
+            CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException("Поиск не правит профиль аккаунта.");
+
+        public Task ChangePasswordAsync(
+            string currentPassword,
+            string newPassword,
+            CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException("Поиск не меняет пароль.");
+
+        public Task RequestEmailChangeAsync(
+            string newEmail,
+            string currentPassword,
+            CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException("Поиск не меняет email.");
+
+        public Task RequestEmailVerificationAsync(CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException("Поиск не подтверждает email.");
+    }
+
+    /// <summary>
+    /// Подменённое хранилище пары: вход задаётся тестом.
+    /// </summary>
+    private sealed class FakeTokenStore : ITokenStore
+    {
+        public StoredTokens? Tokens { get; set; }
+
+        public Task<StoredTokens?> ReadAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult(Tokens);
+
+        public Task SaveAsync(StoredTokens tokens, CancellationToken cancellationToken = default)
+        {
+            Tokens = tokens;
+
+            return Task.CompletedTask;
+        }
+
+        public Task ClearAsync(CancellationToken cancellationToken = default)
+        {
+            Tokens = null;
+
+            return Task.CompletedTask;
+        }
     }
 }
