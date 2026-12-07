@@ -283,11 +283,12 @@ public sealed class BookingRepository : RepositoryBase<Booking>, IBookingReposit
                 Context.Reviews.Any(review => review.BookingId == booking.Id)))
             .ToListAsync(cancellationToken);
 
-        // Телефон мастера лежит в users, а не в брони, и в keyset-запрос страницы не входит:
-        // лишний join изменил бы SQL скоупа, курсора и порядка. Поэтому после чтения страницы
-        // идёт одно узкое чтение barber_profiles → users по её различным profile id — словарь
-        // на всю страницу, без N+1. Телефон отдаётся только в этом закрытом списке записей:
-        // публичная карточка барбера контактов не содержит (PII).
+        // Рабочий телефон мастера лежит в barber_profiles, а не в брони, и в keyset-запрос
+        // страницы не входит: лишний join изменил бы SQL скоупа, курсора и порядка. Поэтому
+        // после чтения страницы идёт одно узкое чтение barber_profiles по её различным
+        // profile id — словарь на всю страницу, без N+1. В строку попадает именно рабочий
+        // номер (barber_profiles.phone_number), тот же, что в публичной карточке; личный
+        // телефон аккаунта (users.phone_number) сюда не подмешивается.
         var barberProfileIds = rows
             .Select(row => row.BarberProfileId)
             .Distinct()
@@ -295,17 +296,16 @@ public sealed class BookingRepository : RepositoryBase<Booking>, IBookingReposit
 
         if (barberProfileIds.Count > 0)
         {
-            // Проекция `Phone = user.PhoneNumber == null ? …` — та же, что в
-            // UserRepository.GetMyProfileAsync, и так же транслируется в SQL.
-            var phones = await (
-                    from profile in Context.BarberProfiles.AsNoTracking()
-                    join user in Context.Users.AsNoTracking() on profile.UserId equals user.Id
-                    where barberProfileIds.Contains(profile.Id)
-                    select new
-                    {
-                        profile.Id,
-                        Phone = user.PhoneNumber == null ? null : user.PhoneNumber.Value
-                    })
+            // Проекция owned-типа та же, что в BarberProfileRepository: null-проверка и
+            // `.Value` транслируются в SQL по колонке phone_number.
+            var phones = await Context.BarberProfiles
+                .AsNoTracking()
+                .Where(profile => barberProfileIds.Contains(profile.Id))
+                .Select(profile => new
+                {
+                    profile.Id,
+                    Phone = profile.PhoneNumber == null ? null : profile.PhoneNumber.Value
+                })
                 .ToDictionaryAsync(row => row.Id, row => row.Phone, cancellationToken);
 
             rows = rows

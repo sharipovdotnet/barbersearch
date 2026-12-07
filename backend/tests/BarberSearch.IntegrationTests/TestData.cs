@@ -88,14 +88,16 @@ internal sealed class TestData
     /// <paramref name="durationMinutes"/> задаёт длительность визита и у справочной услуги,
     /// и у пары «барбер — услуга»; <paramref name="bufferMinutes"/> — перерыв между клиентами
     /// профиля. Оба параметра необязательны: существующие вызовы сохраняют прежние 30 минут
-    /// и нулевой буфер.
+    /// и нулевой буфер. <paramref name="phoneNumber"/> — рабочий телефон профиля; <c>null</c>
+    /// оставляет профиль без номера, как у legacy-профилей.
     /// </remarks>
     public async Task<SeededBarber> CreateBookableBarberAsync(
         string displayName,
         string city = "Berlin",
         string? email = null,
         int durationMinutes = 30,
-        int bufferMinutes = 0)
+        int bufferMinutes = 0,
+        string? phoneNumber = null)
     {
         var user = await _app.CreateUserAsync(
             email ?? $"barber-{Guid.NewGuid():N}@barbersearch.test",
@@ -140,7 +142,8 @@ internal sealed class TestData
             communicationFormat: null,
             goodies: null,
             latePolicy: null,
-            bufferMinutes: bufferMinutes));
+            bufferMinutes: bufferMinutes,
+            phoneNumber: phoneNumber));
 
         Require(profile.Verify());
         Require(profile.AddSalon(salon.Id, isPrimary: true));

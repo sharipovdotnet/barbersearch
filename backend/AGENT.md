@@ -3547,12 +3547,13 @@ Read endpoints (added 2026-10-19):
   `reviews.booking_id`, true for a review in any moderation status (the cabinet hides «Оставить
   отзыв» and shows «Отзыв отправлен»), false again after the author hard-deletes the review.
   Since 2026-12-06 `BookingResponse` also carries `barberPhoneNumber` as the **last** field: the
-  master's phone from `users.phone_number` (canonical `+7XXXXXXXXXX`), `null` when the number is
-  not filled or the profile row is gone. It is not in the public barber card: that card
-  deliberately exposes no personal contacts (PII), so the number comes only from this private
-  booking list. To keep the keyset query untouched, the page does one additional narrow
-  `barber_profiles → users` read keyed by the page's distinct profile ids (one dictionary for
-  the whole page, no N+1). No endpoint/route change and no migration.
+  master's work phone from `barber_profiles.phone_number` (canonical `+7XXXXXXXXXX`), the same
+  number the public barber card exposes; `null` when it is not filled (legacy profile) or the
+  profile row is gone. The private list carries it so the client's booking row can offer
+  «Позвонить» without waiting for the separate barber-card read, and the personal account phone
+  (`users.phone_number`) is never substituted. To keep the keyset query untouched, the page does
+  one additional narrow `barber_profiles` read keyed by the page's distinct profile ids (one
+  dictionary for the whole page, no N+1). No endpoint/route change and no migration.
 - **`GET api/barber/bookings` (2026-10-30, issue-22)** — the barber's own bookings for the cabinet,
   `[Authorize(Policy = BarberOnly)]`: anonymous `401`, `Customer`/`Admin` `403`. The barber profile
   comes from the `barber_profile_id` claim, not from the query, so one barber cannot read another

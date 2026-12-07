@@ -291,11 +291,12 @@ public sealed partial class BookingListItem : ObservableObject
     public bool ShowReviewSent => Status == BookingStatus.Completed && HasReview;
 
     /// <summary>
-    /// Телефон мастера из закрытого списка; <c>null</c>, если номер не заполнен.
+    /// Рабочий телефон мастера из закрытого списка; <c>null</c>, если номер не заполнен.
     /// </summary>
     /// <remarks>
-    /// Номер приходит в строке <c>GET api/bookings</c> из профиля пользователя мастера,
-    /// а не из публичной карточки: карточка его не отдаёт.
+    /// Номер приходит в строке <c>GET api/bookings</c> из рабочего профиля мастера
+    /// (<c>barber_profiles.phone_number</c>) — тот же, что в публичной карточке; личный
+    /// телефон аккаунта (<c>users.phone_number</c>) сюда не попадает.
     /// </remarks>
     public string? BarberPhoneNumber =>
         string.IsNullOrWhiteSpace(_booking.BarberPhoneNumber) ? null : _booking.BarberPhoneNumber.Trim();
