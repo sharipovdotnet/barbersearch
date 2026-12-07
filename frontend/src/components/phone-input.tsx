@@ -1,10 +1,12 @@
 import {
+  useCallback,
   useLayoutEffect,
   useRef,
   useState,
   type ChangeEvent,
   type ComponentProps,
   type FocusEvent,
+  type Ref,
   type SyntheticEvent,
 } from 'react'
 
@@ -24,6 +26,8 @@ type PhoneInputProps = Omit<
   value: string
   /** Вызывается нормализованным значением: `+7` и цифры национальной части. */
   onValueChange: (value: string) => void
+  /** Ссылка на настоящее поле ввода: по ней форма ставит фокус после ошибки. */
+  ref?: Ref<HTMLInputElement>
 }
 
 /**
@@ -41,11 +45,29 @@ export function PhoneInput({
   onFocus,
   onBlur,
   onSelect,
+  ref,
   ...props
 }: PhoneInputProps) {
   const input = useRef<HTMLInputElement>(null)
   const [caretRequest, setCaretRequest] = useState<{ position: number } | null>(
     null
+  )
+
+  /**
+   * Внутренний ref и ref вызывающего живут вместе: компоненту нужен узел для
+   * возврата каретки, а форме — чтобы поставить фокус в поле.
+   */
+  const setInputRef = useCallback(
+    (element: HTMLInputElement | null) => {
+      input.current = element
+
+      if (typeof ref === 'function') {
+        ref(element)
+      } else if (ref) {
+        ref.current = element
+      }
+    },
+    [ref]
   )
 
   /**
@@ -127,7 +149,7 @@ export function PhoneInput({
   return (
     <Input
       {...props}
-      ref={input}
+      ref={setInputRef}
       type="tel"
       autoComplete="tel"
       inputMode="tel"

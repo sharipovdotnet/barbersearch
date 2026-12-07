@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from 'vitest'
 
 import { BarberProfileForm } from '@/components/barber/barber-profile-form'
 import type { BarberProfilePrefill } from '@/components/barber/barber-profile-form'
+import type { BarberProfile } from '@/lib/catalog'
 import {
   noContent,
   problemDetails,
@@ -443,14 +444,59 @@ describe('BarberProfileForm', () => {
   })
 })
 
+describe('BarberProfileForm: рабочий телефон', () => {
+  it('фокус на пустом поле ставит начало +7 и курсор за ним', () => {
+    renderForm()
+
+    const phone = screen.getByLabelText<HTMLInputElement>('Рабочий телефон')
+
+    expect(phone).toHaveValue('')
+
+    fireEvent.focus(phone)
+
+    expect(phone).toHaveValue('+7')
+    expect(phone.selectionStart).toBe(2)
+    expect(phone.selectionEnd).toBe(2)
+  })
+
+  it('разделители и буквы отбрасываются, местная восьмёрка сворачивается в +7', () => {
+    renderForm()
+
+    const phone = screen.getByLabelText('Рабочий телефон')
+
+    change('Рабочий телефон', '+7 (999) 123-45-67')
+    expect(phone).toHaveValue('+79991234567')
+
+    change('Рабочий телефон', '8 (999) 000-11-22')
+    expect(phone).toHaveValue('+79990001122')
+
+    // Буквы не цифры: после начала +7 национальной части нет.
+    change('Рабочий телефон', 'abc')
+    expect(phone).toHaveValue('+7')
+  })
+
+  it('blur без цифр после +7 снова очищает поле и возвращает подсказку', () => {
+    renderForm()
+
+    const phone = screen.getByLabelText('Рабочий телефон')
+
+    fireEvent.focus(phone)
+    expect(phone).toHaveValue('+7')
+
+    fireEvent.blur(phone)
+
+    expect(phone).toHaveValue('')
+    expect(phone).toHaveAttribute('placeholder', '+7 999 123-45-67')
+  })
+})
+
 describe('BarberProfileForm: правка профиля', () => {
-  function renderEdit(onSaved = vi.fn()) {
+  function renderEdit(
+    onSaved = vi.fn(),
+    initial: BarberProfile = testBarberProfile
+  ) {
     render(
-      <BarberProfileForm
-        mode="edit"
-        initial={testBarberProfile}
-        onSaved={onSaved}
-      />
+      <BarberProfileForm mode="edit" initial={initial} onSaved={onSaved} />
     )
 
     return { onSaved }
@@ -492,6 +538,28 @@ describe('BarberProfileForm: правка профиля', () => {
 
     change('О себе', 'Стригу с 2015 года.')
 
+    expect(save).toBeDisabled()
+  })
+
+  it('фокус на пустом телефоне не включает «Сохранить»: +7 — тот же пустой номер', () => {
+    // `phoneNumber` в контракте nullable: у профиля без телефона baseline — `''`,
+    // а фокус подставляет сравнимый с ним префикс `+7`.
+    renderEdit(undefined, { ...testBarberProfile, phoneNumber: null })
+
+    const phone = screen.getByLabelText('Рабочий телефон')
+    const save = screen.getByRole('button', { name: 'Сохранить' })
+
+    expect(phone).toHaveValue('')
+    expect(save).toBeDisabled()
+
+    fireEvent.focus(phone)
+
+    expect(phone).toHaveValue('+7')
+    expect(save).toBeDisabled()
+
+    fireEvent.blur(phone)
+
+    expect(phone).toHaveValue('')
     expect(save).toBeDisabled()
   })
 
