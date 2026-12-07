@@ -781,8 +781,10 @@ reason; the note dialog (1000 characters, an empty field clears the note) update
 read does not. Double clicks are ignored while a request is in flight.
 
 Next to the sum a pencil icon button (44 px on mobile) opens the shared `BookingPriceDialog`
-(`src/components/booking-price-dialog.tsx`) for `Pending`, `Confirmed` and `Completed` rows: the
-field «Цена, ₽» accepts `0`–`99 999 999.99` with at most two decimals, «Сейчас: …» shows the
+(`src/components/booking-price-dialog.tsx`) for `Pending`, `Confirmed` and `Completed` rows in
+«Ближайшие» and the «Сегодня» day feed (`upcoming`); a row in «История» (`past`) shows the sum
+without the button, so a past visit cannot be repriced from the cabinet. The field «Цена, ₽» accepts
+`0`–`99 999 999.99` with at most two decimals, «Сейчас: …» shows the
 current value, and the note «Клиент увидит новую цену в своих записях.» is literal — there are no
 booking notifications. Save is disabled while the value is unchanged or invalid; `Escape` closes
 the dialog and returns focus to the trigger; the server error sits in `role="alert"`.

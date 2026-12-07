@@ -85,9 +85,10 @@ export function CabinetBookingRow({
     booking.startAt,
     now
   )
-  // Цену правят у предстоящего и у завершённого визита; кнопка живёт рядом с суммой,
-  // а не в блоке действий: тот отрисован только для активных статусов (D11).
-  const canChangePrice = canChangeBookingPrice(booking.status)
+  // Цену правят только в «Ближайших» (и в ленте дня, которая тоже передаёт `upcoming`):
+  // в «Истории» визит уже состоялся, сумма заморожена, и кнопки там нет.
+  const canChangePrice =
+    scope === 'upcoming' && canChangeBookingPrice(booking.status)
 
   const focusPrimary = useCallback(() => {
     ;(

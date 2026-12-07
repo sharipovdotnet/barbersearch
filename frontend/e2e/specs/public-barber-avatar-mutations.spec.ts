@@ -65,19 +65,39 @@ test.describe.configure({ mode: 'serial' })
 test.describe('публичный аватар барбера: мутации', () => {
   let avatarSrc: string | null = null
 
-  /** Карточка поиска по маркеру дополнительной услуги: она должна быть одна. */
-  async function searchMarkerCard(page: Page): Promise<Locator> {
-    const landing = new LandingPage(page)
+  /**
+   * Карточка поиска по маркеру дополнительной услуги: она должна быть одна.
+   *
+   * Выдачу смотрит гость в отдельном контексте: вошедший мастер не видит
+   * собственную карточку в поиске (#257), а весь спек работает под
+   * `profileBarber`. Публичная выдача гарантированно полна только для гостя.
+   */
+  async function withMarkerCard(
+    browser: Browser,
+    check: (card: Locator) => Promise<void>
+  ): Promise<void> {
+    const context = await browser.newContext({
+      baseURL,
+      storageState: { cookies: [], origins: [] },
+      viewport: { width: 1280, height: 900 },
+      reducedMotion: 'reduce',
+    })
 
-    await landing.goto()
-    await page.getByLabel('Дополнительная услуга').fill(SEARCH_MARKER)
-    await landing.submit.click()
+    try {
+      const page = await context.newPage()
+      const landing = new LandingPage(page)
 
-    const card = landing.cards.filter({ hasText: PROFILE_NAME })
+      await landing.goto()
+      await page.getByLabel('Дополнительная услуга').fill(SEARCH_MARKER)
+      await landing.submit.click()
 
-    await expect(card).toHaveCount(1)
+      const card = landing.cards.filter({ hasText: PROFILE_NAME })
 
-    return card
+      await expect(card).toHaveCount(1)
+      await check(card)
+    } finally {
+      await context.close()
+    }
   }
 
   /** `avatarUrl` того же контракта поиска, что читает карточка. */
@@ -108,6 +128,7 @@ test.describe('публичный аватар барбера: мутации', 
   })
 
   test('загрузка ждёт проверки: публично `null`, герой и поиск — инициалы', async ({
+    browser,
     page,
   }) => {
     const account = new AccountProfilePage(page)
@@ -157,12 +178,12 @@ test.describe('публичный аватар барбера: мутации', 
     expect(body.avatarUrl, 'публичный контракт не отдаёт неодобренный кадр').toBeNull()
 
     // Поиск (#86): маркер изолирует карточку, в ней — инициалы.
-    const card = await searchMarkerCard(page)
-
-    await expect(card.locator('img')).toHaveCount(0)
-    await expect(card.locator('[data-slot="avatar-fallback"]')).toContainText(
-      HERO_INITIALS
-    )
+    await withMarkerCard(browser, async (card) => {
+      await expect(card.locator('img')).toHaveCount(0)
+      await expect(card.locator('[data-slot="avatar-fallback"]')).toContainText(
+        HERO_INITIALS
+      )
+    })
 
     expect(await searchMarkerAvatarUrl(page)).toBeNull()
   })
@@ -227,17 +248,18 @@ test.describe('публичный аватар барбера: мутации', 
       )
       .toBeGreaterThan(0)
 
-    const card = await searchMarkerCard(page)
-    const cardImage = card.locator('img')
+    await withMarkerCard(browser, async (card) => {
+      const cardImage = card.locator('img')
 
-    await expect(cardImage).toHaveAttribute('src', /^\/api\/media\/avatars\//)
-    await expect(cardImage).toHaveAttribute('src', avatarSrc ?? '')
-    await expect(cardImage).toHaveAttribute('alt', '')
-    await expect
-      .poll(() =>
-        cardImage.evaluate((node) => (node as HTMLImageElement).naturalWidth)
-      )
-      .toBeGreaterThan(0)
+      await expect(cardImage).toHaveAttribute('src', /^\/api\/media\/avatars\//)
+      await expect(cardImage).toHaveAttribute('src', avatarSrc ?? '')
+      await expect(cardImage).toHaveAttribute('alt', '')
+      await expect
+        .poll(() =>
+          cardImage.evaluate((node) => (node as HTMLImageElement).naturalWidth)
+        )
+        .toBeGreaterThan(0)
+    })
   })
 
   test('админ скрывает фото: поиск и карточка — инициалы, контракт — null', async ({
@@ -299,12 +321,12 @@ test.describe('публичный аватар барбера: мутации', 
       )
 
       // Поиск: карточка остаётся в выдаче, но с инициалами; контракт — `null`.
-      const card = await searchMarkerCard(page)
-
-      await expect(card.locator('img')).toHaveCount(0)
-      await expect(card.locator('[data-slot="avatar-fallback"]')).toContainText(
-        HERO_INITIALS
-      )
+      await withMarkerCard(browser, async (card) => {
+        await expect(card.locator('img')).toHaveCount(0)
+        await expect(
+          card.locator('[data-slot="avatar-fallback"]')
+        ).toContainText(HERO_INITIALS)
+      })
 
       expect(await searchMarkerAvatarUrl(page)).toBeNull()
 
@@ -401,10 +423,12 @@ test.describe('публичный аватар барбера: мутации', 
       ).toBeVisible()
 
       // Следующая сцена ждёт видимое фото в кабинете и в публичной карточке.
-      const card = await searchMarkerCard(page)
-      const cardImage = card.locator('img')
-
-      await expect(cardImage).toHaveAttribute('src', avatarSrc ?? '')
+      await withMarkerCard(browser, async (card) => {
+        await expect(card.locator('img')).toHaveAttribute(
+          'src',
+          avatarSrc ?? ''
+        )
+      })
       expect(await searchMarkerAvatarUrl(page)).toBe(avatarSrc)
 
       const publicProfile = new ProfilePage(page)
@@ -440,7 +464,10 @@ test.describe('публичный аватар барбера: мутации', 
     }
   })
 
-  test('удаление возвращает инициалы и `avatarUrl: null`', async ({ page }) => {
+  test('удаление возвращает инициалы и `avatarUrl: null`', async ({
+    browser,
+    page,
+  }) => {
     expect(avatarSrc).not.toBeNull()
 
     const account = new AccountProfilePage(page)
@@ -476,12 +503,12 @@ test.describe('публичный аватар барбера: мутации', 
     await expect(publicProfile.heroInitials).toContainText(HERO_INITIALS)
 
     // Поиск снова показывает инициалы, контракт — `avatarUrl: null`.
-    const card = await searchMarkerCard(page)
-
-    await expect(card.locator('img')).toHaveCount(0)
-    await expect(card.locator('[data-slot="avatar-fallback"]')).toContainText(
-      HERO_INITIALS
-    )
+    await withMarkerCard(browser, async (card) => {
+      await expect(card.locator('img')).toHaveCount(0)
+      await expect(card.locator('[data-slot="avatar-fallback"]')).toContainText(
+        HERO_INITIALS
+      )
+    })
 
     expect(await searchMarkerAvatarUrl(page)).toBeNull()
   })

@@ -38,6 +38,8 @@ test.describe('кабинет барбера', () => {
     await cabinet.openPastAndWaitForRefresh()
     await expect(cabinet.listHeading).toHaveText('История записей')
     await expect(cabinet.rows).toHaveCount(20)
+    // История не даёт менять цену: у строки нет кнопки рядом с суммой.
+    await expect(cabinet.priceButtonOf(cabinet.rows)).toHaveCount(0)
     await cabinet.pager.expectRange('1–20')
 
     expect(
