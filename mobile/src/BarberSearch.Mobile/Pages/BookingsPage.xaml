@@ -348,15 +348,22 @@
                                         Text="{Binding CancellationText}"
                                         TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
 
-                                    <!-- Действия: перенос в предстоящих, звонок мастеру в любой
-                                         записи с его номером, отзыв в истории. Отмена — последней:
+                                    <!-- Действия: перенос и звонок в первом ряду, карта и отмена
+                                         во втором, отзыв в истории. Отмена — последней:
                                          необратимое действие не должно стоять первым под пальцем.
                                          В ряду две равные кнопки: подпись 16 pt, высота 52 pt.
-                                         Каждая кнопка лежит в своей ячейке Grid с Basis 50%,
-                                         а отступы даёт padding обёртки, не Margin кнопки:
-                                         Margin прибавился бы к базису, и в строку влезала бы
-                                         одна кнопка. IsVisible — на ячейке: скрытая кнопка
-                                         внутри видимой ячейки оставляла бы пустое место.
+                                         Первый ряд — две ячейки Grid с Basis 50%: отступы даёт
+                                         padding обёртки, не Margin кнопки, иначе Margin
+                                         прибавился бы к базису и в строку влезала бы одна
+                                         кнопка. IsVisible — на ячейке: скрытая кнопка внутри
+                                         видимой ячейки оставляла бы пустое место.
+                                         Второй ряд — одна ячейка на всю ширину с двумя
+                                         колонками: карта стоит слева, ровно под «Перенести»,
+                                         а отмена справа. Так карта не съезжает в первый ряд,
+                                         когда у мастера нет телефона, — FlexLayout иначе
+                                         прижал бы её к «Перенести». Ряд виден вместе с отменой,
+                                         то есть у активной записи: в истории карты нет, и
+                                         «Позвонить» с «Оставить отзыв» остаются в одном ряду.
                                          У «Оставить отзыв» поля 4,10 вместо стилевых 14,10
                                          и TailTruncation: подпись в 125 pt не влезает в половину
                                          строки с прежними полями. -->
@@ -389,6 +396,42 @@
                                                 TextColor="{AppThemeBinding Light={StaticResource SecondaryForeground}, Dark={StaticResource SecondaryForegroundDark}}" />
                                         </Grid>
                                         <Grid
+                                            ColumnDefinitions="*,*"
+                                            FlexLayout.Basis="100%"
+                                            IsVisible="{Binding CanCancel}">
+                                            <Grid Padding="4,0,4,8" IsVisible="{Binding HasSalonAddress}">
+                                                <Button
+                                                    BackgroundColor="{AppThemeBinding Light={StaticResource Secondary}, Dark={StaticResource SecondaryDark}}"
+                                                    Clicked="OnMapClicked"
+                                                    FontSize="16"
+                                                    HeightRequest="52"
+                                                    Text="{loc:Translate Key='На карте'}"
+                                                    TextColor="{AppThemeBinding Light={StaticResource SecondaryForeground}, Dark={StaticResource SecondaryForegroundDark}}" />
+                                            </Grid>
+                                            <Grid
+                                                Grid.Column="1"
+                                                Padding="4,0,4,8"
+                                                IsVisible="{Binding CanCancel}">
+                                                <Button
+                                                    BackgroundColor="{AppThemeBinding Light={StaticResource Secondary}, Dark={StaticResource SecondaryDark}}"
+                                                    Clicked="OnCancelClicked"
+                                                    FontSize="16"
+                                                    HeightRequest="52"
+                                                    IsEnabled="{Binding CanCancel}"
+                                                    Text="{loc:Translate Key='Отменить'}"
+                                                    TextColor="{AppThemeBinding Light={StaticResource Destructive}, Dark={StaticResource DestructiveDark}}">
+                                                    <Button.Triggers>
+                                                        <DataTrigger
+                                                            Binding="{Binding IsCancelling}"
+                                                            TargetType="Button"
+                                                            Value="True">
+                                                            <Setter Property="IsEnabled" Value="False" />
+                                                        </DataTrigger>
+                                                    </Button.Triggers>
+                                                </Button>
+                                            </Grid>
+                                        </Grid>
+                                        <Grid
                                             FlexLayout.Basis="50%"
                                             IsVisible="{Binding CanReview}"
                                             Padding="4,0,4,8">
@@ -399,28 +442,6 @@
                                                 LineBreakMode="TailTruncation"
                                                 Padding="4,10"
                                                 Text="{loc:Translate Key='Оставить отзыв'}" />
-                                        </Grid>
-                                        <Grid
-                                            FlexLayout.Basis="50%"
-                                            IsVisible="{Binding CanCancel}"
-                                            Padding="4,0,4,8">
-                                            <Button
-                                                BackgroundColor="{AppThemeBinding Light={StaticResource Secondary}, Dark={StaticResource SecondaryDark}}"
-                                                Clicked="OnCancelClicked"
-                                                FontSize="16"
-                                                HeightRequest="52"
-                                                IsEnabled="{Binding CanCancel}"
-                                                Text="{loc:Translate Key='Отменить'}"
-                                                TextColor="{AppThemeBinding Light={StaticResource Destructive}, Dark={StaticResource DestructiveDark}}">
-                                                <Button.Triggers>
-                                                    <DataTrigger
-                                                        Binding="{Binding IsCancelling}"
-                                                        TargetType="Button"
-                                                        Value="True">
-                                                        <Setter Property="IsEnabled" Value="False" />
-                                                    </DataTrigger>
-                                                </Button.Triggers>
-                                            </Button>
                                         </Grid>
                                     </FlexLayout>
 

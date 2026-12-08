@@ -502,6 +502,7 @@ public sealed class BookingsViewModelTests
             Assert.Equal("Стрижка", row.ServiceName);
             Assert.Equal("E2E Studio", row.SalonName);
             Assert.Equal("Москва, ул. Тверская, 1", row.CityAddress);
+            Assert.True(row.HasSalonAddress);
         });
 
         // 22:30 UTC — это уже 01:30 следующего дня в Москве, месяц при этом тот же.
@@ -528,6 +529,7 @@ public sealed class BookingsViewModelTests
         Assert.Equal("Услуга", item.ServiceName);
         Assert.Equal("Салон", item.SalonName);
         Assert.Null(item.TimeZone);
+        Assert.False(item.HasSalonAddress);
         Assert.True(harness.ViewModel.ShowProfilesWarning);
     }
 
