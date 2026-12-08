@@ -307,6 +307,10 @@ public static class MauiProgram
         // состояния, за интерфейсом Core, чтобы экран проверялся без геокодера платформы.
         builder.Services.AddSingleton<ICityLocator, MauiCityLocator>();
 
+        // Адрес салона в точку — обратное направление того же геокодера, но отдельный
+        // интерфейс: «Записи» строят маршрут к уже известному адресу, а не угадывают город.
+        builder.Services.AddSingleton<IAddressGeocoder, MauiAddressGeocoder>();
+
         // Файл портфолио выбирает галерея устройства (FilePicker), а уменьшает и
         // перекодирует приложение: сервер принимает JPEG до 5 МБ. Синглтон без состояния.
         builder.Services.AddSingleton<IPortfolioPhotoPicker, MauiPortfolioPhotoPicker>();

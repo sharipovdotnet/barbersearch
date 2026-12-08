@@ -174,7 +174,18 @@ public sealed partial class BookingListItem : ObservableObject
     /// Город и адрес салона: «Москва, ул. Тверская, 1». Пусто, если карточки нет.
     /// </summary>
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasSalonAddress))]
     private string _cityAddress = string.Empty;
+
+    /// <summary>
+    /// Адрес салона известен: по нему строится маршрут к визиту.
+    /// </summary>
+    /// <remarks>
+    /// До ответа карточки мастера адреса нет, и кнопка «На карте» скрыта: маршрут к
+    /// неизвестной точке открывал бы чужой город. Публичная карточка отдаёт салон без
+    /// координат, поэтому точка берётся из этого адреса геокодером уже на нажатие.
+    /// </remarks>
+    public bool HasSalonAddress => !string.IsNullOrEmpty(CityAddress);
 
     /// <summary>
     /// Длительность визита: из услуги, иначе из границ брони.

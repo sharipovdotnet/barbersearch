@@ -168,6 +168,28 @@ in Core owns both base addresses.
   thumb. A failure to open the dialer is swallowed: the screen stays as it was, because a broken
   system app must not block the list. No new localization key, colour, font or package enters the
   app — «Позвонить» already exists in `en.json`.
+- **«На карте» opens 2GIS with a route from the device position to the salon.** The button sits on
+  the second action row, in the left cell under «Перенести» and next to «Отменить»: that row is a
+  single full-width `Grid` with two equal columns, because wrapping `FlexLayout` cells would have
+  pulled the map into the first row whenever the master has no phone. The row is shown together
+  with «Отменить», so the map belongs to an active (pending or confirmed) booking only; history
+  keeps its «Позвонить»/«Оставить отзыв» pair untouched. «На карте» appears only once the salon
+  address is known (`BookingListItem.HasSalonAddress`, raised when the card arrives), because a
+  route to an unknown point would open a different city. The public card exposes the salon without
+  coordinates — public geo points are still a backend prerequisite for the «Карта» tab, §6 — so
+  `IAddressGeocoder`, a Core interface with a `MauiAddressGeocoder` platform implementation,
+  translates the row's «Город, адрес» into a point at tap time, capped at five seconds and
+  treating `0, 0` as no answer. `TwoGisRoute` builds the links as pure, tested strings: the app
+  scheme `dgis://2gis.ru/routeSearch/rsType/car/to/lon,lat`, the same `https://2gis.ru/…` route
+  when 2GIS is not installed, and a `search` link by address when geocoding fails. The origin is
+  absent from the link: 2GIS takes it from the phone position itself, which is fresher than the
+  app's cached fix and raises no location permission dialog on «Записи»; the car route type is the
+  one 2GIS opens by default. A failure of every attempt is swallowed, as with the dialer: the map
+  is advice, not data, and a broken system app must not block the list. No new localization key,
+  colour, font or package enters the app — «На карте» already exists in `en.json`. Tests add 4
+  cases (2393 total): both route links, the invariant decimal separator under `ru-RU`, and the
+  escaped address search; two existing booking tests also assert the address flag on the
+  resolved and the failed card.
 - **The «Профиль» tab is a hub, not a copy of the web cabinet.** The web wraps every account route
   in its own access gate and renders the avatar card, the email card, the profile form and the
   account details on one page. Mobile keeps one tab: the sign-in form without a session (with a

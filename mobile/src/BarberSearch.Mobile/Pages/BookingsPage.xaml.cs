@@ -1,11 +1,12 @@
 using BarberSearch.Mobile.Core.Auth;
 using BarberSearch.Mobile.Core.Localization;
+using BarberSearch.Mobile.Core.Location;
 using BarberSearch.Mobile.Core.ViewModels;
 
 namespace BarberSearch.Mobile.Pages;
 
 /// <summary>
-/// Вкладка «Записи»: предстоящие визиты и история, отмена, перенос и отзыв.
+/// Вкладка «Записи»: предстоящие визиты и история, отмена, перенос, маршрут к салону и отзыв.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -36,6 +37,7 @@ public partial class BookingsPage : ContentPage
 
     private readonly BookingsViewModel _viewModel;
     private readonly TokenSession _session;
+    private readonly IAddressGeocoder _geocoder;
 
     private IDispatcherTimer? _timeTimer;
     private IDispatcherTimer? _refreshTimer;
@@ -46,15 +48,18 @@ public partial class BookingsPage : ContentPage
     /// </summary>
     /// <param name="viewModel">Состояние экрана.</param>
     /// <param name="session">Сессия, чьё завершение возвращает гейт входа.</param>
-    public BookingsPage(BookingsViewModel viewModel, TokenSession session)
+    /// <param name="geocoder">Перевод адреса салона в точку для маршрута.</param>
+    public BookingsPage(BookingsViewModel viewModel, TokenSession session, IAddressGeocoder geocoder)
     {
         ArgumentNullException.ThrowIfNull(viewModel);
         ArgumentNullException.ThrowIfNull(session);
+        ArgumentNullException.ThrowIfNull(geocoder);
 
         InitializeComponent();
 
         _viewModel = viewModel;
         _session = session;
+        _geocoder = geocoder;
 
         BindingContext = viewModel;
 
@@ -259,6 +264,63 @@ public partial class BookingsPage : ContentPage
         catch (Exception)
         {
             // Набор номера не открылся: экран остаётся как был, причина не блокирует работу.
+        }
+    }
+
+    /// <summary>
+    /// Открывает салон записи в 2ГИС с маршрутом от текущего места.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Публичная карточка мастера отдаёт салон без координат, поэтому адрес строки переводится
+    /// в точку геокодером платформы уже на нажатие. Начало маршрута в ссылку не входит: 2ГИС
+    /// берёт его из геопозиции телефона сам, и кнопка не поднимает диалог разрешения на
+    /// «Записях». Свежий фикс приложения всё равно был бы старше точки, которую 2ГИС читает
+    /// в момент открытия.
+    /// </para>
+    /// <para>
+    /// Сначала открывается приложение по схеме <c>dgis:</c>, затем та же веб-ссылка: её понимают
+    /// и браузер, и установленный 2ГИС. Если точку получить не удалось, открывается поиск по
+    /// адресу — салон виден на карте, маршрут человек достраивает в приложении. Неудача всех
+    /// попыток не показывается: карта — подсказка, а не данные экрана, и сбой системного
+    /// приложения не должен блокировать работу с записями.
+    /// </para>
+    /// </remarks>
+    private async void OnMapClicked(object? sender, EventArgs e)
+    {
+        if (sender is not Button { BindingContext: BookingListItem item } || !item.HasSalonAddress)
+        {
+            return;
+        }
+
+        var position = await _geocoder.GetPositionAsync(item.CityAddress);
+
+        if (position is null)
+        {
+            await TryOpenAsync(TwoGisRoute.BuildSearch(item.CityAddress));
+            return;
+        }
+
+        if (!await TryOpenAsync(TwoGisRoute.BuildDeepLink(position.Value)))
+        {
+            await TryOpenAsync(TwoGisRoute.BuildWeb(position.Value));
+        }
+    }
+
+    /// <summary>
+    /// Пытается открыть ссылку системным обработчиком.
+    /// </summary>
+    /// <returns><c>true</c>, если ссылка открылась.</returns>
+    private static async Task<bool> TryOpenAsync(Uri uri)
+    {
+        try
+        {
+            return await Launcher.Default.OpenAsync(uri);
+        }
+        catch (Exception)
+        {
+            // Схема не зарегистрирована или обработчик ответил ошибкой: решает вызывающий.
+            return false;
         }
     }
 
