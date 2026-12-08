@@ -32,6 +32,12 @@ public sealed class TokenSession : IDisposable
     private bool _isLoaded;
 
     /// <summary>
+    /// Поколение идентичности сессии: меняется только на переходах «пара появилась» и
+    /// «пара исчезла», а не на ротации пары.
+    /// </summary>
+    private int _sessionGeneration;
+
+    /// <summary>
     /// Создаёт сессию над хранилищем.
     /// </summary>
     /// <param name="tokenStore">Хранилище пары между запусками.</param>
@@ -106,6 +112,16 @@ public sealed class TokenSession : IDisposable
     public string? RefreshToken => _tokens?.RefreshToken;
 
     /// <summary>
+    /// Поколение идентичности сессии: меняется только когда пара появляется или исчезает.
+    /// </summary>
+    /// <remarks>
+    /// Ротация пары (<c>AuthenticatedHttpHandler</c>) поколение не двигает: это тот же
+    /// пользователь. Поколение живёт в памяти процесса: после перезапуска ViewModel'и
+    /// создаются заново, и сравнивать нечего.
+    /// </remarks>
+    public int SessionGeneration => Volatile.Read(ref _sessionGeneration);
+
+    /// <summary>
     /// Читает пару из хранилища ровно один раз.
     /// </summary>
     /// <remarks>
@@ -169,6 +185,12 @@ public sealed class TokenSession : IDisposable
         try
         {
             wasAuthenticated = _tokens is not null;
+
+            if (!wasAuthenticated)
+            {
+                Interlocked.Increment(ref _sessionGeneration);
+            }
+
             _tokens = stored;
             _isLoaded = true;
         }
@@ -208,6 +230,12 @@ public sealed class TokenSession : IDisposable
         try
         {
             wasAuthenticated = _tokens is not null;
+
+            if (!wasAuthenticated)
+            {
+                Interlocked.Increment(ref _sessionGeneration);
+            }
+
             _tokens = tokens;
             _isLoaded = true;
         }
@@ -239,6 +267,12 @@ public sealed class TokenSession : IDisposable
         try
         {
             wasAuthenticated = _tokens is not null;
+
+            if (wasAuthenticated)
+            {
+                Interlocked.Increment(ref _sessionGeneration);
+            }
+
             _tokens = null;
             _isLoaded = true;
         }

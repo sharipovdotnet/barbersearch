@@ -100,6 +100,12 @@ public sealed partial class BookingsViewModel : ObservableObject
     private Guid? _userId;
 
     /// <summary>
+    /// Поколение сессии, при котором прочитан <see cref="_userId"/>; <c>null</c> — ещё не читали.
+    /// Заполняется и очищается только вместе с <see cref="_userId"/>.
+    /// </summary>
+    private int? _userIdGeneration;
+
+    /// <summary>
     /// Чтение <c>/me</c> уже идёт: второй параллельный запрос не нужен.
     /// </summary>
     private bool _isUserIdLoading;
@@ -364,9 +370,12 @@ public sealed partial class BookingsViewModel : ObservableObject
     /// </summary>
     /// <remarks>
     /// Вызывается при каждом появлении страницы. <c>/me</c> спрашивается один раз за жизнь
-    /// ViewModel: без сессии не делается ни одного запроса, а данные прошлого пользователя
-    /// после выхода уже стёрты. Первая загрузка вкладки показывает индикатор, повторная —
-    /// оставляет строки до ответа.
+    /// ViewModel: без сессии не делается ни одного запроса. Экран помнит поколение сессии, при
+    /// котором прочитан пользователь, и при появлении сверяет его с текущим: расхождение значит,
+    /// что аккаунт сменился, пока вкладка была скрыта, и строки прошлого пользователя
+    /// забываются до любых запросов и до отрисовки списка. Новый пользователь затем читается
+    /// обычным путём, поэтому <c>/me</c> по-прежнему один на идентичность. Первая загрузка
+    /// вкладки показывает индикатор, повторная — оставляет строки до ответа.
     /// </remarks>
     /// <param name="cancellationToken">Токен отмены.</param>
     public async Task InitializeAsync(CancellationToken cancellationToken = default)
@@ -378,6 +387,11 @@ public sealed partial class BookingsViewModel : ObservableObject
         catch (OperationCanceledException)
         {
             return;
+        }
+
+        if (_userIdGeneration is { } loaded && loaded != _session.SessionGeneration)
+        {
+            ForgetAccountState();
         }
 
         if (!_session.IsAuthenticated)
@@ -545,10 +559,27 @@ public sealed partial class BookingsViewModel : ObservableObject
     /// </summary>
     /// <remarks>
     /// Вызывается страницей по <see cref="TokenSession.SessionEnded"/> и самим ViewModel при
-    /// <c>401</c>. Списки, кэш профилей и id пользователя очищаются, поколения сдвигаются:
-    /// ответы, которые ещё летят, не вернут чужие записи на экран.
+    /// <c>401</c>. Общий сброс данных живёт в <see cref="ForgetAccountState"/>; здесь к нему
+    /// добавляется только гейт. Списки, кэш профилей и id пользователя очищаются, поколения
+    /// сдвигаются: ответы, которые ещё летят, не вернут чужие записи на экран.
     /// </remarks>
     public void ApplySignedOutState()
+    {
+        ForgetAccountState();
+
+        IsSignedIn = false;
+        NotifyViewState();
+    }
+
+    /// <summary>
+    /// Сбрасывает экран в «пользователь неизвестен»: строки, кэш карточек и id пользователя.
+    /// </summary>
+    /// <remarks>
+    /// Не переключает <see cref="IsSignedIn"/>: вызывающий сам решает, гейт это или загрузка
+    /// под новым аккаунтом. Поколения списков сдвигаются, поэтому ответы, которые ещё летят,
+    /// не вернут чужие записи.
+    /// </remarks>
+    private void ForgetAccountState()
     {
         // Выход — это и есть «повторять больше нечего»: циклы могли ждать паузу, пока сессию
         // гасили, и без остановки сходили бы в сеть без токена.
@@ -556,8 +587,8 @@ public sealed partial class BookingsViewModel : ObservableObject
         StopLoadMoreAutoRetryLoop();
         ClearLoadMoreRetrySnapshot();
 
-        IsSignedIn = false;
         _userId = null;
+        _userIdGeneration = null;
         _userIdFailureKind = ApiFailureKind.None;
         _profiles.Clear();
         ShowProfilesWarning = false;
@@ -1646,9 +1677,18 @@ public sealed partial class BookingsViewModel : ObservableObject
 
         try
         {
+            var generation = _session.SessionGeneration;
+
             var me = await _accountApi.GetMeAsync(cancellationToken);
 
+            if (generation != _session.SessionGeneration)
+            {
+                // Пока читали /me, аккаунт сменился: ответ относится к прошлому пользователю.
+                return ApiFailureKind.None;
+            }
+
             _userId = me.Id;
+            _userIdGeneration = generation;
             _userIdFailureKind = ApiFailureKind.None;
 
             return ApiFailureKind.None;
