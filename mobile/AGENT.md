@@ -176,12 +176,12 @@ in Core owns both base addresses.
   keeps its «Позвонить»/«Оставить отзыв» pair untouched. «На карте» appears only once the salon
   address is known (`BookingListItem.HasSalonAddress`, raised when the card arrives), because a
   route to an unknown point would open a different city. The public card exposes the salon without
-  coordinates (the backend keeps public geo points for the map tab, §6), so `IAddressGeocoder` —
-  a Core interface with a `MauiAddressGeocoder` platform implementation — translates the row's
-  «Город, адрес» into a point at tap time, capped at five seconds and treating `0, 0` as no
-  answer. `TwoGisRoute` builds the links as pure, tested strings: the app scheme
-  `dgis://2gis.ru/routeSearch/rsType/car/to/lon,lat`, the same `https://2gis.ru/…` route when 2GIS
-  is not installed, and a `search` link by address when geocoding fails. The origin is deliberately
+  coordinates — public geo points are still a backend prerequisite for the «Карта» tab, §6 — so
+  `IAddressGeocoder`, a Core interface with a `MauiAddressGeocoder` platform implementation,
+  translates the row's «Город, адрес» into a point at tap time, capped at five seconds and
+  treating `0, 0` as no answer. `TwoGisRoute` builds the links as pure, tested strings: the app
+  scheme `dgis://2gis.ru/routeSearch/rsType/car/to/lon,lat`, the same `https://2gis.ru/…` route
+  when 2GIS is not installed, and a `search` link by address when geocoding fails. The origin is
   absent from the link: 2GIS takes it from the phone position itself, which is fresher than the
   app's cached fix and raises no location permission dialog on «Записи»; the car route type is the
   one 2GIS opens by default. A failure of every attempt is swallowed, as with the dialer: the map
