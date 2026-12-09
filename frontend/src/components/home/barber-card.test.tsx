@@ -3,7 +3,10 @@ import { describe, expect, it } from 'vitest'
 
 import { BarberCard } from '@/components/home/barber-card'
 import { setCurrentLocale } from '@/i18n'
-import type { BarberSearchItem } from '@/lib/barber-search'
+import {
+  emptyBarberSearchFilters,
+  type BarberSearchItem,
+} from '@/lib/barber-search'
 import { stubImageLoading } from '@/test/image'
 
 const BARBER: BarberSearchItem = {
@@ -124,5 +127,58 @@ describe('BarberCard: аватар', () => {
 
     expect(screen.getByText('ТБ')).toBeInTheDocument()
     expect(document.querySelector('[data-slot="avatar-image"]')).toBeNull()
+  })
+})
+
+const SERVICE_ID = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd'
+
+/**
+ * Ссылка карточки несёт дату, время и услугу выполненного поиска; остальные
+ * фильтры остаются на витрине. Средний клик и «открыть в новой вкладке» получают
+ * тот же адрес с query, поэтому подстановка не зависит от способа перехода.
+ */
+describe('BarberCard: подстановка поиска в ссылке', () => {
+  it('переносит только дату, время и услугу', () => {
+    render(
+      <BarberCard
+        barber={BARBER}
+        filters={{
+          ...emptyBarberSearchFilters(),
+          city: 'Екатеринбург',
+          date: '2026-12-11',
+          time: '14:30',
+          specializationId: '66666666-7777-4888-8999-aaaaaaaaaaaa',
+          hairServiceId: SERVICE_ID,
+          additionalService: 'борода',
+          salonType: 'Barbershop',
+        }}
+      />
+    )
+
+    expect(screen.getByRole('link')).toHaveAttribute(
+      'href',
+      `/barbers/${BARBER.id}?date=2026-12-11&time=14%3A30&service=${SERVICE_ID}`
+    )
+  })
+
+  it('без фильтров или с пустыми полями оставляет прямой адрес', () => {
+    const { rerender } = render(<BarberCard barber={BARBER} />)
+
+    expect(screen.getByRole('link')).toHaveAttribute(
+      'href',
+      `/barbers/${BARBER.id}`
+    )
+
+    rerender(
+      <BarberCard
+        barber={BARBER}
+        filters={{ ...emptyBarberSearchFilters(), city: 'Москва' }}
+      />
+    )
+
+    expect(screen.getByRole('link')).toHaveAttribute(
+      'href',
+      `/barbers/${BARBER.id}`
+    )
   })
 })

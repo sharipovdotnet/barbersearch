@@ -34,7 +34,12 @@ export function barberPath(id: string): string {
   return `/barbers/${encodeURIComponent(id)}`
 }
 
+/** GUID в любом регистре: id профиля, услуги и брони приходят в одном формате. */
+export function isGuid(value: string): boolean {
+  return GUID_PATTERN.test(value)
+}
+
 /** Идентификатор барбера должен быть GUID: иначе запрос заведомо не найдёт профиль. */
 export function isBarberId(value: string): boolean {
-  return GUID_PATTERN.test(value)
+  return isGuid(value)
 }

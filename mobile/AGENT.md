@@ -394,6 +394,35 @@ in Core owns both base addresses.
   and a non-mutating build), the field text before and after a choice, the selection that
   re-requests slots with the new `hairServiceId`, the «Любая услуга» that drops it, the reload that
   rebuilds the groups and resets the choice, and the inactive service kept out of the groups.
+- **The card is pre-filled from the executed search — with the day, the time and the service only.**
+  A tap on a search result now opens `barber?id={id}&prefill={encoded}`, where the single
+  URL-escaped parameter is `yyyy-MM-dd~HH:mm~<guid>` (`Core/Search/BookingPrefill`): the three
+  values are taken from `_appliedFilters`, the filters that actually produced the visible page, so
+  a form edited after «Найти» is not inherited. The city, the specialization, the additional
+  service and the establishment type are deliberately left behind, and the salon is still the
+  primary one: the card does not choose a place for the client. The persisted-search JSON
+  (`SearchStateCodec`/`SavedSearch`) is unchanged and is not used as the route: it carries all
+  seven filters, the coordinates and the moment, which is exactly what must not travel. After the
+  profile arrives, `ApplyProfile` seeds the shown day (the carried date only if it is real, not
+  before the salon's today and inside the 30-day horizon; otherwise the salon's today), the
+  selected service (the carried id only if the master has it active; otherwise «Любая услуга»)
+  and remembers the carried time for the first slot response. That response selects a slot exactly
+  as a manual tap would: the exact time if free, else the earliest later slot, else the first slot
+  of the day; an empty grid selects nothing and keeps the existing empty state, and «Любая услуга»
+  selects nothing because the server returns no `barberServiceId`. The prefill is one-shot: it is
+  consumed when the first profile is laid out, the time target is cleared before the first slots
+  request, and `SetBookingPrefill` refuses a second call once the card has started loading — so a changed
+  date, service or salon, a manual slot, a retry after a failed grid, a return from the Shell back
+  stack (which may re-apply route parameters) and a later opening from favourites or a deep link
+  do not resurrect it; a card with no `prefill` behaves exactly as before. No new API call, backend
+  change, package, string or colour enters the app. Tests add 44 cases (2464 total): the route
+  encoding and parsing (empty, partial, invalid date and time, unknown and malformed service, URL
+  escaping), `FromFilters` carrying only the three values, date resolution (past, beyond horizon,
+  missing), the slot rule (exact, later, first, empty, unsorted, salon zone, unknown zone), and the
+  card's prefill (exact/later/first selected through the same `ApplySlotSelection` as a tap, the
+  ready booking panel, the empty grid, unknown and inactive service fallbacks, past date, partial
+  prefill without time, apply-once across a manual choice and re-entry, a failed grid retried
+  without re-selecting, and the empty prefill keeping the old defaults).
 - **A specialization is derived from the services, not managed on its own.** Neither client has
   a «Специализации» block any more: the web cabinet's card was removed together with its
   add/remove control, and the phone's read-only card is gone too, so the price list is the only

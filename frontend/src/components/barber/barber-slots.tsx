@@ -14,6 +14,10 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useBarberSlots } from '@/hooks/use-barber-slots'
+import {
+  pickPrefillSlot,
+  type BarberBookingPrefill,
+} from '@/lib/barber-booking-prefill'
 import { groupBarberServices } from '@/lib/barber-service-groups'
 import type {
   BarberProfile,
@@ -82,8 +86,18 @@ function resultMessage(slots: BarberSlotsData): string {
  * Слоты кликабельны только при выбранной услуге: `POST /api/bookings` требует
  * `barberServiceId`, а `/slots` без `hairServiceId` отдаёт его `null`. После брони
  * панель с подтверждением остаётся, а список слотов перезапрашивается.
+ *
+ * `prefill` — три значения из выполненного поиска. Они только заполняют стартовое
+ * состояние секции; дальше клиент распоряжается полями сам. Салон по-прежнему
+ * выбирается основным местом профиля, а не поиском (§2).
  */
-export function BarberSlots({ profile }: { profile: BarberProfile }) {
+export function BarberSlots({
+  profile,
+  prefill,
+}: {
+  profile: BarberProfile
+  prefill?: BarberBookingPrefill
+}) {
   const { t } = useI18n()
   const salons = profile.salons
   const initialSalon = salons.find((salon) => salon.isPrimary) ?? salons[0]
@@ -115,6 +129,7 @@ export function BarberSlots({ profile }: { profile: BarberProfile }) {
       profile={profile}
       salons={salons}
       initialSalonId={initialSalon.salonId}
+      prefill={prefill}
     />
   )
 }
@@ -123,10 +138,12 @@ function BarberSlotsSection({
   profile,
   salons,
   initialSalonId,
+  prefill,
 }: {
   profile: BarberProfile
   salons: BarberProfileSalon[]
   initialSalonId: string
+  prefill?: BarberBookingPrefill
 }) {
   const { t } = useI18n()
   const services = profile.services.filter((service) => service.isActive)
@@ -135,11 +152,30 @@ function BarberSlotsSection({
   // helper не решает, что показывать.
   const serviceGroups = groupBarberServices(services)
   const [salonId, setSalonId] = useState(initialSalonId)
-  const [hairServiceId, setHairServiceId] = useState<string | null>(null)
   const salon = salons.find((item) => item.salonId === salonId) ?? salons[0]
   const today = todayInTimeZone(salon.timeZoneId)
   const maxDate = addDays(today, 30)
-  const [date, setDate] = useState(today)
+
+  // Услуга из поиска выбирается только если мастер её оказывает: чужой id в
+  // селекте выбрал бы услугу, которой нет в прайсе, и `/slots` ответил бы пусто.
+  const prefilledService =
+    prefill === undefined || prefill.serviceId === ''
+      ? null
+      : (services.find(
+          (service) => service.hairServiceId === prefill.serviceId
+        ) ?? null)
+  // Дата из поиска — только реальная и не в прошлом; иначе остаётся сегодня.
+  const prefilledDate =
+    prefill !== undefined &&
+    prefill.date !== '' &&
+    prefill.date >= today &&
+    prefill.date <= maxDate
+      ? prefill.date
+      : today
+  const [hairServiceId, setHairServiceId] = useState<string | null>(
+    prefilledService?.hairServiceId ?? null
+  )
+  const [date, setDate] = useState(prefilledDate)
   const isDateValid = isSalonDate(date) && date >= today && date <= maxDate
   const [selection, setSelection] = useState<SlotSelection | null>(null)
   const [pendingStart, setPendingStart] = useState<PendingStart | null>(null)
@@ -149,6 +185,15 @@ function BarberSlotsSection({
   const bookingPendingRef = useRef(false)
   const focusSlotsRef = useRef(false)
   const slotsRegionRef = useRef<HTMLDivElement>(null)
+
+  // Подстановка одноразовая и не должна зависеть от ре-рендеров: время хранится
+  // в ref, а флаг снимается на первом же ответе слотов или на любом действии
+  // клиента. Так StrictMode с двойным эффектом не выберет слот дважды, а смена
+  // даты/услуги/салона до первого ответа не даст подстановке «догнать» клиента.
+  const prefillTimeRef = useRef(prefill?.time ?? '')
+  const prefillPendingRef = useRef(
+    (prefill?.time ?? '') !== '' && prefilledService !== null
+  )
 
   const selectedService =
     hairServiceId === null
@@ -161,6 +206,33 @@ function BarberSlotsSection({
   // смещении. Панель восстанавливаем только с новым `barberServiceId` в снимке,
   // иначе `POST` ушёл бы со старой услугой. Отправленную бронь не трогаем.
   const handleSlotsReady = (next: BarberSlotsData) => {
+    if (prefillPendingRef.current) {
+      prefillPendingRef.current = false
+
+      if (next.barberServiceId !== null) {
+        const slot = pickPrefillSlot(
+          next.slots,
+          prefillTimeRef.current,
+          next.timeZoneId
+        )
+
+        if (slot !== null) {
+          setChangeNotice(null)
+          setRestoredStartAt(null)
+          setSelection({
+            slot,
+            snapshot: {
+              date: next.date,
+              timeZoneId: next.timeZoneId,
+              salonId: next.salonId,
+              barberServiceId: next.barberServiceId,
+            },
+          })
+          return
+        }
+      }
+    }
+
     if (pendingStart === null) {
       return
     }
@@ -242,6 +314,8 @@ function BarberSlotsSection({
   }, [status, slots])
 
   function handleSalonChange(nextSalonId: string) {
+    // Клиент уже распорядился полями: подстановка из поиска больше не применяется.
+    prefillPendingRef.current = false
     const nextSalon =
       salons.find((item) => item.salonId === nextSalonId) ?? salons[0]
     const nextToday = todayInTimeZone(nextSalon.timeZoneId)
@@ -259,6 +333,7 @@ function BarberSlotsSection({
   }
 
   function handleDateChange(nextDate: string) {
+    prefillPendingRef.current = false
     setDate(nextDate)
     setSelection(null)
     // Другой день — другая сетка: прежний выбор не подсказка, а шум.
@@ -268,6 +343,7 @@ function BarberSlotsSection({
   }
 
   function handleServiceChange(nextServiceId: string) {
+    prefillPendingRef.current = false
     const nextId = nextServiceId === '' ? null : nextServiceId
     const previousSelection = selection
 
@@ -292,6 +368,7 @@ function BarberSlotsSection({
       return
     }
 
+    prefillPendingRef.current = false
     setChangeNotice(null)
     setRestoredStartAt(null)
     setSelection({

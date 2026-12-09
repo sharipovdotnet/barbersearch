@@ -1,3 +1,5 @@
+import { StrictMode } from 'react'
+
 import {
   fireEvent,
   render,
@@ -11,6 +13,7 @@ import { describe, expect, it } from 'vitest'
 
 import { BarberSlots } from '@/components/barber/barber-slots'
 import { SessionContext, type SessionContextValue } from '@/hooks/use-session'
+import type { BarberBookingPrefill } from '@/lib/barber-booking-prefill'
 import {
   addDays,
   todayInTimeZone,
@@ -434,5 +437,232 @@ describe('BarberSlots: смена услуги сохраняет выбранн
     expect(screen.queryByText(/не подходит/)).not.toBeInTheDocument()
 
     expect(await screen.findByRole('radio', { name: /^14:00/ })).not.toBeChecked()
+  })
+})
+
+/**
+ * Подстановка из поиска: дата, услуга и слот приходят в карточку из выдачи.
+ *
+ * Время слотов считается в поясе салона, поэтому даты теста динамические:
+ * подстановка не должна отвергнуть «завтра» как прошлое.
+ */
+const PREFILL_DATE = addDays(todayInTimeZone(SALON.timeZoneId), 1)
+
+/** Слот на конкретную локальную дату салона: Екатеринбург — постоянный UTC+5. */
+function slotOn(date: string, hours: number, minutes = 0): BarberSlot {
+  const [year, month, day] = date.split('-').map(Number)
+  const start = Date.UTC(year, month - 1, day, hours - 5, minutes, 0)
+
+  return {
+    startAt: new Date(start).toISOString(),
+    endAt: new Date(start + 30 * 60_000).toISOString(),
+  }
+}
+
+/**
+ * Ответ `/slots` для подстановки: мастер оказывает только `SERVICE_A`, слоты
+ * строятся на запрошенную дату. Без услуги сетка пуста — как у сервера.
+ */
+function useSlotsForPrefill(slotsForDate: (date: string) => BarberSlot[]) {
+  server.use(
+    http.get(`/api/barbers/${PROFILE_ID}/slots`, ({ request }) => {
+      const url = new URL(request.url)
+      const date = url.searchParams.get('date') ?? PREFILL_DATE
+      const hairServiceId = url.searchParams.get('hairServiceId')
+      const service =
+        hairServiceId === SERVICE_A.hairServiceId ? SERVICE_A : null
+
+      return HttpResponse.json({
+        ...SLOTS,
+        date,
+        barberServiceId: service?.barberServiceId ?? null,
+        hairServiceId: service?.hairServiceId ?? null,
+        slots: service === null ? [] : slotsForDate(date),
+      })
+    })
+  )
+}
+
+function renderWithPrefill(
+  prefill: BarberBookingPrefill,
+  options: { strict?: boolean } = {}
+) {
+  const tree = (
+    <SessionContext.Provider value={SESSION}>
+      <BarberSlots
+        profile={{
+          ...PROFILE,
+          salons: [SALON],
+          services: [SERVICE_A, SERVICE_B],
+        }}
+        prefill={prefill}
+      />
+    </SessionContext.Provider>
+  )
+
+  return render(options.strict ? <StrictMode>{tree}</StrictMode> : tree)
+}
+
+describe('BarberSlots: подстановка из поиска', () => {
+  it('заполняет дату, услугу и выбирает слот, как ручной клик', async () => {
+    useSlotsForPrefill((date) => [
+      slotOn(date, 14),
+      slotOn(date, 14, 30),
+      slotOn(date, 15),
+    ])
+
+    renderWithPrefill(
+      {
+        date: PREFILL_DATE,
+        time: '14:30',
+        serviceId: SERVICE_A.hairServiceId,
+      },
+      { strict: true }
+    )
+
+    expect(
+      await screen.findByRole('heading', { name: 'Запись на приём' })
+    ).toBeInTheDocument()
+    expect(screen.getByLabelText('Дата')).toHaveValue(PREFILL_DATE)
+    expect(screen.getByRole('combobox', { name: 'Услуга' })).toHaveValue(
+      SERVICE_A.hairServiceId
+    )
+    expect(screen.getByRole('radio', { name: /^14:30/ })).toBeChecked()
+    // Тот же результат, что у ручного выбора: панель и кнопка записи на месте.
+    expect(
+      screen.getByRole('button', { name: 'Записаться' })
+    ).toBeInTheDocument()
+  })
+
+  it('без точного времени выбирает первый слот позже', async () => {
+    useSlotsForPrefill((date) => [
+      slotOn(date, 14),
+      slotOn(date, 14, 30),
+      slotOn(date, 15),
+    ])
+
+    renderWithPrefill({
+      date: PREFILL_DATE,
+      time: '14:15',
+      serviceId: SERVICE_A.hairServiceId,
+    })
+
+    expect(
+      await screen.findByRole('heading', { name: 'Запись на приём' })
+    ).toBeInTheDocument()
+    expect(screen.getByRole('radio', { name: /^14:30/ })).toBeChecked()
+  })
+
+  it('если позже времени слотов нет — первый слот дня', async () => {
+    useSlotsForPrefill((date) => [slotOn(date, 14), slotOn(date, 14, 30)])
+
+    renderWithPrefill({
+      date: PREFILL_DATE,
+      time: '18:00',
+      serviceId: SERVICE_A.hairServiceId,
+    })
+
+    expect(
+      await screen.findByRole('heading', { name: 'Запись на приём' })
+    ).toBeInTheDocument()
+    expect(screen.getByRole('radio', { name: /^14:00/ })).toBeChecked()
+  })
+
+  it('пустой день не выбирает слот и оставляет пустое состояние', async () => {
+    useSlotsForPrefill(() => [])
+
+    renderWithPrefill({
+      date: PREFILL_DATE,
+      time: '14:30',
+      serviceId: SERVICE_A.hairServiceId,
+    })
+
+    expect(
+      (await screen.findAllByText('Свободного времени на этот день нет.'))
+        .length
+    ).toBeGreaterThan(0)
+    expect(
+      screen.queryByRole('heading', { name: 'Запись на приём' })
+    ).not.toBeInTheDocument()
+  })
+
+  it('несуществующую услугу мастера не выбирает и слот не подставляет', async () => {
+    useSlotsForPrefill((date) => [slotOn(date, 14, 30)])
+
+    renderWithPrefill({
+      date: PREFILL_DATE,
+      time: '14:30',
+      serviceId: 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',
+    })
+
+    expect(
+      await screen.findByText('Выберите услугу, чтобы записаться.')
+    ).toBeInTheDocument()
+    expect(screen.getByRole('combobox', { name: 'Услуга' })).toHaveValue('')
+    expect(
+      screen.queryByRole('heading', { name: 'Запись на приём' })
+    ).not.toBeInTheDocument()
+  })
+
+  it('прошлую дату заменяет сегодняшней и выбирает слот по времени', async () => {
+    useSlotsForPrefill((date) => [slotOn(date, 14, 30)])
+
+    renderWithPrefill({
+      date: '2020-01-01',
+      time: '14:30',
+      serviceId: SERVICE_A.hairServiceId,
+    })
+
+    expect(
+      await screen.findByRole('heading', { name: 'Запись на приём' })
+    ).toBeInTheDocument()
+    expect(screen.getByLabelText('Дата')).toHaveValue(
+      todayInTimeZone(SALON.timeZoneId)
+    )
+    expect(screen.getByRole('radio', { name: /^14:30/ })).toBeChecked()
+  })
+
+  it('после сброса выбора подстановка не возвращается', async () => {
+    useSlotsForPrefill((date) => [slotOn(date, 14), slotOn(date, 14, 30)])
+
+    renderWithPrefill({
+      date: PREFILL_DATE,
+      time: '14:30',
+      serviceId: SERVICE_A.hairServiceId,
+    })
+
+    expect(
+      await screen.findByRole('heading', { name: 'Запись на приём' })
+    ).toBeInTheDocument()
+
+    const user = userEvent.setup()
+    await user.click(
+      screen.getByRole('button', { name: 'Выбрать другое время' })
+    )
+
+    // Перезапрос слотов прошёл, но подстановка уже израсходована.
+    expect(
+      await screen.findByRole('radio', { name: /^14:30/ })
+    ).not.toBeChecked()
+    expect(
+      screen.queryByRole('heading', { name: 'Запись на приём' })
+    ).not.toBeInTheDocument()
+  })
+
+  it('без подстановки оставляет сегодня и «Любую услугу»', async () => {
+    useSlotsForPrefill((date) => [slotOn(date, 14)])
+
+    renderWithPrefill({ date: '', time: '', serviceId: '' })
+
+    expect(
+      await screen.findByText('Выберите услугу, чтобы записаться.')
+    ).toBeInTheDocument()
+    expect(screen.getByLabelText('Дата')).toHaveValue(
+      todayInTimeZone(SALON.timeZoneId)
+    )
+    expect(screen.getByRole('combobox', { name: 'Услуга' })).toHaveValue('')
+    expect(
+      screen.queryByRole('heading', { name: 'Запись на приём' })
+    ).not.toBeInTheDocument()
   })
 })

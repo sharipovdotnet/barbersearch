@@ -13,6 +13,7 @@ using BarberSearch.Mobile.Core.Auth;
 using BarberSearch.Mobile.Core.Formatting;
 using BarberSearch.Mobile.Core.Localization;
 using BarberSearch.Mobile.Core.Media;
+using BarberSearch.Mobile.Core.Search;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 
@@ -39,6 +40,12 @@ namespace BarberSearch.Mobile.Core.ViewModels;
 /// Снимок выбранного слота (<see cref="BookingSnapshot"/>) неизменяем: сводка и запрос читают
 /// только его, поэтому перезапрос сетки после успеха не подменяет подтверждение.
 /// Ключ идемпотентности создаётся на попытку и переиспользуется всеми повторами.
+/// </para>
+/// <para>
+/// Карточка, открытая из поиска, получает <see cref="BookingPrefill"/> — день, время и услугу —
+/// и применяет его один раз: дата проверяется по «сегодня» салона, услуга берётся только из
+/// активного прайса, а первый ответ сетки выбирает слот тем же путём, что и ручной тап. Салон
+/// при этом остаётся основным, а без переноса карточка открывается как раньше.
 /// </para>
 /// <para>
 /// Пока экран виден, повторяемый сбой чтения лечится сам: профиль, а затем недостающая сетка
@@ -130,6 +137,33 @@ public sealed partial class BarberCardViewModel : ObservableObject
     private string? _idempotencyKey;
     private BookingFailureKind _failureKind;
     private bool _sessionExpired;
+
+    /// <summary>
+    /// Контекст записи из поиска, ещё не применённый к форме; <c>null</c> — переноса нет.
+    /// </summary>
+    /// <remarks>
+    /// Живёт от <see cref="SetBookingPrefill"/> до первого разложенного профиля: до него ещё
+    /// неизвестны ни салон, ни его «сегодня», ни прайс, поэтому проверить дату и услугу нельзя.
+    /// </remarks>
+    private BookingPrefill? _pendingPrefill;
+
+    /// <summary>
+    /// Время из поиска для первого ответа сетки; <c>null</c> — автовыбор не нужен.
+    /// </summary>
+    /// <remarks>
+    /// Снимается в начале первой загрузки сетки и живёт до её ответа: повтор, смена даты,
+    /// услуги или салона и возврат на экран уже не выбирают слот сами.
+    /// </remarks>
+    private TimeOnly? _prefillSlotTime;
+
+    /// <summary>
+    /// Перенос уже израсходован: повторный переход по тому же маршруту его не вернёт.
+    /// </summary>
+    /// <remarks>
+    /// Shell может применять параметры маршрута повторно при возврате на страницу из стека,
+    /// поэтому одного «применено один раз» внутри <see cref="ApplyProfile"/> мало.
+    /// </remarks>
+    private bool _prefillCompleted;
 
     /// <summary>
     /// Специализация с открытой подсказкой; <c>null</c> — все подсказки закрыты.
@@ -802,6 +836,32 @@ public sealed partial class BarberCardViewModel : ObservableObject
     public string NoteErrorText => IsNoteTooLong ? NoteTooLongValue : string.Empty;
 
     /// <summary>
+    /// Принимает контекст записи из выполненного поиска до первой загрузки карточки.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Вызывается страницей из параметра маршрута. Значения применяются в
+    /// <see cref="ApplyProfile"/>, когда уже известны салон, его «сегодня» и активный прайс:
+    /// только тогда можно проверить дату и убедиться, что услугу мастер оказывает.
+    /// </para>
+    /// <para>
+    /// Перенос одноразовый: после первого разложенного профиля метод ничего не делает, поэтому
+    /// повторное применение параметров Shell на возврате из стека, смена даты, услуги, салона
+    /// или слота не возвращают выбор к поиску. Пустой контекст — обычное открытие карточки.
+    /// </para>
+    /// </remarks>
+    /// <param name="prefill">Контекст поиска; <c>null</c> или пустой — переноса нет.</param>
+    public void SetBookingPrefill(BookingPrefill? prefill)
+    {
+        if (_prefillCompleted || _loadedProfileId is not null)
+        {
+            return;
+        }
+
+        _pendingPrefill = prefill is { IsEmpty: false } ? prefill : null;
+    }
+
+    /// <summary>
     /// Открывает карточку: проверяет сессию, грузит профиль и слоты один раз на <paramref name="barberId"/>.
     /// </summary>
     /// <remarks>
@@ -1431,9 +1491,10 @@ public sealed partial class BarberCardViewModel : ObservableObject
     /// Раскладывает загруженный профиль по коллекциям и выбирает начальное состояние.
     /// </summary>
     /// <remarks>
-    /// Начало, как в вебе: основной салон, «Любая услуга» и сегодняшняя дата в поясе салона.
-    /// Выключенные услуги в прайс не попадают: сервер отдаёт их вместе с активными, но
-    /// записаться на них нельзя.
+    /// Без переноса начало, как в вебе: основной салон, «Любая услуга» и сегодняшняя дата в
+    /// поясе салона. Перенос из поиска подставляет день, услугу и время, но салон остаётся
+    /// основным: карточка не выбирает место за клиента. Выключенные услуги в прайс не попадают:
+    /// сервер отдаёт их вместе с активными, но записаться на них нельзя.
     /// </remarks>
     private void ApplyProfile(BarberProfileResponse profile)
     {
@@ -1533,12 +1594,43 @@ public sealed partial class BarberCardViewModel : ObservableObject
         }
 
         SelectedSalon = Salons.FirstOrDefault(salon => salon.IsPrimary) ?? Salons.FirstOrDefault();
-        SelectedService = ServiceOptions[0];
         UpdateDateBounds();
-        SelectedDate = MinimumDate;
+
+        var prefill = _pendingPrefill;
+
+        _pendingPrefill = null;
+        _prefillCompleted = true;
+
+        if (prefill is { IsEmpty: false } carried)
+        {
+            // Услуга — только из активного прайса: чужой или выключенный id означает
+            // «Любая услуга», иначе запись ушла бы на услугу, которой мастер не оказывает.
+            SelectedService = FindPrefilledService(carried) ?? ServiceOptions[0];
+            SelectedDate = carried.ResolveDate(_minDate, SlotHorizonDays).ToDateTime(TimeOnly.MinValue);
+            _prefillSlotTime = carried.Time;
+        }
+        else
+        {
+            SelectedService = ServiceOptions[0];
+            SelectedDate = MinimumDate;
+            _prefillSlotTime = null;
+        }
 
         RaiseProfileChanged();
     }
+
+    /// <summary>
+    /// Находит услугу из переноса в активном прайсе мастера.
+    /// </summary>
+    /// <remarks>
+    /// <see cref="ServiceOptions"/> уже содержит только активные услуги (плюс синтетическую
+    /// «Любую услугу» с <c>null</c> в <see cref="BarberServiceOption.HairServiceId"/>), поэтому
+    /// выключенная или чужая услуга здесь не найдётся и карточка останется на «Любой услуге».
+    /// </remarks>
+    private BarberServiceOption? FindPrefilledService(BookingPrefill prefill) =>
+        prefill.ServiceId is { } serviceId
+            ? ServiceOptions.FirstOrDefault(option => option.HairServiceId == serviceId)
+            : null;
 
     /// <summary>
     /// Добавляет список «О мастере», если в нём есть хоть одна непустая строка.
@@ -1603,6 +1695,12 @@ public sealed partial class BarberCardViewModel : ObservableObject
             return ApiFailureKind.None;
         }
 
+        // Время из поиска живёт ровно до первой попытки: снимаем его до запроса, поэтому
+        // повтор после сбоя, смена выбора и возврат на экран слот сами уже не выберут.
+        var prefillTime = _prefillSlotTime;
+
+        _prefillSlotTime = null;
+
         var generation = ++_slotsGeneration;
 
         _slotsCts?.Cancel();
@@ -1637,7 +1735,7 @@ public sealed partial class BarberCardViewModel : ObservableObject
                 return ApiFailureKind.None;
             }
 
-            ApplySlots(response);
+            ApplySlots(response, prefillTime);
             SlotsErrorText = null;
             _lastFailureKind = ApiFailureKind.None;
         }
@@ -1774,7 +1872,11 @@ public sealed partial class BarberCardViewModel : ObservableObject
     /// <summary>
     /// Показывает ответ сетки: чипы, пустое состояние и признак выбора.
     /// </summary>
-    private void ApplySlots(BarberSlotsResponse response)
+    /// <param name="response">Ответ сетки слотов.</param>
+    /// <param name="prefillTime">
+    /// Время из поиска для автовыбора; <c>null</c> — сетка ничего не выбирает сама.
+    /// </param>
+    private void ApplySlots(BarberSlotsResponse response, TimeOnly? prefillTime)
     {
         _slotsDate = response.Date;
         _slotsTimeZoneId = response.TimeZoneId;
@@ -1805,8 +1907,32 @@ public sealed partial class BarberCardViewModel : ObservableObject
 
         RestorePendingStart(timeZone, response);
         RefreshServiceChangeNotice(timeZone, response);
+        ApplyPrefilledSlot(prefillTime, timeZone);
 
         NotifySlotsState();
+    }
+
+    /// <summary>
+    /// Выбирает слот по времени из поиска — ровно тем же путём, что и тап по чипу.
+    /// </summary>
+    /// <remarks>
+    /// Точное время, иначе первый слот позже, иначе первый слот дня. В режиме «Любая услуга»
+    /// сервер не отдаёт <c>barberServiceId</c>, пары для брони нет, и выбор не делается — как
+    /// и при ручном тапе. Пустая сетка оставляет обычное пустое состояние.
+    /// </remarks>
+    /// <param name="prefillTime">Время из поиска; <c>null</c> — автовыбора нет.</param>
+    /// <param name="timeZone">Пояс салона из ответа.</param>
+    private void ApplyPrefilledSlot(TimeOnly? prefillTime, TimeZoneInfo? timeZone)
+    {
+        if (prefillTime is not { } time || SelectedService is null || _slotsBarberServiceId is null)
+        {
+            return;
+        }
+
+        if (BookingSlotChoice.Find(Slots, time, timeZone) is { } slot)
+        {
+            ApplySlotSelection(slot);
+        }
     }
 
     /// <summary>

@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { ArrowLeft } from 'lucide-react'
 
 import { BarberAbout } from '@/components/barber/barber-about'
@@ -17,9 +17,15 @@ import {
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent } from '@/components/ui/card'
 import { useBarberProfile } from '@/hooks/use-barber-profile'
+import { parseBarberPrefill } from '@/lib/barber-booking-prefill'
 import { PAYMENT_METHOD_LABELS } from '@/lib/barber-profile-labels'
 import type { BarberProfile } from '@/lib/catalog'
-import { goToSection, isPlainClick } from '@/lib/router'
+import {
+  getPathname,
+  goToSection,
+  isPlainClick,
+  navigate,
+} from '@/lib/router'
 import { useI18n } from '@/i18n'
 
 /**
@@ -29,10 +35,18 @@ import { useI18n } from '@/i18n'
  * бронь, не уходя со страницы. Опубликованные отзывы барбера показывает `BarberReviews`
  * (создание отзыва осталось в кабинете). Страница собирается из секций, а состояния
  * профиля (загрузка, ошибка, скрытый профиль) живут в `use-barber-profile`.
+ *
+ * Query `date`/`time`/`service` приходит из выдачи поиска. Значения читаются один раз
+ * до загрузки профиля (иначе поздний ответ сервера пришёл бы к уже очищенному адресу)
+ * и сразу вырезаются из строки браузера: обновление страницы и возврат «назад» не
+ * должны применять подстановку заново. Прямая ссылка без query работает как раньше.
  */
 export function BarberPage({ id }: { id: string }) {
   const { t, locale } = useI18n()
   const { profile, status, error, retry } = useBarberProfile(id)
+  const [prefill] = useState(() =>
+    parseBarberPrefill(window.location.search)
+  )
   const title = profile
     ? `${profile.displayName} — Hairo`
     : t('Мастер — Hairo')
@@ -40,6 +54,15 @@ export function BarberPage({ id }: { id: string }) {
   useEffect(() => {
     document.title = title
   }, [title, locale])
+
+  useEffect(() => {
+    // Подстановка одноразовая. Адрес карточки принадлежит ей, чужих query здесь нет.
+    if (window.location.search === '') {
+      return
+    }
+
+    navigate(getPathname(), { replace: true })
+  }, [])
 
   return (
     <div className="mx-auto max-w-5xl px-4 py-10">
@@ -81,7 +104,7 @@ export function BarberPage({ id }: { id: string }) {
 
           <div className="grid gap-6 lg:grid-cols-3">
             <div className="space-y-6 lg:col-span-2">
-              <BarberSlots profile={profile} />
+              <BarberSlots profile={profile} prefill={prefill} />
               <BarberAbout profile={profile} />
               <BarberSpecializations profile={profile} />
               <BarberServices profile={profile} />
