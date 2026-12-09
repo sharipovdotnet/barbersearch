@@ -101,7 +101,7 @@ export function BarberResults({
           <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {items.map((barber) => (
               <li key={barber.id}>
-                <BarberCard barber={barber} />
+                <BarberCard barber={barber} filters={filters} />
               </li>
             ))}
           </ul>

@@ -3,10 +3,11 @@ import { Languages, MapPin, Star } from 'lucide-react'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { buildBarberPrefillQuery } from '@/lib/barber-booking-prefill'
 import { BARBER_GRADE_LABELS } from '@/lib/barber-grade'
 import { barberPath } from '@/lib/barber-path'
 import { LANGUAGE_LABELS } from '@/lib/barber-profile-labels'
-import type { BarberSearchItem } from '@/lib/barber-search'
+import type { BarberSearchFilters, BarberSearchItem } from '@/lib/barber-search'
 import { useI18n } from '@/i18n'
 import {
   formatExperience,
@@ -25,8 +26,20 @@ import { isPlainClick, navigate } from '@/lib/router'
  * и «открыть в новой вкладке»; обычный клик перехватывает SPA. Цены, услуг и кнопки
  * записи внутри нет: DTO поиска их не отдаёт. Языки приходят в строке выдачи, поэтому
  * клиент видит их до перехода в профиль.
+ *
+ * Последняя отправленная выдача переносит в карточку дату, время и услугу: ссылка
+ * получает query, а профиль подставляет их в «Свободное время». Город, специализация,
+ * дополнительная услуга и тип заведения остаются за поиском — на карточке им нечего
+ * делать.
  */
-export function BarberCard({ barber }: { barber: BarberSearchItem }) {
+export function BarberCard({
+  barber,
+  filters,
+}: {
+  barber: BarberSearchItem
+  /** Отправленные фильтры поиска; без них ссылка остаётся прежней. */
+  filters?: BarberSearchFilters
+}) {
   const { t } = useI18n()
 
   // `primaryPlaceKind` есть только у места из нового контракта: у барбера без
@@ -42,7 +55,9 @@ export function BarberCard({ barber }: { barber: BarberSearchItem }) {
   const languages = barber.languages
     .map((language) => LANGUAGE_LABELS[language])
     .join(', ')
-  const href = barberPath(barber.id)
+  const prefillQuery =
+    filters === undefined ? '' : buildBarberPrefillQuery(filters)
+  const href = `${barberPath(barber.id)}${prefillQuery}`
 
   return (
     <a
