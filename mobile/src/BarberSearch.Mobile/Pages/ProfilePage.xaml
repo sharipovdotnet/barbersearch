@@ -646,12 +646,38 @@
                                 TextColor="{AppThemeBinding Light={StaticResource DestructiveSolidForeground}, Dark={StaticResource DestructiveSolidForegroundDark}}"
                                 VerticalTextAlignment="Center" />
                         </Border>
-                        <Label
+                        <!--
+                            Отклик на тап: пока Shell создаёт страницу хаба, на месте
+                            шеврона крутится индикатор. Признак один — IsAdminOpening;
+                            шеврон прячется триггером, без нового конвертера.
+                        -->
+                        <Grid
                             Grid.Column="2"
-                            FontSize="20"
-                            Text="›"
-                            TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}"
-                            VerticalTextAlignment="Center" />
+                            ColumnDefinitions="Auto"
+                            VerticalOptions="Center">
+                            <Label
+                                FontSize="20"
+                                HorizontalTextAlignment="Center"
+                                Text="›"
+                                TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}"
+                                VerticalTextAlignment="Center">
+                                <Label.Triggers>
+                                    <DataTrigger
+                                        Binding="{Binding IsAdminOpening}"
+                                        TargetType="Label"
+                                        Value="True">
+                                        <Setter Property="IsVisible" Value="False" />
+                                    </DataTrigger>
+                                </Label.Triggers>
+                            </Label>
+                            <ActivityIndicator
+                                HeightRequest="20"
+                                HorizontalOptions="Center"
+                                IsRunning="{Binding IsAdminOpening}"
+                                IsVisible="{Binding IsAdminOpening}"
+                                VerticalOptions="Center"
+                                WidthRequest="20" />
+                        </Grid>
                     </Grid>
                 </Border>
 

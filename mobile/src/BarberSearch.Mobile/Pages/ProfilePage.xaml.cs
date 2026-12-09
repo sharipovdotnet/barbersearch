@@ -306,14 +306,37 @@ public partial class ProfilePage : ContentPage
     /// <remarks>
     /// Хаб — не вкладка, а страница поверх стека «Профиля»: администрирование нужно редко,
     /// и пятая вкладка занимала бы место у всех остальных ролей. Возврат оставляет вкладку
-    /// с её сессией и профилем на месте.
+    /// с её сессией и профилем на месте. Создание страницы хаба занимает заметное время,
+    /// поэтому строка сразу включает индикатор: <see cref="ProfileViewModel.IsAdminOpening"/>
+    /// подтверждает нажатие и закрывает переход второму тапу. Пауза в один кадр нужна, чтобы
+    /// индикатор успел отрисоваться до того, как Shell займёт UI созданием страницы, —
+    /// <c>Task.Yield</c> этого не гарантирует. Флаг сбрасывается в <c>finally</c>, поэтому
+    /// сбой навигации или возврат на вкладку не оставляют строку со спиннером навсегда.
     /// </remarks>
     private async void OnAdminRequested(object? sender, EventArgs e)
     {
-        // Та же причина, что и у «Личных данных»: push может не вызвать OnDisappearing.
-        _viewModel.StopAutoRetry();
+        if (_viewModel.IsAdminOpening)
+        {
+            return;
+        }
 
-        await Shell.Current.GoToAsync(AdminHubPage.Route);
+        _viewModel.IsAdminOpening = true;
+
+        try
+        {
+            // Та же причина, что и у «Личных данных»: push может не вызвать OnDisappearing.
+            _viewModel.StopAutoRetry();
+
+            await Task.Delay(16);
+
+            await Shell.Current.GoToAsync(AdminHubPage.Route);
+        }
+        finally
+        {
+            // Сброс в finally: сбой навигации или возврат на вкладку не оставляют строку
+            // со спиннером навсегда.
+            _viewModel.IsAdminOpening = false;
+        }
     }
 
     /// <summary>
