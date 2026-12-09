@@ -1407,7 +1407,15 @@ without a constructor call.
 - Time off excludes a barber from `GET api/barbers?date=` only when it covers the whole local day
   in the **primary salon's** time zone (D10). A barber who works in several zones can differ at
   the edges of the day; the exact per-salon answer is `/slots`, which uses each salon's own zone.
-  This is a documented compromise, not a promise of per-zone search.
+  This is a documented compromise, not a promise of per-zone search. With `time` the exact
+  per-salon availability IS the filter (`SalonHoursFrame` + `SlotGrid.Fit` per public salon), but
+  the date part still uses D10 for the whole-day time-off shortcut.
+- `time` without `date` means the **UTC** date on the server (`TimeProvider`), not the client's
+  local «today»: the contract carries no client zone. Clients should send both parameters. The
+  availability scan is linear in the number of visible candidates, not in `pageSize`, and has no
+  dedicated index (§16); when `hairServiceId` selects several `BarberService` rows for one barber,
+  the **minimum** duration is used — a shorter visit fits more often, so this prefers showing a
+  master over hiding one.
 - Test coverage follows the reworked invariants; the aggregate boundaries are partly asserted by
   reflection (`BarberSalonTests.Schedule_IsNotExposedOnTheBarberProfile`). There is no test yet
   that walks every entity and asserts "private parameterless ctor + no public ctor".
@@ -1875,8 +1883,9 @@ Ordered by impact on this domain, not by how interesting the work is.
 
 ### 15.1 The hot path
 
-1. **Search** — `GET /api/barbers?city=&specializationId=&hairServiceId=&date=&language=&additionalService=&salonType=` — read-heavy,
-   the bulk of all traffic, fired on every filter change.
+1. **Search** — `GET /api/barbers?city=&specializationId=&hairServiceId=&date=&time=&additionalService=&salonType=` — read-heavy,
+   the bulk of all traffic, fired on every filter change. `time` (with optional `hairServiceId`
+   for duration) turns on the batch availability scan described in §16.
 2. **Slot lookup** — `GET /api/barbers/{id}/slots?date=&hairServiceId=&salonId=` — computed from
    `WorkingSchedule` (now per salon) and `TimeOff`, minus existing `Booking` rows.
 3. **Booking create** — `POST /api/bookings` — low volume, **highest contention**, and the only
@@ -3244,11 +3253,32 @@ Read endpoints (added 2026-10-19):
   the profile's `additional_services` text[] — `profile.AdditionalServices.Any(s =>
   EF.Functions.ILike(s, pattern, "\\"))` translates to `EXISTS (SELECT 1 FROM
   unnest(additional_services) … ILIKE … ESCAPE '\')`; `%` and `_` from the client are literals;
-  blank means no filter) and
-  `language` (one value, enum name without case (`Ru`, `ru`); numeric forms are rejected.
-  `profile.Languages.Contains(language)` translates to `languages @> ARRAY[…]` on `integer[]`,
-  served by the GIN index `ix_barber_profiles_languages`. An unknown value is
-  `400 barberSearch.language.invalid`; `null`/blank means no filter). Order is
+  blank means no filter) and `time` (the visit start in the salon's wall-clock time, `HH:mm`
+  or `HH:mm:ss`; any other format — including `9:05`, `1030`, `25:00` — is
+  `400 barberSearch.time.invalid`, blank means no filter. `time` works with `date`; without a
+  date the handler defaults it to the **UTC** date of `TimeProvider`, because the contract has
+  no client zone, and clients normally send both. With `time` the repository first resolves
+  the public candidates with the other filters plus the whole-day time-off rule, then runs one
+  fixed set of batch queries — profile buffers, selected-service durations, public salon links
+  with time zones, date overrides, the weekly schedule for that weekday, salon working hours,
+  time offs and active `Pending`/`Confirmed` bookings in `[date − 1 day, date + 2 days)` UTC —
+  and checks every `(profile, public salon)` pair with `SalonHoursFrame.Apply` +
+  `SlotGrid.Fit`. A visit matches when it fits the effective window (the date override beats
+  the weekly template, then the salon-hours frame is applied), does not overlap a time off or
+  an active booking, fits with the profile's `BufferMinutes` after it, starts strictly after
+  `TimeProvider.GetUtcNow()`, and its local start exists in UTC (a DST gap is «not available»).
+  The start does **not** have to align to the slot grid: an arbitrary `HH:mm` is checked
+  against the real free window. Duration is the selected `hairServiceId`'s active
+  `BarberService` (the minimum if several rows exist), otherwise
+  `Constants.DEFAULT_SLOT_DURATION_MINUTES` (30). The result is applied as an `id = ANY(…)`
+  predicate **before** `ORDER BY`/`TAKE`, so the rating/geo order and the v2 cursor format are
+  unchanged; an empty available set becomes `WHERE FALSE`, never a widened page. Time zones
+  are resolved in C# (D11), not with `AT TIME ZONE` by salon string. There is no index for the
+  availability scan: it reads the already-filtered candidate set by
+  `barber_profile_id`/`barber_salon_id`, and the keyset page still rides
+  `ix_barber_profiles_search_keyset`; per §15.2 an index is not added without `EXPLAIN`
+  evidence. `language` is no longer a search filter — `barber_profiles.languages` remains in
+  the response and card only). Order is
   `rating DESC NULLS LAST, id`, served by the expression index
   `ix_barber_profiles_search_keyset` (`(((rating IS NULL)), rating DESC, id) WHERE is_active AND
   is_verified`, migration `AddSearchKeysetIndex`). Since R-38 it is the only search index on

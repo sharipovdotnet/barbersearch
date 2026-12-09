@@ -1,4 +1,3 @@
-using BarberSearch.Domain.BarberProfiles.Enums;
 using BarberSearch.Domain.Salons;
 
 namespace BarberSearch.Mobile.Core.Api;
@@ -8,7 +7,7 @@ namespace BarberSearch.Mobile.Core.Api;
 /// </summary>
 /// <remarks>
 /// <para>
-/// Набор повторяет <c>frontend/src/lib/barber-search.ts</c>: город, дата, язык, специализация,
+/// Набор повторяет <c>frontend/src/lib/barber-search.ts</c>: город, дата, время, специализация,
 /// услуга справочника, дополнительная услуга и тип заведения. Пустое значение (<c>null</c> или
 /// пустая строка) означает «фильтра нет», и клиент вообще не передаёт такой параметр.
 /// </para>
@@ -48,9 +47,15 @@ public sealed record BarberSearchFilters
     public Guid? HairServiceId { get; init; }
 
     /// <summary>
-    /// Язык общения; <c>null</c> — без фильтра. Один язык, не мультивыбор.
+    /// Время, на которое нужен свободный мастер; <c>null</c> — без фильтра.
     /// </summary>
-    public Language? Language { get; init; }
+    /// <remarks>
+    /// Сервер толкует время в поясе салона и оставляет только мастеров, у которых в этот момент
+    /// действительно есть окно: рабочий день, отсутствие отгула, буфер и уже занятые записи.
+    /// Пара с <see cref="Date"/>: форма не отпускает время без дня и при выборе времени сама
+    /// подставляет сегодняшнюю дату, поэтому запрос всегда уходит с обоими параметрами.
+    /// </remarks>
+    public TimeOnly? Time { get; init; }
 
     /// <summary>
     /// Подстрока дополнительной услуги; пустая строка — без фильтра. Сервер сравнивает её

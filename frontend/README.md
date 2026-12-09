@@ -54,7 +54,7 @@ translate the same source differently, or (`--strict`) when Russian UI text bypa
 
 | Path | Screen |
 |---|---|
-| `/` | landing page: real barber search by city, date, language, specialization, service and additional-service substring, how it works, account CTA |
+| `/` | landing page: real barber search by city, date, time, specialization, service and additional-service substring, how it works, account CTA |
 | `/barbers/{id}` | public barber profile: avatar in the hero, services, salons, weekly schedule, rating, the «Работы» portfolio gallery with a lightbox |
 | `/account` | personal cabinet, «Мои записи»: «Предстоящие»/«История» as two server lists with the shared pager, hero, cancellation and the barber's cancellation reason, review |
 | `/account/profile` | profile: avatar upload, change and delete, plus the «Email» card with the address, its verification status and the «Изменить email» dialog (new address + current password, confirmation link, notice to the old address), then first name, last name and phone |
@@ -133,23 +133,26 @@ admin read without a pager.
 
 ## Barber search
 
-The landing calls `GET /api/barbers?city=&specializationId=&hairServiceId=&date=&language=&additionalService=&cursor=&pageSize=`
+The landing calls `GET /api/barbers?city=&specializationId=&hairServiceId=&date=&time=&additionalService=&cursor=&pageSize=`
 (anonymous, 120 requests per minute per IP). The filters are a **city** (trimmed and compared
-exactly, case-sensitive), an optional **date** — the barber has a working day on that weekday —
-one **language** (an enum name such as `Ru`), one **specialization**, one **hair service** and one
-**additional service** — a free-text substring matched case-insensitively against any element of
-the barber's `additionalServices` list (`%` and `_` are literals); empty values are not sent at
-all. Results are ordered `rating DESC NULLS LAST, id`; `pageSize` is 12 and the next page is
+exactly, case-sensitive), an optional **date** and an optional **time** (`HH:mm`) — the server
+reads the pair in the salon's local time zone and returns only barbers who are actually free then
+(schedule, time offs, buffer and bookings), so a time is always sent together with a date and the
+form auto-fills today's local date when only a time is picked — one **specialization**, one
+**hair service** and one **additional service** — a free-text substring matched case-insensitively
+against any element of the barber's `additionalServices` list (`%` and `_` are literals); empty
+values are not sent at all. There is no language filter: languages stay on the profile and card
+UI. Results are ordered `rating DESC NULLS LAST, id`; `pageSize` is 12 and the next page is
 fetched with the opaque `nextCursor` from the previous response. There is no name/email text
 search, and the card shows no price tags because the search DTO has none; it does show the
 additional-service badges.
 
-The language select always lists the six known languages. The specialization and service selects
-come from `GET /api/specializations` and `GET /api/hair-services` (anonymous, active rows only,
-bare arrays, no pagination): an empty catalogue hides its select instead of showing a dead list.
-While they load the selects are disabled with «Загрузка…»; if the load fails they stay disabled
-and the form shows a Russian `role="alert"` with «Повторить» — city, date, language and «Найти»
-keep working. The additional-service field is an input with a `<datalist>` fed by
+The specialization and service selects come from `GET /api/specializations` and
+`GET /api/hair-services` (anonymous, active rows only, bare arrays, no pagination): an empty
+catalogue hides its select instead of showing a dead list. While they load the selects are
+disabled with «Загрузка…»; if the load fails they stay disabled and the form shows a Russian
+`role="alert"` with «Повторить» — city, date, time and «Найти» keep working. The
+additional-service field is an input with a `<datalist>` fed by
 `GET /api/barbers/additional-services` (distinct values of active and verified barbers, up to 100,
 ordered by value); that request is best-effort — if it fails the field simply has no suggestions
 and still filters by whatever the visitor types. Only «Найти» sends a request; filters live in

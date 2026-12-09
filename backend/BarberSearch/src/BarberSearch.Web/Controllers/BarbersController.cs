@@ -46,9 +46,12 @@ public class BarbersController : ApiController
     /// Это не <c>barberServiceId</c> из брони (R-20).
     /// </param>
     /// <param name="date">Дата, на которую у барбера есть рабочий день.</param>
-    /// <param name="language">
-    /// Язык общения именем enum (<c>Ru</c>, <c>en</c>). Пустая строка означает «без фильтра»,
-    /// неизвестное значение — <c>400</c> с кодом <c>barberSearch.language.invalid</c>.
+    /// <param name="time">
+    /// Время начала визита в стенных часах салона: <c>HH:mm</c> или <c>HH:mm:ss</c>.
+    /// Пустая строка означает «без фильтра», иной формат — <c>400</c> с кодом
+    /// <c>barberSearch.time.invalid</c>. Работает вместе с <paramref name="date"/>: если
+    /// время передано без даты, датой считается «сегодня» по часам сервера, потому что
+    /// часового пояса клиента в контракте нет. Клиенты обычно передают оба параметра.
     /// </param>
     /// <param name="additionalService">
     /// Подстрока дополнительной услуги (регистронезависимая). Пустая строка означает
@@ -80,7 +83,7 @@ public class BarbersController : ApiController
         [FromQuery] Guid? specializationId,
         [FromQuery] Guid? hairServiceId,
         [FromQuery] DateOnly? date,
-        [FromQuery] string? language,
+        [FromQuery] string? time,
         [FromQuery] string? additionalService,
         [FromQuery] string? cursor,
         [FromQuery] int? pageSize,
@@ -95,7 +98,7 @@ public class BarbersController : ApiController
                 specializationId,
                 hairServiceId,
                 date,
-                language,
+                time,
                 cursor,
                 pageSize,
                 additionalService,

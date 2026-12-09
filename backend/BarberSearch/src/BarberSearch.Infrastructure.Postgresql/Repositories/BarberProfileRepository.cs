@@ -19,6 +19,7 @@ using BarberSearch.Domain.BarberProfiles;
 using BarberSearch.Domain.BarberProfiles.Enums;
 using BarberSearch.Domain.BarberSalons;
 using BarberSearch.Domain.BarberServices;
+using BarberSearch.Domain.Bookings;
 using BarberSearch.Domain.Common;
 using BarberSearch.Domain.PortfolioPhotos;
 using BarberSearch.Domain.Salons;
@@ -42,16 +43,22 @@ public sealed class BarberProfileRepository : RepositoryBase<BarberProfile>, IBa
     private const int ADDITIONAL_SERVICE_SUGGESTION_LIMIT = 100;
 
     private readonly ILogger<BarberProfileRepository> _logger;
+    private readonly TimeProvider _timeProvider;
 
     public BarberProfileRepository(
         ApplicationDbContext context,
         AuditTrail? auditTrail = null,
-        ILogger<BarberProfileRepository>? logger = null)
+        ILogger<BarberProfileRepository>? logger = null,
+        TimeProvider? timeProvider = null)
         : base(context, auditTrail)
     {
         // Необязательный журнал: юнит-тесты собирают репозиторий без DI, а поиску нужен только
         // LogDebug о пропущенном профиле с неразрешимым поясом.
         _logger = logger ?? NullLogger<BarberProfileRepository>.Instance;
+
+        // Часы тоже необязательны: unit-тесты трансляции SQL собирают репозиторий без DI,
+        // а фильтру доступности нужен только «сейчас» для проверки «визит в будущем».
+        _timeProvider = timeProvider ?? TimeProvider.System;
     }
 
     public Task<Result<BarberProfile, Failure>> GetRootByIdAsync(
@@ -531,6 +538,44 @@ public sealed class BarberProfileRepository : RepositoryBase<BarberProfile>, IBa
             blockedProfileIds = blockedResult.Value;
         }
 
+        // Фильтр доступности — двухфазный. Сначала тот же публичный набор с остальными
+        // фильтрами и правилом отпуска на весь день (предикат доступности ещё не добавлен),
+        // затем один пакетный расчёт свободных окон и только потом финальный keyset-запрос
+        // с предикатом по готовым идентификаторам. Порядок важен: фильтрация идёт до
+        // OrderBy/Take, поэтому курсор и порядок остаются прежними, а не «добираются» после
+        // страницы. Пустой набор доступных — пустая страница, а не «фильтр не задан».
+        if (filter.Time is { } time)
+        {
+            if (filter.Date is not { } timeDate)
+            {
+                return new Failure(Error.Validation(
+                    ApiErrorCodes.Common.BarberSearchTimeInvalid,
+                    "The time filter requires a date.",
+                    nameof(filter.Date)));
+            }
+
+            var candidateIds = await ApplySearchFilters(
+                    Context.BarberProfiles.AsNoTracking(),
+                    filter,
+                    blockedProfileIds)
+                .Select(profile => profile.Id)
+                .ToListAsync(cancellationToken);
+
+            var availableProfileIds = await GetAvailableProfileIdsAsync(
+                candidateIds,
+                timeDate,
+                time,
+                filter.HairServiceId,
+                cancellationToken);
+
+            if (availableProfileIds.Count == 0)
+            {
+                return new List<BarberSearchItemResponse>();
+            }
+
+            filter = filter with { AvailableProfileIds = availableProfileIds };
+        }
+
         // Только публичная выдача, фильтры, курсор, проекция и порядок — в
         // BuildSearchRowsQuery: unit-тест проверяет их трансляцию через ToQueryString без базы
         // (см. AdditionalServiceSearchQueryTests и GeoSearchQueryTests).
@@ -878,6 +923,319 @@ public sealed class BarberProfileRepository : RepositoryBase<BarberProfile>, IBa
     }
 
     /// <summary>
+    /// Пакетно вычисляет профили, у которых визит на <paramref name="date"/> в
+    /// <paramref name="time"/> помещается в свободное окно хотя бы одного публичного салона.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// «Помещается» — это ровно семантика <see cref="SlotGrid.Fit"/>: эффективный рабочий день
+    /// салона (исключение на дату важнее недельного шаблона, затем рамка
+    /// <see cref="SalonHoursFrame.Apply"/>), отсутствие пересечения с отпуском и активной
+    /// бронью, буфер профиля после визита и старт строго в будущем относительно
+    /// <see cref="TimeProvider"/>. Старт не обязан совпадать с шагом сетки: клиент вправе
+    /// запросить любое <c>HH:mm</c>, поэтому проверяется фактическое окно.
+    /// </para>
+    /// <para>
+    /// Все чтения — фиксированный набор пакетных запросов по набору кандидатов (буферы,
+    /// длительности услуг, публичные салоны с поясами, исключения на дату, недельный шаблон,
+    /// часы салонов, отпуска и активные брони в окне <c>[date − 1 day, date + 2 days)</c> UTC).
+    /// Ни одного запроса «на профиль»: N+1 на странице поиска был бы недопустим. Пояса
+    /// разрешаются в C#, потому что <c>AT TIME ZONE</c> по строке падает на исторических
+    /// Windows-идентификаторах (D11).
+    /// </para>
+    /// <para>
+    /// Длительность: при заданном <paramref name="hairServiceId"/> — минимальная длительность
+    /// активной пары «барбер — услуга» (уникальный индекс даёт не больше одной строки, но
+    /// правило минимальной длительности безопаснее при ослаблении ограничения), иначе
+    /// <see cref="Constants.DEFAULT_SLOT_DURATION_MINUTES"/>. Профиль без активной пары
+    /// на выбранную услугу в выдачу не попадает.
+    /// </para>
+    /// <para>
+    /// Стоимость: кандидаты — это весь публичный набор под остальные фильтры, поэтому скан
+    /// линеен по числу видимых барберов, а не по размеру страницы. Индексов под этот проход
+    /// нет: он читает уже суженный набор по <c>barber_profile_id</c> и <c>barber_salon_id</c>,
+    /// а сортировка и пагинация остаются на прежнем keyset-индексе (backend/AGENT.md §15.2).
+    /// </para>
+    /// </remarks>
+    /// <param name="candidateProfileIds">
+    /// Публичные профили после остальных фильтров и правила отпуска на весь день.
+    /// </param>
+    /// <param name="date">Локальная дата салона.</param>
+    /// <param name="time">Начало визита в стенных часах салона.</param>
+    /// <param name="hairServiceId">
+    /// Услуга справочника для длительности; <c>null</c> — длительность по умолчанию.
+    /// </param>
+    /// <param name="cancellationToken">Токен отмены.</param>
+    /// <returns>Идентификаторы доступных профилей; порядок не гарантирован.</returns>
+    internal async Task<IReadOnlyList<Guid>> GetAvailableProfileIdsAsync(
+        IReadOnlyCollection<Guid> candidateProfileIds,
+        DateOnly date,
+        TimeOnly time,
+        Guid? hairServiceId,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(candidateProfileIds);
+
+        if (candidateProfileIds.Count == 0)
+        {
+            return [];
+        }
+
+        var ids = candidateProfileIds as Guid[] ?? candidateProfileIds.ToArray();
+
+        // Окно чтения — то же, что у фильтра по дате: любое реальное смещение (±14 ч)
+        // попадает внутрь, а строк time_offs и активных броней немного.
+        var windowStart = new DateTimeOffset(
+            date.AddDays(-1).ToDateTime(TimeOnly.MinValue),
+            TimeSpan.Zero);
+        var windowEnd = new DateTimeOffset(
+            date.AddDays(2).ToDateTime(TimeOnly.MinValue),
+            TimeSpan.Zero);
+
+        var now = _timeProvider.GetUtcNow();
+
+        // Пакет 1: буфер профиля. Он входит в правый стык окна и в занятость после визита.
+        var bufferRows = await Context.BarberProfiles
+            .AsNoTracking()
+            .Where(profile => ids.Contains(profile.Id))
+            .Select(profile => new { profile.Id, profile.BufferMinutes })
+            .ToListAsync(cancellationToken);
+
+        var bufferByProfile = bufferRows.ToDictionary(row => row.Id, row => row.BufferMinutes);
+
+        // Пакет 2: длительность выбранной услуги (минимум, если строк несколько).
+        var durationByProfile = new Dictionary<Guid, int>();
+
+        if (hairServiceId is { } requestedHairServiceId)
+        {
+            var serviceRows = await Context.BarberServices
+                .AsNoTracking()
+                .Where(service => ids.Contains(service.BarberProfileId)
+                                  && service.HairServiceId == requestedHairServiceId
+                                  && service.IsActive)
+                .Select(service => new { service.BarberProfileId, service.DurationMinutes })
+                .ToListAsync(cancellationToken);
+
+            foreach (var row in serviceRows.OrderBy(row => row.DurationMinutes))
+            {
+                durationByProfile.TryAdd(row.BarberProfileId, row.DurationMinutes);
+            }
+        }
+
+        // Пакет 3: публичные салоны кандидатов и их пояса. Условия видимости те же, что
+        // у фильтров города и даты: проверяются все салоны, а не только основной.
+        var salonLinks = await (
+            from link in Context.BarberSalons.AsNoTracking()
+            join salon in Context.Salons.AsNoTracking() on link.SalonId equals salon.Id
+            where ids.Contains(link.BarberProfileId)
+                  && salon.IsActive
+                  && salon.ModerationStatus == SalonModerationStatus.Active
+            select new
+            {
+                link.BarberProfileId,
+                BarberSalonId = link.Id,
+                link.SalonId,
+                salon.TimeZoneId
+            }).ToListAsync(cancellationToken);
+
+        if (salonLinks.Count == 0)
+        {
+            return [];
+        }
+
+        var salonLinkIds = salonLinks.Select(link => link.BarberSalonId).ToArray();
+        var salonIds = salonLinks.Select(link => link.SalonId).Distinct().ToArray();
+        var dayOfWeek = date.DayOfWeek;
+
+        // Пакет 4: исключения на дату. Выходной отменяет недельный шаблон, свои часы
+        // заменяют его границы — то же правило, что в GetSlotContextCoreAsync.
+        var overrides = await Context.ScheduleOverrides
+            .AsNoTracking()
+            .Where(entry => salonLinkIds.Contains(entry.BarberSalonId) && entry.Date == date)
+            .Select(entry => new
+            {
+                entry.BarberSalonId,
+                entry.IsDayOff,
+                entry.StartTime,
+                entry.EndTime
+            })
+            .ToListAsync(cancellationToken);
+
+        // Пакет 5: недельный шаблон нужного дня. Строка-выходной сюда не попадает: она
+        // означает «не работает», а не «работает с 00:00».
+        var schedules = await Context.WorkingSchedules
+            .AsNoTracking()
+            .Where(entry => salonLinkIds.Contains(entry.BarberSalonId)
+                            && entry.DayOfWeek == dayOfWeek
+                            && !entry.IsDayOff)
+            .Select(entry => new { entry.BarberSalonId, entry.StartTime, entry.EndTime })
+            .ToListAsync(cancellationToken);
+
+        // Пакет 6: часы салонов — рамка поверх окна мастера (решение #2).
+        var salonHours = await BuildSalonHoursBatchQuery(Context, salonIds)
+            .ToListAsync(cancellationToken);
+
+        // Пакет 7: отпуска кандидатов в окне вокруг даты.
+        var timeOffs = await Context.TimeOffs
+            .AsNoTracking()
+            .Where(timeOff => ids.Contains(timeOff.BarberProfileId)
+                              && timeOff.StartAt < windowEnd
+                              && timeOff.EndAt > windowStart)
+            .Select(timeOff => new
+            {
+                timeOff.BarberProfileId,
+                timeOff.StartAt,
+                timeOff.EndAt
+            })
+            .ToListAsync(cancellationToken);
+
+        // Пакет 8: активные брони — тот же предикат, что у BookingRepository.GetActiveByBarberAsync:
+        // Pending/Confirmed занимают время, отменённые и завершённые — нет.
+        var bookings = await Context.Bookings
+            .AsNoTracking()
+            .Where(booking => ids.Contains(booking.BarberProfileId)
+                              && (booking.Status == BookingStatus.Pending
+                                  || booking.Status == BookingStatus.Confirmed)
+                              && booking.StartAt < windowEnd
+                              && windowStart < booking.EndAt)
+            .Select(booking => new
+            {
+                booking.BarberProfileId,
+                booking.StartAt,
+                booking.EndAt
+            })
+            .ToListAsync(cancellationToken);
+
+        // Дальше — только память: строк немного, а join-ы в SQL размножили бы отпуска
+        // и брони на каждый салон профиля.
+        var linksByProfile = salonLinks
+            .GroupBy(link => link.BarberProfileId)
+            .ToDictionary(group => group.Key, group => group.ToList());
+
+        var overridesByLink = overrides
+            .GroupBy(entry => entry.BarberSalonId)
+            .ToDictionary(group => group.Key, group => group.First());
+
+        var schedulesByLink = schedules
+            .GroupBy(entry => entry.BarberSalonId)
+            .ToDictionary(group => group.Key, group => group.First());
+
+        var hoursBySalon = salonHours
+            .GroupBy(row => row.SalonId)
+            .ToDictionary(
+                group => group.Key,
+                group => group
+                    .Select(row => new SalonHoursRow(
+                        row.DayOfWeek,
+                        row.IsDayOff,
+                        row.StartTime,
+                        row.EndTime))
+                    .ToArray());
+
+        var timeOffsByProfile = timeOffs
+            .GroupBy(row => row.BarberProfileId)
+            .ToDictionary(
+                group => group.Key,
+                group => (IReadOnlyList<TimeOffInterval>)group
+                    .Select(row => new TimeOffInterval(row.StartAt, row.EndAt))
+                    .ToList());
+
+        var bookingsByProfile = bookings
+            .GroupBy(row => row.BarberProfileId)
+            .ToDictionary(
+                group => group.Key,
+                group => (IReadOnlyList<BusyInterval>)group
+                    .Select(row => new BusyInterval(row.StartAt, row.EndAt))
+                    .ToList());
+
+        var available = new List<Guid>();
+
+        foreach (var profileId in ids)
+        {
+            if (!linksByProfile.TryGetValue(profileId, out var links))
+            {
+                continue;
+            }
+
+            var durationMinutes = Constants.DEFAULT_SLOT_DURATION_MINUTES;
+
+            if (hairServiceId is not null
+                && !durationByProfile.TryGetValue(profileId, out durationMinutes))
+            {
+                continue;
+            }
+
+            var bufferMinutes = bufferByProfile.GetValueOrDefault(profileId);
+
+            // Конец чужой брони расширен на буфер — тот же приём, что в GetBarberSlotsHandler:
+            // перерыв после визита тоже занят, иначе поиск предложил бы время встык.
+            var busy = bookingsByProfile.GetValueOrDefault(profileId) is { } profileBookings
+                ? profileBookings
+                    .Select(interval => new BusyInterval(
+                        interval.StartAt,
+                        interval.EndAt.AddMinutes(bufferMinutes)))
+                    .ToList()
+                : [];
+
+            var profileTimeOffs = timeOffsByProfile.GetValueOrDefault(profileId) ?? [];
+
+            foreach (var link in links)
+            {
+                if (!SalonTimeZone.TryResolve(link.TimeZoneId, out var timeZone))
+                {
+                    _logger.LogDebug(
+                        "Search time check skipped barber profile {BarberProfileId} in salon {SalonId}: "
+                        + "time zone '{TimeZoneId}' could not be resolved.",
+                        profileId,
+                        link.SalonId,
+                        string.IsNullOrWhiteSpace(link.TimeZoneId) ? "(missing)" : link.TimeZoneId);
+
+                    continue;
+                }
+
+                var isWorkingDay = false;
+                var startTime = default(TimeOnly);
+                var endTime = default(TimeOnly);
+
+                if (overridesByLink.TryGetValue(link.BarberSalonId, out var dateOverride))
+                {
+                    isWorkingDay = !dateOverride.IsDayOff;
+                    startTime = dateOverride.StartTime;
+                    endTime = dateOverride.EndTime;
+                }
+                else if (schedulesByLink.TryGetValue(link.BarberSalonId, out var schedule))
+                {
+                    isWorkingDay = true;
+                    startTime = schedule.StartTime;
+                    endTime = schedule.EndTime;
+                }
+
+                if (!BarberSearchAvailability.IsVisitAvailable(
+                        date,
+                        time,
+                        timeZone,
+                        isWorkingDay,
+                        startTime,
+                        endTime,
+                        hoursBySalon.GetValueOrDefault(link.SalonId) ?? [],
+                        durationMinutes,
+                        bufferMinutes,
+                        profileTimeOffs,
+                        busy,
+                        now))
+                {
+                    continue;
+                }
+
+                available.Add(profileId);
+                break;
+            }
+        }
+
+        return available;
+    }
+
+    /// <summary>
     /// Запрос отпусков, которые могут накрыть локальный день, вместе с поясом основного салона.
     /// </summary>
     /// <remarks>
@@ -994,9 +1352,18 @@ public sealed class BarberProfileRepository : RepositoryBase<BarberProfile>, IBa
     /// </para>
     /// <para>
     /// Предикаты соответствуют фильтрам <see cref="BarberSearchFilter"/>: город, тип заведения
-    /// (<c>salons.type</c>), специализация, услуга, язык, дополнительная услуга, дата и курсор.
-    /// Условия публичности салона (<c>is_active</c>, <c>moderation_status</c>) общие у фильтров
-    /// города, типа заведения и даты: проверяются все салоны барбера, а не только основной.
+    /// (<c>salons.type</c>), специализация, услуга, дополнительная услуга, дата, доступность
+    /// по времени и курсор. Условия публичности салона (<c>is_active</c>,
+    /// <c>moderation_status</c>) общие у фильтров города, типа заведения и даты: проверяются
+    /// все салоны барбера, а не только основной. Язык в поиске больше не фильтруется:
+    /// <see cref="BarberSearchFilter"/> такого поля не имеет, а коллекция
+    /// <c>barber_profiles.languages</c> остаётся только в ответе.
+    /// </para>
+    /// <para>
+    /// Доступность по времени приходит уже посчитанной в
+    /// <see cref="BarberSearchFilter.AvailableProfileIds"/>: сам расчёт свободных окон —
+    /// это отдельный пакетный проход в <see cref="SearchAsync"/>, потому что ему нужны
+    /// часовые пояса салонов и правила <c>SlotGrid</c>, которые в SQL не выразить.
     /// </para>
     /// </remarks>
     /// <param name="query">Исходный запрос профилей.</param>
@@ -1058,14 +1425,6 @@ public sealed class BarberProfileRepository : RepositoryBase<BarberProfile>, IBa
                 && service.IsActive));
         }
 
-        if (filter.Language is { } language)
-        {
-            // Contains по primitive collection переводится в `languages @> ARRAY[1]`,
-            // его покрывает GIN-индекс ix_barber_profiles_languages: коллекция
-            // остаётся в базе, в память профили не тянутся.
-            query = query.Where(profile => profile.Languages.Contains(language));
-        }
-
         if (!string.IsNullOrWhiteSpace(filter.AdditionalService))
         {
             // Дополнительные услуги — свободный список, поэтому ищем подстроку, а не
@@ -1110,6 +1469,17 @@ public sealed class BarberProfileRepository : RepositoryBase<BarberProfile>, IBa
                 // не доходит: вызывающий оставляет его пустым, и предикат не добавляется.
                 query = query.Where(profile => !blockedProfileIds.Contains(profile.Id));
             }
+        }
+
+        if (filter.AvailableProfileIds is { } availableProfileIds)
+        {
+            // Пакетный расчёт доступности уже выполнен в SearchAsync; здесь остаётся только
+            // предикат по готовым идентификаторам, чтобы keyset-запрос остался одним SQL.
+            // Пустой список — это «не подходит ни один профиль», а не «фильтр не задан»:
+            // `WHERE FALSE` обязателен, иначе EF пропустил бы Contains и вернул всю выдачу.
+            query = availableProfileIds.Count == 0
+                ? query.Where(_ => false)
+                : query.Where(profile => availableProfileIds.Contains(profile.Id));
         }
 
         if (filter.Cursor is { } cursor && filter.Location is null)
@@ -1873,6 +2243,48 @@ public sealed class BarberProfileRepository : RepositoryBase<BarberProfile>, IBa
                 hours.StartTime,
                 hours.EndTime));
     }
+
+    /// <summary>
+    /// Читает часы сразу нескольких салонов одним запросом.
+    /// </summary>
+    /// <remarks>
+    /// Нужен пакетному фильтру доступности: кандидатов в поиске много, и запрос часов
+    /// «на салон» дал бы N+1. Уникальный индекс
+    /// <c>ux_salon_working_hours_salon_id_day_of_week</c> делает выборку по
+    /// <c>salon_id = ANY(…)</c> дешёвой; проекция — только нужные колонки плюс
+    /// <see cref="SalonHoursBatchRow.SalonId"/>, чтобы разложить строки по салонам в памяти.
+    /// </remarks>
+    /// <param name="context">Контекст базы данных.</param>
+    /// <param name="salonIds">Салоны, чьи часы читаем.</param>
+    /// <returns>Запрос строк часов всех перечисленных салонов.</returns>
+    internal static IQueryable<SalonHoursBatchRow> BuildSalonHoursBatchQuery(
+        ApplicationDbContext context,
+        IReadOnlyCollection<Guid> salonIds)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        ArgumentNullException.ThrowIfNull(salonIds);
+
+        return context.SalonWorkingHours
+            .AsNoTracking()
+            .Where(hours => salonIds.Contains(hours.SalonId))
+            .Select(hours => new SalonHoursBatchRow(
+                hours.SalonId,
+                hours.DayOfWeek,
+                hours.IsDayOff,
+                hours.StartTime,
+                hours.EndTime));
+    }
+
+    /// <summary>
+    /// Строка часов салона из пакетного чтения: та же форма, что <see cref="SalonHoursRow"/>,
+    /// но с идентификатором салона, чтобы разложить строки по салонам без повторных запросов.
+    /// </summary>
+    internal sealed record SalonHoursBatchRow(
+        Guid SalonId,
+        DayOfWeek DayOfWeek,
+        bool IsDayOff,
+        TimeOnly StartTime,
+        TimeOnly EndTime);
 
     /// <summary>
     /// Пишет <c>LogError</c> о повреждённом наборе часов салона.

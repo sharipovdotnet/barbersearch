@@ -195,7 +195,7 @@ function BarberResultsEmpty({ filters }: { filters: BarberSearchFilters }) {
   const { t } = useI18n()
   const city = filters.city.trim()
   const hasNewFilters =
-    filters.language !== '' ||
+    filters.time !== '' ||
     filters.specializationId !== '' ||
     filters.hairServiceId !== '' ||
     filters.additionalService.trim() !== '' ||
@@ -210,13 +210,18 @@ function BarberResultsEmpty({ filters }: { filters: BarberSearchFilters }) {
     text = t('Проверьте написание — город учитывается точно, например «Москва».')
   } else if (filters.date !== '') {
     title = t('На выбранную дату никого не нашли')
-    text = t(
-      'Фильтр оставляет мастеров с рабочим днём в этот день недели. Попробуйте другую дату.'
-    )
+    text =
+      filters.time !== ''
+        ? t(
+            'Фильтр оставляет мастеров, свободных в это время. Попробуйте другое время или дату.'
+          )
+        : t(
+            'Фильтр оставляет мастеров с рабочим днём в этот день недели. Попробуйте другую дату.'
+          )
   } else if (hasNewFilters) {
     title = t('С такими фильтрами никого не нашли')
     text = t(
-      'Попробуйте другой язык, специализацию, услугу, дополнительную услугу или тип заведения.'
+      'Попробуйте другое время, специализацию, услугу, дополнительную услугу или тип заведения.'
     )
   }
 

@@ -49,7 +49,7 @@ describe('normalizeBarberSearchFilters', () => {
         date: '2026-12-01',
         specializationId: 'specialization-id',
         hairServiceId: 'hair-service-id',
-        language: 'Ru',
+        time: '14:30',
         additionalService: '  борода  ',
         salonType: 'BeautySalon',
       })
@@ -58,7 +58,7 @@ describe('normalizeBarberSearchFilters', () => {
       date: '2026-12-01',
       specializationId: 'specialization-id',
       hairServiceId: 'hair-service-id',
-      language: 'Ru',
+      time: '14:30',
       additionalService: 'борода',
       salonType: 'BeautySalon',
     })
@@ -135,6 +135,7 @@ describe('searchBarbers, дополнительная услуга', () => {
     expect(query.has('date')).toBe(false)
     expect(query.has('specializationId')).toBe(false)
     expect(query.has('hairServiceId')).toBe(false)
+    expect(query.has('time')).toBe(false)
     expect(query.has('language')).toBe(false)
     expect(query.has('salonType')).toBe(false)
     expect(result.items[0]?.additionalServices).toStrictEqual([
@@ -159,6 +160,54 @@ describe('searchBarbers, дополнительная услуга', () => {
     expect(new URL(requestUrl).searchParams.has('additionalService')).toBe(
       false
     )
+  })
+})
+
+describe('searchBarbers, время', () => {
+  it('передаёт время вместе с датой', async () => {
+    let requestUrl = ''
+
+    server.use(
+      http.get('/api/barbers', ({ request }) => {
+        requestUrl = request.url
+
+        return HttpResponse.json({ items: [ITEM], nextCursor: null })
+      })
+    )
+
+    await searchBarbers(
+      { ...emptyBarberSearchFilters(), date: '2026-12-09', time: '14:30' },
+      null,
+      new AbortController().signal
+    )
+
+    const query = new URL(requestUrl).searchParams
+
+    expect(query.get('date')).toBe('2026-12-09')
+    expect(query.get('time')).toBe('14:30')
+  })
+
+  it('пустое время не попадает в запрос', async () => {
+    let requestUrl = ''
+
+    server.use(
+      http.get('/api/barbers', ({ request }) => {
+        requestUrl = request.url
+
+        return HttpResponse.json({ items: [], nextCursor: null })
+      })
+    )
+
+    await searchBarbers(
+      { ...emptyBarberSearchFilters(), time: '' },
+      null,
+      new AbortController().signal
+    )
+
+    const query = new URL(requestUrl).searchParams
+
+    expect(query.has('time')).toBe(false)
+    expect(query.has('date')).toBe(false)
   })
 })
 

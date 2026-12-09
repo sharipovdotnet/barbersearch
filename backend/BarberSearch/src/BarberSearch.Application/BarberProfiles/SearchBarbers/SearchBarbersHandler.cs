@@ -1,8 +1,8 @@
+using System.Globalization;
 using BarberSearch.Application.Abstractions;
 using BarberSearch.Application.Common;
 using BarberSearch.Contracts.BarberProfiles.SearchBarbers;
 using BarberSearch.Contracts.Common;
-using BarberSearch.Domain.BarberProfiles.Enums;
 using BarberSearch.Domain.Salons;
 using CSharpFunctionalExtensions;
 using Shared;
@@ -15,21 +15,28 @@ namespace BarberSearch.Application.BarberProfiles.SearchBarbers;
 /// <remarks>
 /// Обработчик отвечает за контракт пагинации: проверяет размер страницы и пару координат
 /// клиента, декодирует курсор, читает на одну строку больше запрошенного и кодирует курсор
-/// следующей страницы. Сами фильтры и порядок строит репозиторий — один SQL-запрос
-/// с проекцией в <see cref="BarberSearchItemResponse"/>, без Include коллекций: без координат
+/// следующей страницы. Здесь же разбирается <c>time</c> фильтра доступности: без даты он
+/// получает «сегодня» из <see cref="TimeProvider"/>, а не системных часов. Сами фильтры
+/// и порядок строит репозиторий — один SQL-запрос с проекцией в
+/// <see cref="BarberSearchItemResponse"/>, без Include коллекций: без координат
 /// это <c>rating DESC NULLS LAST, id</c>, с координатами — расстояние до ближайшего активного
-/// салона и <c>id</c> (рейтинг в гео-режиме не участвует).
+/// салона и <c>id</c> (рейтинг в гео-режиме не участвует). Фильтр по времени — исключение:
+/// репозиторий сначала пакетно вычисляет доступные профили и только потом строит тот же
+/// keyset-запрос с предикатом по их идентификаторам, поэтому формат курсора не меняется.
 /// </remarks>
 public sealed class SearchBarbersHandler
     : IQueryHandler<PagedResponse<BarberSearchItemResponse>, SearchBarbersQuery>
 {
     private readonly IBarberProfileRepository _repository;
+    private readonly TimeProvider _timeProvider;
 
-    public SearchBarbersHandler(IBarberProfileRepository repository)
+    public SearchBarbersHandler(IBarberProfileRepository repository, TimeProvider timeProvider)
     {
         ArgumentNullException.ThrowIfNull(repository);
+        ArgumentNullException.ThrowIfNull(timeProvider);
 
         _repository = repository;
+        _timeProvider = timeProvider;
     }
 
     /// <summary>
@@ -72,22 +79,22 @@ public sealed class SearchBarbersHandler
             cursor = decoded.Value;
         }
 
-        Language? language = null;
+        TimeOnly? time = null;
 
-        if (!string.IsNullOrWhiteSpace(query.Language))
+        if (!string.IsNullOrWhiteSpace(query.Time))
         {
-            if (!TryParseLanguage(query.Language, out var parsedLanguage))
+            if (!TryParseTime(query.Time, out var parsedTime))
             {
                 return new Failure(Error.Validation(
-                    ApiErrorCodes.Common.BarberSearchLanguageInvalid,
+                    ApiErrorCodes.Common.BarberSearchTimeInvalid,
                     $"""
-                     Unknown search language '{query.Language.Trim()}'.
-                     Allowed values: Ru, En, De, Kg, Tj, Uz.
+                     Invalid search time '{query.Time.Trim()}'.
+                     Expected format: HH:mm or HH:mm:ss.
                      """,
-                    nameof(query.Language)));
+                    nameof(query.Time)));
             }
 
-            language = parsedLanguage;
+            time = parsedTime;
         }
 
         SalonType? salonType = null;
@@ -108,12 +115,22 @@ public sealed class SearchBarbersHandler
             salonType = parsedSalonType;
         }
 
+        // Время без даты — не ошибка: «сегодня» в часовом поясе клиента контракту неизвестно,
+        // поэтому датой считается сегодняшний день по TimeProvider (UTC). Клиенты обычно
+        // передают оба параметра; подстановка нужна, чтобы `?time=10:30` не превращался
+        // в запрос «10:30 когда-нибудь».
+        var searchDate = query.Date;
+        if (time is not null && searchDate is null)
+        {
+            searchDate = DateOnly.FromDateTime(_timeProvider.GetUtcNow().UtcDateTime);
+        }
+
         var filter = new BarberSearchFilter(
             City: string.IsNullOrWhiteSpace(query.City) ? null : query.City.Trim(),
             SpecializationId: query.SpecializationId == Guid.Empty ? null : query.SpecializationId,
             HairServiceId: query.HairServiceId == Guid.Empty ? null : query.HairServiceId,
-            Date: query.Date,
-            Language: language,
+            Date: searchDate,
+            Time: time,
             AdditionalService: string.IsNullOrWhiteSpace(query.AdditionalService)
                 ? null
                 : query.AdditionalService.Trim(),
@@ -160,30 +177,35 @@ public sealed class SearchBarbersHandler
             : new BarberSearchCursor(item.Rating, item.Id).Encode();
 
     /// <summary>
-    /// Разбирает язык фильтра по имени enum без учёта регистра.
+    /// Разбирает время начала визита в форматах <c>HH:mm</c> и <c>HH:mm:ss</c>.
     /// </summary>
     /// <remarks>
-    /// Числовые формы отклоняются: <c>language=1</c> не должен молча означать <c>Ru</c>,
-    /// иначе опечатка клиента вернула бы чужие результаты вместо <c>400</c>.
+    /// <para>
+    /// Разбор точный, а не «сколько получится»: <c>9:30</c>, <c>10</c>, <c>1030</c>,
+    /// <c>25:00</c> и <c>10:60</c> отклоняются. Иначе опечатка клиента молча означала бы
+    /// другое время или полночь, и вместо <c>400</c> вернулась бы чужая выдача.
+    /// </para>
+    /// <para>
+    /// Секунды принимаются, но в фильтре работают как есть: сравнение свободного окна идёт
+    /// по точному моменту, а не по выравниванию на сетку слотов.
+    /// </para>
     /// </remarks>
     /// <param name="value">Строка из query string.</param>
-    /// <param name="language">Разобранный язык при успехе.</param>
-    /// <returns><c>true</c>, если строка — известное имя enum.</returns>
-    private static bool TryParseLanguage(string value, out Language language)
+    /// <param name="time">Разобранное время при успехе.</param>
+    /// <returns><c>true</c>, если строка — время суток в допустимом формате.</returns>
+    private static bool TryParseTime(string value, out TimeOnly time)
     {
         var text = value.Trim();
 
-        if (text.Length == 0 || text.Any(char.IsDigit))
-        {
-            language = default;
-            return false;
-        }
+        time = default;
 
-        return Enum.TryParse(text, ignoreCase: true, out language)
-            && Enum.IsDefined(language)
-            // Список через запятую (`Ru,En`) даёт числовое сочетание, которое может совпасть
-            // с другим членом enum (Ru|En = De). Принимаем только точное имя одного языка.
-            && string.Equals(Enum.GetName(language), text, StringComparison.OrdinalIgnoreCase);
+        return text.Length != 0
+            && TimeOnly.TryParseExact(
+                text,
+                [SalonTimeZone.TIME_OF_DAY_FORMAT, "HH:mm:ss"],
+                CultureInfo.InvariantCulture,
+                DateTimeStyles.None,
+                out time);
     }
 
     /// <summary>

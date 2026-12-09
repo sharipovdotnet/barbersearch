@@ -4,7 +4,6 @@ using BarberSearch.Contracts.Addresses.SuggestCities;
 using BarberSearch.Contracts.BarberProfiles.SearchBarbers;
 using BarberSearch.Contracts.HairServices.GetHairServices;
 using BarberSearch.Contracts.Specializations.GetSpecializations;
-using BarberSearch.Domain.BarberProfiles.Enums;
 using BarberSearch.Mobile.Core.Api;
 using BarberSearch.Mobile.Core.Api.Account;
 using BarberSearch.Mobile.Core.Auth;
@@ -23,9 +22,9 @@ namespace BarberSearch.Mobile.Core.ViewModels;
 /// <remarks>
 /// <para>
 /// Набор фильтров повторяет веб (<c>frontend/src/components/home/search-form.tsx</c>): город,
-/// дата, язык, специализация, услуга справочника, дополнительная услуга и тип заведения.
+/// дата, время, специализация, услуга справочника, дополнительная услуга и тип заведения.
 /// Справочники специализаций и услуг грузятся из API один раз; их ошибка не блокирует город,
-/// дату, язык и тип заведения — как в вебе, где справочник лишь скрывает свой селект.
+/// дату, время и тип заведения — как в вебе, где справочник лишь скрывает свой селект.
 /// </para>
 /// <para>
 /// ViewModel не знает про MAUI: ни про страницы, ни про <c>Dispatcher</c>. Это позволяет
@@ -95,7 +94,6 @@ public sealed partial class SearchViewModel : ObservableObject
     /// </remarks>
     public const string DefaultCity = "Москва";
 
-    private static string AnyLanguageText => Loc.T("Любой язык");
     private static string AnySpecializationText => Loc.T("Любая специализация");
     private static string AnyServiceText => Loc.T("Любая услуга");
     private static string LoadingText => Loc.T("Загрузка…");
@@ -108,8 +106,10 @@ public sealed partial class SearchViewModel : ObservableObject
     private static string EmptyCityText => Loc.T("Проверьте написание — город учитывается точно, например «Москва».");
     private static string EmptyDateTitleText => Loc.T("На выбранную дату никого не нашли");
     private static string EmptyDateText => Loc.T("Фильтр оставляет мастеров с рабочим днём в этот день недели. Попробуйте другую дату.");
+    private static string EmptyTimeTitleText => Loc.T("На выбранное время никого не нашли");
+    private static string EmptyTimeText => Loc.T("В это время мастера заняты или не работают. Попробуйте другое время или дату.");
     private static string EmptyFiltersTitleText => Loc.T("С такими фильтрами никого не нашли");
-    private static string EmptyFiltersText => Loc.T("Попробуйте другой язык, специализацию, услугу, дополнительную услугу или тип заведения.");
+    private static string EmptyFiltersText => Loc.T("Попробуйте другое время, специализацию, услугу, дополнительную услугу или тип заведения.");
     private static string EmptyNoBarbersTitleText => Loc.T("Мастеров пока нет");
     private static string EmptyNoBarbersText => Loc.T("Пока никто не подтверждён. Загляните позже.");
     private static string LocationDeniedText => Loc.T(
@@ -226,7 +226,7 @@ public sealed partial class SearchViewModel : ObservableObject
     /// </summary>
     /// <remarks>
     /// <para>
-    /// Пока на экране ошибка, человек может править город, дату, язык и услуги. Если бы тихая
+    /// Пока на экране ошибка, человек может править город, дату, время и услуги. Если бы тихая
     /// попытка собирала фильтры из формы заново, она отправила бы эту правку, хотя по
     /// <c>AGENT.md</c> §5 фильтры уходят в запрос только по «Найти». Поэтому повтор берёт
     /// снимок отправленного запроса целиком: и значения полей, и координаты, которые к нему
@@ -360,7 +360,6 @@ public sealed partial class SearchViewModel : ObservableObject
         _catalogsAutoRetry = catalogsAutoRetry ?? new AutoRetryLoop();
         _catalogsAutoRetry.StateChanged += OnCatalogsAutoRetryStateChanged;
 
-        FillLanguages();
         FillSalonTypes();
         RefreshDateBounds();
         ShowCatalogPlaceholders();
@@ -413,16 +412,11 @@ public sealed partial class SearchViewModel : ObservableObject
     public ObservableCollection<SearchHairServiceGroup> HairServiceGroups { get; } = [];
 
     /// <summary>
-    /// Языки общения для фильтра: «Любой язык» первым, дальше шесть языков API.
-    /// </summary>
-    public ObservableCollection<SearchLanguageOption> Languages { get; } = [];
-
-    /// <summary>
     /// Типы заведения для фильтра: «Любой тип» первым, дальше четыре формата в порядке веба.
     /// </summary>
     /// <remarks>
-    /// Список локальный, как и языки: он не приходит из API и не зависит от загрузки
-    /// справочников, поэтому поле остаётся доступным даже при ошибке каталогов.
+    /// Список локальный: он не приходит из API и не зависит от загрузки справочников, поэтому
+    /// поле остаётся доступным даже при ошибке каталогов.
     /// </remarks>
     public ObservableCollection<SearchSalonTypeOption> SalonTypeOptions { get; } = [];
 
@@ -439,10 +433,62 @@ public sealed partial class SearchViewModel : ObservableObject
     private string _additionalService = string.Empty;
 
     /// <summary>
-    /// Выбранный язык; пункт «Любой язык» отправляет <c>null</c>.
+    /// Выбранное время; <c>null</c> — «Любое время», фильтр не задан.
     /// </summary>
+    /// <remarks>
+    /// Хранится как <see cref="TimeSpan"/>: именно этот тип принимает нативный
+    /// <c>TimePicker</c> MAUI 10, и он же допускает <c>null</c> так же, как <c>DatePicker</c>
+    /// допускает пустую дату. В фильтры уходит уже <see cref="TimeOnly"/>.
+    /// </remarks>
     [ObservableProperty]
-    private SearchLanguageOption? _selectedLanguage;
+    [NotifyPropertyChangedFor(nameof(HasSelectedTime))]
+    [NotifyPropertyChangedFor(nameof(IsAnyTime))]
+    private TimeSpan? _selectedTime;
+
+    /// <summary>
+    /// Выбрано ли время: от этого зависит видимость кнопки «×».
+    /// </summary>
+    public bool HasSelectedTime => SelectedTime is not null;
+
+    /// <summary>
+    /// Пора ли показать «Любое время»: <c>TimePicker</c> не рисует подпись для пустого
+    /// значения, поэтому её показывает отдельный <c>Label</c> на месте поля.
+    /// </summary>
+    public bool IsAnyTime => SelectedTime is null;
+
+    /// <summary>
+    /// Возвращает фильтр к «Любое время»: «×» в поле снимает выбранный час.
+    /// </summary>
+    /// <remarks>
+    /// Дата остаётся: человек мог выбрать её раньше и ещё ищет по дню. Если же время выбрано
+    /// не было, команда ничего не меняет.
+    /// </remarks>
+    [RelayCommand]
+    private void ClearTime() => SelectedTime = null;
+
+    /// <summary>
+    /// Выбор времени без даты подставляет сегодняшний день устройства.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Сервер толкует время в поясе салона, и «14:30» без дня означало бы «сегодня» уже на его
+    /// стороне: без явной даты клиент и салон могли бы разойтись на сутки. Поэтому форма
+    /// показывает день, который имеет в виду, и оставляет его редактируемым — человек может
+    /// сразу переключить время на завтра.
+    /// </para>
+    /// <para>
+    /// Обратное не действует: «×» в поле времени дату не снимает, а «×» в поле даты снимает
+    /// и время (<see cref="ClearDate"/>), потому что время без дня не имеет смысла.
+    /// </para>
+    /// </remarks>
+    /// <param name="value">Новое время; <c>null</c> — «Любое время».</param>
+    partial void OnSelectedTimeChanged(TimeSpan? value)
+    {
+        if (value is not null && SelectedDate is null)
+        {
+            SelectedDate = _timeProvider.GetLocalNow().Date;
+        }
+    }
 
     /// <summary>
     /// Выбранная специализация; пункт «Любая специализация» отправляет <c>null</c>.
@@ -561,8 +607,17 @@ public sealed partial class SearchViewModel : ObservableObject
     /// <summary>
     /// Возвращает фильтр к «Любая дата»: «×» в поле снимает выбранный день.
     /// </summary>
+    /// <remarks>
+    /// Вместе с днём снимается и время: «14:30» без даты сервер истолковал бы как сегодня,
+    /// и форма показывала бы одно, а искала другое. Обратное неверно — «×» у времени день
+    /// не трогает (<see cref="ClearTime"/>).
+    /// </remarks>
     [RelayCommand]
-    private void ClearDate() => SelectedDate = null;
+    private void ClearDate()
+    {
+        SelectedTime = null;
+        SelectedDate = null;
+    }
 
     /// <summary>
     /// Идёт запрос выдачи: кнопка блокируется, в результатах виден индикатор.
@@ -714,6 +769,12 @@ public sealed partial class SearchViewModel : ObservableObject
                 return EmptyCityTitleText;
             }
 
+            // Время точнее даты: когда выбрано и то и другое, подсказка говорит о времени.
+            if (filters.Time is not null)
+            {
+                return EmptyTimeTitleText;
+            }
+
             if (filters.Date is not null)
             {
                 return EmptyDateTitleText;
@@ -740,6 +801,11 @@ public sealed partial class SearchViewModel : ObservableObject
             if (!string.IsNullOrWhiteSpace(filters.City))
             {
                 return EmptyCityText;
+            }
+
+            if (filters.Time is not null)
+            {
+                return EmptyTimeText;
             }
 
             if (filters.Date is not null)
@@ -792,7 +858,7 @@ public sealed partial class SearchViewModel : ObservableObject
     /// </para>
     /// <para>
     /// Снимок последнего отправленного поиска применяется здесь же, до первого кадра формы:
-    /// город, дата, язык, тип заведения и дополнительная услуга видны сразу, а специализация
+    /// город, дата, время, тип заведения и дополнительная услуга видны сразу, а специализация
     /// и услуга — после справочников, и тогда же выполняется единственный поиск
     /// (<see cref="_pendingRestore"/>). Обычный возврат из фона сюда не попадает: во втором
     /// вызове <c>_isInitialized</c> уже <c>true</c>, и ни восстановления, ни запроса нет.
@@ -908,8 +974,10 @@ public sealed partial class SearchViewModel : ObservableObject
 
         AdditionalService = saved.AdditionalService;
         SelectedDate = SavedDate(saved.Date);
-        SelectedLanguage = Languages.FirstOrDefault(option => option.Value == saved.Language)
-            ?? Languages[0];
+
+        // Время ставится только с уцелевшей датой: день вне горизонта отбрасывается вместе
+        // с временем, иначе «вчера 14:30» молча превратилось бы в «сегодня 14:30».
+        SelectedTime = SelectedDate is not null ? saved.Time?.ToTimeSpan() : null;
         SelectedSalonTypeOption = SalonTypeOptions
             .FirstOrDefault(option => option.Type == saved.SalonType)
             ?? SalonTypeOptions[0];
@@ -1573,10 +1641,10 @@ public sealed partial class SearchViewModel : ObservableObject
     /// </summary>
     /// <remarks>
     /// <para>
-    /// Ошибка справочника не блокирует поиск: город, дата и язык работают и без него, поэтому
-    /// экран показывает текст ошибки с «Повторить», а не отказ всей формы. Каждая часть
-    /// сводится классификатором отдельно: частичный успех сохраняется, и повтор запрашивает
-    /// только упавшую часть, а не оба справочника заново.
+    /// Ошибка справочника не блокирует поиск: город, дата, время и тип заведения работают
+    /// и без него, поэтому экран показывает текст ошибки с «Повторить», а не отказ всей
+    /// формы. Каждая часть сводится классификатором отдельно: частичный успех сохраняется,
+    /// и повтор запрашивает только упавшую часть, а не оба справочника заново.
     /// </para>
     /// <para>
     /// Тихий режим — попытка второго цикла: причина ошибки и уже загруженные справочники
@@ -1939,21 +2007,6 @@ public sealed partial class SearchViewModel : ObservableObject
     }
 
     /// <summary>
-    /// Заполняет список языков: перечисление API в порядке объявления, как в вебе.
-    /// </summary>
-    private void FillLanguages()
-    {
-        Languages.Add(SearchLanguageOption.Any(AnyLanguageText));
-
-        foreach (var language in Enum.GetValues<Language>())
-        {
-            Languages.Add(SearchLanguageOption.From(language));
-        }
-
-        SelectedLanguage = Languages[0];
-    }
-
-    /// <summary>
     /// Заполняет список типов заведения: «Любой тип» первым, дальше четыре формата веба.
     /// </summary>
     /// <remarks>
@@ -1975,9 +2028,9 @@ public sealed partial class SearchViewModel : ObservableObject
     /// Пересчитывает границы календаря, если сменился день устройства.
     /// </summary>
     /// <remarks>
-    /// Выбранная дата остаётся выбранной, пока попадает в горизонт; иначе — «Любая дата».
-    /// Смена дня сдвигает обе границы, поэтому приложение, провисевшее в фоне, не предложит
-    /// вчерашний день и не отрежет новый.
+    /// Выбранная дата остаётся выбранной, пока попадает в горизонт; иначе — «Любая дата»
+    /// вместе со временем: время без дня не фильтрует. Смена дня сдвигает обе границы,
+    /// поэтому приложение, провисевшее в фоне, не предложит вчерашний день и не отрежет новый.
     /// </remarks>
     private void RefreshDateBounds()
     {
@@ -1991,6 +2044,7 @@ public sealed partial class SearchViewModel : ObservableObject
             && (DateOnly.FromDateTime(selected) < today
                 || DateOnly.FromDateTime(selected) > today.AddDays(DateHorizonDays)))
         {
+            SelectedTime = null;
             SelectedDate = null;
         }
 
@@ -2015,9 +2069,9 @@ public sealed partial class SearchViewModel : ObservableObject
     {
         City = City.Trim(),
         Date = SelectedDate is { } date ? DateOnly.FromDateTime(date) : null,
+        Time = SelectedTime is { } time ? TimeOnly.FromTimeSpan(time) : null,
         SpecializationId = SelectedSpecialization?.Id,
         HairServiceId = SelectedHairService?.Id,
-        Language = SelectedLanguage?.Value,
         AdditionalService = AdditionalService.Trim(),
         SalonType = SelectedSalonTypeOption?.Type,
     };
@@ -2031,9 +2085,9 @@ public sealed partial class SearchViewModel : ObservableObject
     {
         City = filters.City,
         Date = filters.Date,
+        Time = filters.Time,
         SpecializationId = filters.SpecializationId,
         HairServiceId = filters.HairServiceId,
-        Language = filters.Language,
         AdditionalService = filters.AdditionalService,
         SalonType = filters.SalonType,
         Latitude = filters.Latitude,
@@ -2042,12 +2096,11 @@ public sealed partial class SearchViewModel : ObservableObject
     };
 
     /// <summary>
-    /// Заданы ли фильтры, кроме города и даты: язык, специализация, услуга, доп. услуга,
+    /// Заданы ли фильтры, кроме города, даты и времени: специализация, услуга, доп. услуга,
     /// тип заведения.
     /// </summary>
     private static bool HasChoiceFilters(BarberSearchFilters filters) =>
-        filters.Language is not null
-        || filters.SpecializationId is not null
+        filters.SpecializationId is not null
         || filters.HairServiceId is not null
         || !string.IsNullOrWhiteSpace(filters.AdditionalService)
         || filters.SalonType is not null;

@@ -23,11 +23,7 @@ import {
   type CitySuggestion,
 } from '@/lib/address-suggestions'
 import type { BarberSearchFilters } from '@/lib/barber-search'
-import {
-  LANGUAGE_LABELS,
-  SERVICE_CATEGORY_LABELS,
-  type Language,
-} from '@/lib/barber-profile-labels'
+import { SERVICE_CATEGORY_LABELS } from '@/lib/barber-profile-labels'
 import { scrollToSection } from '@/lib/router'
 import {
   SALON_TYPE_HINTS,
@@ -107,8 +103,6 @@ const SELECT_CLASSES = cn(
 /** Подпись поля: мелкая и приглушённая, чтобы главным в поле осталось значение. */
 const FIELD_LABEL_CLASSES =
   'text-xs leading-none font-medium text-muted-foreground'
-
-const LANGUAGE_VALUES = Object.keys(LANGUAGE_LABELS) as Language[]
 
 const ADDITIONAL_SERVICE_LIST_ID = 'search-additional-services'
 
@@ -204,7 +198,7 @@ type SelectFieldBaseProps = {
   name: string
   label: string
   value: string
-  /** Пункт «без фильтра»: «Любой язык», «Загрузка…» и т. п. */
+  /** Пункт «без фильтра»: «Любая услуга», «Загрузка…» и т. п. */
   emptyLabel: string
   disabled?: boolean
   className?: string
@@ -238,8 +232,9 @@ function SelectField(props: SelectFieldProps) {
 
   // Нативное поле не умеет многоточие: длинное название обрежется краем. `title`
   // даёт полное значение при наведении — дешёвая страховка, а не замена списку;
-  // у пустого фильтра подсказка не нужна, там и так «Любой язык». Подпись ищем и
-  // среди групп: иначе у сгруппированного селекта подсказка осталась бы пустой.
+  // у пустого фильтра подсказка не нужна, там и так «Любая специализация».
+  // Подпись ищем и среди групп: иначе у сгруппированного селекта подсказка
+  // осталась бы пустой.
   const selectedLabel =
     allOptions.find((option) => option.id === value)?.name ?? emptyLabel
 
@@ -283,11 +278,11 @@ function SelectField(props: SelectFieldProps) {
 }
 
 /**
- * Форма поиска: город, дата, язык, специализация, услуга, дополнительная услуга
+ * Форма поиска: город, дата, время, специализация, услуга, дополнительная услуга
  * и тип заведения.
  *
  * Все запросы уходят только по submit — изменение поля ничего не перезапрашивает.
- * Справочники грузятся отдельно: их ошибка не блокирует город, дату и язык.
+ * Справочники грузятся отдельно: их ошибка не блокирует город, дату и время.
  * Пустой справочник скрывает свой селект, чтобы не висел мёртвый список.
  *
  * Специализация сужает список услуг: у каждой услуги справочника ровно одна
@@ -297,7 +292,7 @@ function SelectField(props: SelectFieldProps) {
  *
  * Раскладка — одна панель на всю ширину витрины (`max-w-5xl`, как у сетки
  * результатов). На `lg` это сетка из 12 колонок и трёх ярусов:
- * - первый — где, когда и на каком языке: город (4), дата (3), язык (2) и
+ * - первый — где и когда: город (4), дата (3), время (2) и
  *   кнопка (3), прижатая к правому краю и стоящая на одной линии с полями;
  * - второй — что именно: специализация, услуга и доп. услуга, по 4 колонки.
  *   Услуга и доп. услуга делят строку поровну, поэтому длинное название
@@ -312,8 +307,13 @@ function SelectField(props: SelectFieldProps) {
  * фильтры (включая тип заведения), а в первую строку встаёт только на `lg` (там
  * у неё явные `col-start`/`row-start`), поэтому на узком экране её не приходится
  * искать посреди панели.
- * Подписи видимые: значение «Любой язык» без подписи читается как выбранный
- * фильтр, а пустая дата — как незаполненное обязательное поле.
+ * Подписи видимые: пустая дата без подписи читалась бы как незаполненное
+ * обязательное поле, а пустое время — как выбранные «00:00».
+ *
+ * Время — нативный `input[type=time]`: пустое значение значит «без фильтра».
+ * Сервер понимает время только вместе с датой, поэтому выбор времени при пустой
+ * дате сразу подставляет сегодняшнюю локальную дату — поле остаётся видимым
+ * и редактируемым, а запрос не зависит от того, как сервер угадает день.
  *
  * Город — поле с серверными подсказками DaData (`GET /api/addresses/cities`).
  * Выбор пункта подставляет голое имя города, а не подпись из списка: сервер
@@ -331,7 +331,7 @@ export function SearchForm({ isSearching, onSearch }: SearchFormProps) {
   const { t } = useI18n()
   const [city, setCity] = useState('')
   const [date, setDate] = useState('')
-  const [language, setLanguage] = useState<Language | ''>('')
+  const [time, setTime] = useState('')
   const [specializationId, setSpecializationId] = useState('')
   const [hairServiceId, setHairServiceId] = useState('')
   const [additionalService, setAdditionalService] = useState('')
@@ -374,15 +374,37 @@ export function SearchForm({ isSearching, onSearch }: SearchFormProps) {
     options: group.specializations,
   }))
 
+  /**
+   * Время без даты неоднозначно, поэтому выбор времени в пустой дате сразу
+   * подставляет сегодняшний локальный день. Поле даты остаётся видимым
+   * и редактируемым: клиент может выбрать другой день перед отправкой.
+   */
+  function handleTimeChange(value: string) {
+    setTime(value)
+
+    if (value !== '' && date === '') {
+      setDate(todayLocal())
+    }
+  }
+
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+
+    // Дату могли стереть уже после выбора времени: восстанавливаем её перед
+    // отправкой, иначе время ушло бы без дня и сервер не смог бы его понять.
+    const effectiveDate = time !== '' && date === '' ? todayLocal() : date
+
+    if (effectiveDate !== date) {
+      setDate(effectiveDate)
+    }
+
     scrollToSection('barbers')
     onSearch({
       city,
-      date,
+      date: effectiveDate,
       specializationId,
       hairServiceId,
-      language,
+      time,
       additionalService,
       salonType,
     })
@@ -422,7 +444,7 @@ export function SearchForm({ isSearching, onSearch }: SearchFormProps) {
       {/* `gap-y-3`: подпись второго яруса сама отделяет его от полей первого,
           поэтому 20 px между ярусами читались как пустой ряд. */}
       <div className="grid grid-cols-1 gap-x-3 gap-y-3 sm:grid-cols-2 lg:grid-cols-12">
-        {/* Первый ярус: город, дата и язык — то, что клиент выбирает первым. */}
+        {/* Первый ярус: город, дата и время — то, что клиент выбирает первым. */}
         <SuggestionCombobox<CitySuggestion>
           id="search-city"
           label={t('Город')}
@@ -460,19 +482,24 @@ export function SearchForm({ isSearching, onSearch }: SearchFormProps) {
           />
         </FieldShell>
 
-        <SelectField
-          id="search-language"
-          name="language"
-          label={t('Язык')}
-          value={language}
-          emptyLabel={t('Любой язык')}
-          options={LANGUAGE_VALUES.map((value) => ({
-            id: value,
-            name: LANGUAGE_LABELS[value],
-          }))}
-          className="lg:col-span-2 lg:col-start-8 lg:row-start-1"
-          onChange={(value) => setLanguage(value as Language | '')}
-        />
+        {/* Время — нативный контрол: пустое значение значит «без фильтра»,
+            а выбор времени подставляет дату, если она ещё не выбрана. */}
+        <FieldShell className="lg:col-span-2 lg:col-start-8 lg:row-start-1">
+          <FieldLabel htmlFor="search-time">{t('Время')}</FieldLabel>
+          <Input
+            id="search-time"
+            name="time"
+            type="time"
+            value={time}
+            // Иконка часов приглушается так же, как календарь у даты: иначе
+            // единственный чёрный глиф панели перетягивал бы внимание.
+            className={cn(
+              CONTROL_HEIGHT,
+              '[&::-webkit-calendar-picker-indicator]:opacity-60'
+            )}
+            onChange={(event) => handleTimeChange(event.target.value)}
+          />
+        </FieldShell>
 
         {/* Второй ярус: что именно ищет клиент. Три равных поля: у услуги и
             доп. услуги длинные названия и свободный ввод, им нужна ширина.

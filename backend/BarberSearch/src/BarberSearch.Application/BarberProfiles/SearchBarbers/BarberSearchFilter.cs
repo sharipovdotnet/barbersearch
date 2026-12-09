@@ -1,5 +1,4 @@
 using BarberSearch.Application.Common;
-using BarberSearch.Domain.BarberProfiles.Enums;
 using BarberSearch.Domain.Salons;
 
 namespace BarberSearch.Application.BarberProfiles.SearchBarbers;
@@ -14,10 +13,14 @@ namespace BarberSearch.Application.BarberProfiles.SearchBarbers;
 /// <param name="City">Город салона; <c>null</c> — фильтр не задан.</param>
 /// <param name="SpecializationId">Специализация; <c>null</c> — фильтр не задан.</param>
 /// <param name="HairServiceId">
-/// Услуга справочника (<c>hair_services.id</c>); <c>null</c> — фильтр не задан.
+/// Услуга справочника (<c>hair_services.id</c>); <c>null</c> — фильтр не задан. При заданном
+/// значении длительность визита берётся из активной пары «барбер — услуга».
 /// </param>
 /// <param name="Date">Дата, на которую у барбера есть рабочий день; <c>null</c> — фильтр не задан.</param>
-/// <param name="Language">Язык общения; <c>null</c> — фильтр не задан. Один язык, не мультивыбор.</param>
+/// <param name="Time">
+/// Начало визита в стенных часах салона; <c>null</c> — фильтр доступности не задан. Требует
+/// <see cref="Date"/>: обработчик подставляет «сегодня», если дата не передана.
+/// </param>
 /// <param name="AdditionalService">
 /// Подстрока дополнительной услуги; <c>null</c> — фильтр не задан. Сравнение
 /// регистронезависимое (<c>ILIKE</c>) и идёт по любому элементу списка.
@@ -33,14 +36,22 @@ namespace BarberSearch.Application.BarberProfiles.SearchBarbers;
 /// Тип заведения (<c>salons.type</c>); <c>null</c> — фильтр не задан. Барбер проходит,
 /// если хотя бы один его публичный салон имеет этот тип, а не только основной.
 /// </param>
+/// <param name="AvailableProfileIds">
+/// Профили, у которых визит на <see cref="Date"/> в <see cref="Time"/> действительно
+/// помещается в свободное окно хотя бы одного публичного салона. Список считает
+/// <c>BarberProfileRepository.SearchAsync</c> одним пакетным проходом; <c>null</c> значит
+/// «предикат не добавлять», пустой список — «ни один профиль не подходит» (страница пустая,
+/// а не «фильтр не задан»).
+/// </param>
 public sealed record BarberSearchFilter(
     string? City,
     Guid? SpecializationId,
     Guid? HairServiceId,
     DateOnly? Date,
-    Language? Language,
+    TimeOnly? Time,
     string? AdditionalService,
     BarberSearchCursor? Cursor,
     int Limit,
     SearchLocation? Location = null,
-    SalonType? SalonType = null);
+    SalonType? SalonType = null,
+    IReadOnlyCollection<Guid>? AvailableProfileIds = null);

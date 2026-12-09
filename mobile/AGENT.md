@@ -421,11 +421,11 @@ in Core owns both base addresses.
   (active-only, the hidden-row removal, the manual-tag exemption, empty ids, repeated services and
   first-appearance order), the hide/restore/add round trips in the section, and the duplicate and
   failure paths.
-- **Search filters are the web's seven, with touch adaptations.** City, date, language,
+- **Search filters are the web's seven, with touch adaptations.** City, date and time,
   specialization, hair service, the additional-service substring and the establishment type travel
   in one request, only on «Найти», and the catalogs for the two selects come from
   `GET api/specializations` and `GET api/hair-services`. The establishment type is a native
-  `Picker` with a 12 pt muted caption — one field like «Язык». «Любой тип» comes first, then the
+  `Picker` with a 12 pt muted caption — one field like «Дата». «Любой тип» comes first, then the
   four formats in the web's `SALON_TYPE_ORDER`; the selected format's hint sits under the field.
   The list is local, so the field stays enabled while the catalogs load or fail. «Любой тип»
   sends no parameter; a format sends `salonType` as the enum name (`Barbershop`), which the server
@@ -438,10 +438,19 @@ in Core owns both base addresses.
   today and above by the 30-day booking horizon (today + 30 days): the web does not bound the date
   input, but a farther day has no bookable slots. A «×» button in the field clears the filter back
   to «Любая дата», and the selected date's text is drawn by the native picker, so it follows the
-  device language like the calendar itself. The additional-service field still has no `<datalist>`
-  suggestions, because there is no native equivalent and the filter itself is free text; that
-  field is the remaining touch adaptation, recorded here instead of being left as a silent
-  omission.
+  device language like the calendar itself. The time is a native `TimePicker` whose nullable
+  `Time` works the same way as the nullable `DatePicker.Date` in MAUI 10: `null` renders an empty
+  field, the muted «Любое время» label sits underneath it, and a «×» clears the filter. Picking a
+  time while the date is empty fills in the device's today (visible and editable, so the person can
+  move it to tomorrow), and the date's «×» clears the time too — a time never travels without a
+  day; the time's «×» leaves the date alone. `date` + `time` go to `GET api/barbers` as
+  `yyyy-MM-dd` and invariant `HH:mm`, `time` without a date is never sent, and the server interprets
+  the pair in the salon's timezone, keeping only barbers with a free window at that moment
+  (schedule, time off, buffer, bookings). The `language` parameter is gone from the search request,
+  and the language filter is gone from the form; languages remain on the master card. The
+  additional-service field still has no `<datalist>` suggestions, because there is no native
+  equivalent and the filter itself is free text; that field is the remaining touch adaptation,
+  recorded here instead of being left as a silent omission.
 - **The «Услуга» filter is grouped by specialization on its own screen.** The web renders the
   catalogue as `<optgroup>`s; MAUI's `Picker` has no grouping, so the phone leaves the flat native
   select out of the search form: the field is a 44 pt `Border` showing `HairServiceFieldText`, and a
@@ -1792,26 +1801,28 @@ in Core owns both base addresses.
   confirmed by «Найти» is never saved, and a failed request is saved just like a successful one.
   The snapshot is a JSON string of `SavedSearch` (seven filters, latitude/longitude, `SavedAt`)
   produced by `SearchStateCodec` in Core — web-style property names and enum **names**, so a
-  reordering of `Language`/`SalonType` cannot corrupt it — and kept in `Preferences` under
-  `barbersearch.search` by `PreferencesSearchStateStore`, next to `barbersearch.theme` and
-  `barbersearch.locale`; on Android that is `SharedPreferences` in the app sandbox, on iOS
-  `NSUserDefaults`, which survive process death, force-stop and reboot on any vendor ROM, and the
-  same code runs on every device with no `Build.Manufacturer` branches and no «disable battery
-  optimisation» prompt. On the first appearance of the tab `InitializeAsync` applies the simple
-  filters, the position and the city at once (the city with suggestions suppressed and the
-  geocoder never called), applies the specialization and service ids only after both catalogues
-  have answered (an id that vanished is «Любая …», not an error), and then runs exactly one search
-  with `withLocation: false`: the coordinates come from the snapshot, so no permission dialog is
-  shown, and a snapshot without coordinates sends the request without them, exactly as the
-  original one did. A catalogue failure restores the simple filters and waits — pressing
-  «Повторить» or the silent catalogue retry finishes the restore with the same single search — and
-  a normal return from the background does nothing, because `_isInitialized` is already `true`.
-  The snapshot lives 24 hours: an older one is dropped and deleted, because a day-old date and
-  results are worse than an empty form. Broken JSON, a missing key and unavailable `Preferences`
-  all read as «no snapshot», so the cold start falls back to the old path; nothing about the city,
-  the coordinates or the snapshot is logged, and the slice deliberately does not fight the system
-  (no foreground service, no battery-optimisation exemption): the right outcome is an unnoticeable
-  restart, not an unkillable process.
+  reordering of `SalonType` cannot corrupt it, plus the time as invariant `HH:mm` — and kept in
+  `Preferences` under `barbersearch.search` by `PreferencesSearchStateStore`, next to
+  `barbersearch.theme` and `barbersearch.locale`; on Android that is `SharedPreferences` in the app
+  sandbox, on iOS `NSUserDefaults`, which survive process death, force-stop and reboot on any
+  vendor ROM, and the same code runs on every device with no `Build.Manufacturer` branches and no
+  «disable battery optimisation» prompt. A snapshot written by the previous version may still
+  contain `language`: unknown properties are skipped on decode, so the file reads instead of
+  crashing, and the removed filter simply does not come back. On the first appearance of the tab
+  `InitializeAsync` applies the simple filters, the position and the city at once (the city with
+  suggestions suppressed and the geocoder never called), applies the specialization and service ids
+  only after both catalogues have answered (an id that vanished is «Любая …», not an error), and
+  then runs exactly one search with `withLocation: false`: the coordinates come from the snapshot,
+  so no permission dialog is shown, and a snapshot without coordinates sends the request without
+  them, exactly as the original one did. A catalogue failure restores the simple filters and
+  waits — pressing «Повторить» or the silent catalogue retry finishes the restore with the same
+  single search — and a normal return from the background does nothing, because `_isInitialized`
+  is already `true`. The snapshot lives 24 hours: an older one is dropped and deleted, because a
+  day-old date and results are worse than an empty form. Broken JSON, a missing key, a corrupt
+  time and unavailable `Preferences` all read as «no snapshot», so the cold start falls back to
+  the old path; nothing about the city, the coordinates or the snapshot is logged, and the slice
+  deliberately does not fight the system (no foreground service, no battery-optimisation
+  exemption): the right outcome is an unnoticeable restart, not an unkillable process.
 
 - **The salon card gets «Часы работы», and the hours form is one shared section.** The action sits
   where the web card puts it — after «Мастера салона», before «Изменить данные» — and only for the

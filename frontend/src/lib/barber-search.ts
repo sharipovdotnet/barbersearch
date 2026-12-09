@@ -10,15 +10,17 @@ import type { SalonType } from '@/lib/salon-type'
  * Публичный поиск барберов.
  *
  * `GET api/barbers` не умеет текстовый поиск и не отдаёт цены, специализации или
- * услуги: витрина фильтрует по городу, дате, языку, специализации, услуге,
+ * услуги: витрина фильтрует по городу, дате, времени, специализации, услуге,
  * дополнительной услуге и типу заведения. Город сервер сравнивает точно
  * (`salon.City == city`), поэтому клиент лишь обрезает пробелы и не меняет регистр.
- * Справочные `specializationId`, `hairServiceId`, `language` и `salonType` уходят
- * только при выбранном значении: пустая строка — «фильтра нет», и сервер такой
- * параметр не получает вовсе. `additionalService` — свободная подстрока: сервер
- * сравнивает её без учёта регистра с любым элементом списка дополнительных услуг
- * барбера. `salonType` — имя формата заведения (`Barbershop`, `BeautySalon`, …),
- * а не подпись: подпись локализует только интерфейс.
+ * `time` — необязательное время `HH:mm`; сервер понимает его только вместе с датой
+ * и трактует пару в поясе салона, поэтому форма сама подставляет сегодняшнюю дату,
+ * когда клиент выбрал одно время. Справочные `specializationId`, `hairServiceId`,
+ * `time` и `salonType` уходят только при выбранном значении: пустая строка —
+ * «фильтра нет», и сервер такой параметр не получает вовсе. `additionalService` —
+ * свободная подстрока: сервер сравнивает её без учёта регистра с любым элементом
+ * списка дополнительных услуг барбера. `salonType` — имя формата заведения
+ * (`Barbershop`, `BeautySalon`, …), а не подпись: подпись локализует только интерфейс.
  */
 
 export type BarberSearchFilters = {
@@ -30,8 +32,8 @@ export type BarberSearchFilters = {
   specializationId: string
   /** `''` — без фильтра. */
   hairServiceId: string
-  /** `''` — без фильтра; один язык, не мультивыбор. */
-  language: Language | ''
+  /** `HH:mm` — искать свободных в это время; `''` — без фильтра. */
+  time: string
   /** Подстрока дополнительной услуги; `''` — без фильтра. */
   additionalService: string
   /** Формат заведения; `''` — без фильтра, любой тип. */
@@ -45,7 +47,7 @@ export function emptyBarberSearchFilters(): BarberSearchFilters {
     date: '',
     specializationId: '',
     hairServiceId: '',
-    language: '',
+    time: '',
     additionalService: '',
     salonType: '',
   }
@@ -64,7 +66,7 @@ export function normalizeBarberSearchFilters(
     date: filters.date,
     specializationId: filters.specializationId,
     hairServiceId: filters.hairServiceId,
-    language: filters.language,
+    time: filters.time,
     additionalService: filters.additionalService.trim(),
     salonType: filters.salonType,
   }
@@ -154,8 +156,8 @@ export async function searchBarbers(
     query.set('hairServiceId', filters.hairServiceId)
   }
 
-  if (filters.language !== '') {
-    query.set('language', filters.language)
+  if (filters.time !== '') {
+    query.set('time', filters.time)
   }
 
   if (filters.salonType !== '') {

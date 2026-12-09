@@ -126,7 +126,7 @@ public sealed class SearchViewModelTests
         viewModel.City = "  Тюмень  ";
         viewModel.AdditionalService = "  борода  ";
         viewModel.SelectedDate = Today.AddDays(2).ToDateTime(TimeOnly.MinValue);
-        viewModel.SelectedLanguage = viewModel.Languages[1];
+        viewModel.SelectedTime = new TimeSpan(14, 30, 0);
         viewModel.SelectSpecialization(Option(SpecializationOptions(viewModel), "Классика"));
         viewModel.SelectedHairService = Assert.Single(HairServiceOptions(viewModel));
         viewModel.SelectedSalonTypeOption = viewModel.SalonTypeOptions[1];
@@ -137,7 +137,7 @@ public sealed class SearchViewModelTests
 
         Assert.Equal("Тюмень", filters.City);
         Assert.Equal(Today.AddDays(2), filters.Date);
-        Assert.Equal(Language.Ru, filters.Language);
+        Assert.Equal(new TimeOnly(14, 30), filters.Time);
         Assert.Equal(SalonType.Barbershop, filters.SalonType);
         Assert.Equal(SpecializationId, filters.SpecializationId);
         Assert.Equal(HairServiceId, filters.HairServiceId);
@@ -156,7 +156,7 @@ public sealed class SearchViewModelTests
 
         Assert.Equal(string.Empty, filters.City);
         Assert.Null(filters.Date);
-        Assert.Null(filters.Language);
+        Assert.Null(filters.Time);
         Assert.Null(filters.SpecializationId);
         Assert.Null(filters.HairServiceId);
         Assert.Equal(string.Empty, filters.AdditionalService);
@@ -768,6 +768,100 @@ public sealed class SearchViewModelTests
     }
 
     [Fact]
+    public void SelectedTime_WithoutDate_FillsTodayDate()
+    {
+        var viewModel = Create(FakeApi.Returning(Page()));
+
+        viewModel.SelectedTime = new TimeSpan(9, 30, 0);
+
+        // Время без даты сервер истолковал бы по-своему, поэтому форма показывает день явно.
+        Assert.Equal(Today.ToDateTime(TimeOnly.MinValue), viewModel.SelectedDate);
+        Assert.True(viewModel.HasSelectedDate);
+        Assert.True(viewModel.HasSelectedTime);
+        Assert.False(viewModel.IsAnyTime);
+    }
+
+    [Fact]
+    public void SelectedTime_WithChosenDate_KeepsThatDate()
+    {
+        var viewModel = Create(FakeApi.Returning(Page()));
+        var date = Today.AddDays(3).ToDateTime(TimeOnly.MinValue);
+
+        viewModel.SelectedDate = date;
+        viewModel.SelectedTime = new TimeSpan(9, 30, 0);
+
+        Assert.Equal(date, viewModel.SelectedDate);
+    }
+
+    [Fact]
+    public void ClearTime_ReturnsToAnyTimeAndKeepsDate()
+    {
+        var viewModel = Create(FakeApi.Returning(Page()));
+        var date = Today.AddDays(3).ToDateTime(TimeOnly.MinValue);
+
+        viewModel.SelectedDate = date;
+        viewModel.SelectedTime = new TimeSpan(9, 30, 0);
+        viewModel.ClearTimeCommand.Execute(null);
+
+        Assert.Null(viewModel.SelectedTime);
+        Assert.True(viewModel.IsAnyTime);
+        Assert.False(viewModel.HasSelectedTime);
+
+        // «×» у времени — только время: выбранный день человек мог ставить отдельно.
+        Assert.Equal(date, viewModel.SelectedDate);
+    }
+
+    [Fact]
+    public void ClearDate_WithChosenTime_ClearsTimeToo()
+    {
+        var viewModel = Create(FakeApi.Returning(Page()));
+
+        viewModel.SelectedDate = Today.AddDays(3).ToDateTime(TimeOnly.MinValue);
+        viewModel.SelectedTime = new TimeSpan(9, 30, 0);
+        viewModel.ClearDateCommand.Execute(null);
+
+        Assert.Null(viewModel.SelectedDate);
+        Assert.Null(viewModel.SelectedTime);
+        Assert.True(viewModel.IsAnyDate);
+        Assert.True(viewModel.IsAnyTime);
+    }
+
+    [Fact]
+    public async Task SearchAsync_TimeSelected_SendsTimeAndFilledDate()
+    {
+        var api = FakeApi.Returning(Page());
+        var viewModel = Create(api);
+
+        viewModel.SelectedTime = new TimeSpan(14, 30, 0);
+
+        await viewModel.SearchCommand.ExecuteAsync(null);
+
+        var filters = Assert.Single(api.SearchCalls);
+
+        Assert.Equal(new TimeOnly(14, 30), filters.Time);
+        Assert.Equal(Today, filters.Date);
+    }
+
+    [Fact]
+    public async Task SearchAsync_AfterClearTime_SendsNoTime()
+    {
+        var api = FakeApi.Returning(Page());
+        var viewModel = Create(api);
+
+        viewModel.SelectedTime = new TimeSpan(14, 30, 0);
+        viewModel.ClearTimeCommand.Execute(null);
+
+        await viewModel.SearchCommand.ExecuteAsync(null);
+
+        var filters = Assert.Single(api.SearchCalls);
+
+        Assert.Null(filters.Time);
+
+        // Дата осталась: «×» у времени снимает только время.
+        Assert.Equal(Today, filters.Date);
+    }
+
+    [Fact]
     public async Task InitializeAsync_DateOutsideHorizon_ResetsToAnyDate()
     {
         var viewModel = Create(FakeApi.Returning(Page()));
@@ -794,16 +888,14 @@ public sealed class SearchViewModelTests
     }
 
     [Fact]
-    public void Constructor_BuildsLanguageOptionsFromApiEnum()
+    public void Constructor_StartsWithAnyTime()
     {
         var viewModel = Create(FakeApi.Returning(Page()));
 
-        Assert.Equal(7, viewModel.Languages.Count);
-        Assert.Equal("Любой язык", viewModel.Languages[0].DisplayText);
-        Assert.Null(viewModel.Languages[0].Value);
-        Assert.Equal("Русский", viewModel.Languages[1].DisplayText);
-        Assert.Equal(Language.Ru, viewModel.Languages[1].Value);
-        Assert.Same(viewModel.Languages[0], viewModel.SelectedLanguage);
+        // Пункта «Любое время» в списке нет: пустой TimePicker и есть отсутствие фильтра.
+        Assert.Null(viewModel.SelectedTime);
+        Assert.True(viewModel.IsAnyTime);
+        Assert.False(viewModel.HasSelectedTime);
     }
 
     [Fact]
@@ -901,13 +993,29 @@ public sealed class SearchViewModelTests
     {
         var viewModel = Create(FakeApi.Returning(Page()));
 
-        viewModel.SelectedLanguage = viewModel.Languages[1];
+        viewModel.AdditionalService = "борода";
 
         await viewModel.SearchCommand.ExecuteAsync(null);
 
         Assert.Equal("С такими фильтрами никого не нашли", viewModel.EmptyTitle);
         Assert.Equal(
-            "Попробуйте другой язык, специализацию, услугу, дополнительную услугу или тип заведения.",
+            "Попробуйте другое время, специализацию, услугу, дополнительную услугу или тип заведения.",
+            viewModel.EmptyDescription);
+    }
+
+    [Fact]
+    public async Task SearchAsync_EmptyResultWithTime_ShowsTimeHint()
+    {
+        var viewModel = Create(FakeApi.Returning(Page()));
+
+        // Время подставляет сегодняшнюю дату, но подсказка говорит о времени: оно точнее.
+        viewModel.SelectedTime = new TimeSpan(14, 30, 0);
+
+        await viewModel.SearchCommand.ExecuteAsync(null);
+
+        Assert.Equal("На выбранное время никого не нашли", viewModel.EmptyTitle);
+        Assert.Equal(
+            "В это время мастера заняты или не работают. Попробуйте другое время или дату.",
             viewModel.EmptyDescription);
     }
 
@@ -930,7 +1038,7 @@ public sealed class SearchViewModelTests
         Assert.True(viewModel.ShowEmptyState);
         Assert.Equal("С такими фильтрами никого не нашли", viewModel.EmptyTitle);
         Assert.Equal(
-            "Попробуйте другой язык, специализацию, услугу, дополнительную услугу или тип заведения.",
+            "Попробуйте другое время, специализацию, услугу, дополнительную услугу или тип заведения.",
             viewModel.EmptyDescription);
     }
 
@@ -2018,7 +2126,7 @@ public sealed class SearchViewModelTests
             date: Today.AddDays(2),
             specializationId: SpecializationId,
             hairServiceId: HairServiceId,
-            language: Language.Ru,
+            time: new TimeOnly(14, 30),
             additionalService: "борода",
             salonType: SalonType.Barbershop,
             latitude: 56.8389,
@@ -2030,7 +2138,7 @@ public sealed class SearchViewModelTests
 
         Assert.Equal("Тюмень", viewModel.City);
         Assert.Equal(Today.AddDays(2).ToDateTime(TimeOnly.MinValue), viewModel.SelectedDate);
-        Assert.Equal(Language.Ru, viewModel.SelectedLanguage?.Value);
+        Assert.Equal(new TimeSpan(14, 30, 0), viewModel.SelectedTime);
         Assert.Equal("борода", viewModel.AdditionalService);
         Assert.Equal(SalonType.Barbershop, viewModel.SelectedSalonTypeOption?.Type);
         Assert.Equal(SpecializationId, viewModel.SelectedSpecialization?.Id);
@@ -2039,9 +2147,9 @@ public sealed class SearchViewModelTests
         var filters = Assert.Single(api.SearchCalls);
         Assert.Equal("Тюмень", filters.City);
         Assert.Equal(Today.AddDays(2), filters.Date);
+        Assert.Equal(new TimeOnly(14, 30), filters.Time);
         Assert.Equal(SpecializationId, filters.SpecializationId);
         Assert.Equal(HairServiceId, filters.HairServiceId);
-        Assert.Equal(Language.Ru, filters.Language);
         Assert.Equal("борода", filters.AdditionalService);
         Assert.Equal(SalonType.Barbershop, filters.SalonType);
         Assert.Equal(56.8389, filters.Latitude);
@@ -2094,7 +2202,7 @@ public sealed class SearchViewModelTests
         var store = new InMemorySearchStateStore(Snapshot(
             city: "Екатеринбург",
             date: Today.AddDays(2),
-            language: Language.Ru,
+            time: new TimeOnly(14, 30),
             additionalService: "борода",
             salonType: SalonType.Barbershop,
             savedAt: SavedAt(TimeSpan.FromHours(25))));
@@ -2107,7 +2215,7 @@ public sealed class SearchViewModelTests
         // Город подставила геопозиция, а не просроченный снимок; остальные фильтры пусты.
         Assert.Equal("Тюмень", viewModel.City);
         Assert.Null(viewModel.SelectedDate);
-        Assert.Null(viewModel.SelectedLanguage?.Value);
+        Assert.Null(viewModel.SelectedTime);
         Assert.Equal(string.Empty, viewModel.AdditionalService);
         Assert.Null(viewModel.SelectedSalonTypeOption?.Type);
         Assert.Equal(1, cityLocator.Calls);
@@ -2135,6 +2243,29 @@ public sealed class SearchViewModelTests
     }
 
     /// <summary>
+    /// Время ушедшего дня не переезжает на сегодня: дата вне горизонта отбрасывается вместе
+    /// с ним, и восстановленный запрос уходит без обоих фильтров.
+    /// </summary>
+    [Fact]
+    public async Task InitializeAsync_SavedTimeOutsideCalendar_DropsTimeWithDate()
+    {
+        var api = FakeApi.Returning(Page());
+        var store = new InMemorySearchStateStore(Snapshot(
+            date: Today.AddDays(-1),
+            time: new TimeOnly(14, 30)));
+        var viewModel = Create(api, stateStore: store);
+
+        await viewModel.InitializeAsync();
+
+        Assert.Null(viewModel.SelectedDate);
+        Assert.Null(viewModel.SelectedTime);
+
+        var filters = Assert.Single(api.SearchCalls);
+        Assert.Null(filters.Date);
+        Assert.Null(filters.Time);
+    }
+
+    /// <summary>
     /// При сбое справочников простые фильтры восстанавливаются, но поиск не уходит: без
     /// специализации и услуги он молча выбросил бы часть фильтров.
     /// </summary>
@@ -2148,7 +2279,7 @@ public sealed class SearchViewModelTests
             date: Today.AddDays(2),
             specializationId: SpecializationId,
             hairServiceId: HairServiceId,
-            language: Language.Ru,
+            time: new TimeOnly(14, 30),
             additionalService: "борода",
             salonType: SalonType.Barbershop));
 
@@ -2158,7 +2289,7 @@ public sealed class SearchViewModelTests
 
         Assert.Equal("Тюмень", viewModel.City);
         Assert.Equal(Today.AddDays(2).ToDateTime(TimeOnly.MinValue), viewModel.SelectedDate);
-        Assert.Equal(Language.Ru, viewModel.SelectedLanguage?.Value);
+        Assert.Equal(new TimeSpan(14, 30, 0), viewModel.SelectedTime);
         Assert.Equal("борода", viewModel.AdditionalService);
         Assert.Equal(SalonType.Barbershop, viewModel.SelectedSalonTypeOption?.Type);
         Assert.Null(viewModel.SelectedSpecialization?.Id);
@@ -2219,7 +2350,7 @@ public sealed class SearchViewModelTests
         viewModel.City = "Тюмень";
         viewModel.AdditionalService = "борода";
         viewModel.SelectedDate = Today.AddDays(3).ToDateTime(TimeOnly.MinValue);
-        viewModel.SelectedLanguage = viewModel.Languages[1];
+        viewModel.SelectedTime = new TimeSpan(9, 30, 0);
         viewModel.SelectedSpecialization = SearchCatalogOption.From(SpecializationId, "Классика");
         viewModel.SelectedHairService = SearchCatalogOption.From(
             HairServiceId,
@@ -2232,9 +2363,9 @@ public sealed class SearchViewModelTests
         var saved = Assert.IsType<SavedSearch>(store.Read());
         Assert.Equal("Тюмень", saved.City);
         Assert.Equal(Today.AddDays(3), saved.Date);
+        Assert.Equal(new TimeOnly(9, 30), saved.Time);
         Assert.Equal(SpecializationId, saved.SpecializationId);
         Assert.Equal(HairServiceId, saved.HairServiceId);
-        Assert.Equal(Language.Ru, saved.Language);
         Assert.Equal("борода", saved.AdditionalService);
         Assert.Equal(SalonType.Barbershop, saved.SalonType);
         Assert.Equal(56.8389, saved.Latitude);
@@ -2428,7 +2559,7 @@ public sealed class SearchViewModelTests
         DateOnly? date = null,
         Guid? specializationId = null,
         Guid? hairServiceId = null,
-        Language? language = null,
+        TimeOnly? time = null,
         string additionalService = "",
         SalonType? salonType = null,
         double? latitude = null,
@@ -2439,7 +2570,7 @@ public sealed class SearchViewModelTests
             Date = date,
             SpecializationId = specializationId,
             HairServiceId = hairServiceId,
-            Language = language,
+            Time = time,
             AdditionalService = additionalService,
             SalonType = salonType,
             Latitude = latitude,

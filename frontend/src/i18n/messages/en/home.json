@@ -1,7 +1,7 @@
 {
   "Бета": "Beta",
   "Найди мастера и запишись за минуту": "Find a barber and book in a minute",
-  "Поиск по городу, дате, языку, специализации, услуге, дополнительным услугам и типу заведения среди подтверждённых мастеров. Без звонков и переписок.": "Search verified barbers by city, date, language, specialization, service, additional services and establishment type. No calls or messages.",
+  "Поиск по городу, дате, времени, специализации, услуге, дополнительным услугам и типу заведения среди подтверждённых мастеров. Без звонков и переписок.": "Search verified barbers by city, date, time, specialization, service, additional services and establishment type. No calls or messages.",
   "Найдите мастера": "Find a barber",
   "По городу и дате: подтверждённые мастера с рейтингом, стажем и салоном.": "By city and date: verified professionals with ratings, experience and a salon.",
   "Выберите время": "Choose a time",
@@ -14,7 +14,6 @@
   "Город салона": "Salon city",
   "Москва": "Moscow",
   "Дата": "Date",
-  "Любой язык": "Any language",
   "Специализация": "Specialization",
   "Любая специализация": "Any specialization",
   "Услуга": "Service",
@@ -39,7 +38,8 @@
   "Проверьте написание — город учитывается точно, например «Москва».": "Check the spelling — the city is matched exactly, for example “Moscow”.",
   "На выбранную дату никого не нашли": "No one found for the selected date",
   "Фильтр оставляет мастеров с рабочим днём в этот день недели. Попробуйте другую дату.": "The filter keeps barbers who work on that weekday. Try another date.",
+  "Фильтр оставляет мастеров, свободных в это время. Попробуйте другое время или дату.": "The filter keeps barbers who are free at that time. Try another time or date.",
   "С такими фильтрами никого не нашли": "No one found with these filters",
-  "Попробуйте другой язык, специализацию, услугу, дополнительную услугу или тип заведения.": "Try another language, specialization, service, additional service or establishment type.",
+  "Попробуйте другое время, специализацию, услугу, дополнительную услугу или тип заведения.": "Try another time, specialization, service, additional service or establishment type.",
   "Hairo — поиск мастеров и запись": "Hairo — find barbers and book"
 }

@@ -16,12 +16,15 @@ namespace BarberSearch.Application.BarberProfiles.SearchBarbers;
 /// <param name="SpecializationId">Идентификатор специализации.</param>
 /// <param name="HairServiceId">
 /// Идентификатор услуги справочника (<c>hair_services.id</c>), а не строки
-/// «услуга барбера» (R-20).
+/// «услуга барбера» (R-20). Вместе с <paramref name="Time"/> задаёт длительность визита.
 /// </param>
 /// <param name="Date">Дата, на которую барбер работает.</param>
-/// <param name="Language">
-/// Язык общения именем enum (<c>Ru</c>, <c>ru</c>); пустая строка — без фильтра,
-/// неизвестное значение — <c>400</c>.
+/// <param name="Time">
+/// Начало визита в стенных часах салона: <c>HH:mm</c> или <c>HH:mm:ss</c>. Пустая строка
+/// или <c>null</c> — без фильтра доступности, любой другой формат — <c>400</c>
+/// <c>barberSearch.time.invalid</c>. Работает вместе с <paramref name="Date"/>: если время
+/// передано без даты, датой считается «сегодня» по <c>TimeProvider</c> обработчика, потому
+/// что часового пояса клиента в контракте нет. Клиенты обычно передают оба параметра.
 /// </param>
 /// <param name="Cursor">Курсор следующей страницы.</param>
 /// <param name="PageSize">Размер страницы; <c>null</c> — значение по умолчанию.</param>
@@ -48,7 +51,7 @@ public record SearchBarbersQuery(
     Guid? SpecializationId,
     Guid? HairServiceId,
     DateOnly? Date,
-    string? Language,
+    string? Time,
     string? Cursor,
     int? PageSize,
     string? AdditionalService = null,

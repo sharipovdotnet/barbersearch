@@ -787,6 +787,98 @@ internal sealed class TestData
     }
 
     /// <summary>
+    /// Ставит исключение на дату в указанном салоне профиля: выходной или свои часы.
+    /// </summary>
+    /// <remarks>
+    /// Нужно фильтру доступности: исключение важнее недельного шаблона, и именно его
+    /// проверяет поиск по времени. Подтверждённый профиль не меняется — правится только
+    /// дочерняя строка расписания.
+    /// </remarks>
+    /// <param name="barberProfileId">Профиль барбера.</param>
+    /// <param name="salonId">Салон, к которому привязан профиль.</param>
+    /// <param name="date">Локальная дата исключения.</param>
+    /// <param name="isDayOff"><c>true</c> — выходной, иначе свои часы.</param>
+    /// <param name="startTime">Начало собственных часов (для выходного не используется).</param>
+    /// <param name="endTime">Конец собственных часов (для выходного не используется).</param>
+    public async Task SetScheduleExceptionAsync(
+        Guid barberProfileId,
+        Guid salonId,
+        DateOnly date,
+        bool isDayOff,
+        TimeOnly startTime = default,
+        TimeOnly endTime = default)
+    {
+        await using var scope = _app.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+
+        var profile = await db.BarberProfiles
+            .Include(x => x.Salons)
+            .ThenInclude(x => x.ScheduleExceptions)
+            .FirstAsync(x => x.Id == barberProfileId);
+
+        var link = profile.Salons.Single(x => x.SalonId == salonId);
+
+        Require(link.SetScheduleException(date, isDayOff, startTime, endTime));
+        await db.SaveChangesAsync();
+    }
+
+    /// <summary>
+    /// Добавляет отпуск профиля в UTC.
+    /// </summary>
+    /// <param name="barberProfileId">Профиль барбера.</param>
+    /// <param name="startAt">Начало отпуска в UTC.</param>
+    /// <param name="endAt">Окончание отпуска в UTC.</param>
+    public async Task AddTimeOffAsync(
+        Guid barberProfileId,
+        DateTimeOffset startAt,
+        DateTimeOffset endAt)
+    {
+        await using var scope = _app.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+
+        var profile = await db.BarberProfiles
+            .Include(x => x.TimeOffs)
+            .FirstAsync(x => x.Id == barberProfileId);
+
+        Require(profile.AddTimeOff(startAt, endAt));
+        await db.SaveChangesAsync();
+    }
+
+    /// <summary>
+    /// Добавляет рабочий день в недельный шаблон указанного салона профиля.
+    /// </summary>
+    /// <remarks>
+    /// Нужен неосновному салону: <see cref="CreateBookableBarberAsync"/> заполняет неделю
+    /// только у своего основного, а <see cref="AttachSalonAsync(Guid, Guid)"/> создаёт
+    /// связь без расписания.
+    /// </remarks>
+    /// <param name="barberProfileId">Профиль барбера.</param>
+    /// <param name="salonId">Салон, к которому привязан профиль.</param>
+    /// <param name="dayOfWeek">День недели.</param>
+    /// <param name="startTime">Начало рабочего дня.</param>
+    /// <param name="endTime">Конец рабочего дня.</param>
+    public async Task AddWorkingScheduleAsync(
+        Guid barberProfileId,
+        Guid salonId,
+        DayOfWeek dayOfWeek,
+        TimeOnly startTime,
+        TimeOnly endTime)
+    {
+        await using var scope = _app.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+
+        var profile = await db.BarberProfiles
+            .Include(x => x.Salons)
+            .ThenInclude(x => x.WorkingSchedules)
+            .FirstAsync(x => x.Id == barberProfileId);
+
+        var link = profile.Salons.Single(x => x.SalonId == salonId);
+
+        Require(link.AddWorkingSchedule(dayOfWeek, startTime, endTime));
+        await db.SaveChangesAsync();
+    }
+
+    /// <summary>
     /// Проставляет сохранённый рейтинг и число отзывов — так, как это сделал бы обработчик
     /// публикации отзыва.
     /// </summary>
