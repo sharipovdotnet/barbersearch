@@ -1,5 +1,6 @@
 using System.Net;
 using BarberSearch.Contracts.Addresses.SuggestCities;
+using BarberSearch.Contracts.Auth.Login;
 using BarberSearch.Contracts.Auth.Me;
 using BarberSearch.Contracts.BarberProfiles.GetBarberProfile;
 using BarberSearch.Contracts.BarberProfiles.GetBarberSlots;
@@ -1754,6 +1755,164 @@ public sealed class BookingsViewModelTests
         await viewModel.AutoRetryCompletion;
     }
 
+    /// <summary>
+    /// Скрытая вкладка не получает <see cref="TokenSession.SessionEnded"/>: после выхода и входа
+    /// другим аккаунтом экран обязан забыть строки прошлого пользователя до первого запроса,
+    /// иначе они остаются на экране под чужим токеном.
+    /// </summary>
+    [Fact]
+    public async Task InitializeAsync_AccountSwitchedWhileTabHidden_ForgetsPreviousAccount()
+    {
+        using var harness = new Harness();
+
+        await LoadAccountAInBothTabsAsync(harness);
+
+        var viewModel = harness.ViewModel;
+
+        Assert.Single(viewModel.UpcomingGroups);
+        Assert.Single(viewModel.HistoryGroups);
+
+        // Скрытая вкладка не видит выход: ApplySignedOutState страница не зовёт.
+        await harness.Session.ClearAsync();
+        await harness.Session.ApplyAsync(Pair("b"));
+        harness.Account.Me = () => Task.FromResult(MeOf(OtherUserId));
+
+        var requestsBeforeAppearance = harness.Bookings.Requests.Count;
+
+        await viewModel.InitializeAsync();
+
+        Assert.Empty(viewModel.UpcomingGroups);
+        Assert.Empty(viewModel.HistoryGroups);
+        Assert.Equal(2, harness.Account.Calls);
+        Assert.Equal(OtherUserId, harness.Bookings.Requests[^1].UserId);
+        Assert.DoesNotContain(
+            harness.Bookings.Requests.Skip(requestsBeforeAppearance),
+            request => request.UserId == UserId);
+    }
+
+    /// <summary>
+    /// После смены аккаунта в логе сервера не должно быть ни одного запроса «как A»: именно
+    /// такой запрос получал <c>403</c> на устройстве и оставлял чужие строки на экране.
+    /// </summary>
+    [Fact]
+    public async Task InitializeAsync_AccountSwitch_DoesNotRequestForeignBookings()
+    {
+        using var harness = new Harness();
+
+        await LoadAccountAInBothTabsAsync(harness);
+
+        var requestsBeforeSwitch = harness.Bookings.Requests.Count;
+
+        await harness.Session.ClearAsync();
+        await harness.Session.ApplyAsync(Pair("b"));
+        harness.Account.Me = () => Task.FromResult(MeOf(OtherUserId));
+
+        await harness.ViewModel.InitializeAsync();
+
+        var afterSwitch = harness.Bookings.Requests.Skip(requestsBeforeSwitch).ToList();
+
+        Assert.NotEmpty(afterSwitch);
+        Assert.All(afterSwitch, request => Assert.Equal(OtherUserId, request.UserId));
+    }
+
+    /// <summary>
+    /// Ротация пары — тот же пользователь: строки и прочитанный <c>/me</c> остаются на месте.
+    /// </summary>
+    [Fact]
+    public async Task InitializeAsync_TokenRotation_KeepsRowsAndDoesNotRefetchUser()
+    {
+        using var harness = new Harness();
+        harness.Bookings.GetBookings = (_, _, _) => Task.FromResult(Page(
+            [Booking(FirstBookingId, startAt: At(2026, 11, 20, 15, 30))]));
+
+        await harness.ViewModel.InitializeAsync();
+
+        var viewModel = harness.ViewModel;
+
+        Assert.Single(viewModel.UpcomingGroups);
+
+        await harness.Session.ApplyAsync(Pair("rotated"));
+        await viewModel.InitializeAsync();
+
+        Assert.Equal(1, harness.Account.Calls);
+        Assert.Equal(FirstBookingId, Assert.Single(Assert.Single(viewModel.UpcomingGroups)).Id);
+    }
+
+    /// <summary>
+    /// Ответ <c>/me</c>, пришедший после смены аккаунта, не применяется: он относится к прошлому
+    /// пользователю. Следующее появление вкладки читает <c>/me</c> и список уже под новым.
+    /// </summary>
+    [Fact]
+    public async Task LoadUserIdAsync_AccountChangedWhileMeInFlight_DiscardsStaleIdentity()
+    {
+        using var harness = new Harness();
+
+        var meForA = new TaskCompletionSource<MeResponse>();
+
+        harness.Account.Me = () => meForA.Task;
+        harness.Bookings.GetBookings = (_, userId, _) => Task.FromResult(
+            userId == OtherUserId
+                ? Page([])
+                : Page([Booking(FirstBookingId, startAt: At(2026, 11, 20, 15, 30))]));
+
+        var viewModel = harness.ViewModel;
+
+        var initialize = viewModel.InitializeAsync();
+
+        // /me аккаунта A уже в полёте; экран переключают на B.
+        Assert.Equal(1, harness.Account.Calls);
+
+        await harness.Session.ClearAsync();
+        await harness.Session.ApplyAsync(Pair("b"));
+        harness.Account.Me = () => Task.FromResult(MeOf(OtherUserId));
+
+        meForA.SetResult(MeOf(UserId));
+        await initialize;
+
+        // Ответ A отброшен: список под прошлым пользователем не запрашивался.
+        Assert.Empty(harness.Bookings.Requests);
+
+        await viewModel.InitializeAsync();
+
+        Assert.Equal(2, harness.Account.Calls);
+        Assert.Equal(OtherUserId, harness.Bookings.Requests[^1].UserId);
+        Assert.DoesNotContain(harness.Bookings.Requests, request => request.UserId == UserId);
+    }
+
+    /// <summary>
+    /// Смена аккаунта офлайн: строк прошлого пользователя нет, видна ошибка сети, а гейт входа
+    /// не показан — сессия есть, сервер просто не ответил.
+    /// </summary>
+    [Fact]
+    public async Task InitializeAsync_AccountSwitchWhileOffline_ShowsNoForeignRows()
+    {
+        using var harness = new Harness();
+
+        await LoadAccountAInBothTabsAsync(harness);
+
+        var requestsBeforeSwitch = harness.Bookings.Requests.Count;
+
+        await harness.Session.ClearAsync();
+        await harness.Session.ApplyAsync(Pair("b"));
+
+        harness.Account.Me = () => throw new HttpRequestException("Нет связи.");
+        harness.Bookings.GetBookings = (_, _, _) => throw new HttpRequestException("Нет связи.");
+
+        var viewModel = harness.ViewModel;
+
+        await viewModel.InitializeAsync();
+
+        Assert.Empty(viewModel.UpcomingGroups);
+        Assert.Empty(viewModel.HistoryGroups);
+        Assert.True(viewModel.IsSignedIn);
+        Assert.False(viewModel.ShowGate);
+        Assert.True(viewModel.ShowError);
+        Assert.Equal(NetworkText, viewModel.ErrorMessage);
+        Assert.DoesNotContain(
+            harness.Bookings.Requests.Skip(requestsBeforeSwitch),
+            request => request.UserId == UserId);
+    }
+
     private static int UpcomingRequests(Harness harness) =>
         harness.Bookings.Requests.Count(request => request.Scope == BookingScope.Upcoming);
 
@@ -1807,6 +1966,34 @@ public sealed class BookingsViewModelTests
 
     private static MeResponse MeOf(Guid id) =>
         new(id, "mobile-test@barbersearch.test", "Customer", null, IsEmailVerified: true);
+
+    /// <summary>
+    /// Пара токенов для смены аккаунта или ротации: поколение сессии двигают только переходы
+    /// «пара появилась» / «пара исчезла», а не сам факт новой пары.
+    /// </summary>
+    private static TokenResponse Pair(string suffix) =>
+        new($"access-{suffix}", "Bearer", 900, $"refresh-{suffix}", 900);
+
+    /// <summary>
+    /// Готовит экран аккаунта A: по записи в «Предстоящих» и «Истории». Ответ зависит от
+    /// запрошенного <c>userId</c>, как у сервера: чужая идентичность получает пустую страницу,
+    /// поэтому строка A на экране после смены аккаунта означает именно устаревшее состояние.
+    /// </summary>
+    private static async Task LoadAccountAInBothTabsAsync(Harness harness)
+    {
+        harness.Bookings.GetBookings = (scope, userId, _) => Task.FromResult(
+            userId != UserId
+                ? Page([])
+                : scope == BookingScope.Past
+                    ? Page([HistoryBooking()])
+                    : Page([Booking(FirstBookingId, startAt: At(2026, 11, 20, 15, 30))]));
+
+        var viewModel = harness.ViewModel;
+
+        await viewModel.InitializeAsync();
+        await viewModel.SelectHistoryCommand.ExecuteAsync(null);
+        await viewModel.SelectUpcomingCommand.ExecuteAsync(null);
+    }
 
     private static BarberSearchApiException ApiError(HttpStatusCode statusCode, params string[] codes) =>
         new(statusCode, "Request failed.", codes, new Dictionary<string, string[]>());

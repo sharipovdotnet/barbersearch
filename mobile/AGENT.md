@@ -155,6 +155,19 @@ in Core owns both base addresses.
   loaded a second page: a silent replace would throw those rows away. This is a deliberate deviation
   from §8 "the web is the reference" — the web polls «Предстоящие» once a minute — recorded here
   rather than left as an omission.
+- **Client-side state belongs to the session identity, not to the page.** `TokenSession.SessionGeneration`
+  is a counter that moves only when the token pair appears or disappears — a first `ApplyAsync`, an
+  `AdoptAsync` of a quick-sign-in pair, a `ClearAsync` of a live session — and never on rotation of an
+  existing pair, because a refresh is the same person. `BookingsViewModel` remembers the generation it
+  read `_userId` at and compares it on every appearance of the tab, synchronously and before any
+  request: a mismatch means the rows and the identity belong to the previous account, so it forgets
+  them — `_userId`, the card cache, both lists through `ResetState`, which moves the list generations
+  so an answer already in flight cannot put foreign rows back — and walks the usual path again: `/me`
+  under the new account, then its first page. An `/me` answer that arrives after the switch is
+  dropped instead of restoring the old id. Correctness therefore does not depend on whether the tab
+  was visible, whether the sign-out event reached the page or whether the process survived, and it
+  costs no request: `/me` stays one read per identity for the life of the ViewModel, the lists keep
+  their existing schedule, and a 403 is never the trigger.
 - **«Позвонить» sits after «Перенести» and shows whenever the master has a phone.** The row takes
   `barberPhoneNumber` from the client's own `GET api/bookings`: it is the master's work phone
   (`barber_profiles.phone_number`), the same number as the public barber card, not the personal
