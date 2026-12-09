@@ -159,11 +159,19 @@ The barber card (`GET api/barbers/{id}`) and the slot grid
 `IBarberSearchApi` on a client without the auth handler. `POST api/bookings` goes through
 `IBookingsApi` on a client with `AuthenticatedHttpHandler`, so the customer comes from the token.
 
-A tap on a search row opens the `barber?id={id}` route; `PageRouteFactory` resolves the page from
-DI. The card starts with the primary salon, “Любая услуга” and today in the salon's zone. Slot
-times are UTC and are shown in the salon's IANA `timeZoneId` from the slot response — the device
-zone takes no part. An unknown zone falls back to UTC instead of the device zone: the web uses the
-browser zone, and a phone has no salon zone of its own.
+A tap on a search row opens the `barber?id={id}&prefill={day}~{time}~{serviceId}` route;
+`PageRouteFactory` resolves the page from DI. The card starts with the primary salon, “Любая
+услуга” and today in the salon's zone. The optional `prefill` parameter carries only the day, the
+time and the hair service of the executed search, URL-escaped as one compact value: when it is
+present the card shows that day (or the salon's today if it is past or outside the 30-day
+horizon), selects the service if the master still offers it, and after the grid loads selects the
+exact slot, else the first free slot later, else the first slot of the day — the same state as a
+manual slot tap, so «Записаться» is one tap away. The prefill is applied once: a changed date,
+service or salon, another slot, a retry and a return to the page keep the client's choice, and a
+card opened without the parameter behaves as before. Slot times are UTC and are shown in the
+salon's IANA `timeZoneId` from the slot response — the device zone takes no part. An unknown zone
+falls back to UTC instead of the device zone: the web uses the browser zone, and a phone has no
+salon zone of its own.
 
 The booking panel keeps an immutable snapshot of the chosen slot (date, salon, barber service,
 UTC start/end, price) and an idempotency key created once per attempt. Every retry (network, `429`,

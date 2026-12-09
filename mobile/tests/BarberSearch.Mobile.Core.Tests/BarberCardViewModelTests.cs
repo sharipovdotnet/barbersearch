@@ -21,6 +21,7 @@ using BarberSearch.Mobile.Core.Api.Account;
 using BarberSearch.Mobile.Core.Api.Bookings;
 using BarberSearch.Mobile.Core.Api.Favorites;
 using BarberSearch.Mobile.Core.Auth;
+using BarberSearch.Mobile.Core.Search;
 using BarberSearch.Mobile.Core.ViewModels;
 
 namespace BarberSearch.Mobile.Core.Tests;
@@ -2255,6 +2256,349 @@ public sealed class BarberCardViewModelTests
         cancellationToken.Register(() => pending.TrySetCanceled(cancellationToken));
 
         return pending.Task;
+    }
+
+    /// <summary>
+    /// Перенос из поиска подставляет день, услугу и точный слот: панель записи готова, и
+    /// «Записаться» отправляет бронь без единого дополнительного выбора.
+    /// </summary>
+    [Fact]
+    public async Task InitializeAsync_Prefill_SelectsCarriedDateServiceAndSlot()
+    {
+        using var harness = new Harness();
+        var date = new DateOnly(2026, 11, 16);
+
+        harness.Api.Slots = (slotDate, hairServiceId, salonId) => Task.FromResult(WorkingDay(
+            slotDate,
+            hairServiceId is null ? null : BarberServiceId,
+            hairServiceId,
+            salonId ?? MoscowSalonId,
+            SlotAt(slotDate, 14, 30, 45),
+            SlotAt(slotDate, 16, 0, 45)));
+
+        harness.ViewModel.SetBookingPrefill(new BookingPrefill
+        {
+            Date = date,
+            Time = new TimeOnly(14, 30),
+            ServiceId = HairServiceId,
+        });
+
+        await harness.ViewModel.InitializeAsync(ProfileId);
+
+        var viewModel = harness.ViewModel;
+
+        Assert.Equal(date, viewModel.SelectedDateOnly);
+        Assert.Equal(HairServiceId, viewModel.SelectedService!.HairServiceId);
+        Assert.Equal("E2E Стрижка", viewModel.SelectedService.Name);
+        Assert.True(viewModel.IsSummaryVisible);
+        Assert.Equal("понедельник, 16 ноября, 14:30–15:15", viewModel.SummaryDateText);
+        Assert.Equal("E2E Стрижка · E2E Studio", viewModel.SummaryServiceText);
+        Assert.Equal("2\u00A0400\u00A0₽", viewModel.SummaryPriceText);
+        Assert.True(viewModel.IsBookFormVisible);
+        Assert.True(viewModel.IsSubmitVisible);
+        Assert.Equal("Записаться", viewModel.SubmitButtonText);
+
+        var request = Assert.Single(harness.Api.SlotsCalls);
+        Assert.Equal(date, request.Date);
+        Assert.Equal(HairServiceId, request.HairServiceId);
+        Assert.Equal(MoscowSalonId, request.SalonId);
+    }
+
+    /// <summary>
+    /// Точного времени в сетке нет — выбирается первый свободный слот позже него.
+    /// </summary>
+    [Fact]
+    public async Task InitializeAsync_PrefillTimeTaken_SelectsFirstLaterSlot()
+    {
+        using var harness = new Harness();
+        var date = new DateOnly(2026, 11, 16);
+
+        harness.Api.Slots = (slotDate, hairServiceId, salonId) => Task.FromResult(WorkingDay(
+            slotDate,
+            hairServiceId is null ? null : BarberServiceId,
+            hairServiceId,
+            salonId ?? MoscowSalonId,
+            SlotAt(slotDate, 11, 0, 45),
+            SlotAt(slotDate, 16, 0, 45)));
+
+        harness.ViewModel.SetBookingPrefill(new BookingPrefill
+        {
+            Date = date,
+            Time = new TimeOnly(14, 30),
+            ServiceId = HairServiceId,
+        });
+
+        await harness.ViewModel.InitializeAsync(ProfileId);
+
+        Assert.Contains("16:00–16:45", harness.ViewModel.SummaryDateText, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// Позже перенесённого времени слотов нет — выбирается первый слот дня.
+    /// </summary>
+    [Fact]
+    public async Task InitializeAsync_PrefillTimeAfterLastSlot_SelectsFirstSlotOfDay()
+    {
+        using var harness = new Harness();
+        var date = new DateOnly(2026, 11, 16);
+
+        harness.Api.Slots = (slotDate, hairServiceId, salonId) => Task.FromResult(WorkingDay(
+            slotDate,
+            hairServiceId is null ? null : BarberServiceId,
+            hairServiceId,
+            salonId ?? MoscowSalonId,
+            SlotAt(slotDate, 10, 0, 45),
+            SlotAt(slotDate, 12, 0, 45)));
+
+        harness.ViewModel.SetBookingPrefill(new BookingPrefill
+        {
+            Date = date,
+            Time = new TimeOnly(18, 0),
+            ServiceId = HairServiceId,
+        });
+
+        await harness.ViewModel.InitializeAsync(ProfileId);
+
+        Assert.Contains("10:00–10:45", harness.ViewModel.SummaryDateText, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// Пустая сетка не выбирает ничего: остаётся обычное пустое состояние.
+    /// </summary>
+    [Fact]
+    public async Task InitializeAsync_PrefillEmptyGrid_LeavesNoSelection()
+    {
+        using var harness = new Harness();
+
+        harness.Api.Slots = (slotDate, hairServiceId, salonId) => Task.FromResult(WorkingDay(
+            slotDate,
+            BarberServiceId,
+            hairServiceId,
+            salonId ?? MoscowSalonId));
+
+        harness.ViewModel.SetBookingPrefill(new BookingPrefill
+        {
+            Date = new DateOnly(2026, 11, 16),
+            Time = new TimeOnly(14, 30),
+            ServiceId = HairServiceId,
+        });
+
+        await harness.ViewModel.InitializeAsync(ProfileId);
+
+        Assert.False(harness.ViewModel.IsSummaryVisible);
+        Assert.True(harness.ViewModel.HasEmptySlots);
+        Assert.False(harness.ViewModel.HasSlotsError);
+    }
+
+    /// <summary>
+    /// Услуги из поиска нет в активном прайсе мастера — остаётся «Любая услуга», и записаться
+    /// на неизвестную услугу нельзя.
+    /// </summary>
+    [Fact]
+    public async Task InitializeAsync_PrefillUnknownService_FallsBackToAnyService()
+    {
+        using var harness = new Harness();
+
+        harness.ViewModel.SetBookingPrefill(new BookingPrefill
+        {
+            Date = new DateOnly(2026, 11, 16),
+            Time = new TimeOnly(14, 30),
+            ServiceId = Guid.NewGuid(),
+        });
+
+        await harness.ViewModel.InitializeAsync(ProfileId);
+
+        Assert.Null(harness.ViewModel.SelectedService!.HairServiceId);
+        Assert.Equal("Любая услуга", harness.ViewModel.ServiceFieldText);
+        Assert.False(harness.ViewModel.IsSummaryVisible);
+        Assert.Null(Assert.Single(harness.Api.SlotsCalls).HairServiceId);
+    }
+
+    /// <summary>
+    /// Выключенная услуга не возвращается в выбор даже по прямому id из поиска.
+    /// </summary>
+    [Fact]
+    public async Task InitializeAsync_PrefillInactiveService_FallsBackToAnyService()
+    {
+        using var harness = new Harness();
+
+        harness.Api.Profile = _ => Task.FromResult(ProfileResponse(services:
+        [
+            Service(BarberServiceId, HairServiceId, "E2E Стрижка", 2400m, 45, isActive: false),
+        ]));
+
+        harness.ViewModel.SetBookingPrefill(new BookingPrefill
+        {
+            Date = new DateOnly(2026, 11, 16),
+            Time = new TimeOnly(14, 30),
+            ServiceId = HairServiceId,
+        });
+
+        await harness.ViewModel.InitializeAsync(ProfileId);
+
+        Assert.Null(harness.ViewModel.SelectedService!.HairServiceId);
+        Assert.Equal("Любая услуга", harness.ViewModel.ServiceFieldText);
+        Assert.False(harness.ViewModel.IsSummaryVisible);
+    }
+
+    /// <summary>
+    /// Дата из поиска в прошлом заменяется сегодняшним днём салона, но время и услуга
+    /// переносятся: карточка по-прежнему готова к записи.
+    /// </summary>
+    [Fact]
+    public async Task InitializeAsync_PrefillPastDate_FallsBackToSalonToday()
+    {
+        using var harness = new Harness();
+
+        harness.Api.Slots = (slotDate, hairServiceId, salonId) => Task.FromResult(WorkingDay(
+            slotDate,
+            BarberServiceId,
+            hairServiceId,
+            salonId ?? MoscowSalonId,
+            SlotAt(slotDate, 14, 30, 45)));
+
+        harness.ViewModel.SetBookingPrefill(new BookingPrefill
+        {
+            Date = new DateOnly(2026, 11, 14),
+            Time = new TimeOnly(14, 30),
+            ServiceId = HairServiceId,
+        });
+
+        await harness.ViewModel.InitializeAsync(ProfileId);
+
+        Assert.Equal(new DateOnly(2026, 11, 15), harness.ViewModel.SelectedDateOnly);
+        Assert.Equal(
+            "воскресенье, 15 ноября, 14:30–15:15",
+            harness.ViewModel.SummaryDateText);
+    }
+
+    /// <summary>
+    /// Перенос применяется один раз: ручной выбор другого слота переживает повторное применение
+    /// параметров маршрута и повторный показ, а явная перезагрузка сетки не выбирает слот снова.
+    /// </summary>
+    [Fact]
+    public async Task InitializeAsync_PrefillAppliedOnce_ManualChoiceAndReentryKeepIt()
+    {
+        using var harness = new Harness();
+        var date = new DateOnly(2026, 11, 16);
+
+        harness.Api.Slots = (slotDate, hairServiceId, salonId) => Task.FromResult(WorkingDay(
+            slotDate,
+            BarberServiceId,
+            hairServiceId,
+            salonId ?? MoscowSalonId,
+            SlotAt(slotDate, 14, 30, 45),
+            SlotAt(slotDate, 16, 0, 45)));
+
+        harness.ViewModel.SetBookingPrefill(new BookingPrefill
+        {
+            Date = date,
+            Time = new TimeOnly(14, 30),
+            ServiceId = HairServiceId,
+        });
+
+        await harness.ViewModel.InitializeAsync(ProfileId);
+
+        Assert.Contains("14:30–15:15", harness.ViewModel.SummaryDateText, StringComparison.Ordinal);
+
+        harness.ViewModel.SelectSlotCommand.Execute(harness.ViewModel.Slots[1]);
+
+        Assert.Contains("16:00–16:45", harness.ViewModel.SummaryDateText, StringComparison.Ordinal);
+
+        // Shell может применить тот же маршрут повторно при возврате из стека: выбор клиента
+        // не сбрасывается, и второй сетки не появляется.
+        harness.ViewModel.SetBookingPrefill(new BookingPrefill
+        {
+            Date = date,
+            Time = new TimeOnly(11, 0),
+            ServiceId = HairServiceId,
+        });
+
+        await harness.ViewModel.InitializeAsync(ProfileId);
+
+        Assert.Contains("16:00–16:45", harness.ViewModel.SummaryDateText, StringComparison.Ordinal);
+        Assert.Single(harness.Api.SlotsCalls);
+
+        // «Выбрать другое время» перезапрашивает сетку, но автовыбор уже израсходован.
+        await harness.ViewModel.ChangeTimeCommand.ExecuteAsync(null);
+
+        Assert.False(harness.ViewModel.IsSummaryVisible);
+    }
+
+    /// <summary>
+    /// Повтор после сбоя сетки не выбирает слот: перенос израсходован первой попыткой.
+    /// </summary>
+    [Fact]
+    public async Task InitializeAsync_PrefillSlotsRetry_DoesNotSelectAgain()
+    {
+        using var harness = new Harness();
+        var date = new DateOnly(2026, 11, 16);
+
+        harness.Api.Slots = (_, _, _) => Task.FromException<BarberSlotsResponse>(
+            new HttpRequestException("refused"));
+
+        harness.ViewModel.SetBookingPrefill(new BookingPrefill
+        {
+            Date = date,
+            Time = new TimeOnly(14, 30),
+            ServiceId = HairServiceId,
+        });
+
+        await harness.ViewModel.InitializeAsync(ProfileId);
+
+        Assert.True(harness.ViewModel.HasSlotsError);
+
+        harness.Api.Slots = (slotDate, hairServiceId, salonId) => Task.FromResult(WorkingDay(
+            slotDate,
+            BarberServiceId,
+            hairServiceId,
+            salonId ?? MoscowSalonId,
+            SlotAt(slotDate, 14, 30, 45)));
+
+        await harness.ViewModel.RetrySlotsCommand.ExecuteAsync(null);
+
+        Assert.False(harness.ViewModel.IsSummaryVisible);
+    }
+
+    /// <summary>
+    /// Перенесённые день и услуга без времени подставляются, но слот не выбирается: выбор
+    /// времени остаётся за клиентом.
+    /// </summary>
+    [Fact]
+    public async Task InitializeAsync_PrefillWithoutTime_SelectsDateAndServiceButNoSlot()
+    {
+        using var harness = new Harness();
+
+        harness.ViewModel.SetBookingPrefill(new BookingPrefill
+        {
+            Date = new DateOnly(2026, 11, 16),
+            ServiceId = HairServiceId,
+        });
+
+        await harness.ViewModel.InitializeAsync(ProfileId);
+
+        Assert.Equal(new DateOnly(2026, 11, 16), harness.ViewModel.SelectedDateOnly);
+        Assert.Equal(HairServiceId, harness.ViewModel.SelectedService!.HairServiceId);
+        Assert.False(harness.ViewModel.IsSummaryVisible);
+        Assert.False(harness.ViewModel.HasEmptySlots);
+    }
+
+    /// <summary>
+    /// Пустой перенос — обычное открытие карточки: основной салон, «Любая услуга» и сегодня.
+    /// </summary>
+    [Fact]
+    public async Task InitializeAsync_EmptyPrefill_KeepsDefaultState()
+    {
+        using var harness = new Harness();
+
+        harness.ViewModel.SetBookingPrefill(BookingPrefill.Empty);
+
+        await harness.ViewModel.InitializeAsync(ProfileId);
+
+        Assert.Equal(MoscowSalonId, harness.ViewModel.SelectedSalon!.SalonId);
+        Assert.Null(harness.ViewModel.SelectedService!.HairServiceId);
+        Assert.Equal(new DateOnly(2026, 11, 15), harness.ViewModel.SelectedDateOnly);
+        Assert.False(harness.ViewModel.IsSummaryVisible);
     }
 
     /// <summary>

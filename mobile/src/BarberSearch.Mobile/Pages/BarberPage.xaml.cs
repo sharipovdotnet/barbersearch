@@ -1,3 +1,4 @@
+using BarberSearch.Mobile.Core.Search;
 using BarberSearch.Mobile.Core.ViewModels;
 using Microsoft.Maui.Accessibility;
 
@@ -54,12 +55,18 @@ public partial class BarberPage : ContentPage, IQueryAttributable
     }
 
     /// <summary>
-    /// Принимает параметр маршрута <c>id</c>.
+    /// Принимает параметры маршрута <c>id</c> и необязательный <c>prefill</c>.
     /// </summary>
     /// <remarks>
     /// <para>
     /// Битая ссылка — не ошибка сети: <c>null</c> остаётся, и экран покажет «не найден»
     /// без запроса. Значение приходит строкой, поэтому разбирается явно.
+    /// </para>
+    /// <para>
+    /// <c>prefill</c> — контекст выполненного поиска (<see cref="BookingPrefill"/>): день, время
+    /// и услуга одной строкой. Он передаётся ViewModel до первой загрузки; повторное применение
+    /// параметров Shell на возврате из стека ViewModel игнорирует, поэтому выбор клиента не
+    /// сбрасывается.
     /// </para>
     /// <para>
     /// Shell может применить параметры и до, и после первого <c>OnAppearing</c>, поэтому
@@ -77,6 +84,12 @@ public partial class BarberPage : ContentPage, IQueryAttributable
             && Guid.TryParse(text, out var id)
                 ? id
                 : null;
+
+        _viewModel.SetBookingPrefill(
+            query.TryGetValue("prefill", out var rawPrefill) && rawPrefill is string encoded
+                ? BookingPrefill.Decode(encoded)
+                : BookingPrefill.Empty);
+
         _queryApplied = true;
 
         if (_isAppeared)

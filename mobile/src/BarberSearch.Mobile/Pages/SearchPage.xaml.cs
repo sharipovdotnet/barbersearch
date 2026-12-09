@@ -172,6 +172,12 @@ public partial class SearchPage : ContentPage
     /// <summary>
     /// Открывает карточку мастера, по которой нажали.
     /// </summary>
+    /// <remarks>
+    /// Контекст записи из выполненного поиска — день, время и услуга — уходит одним
+    /// необязательным параметром <c>prefill</c>: карточка сразу подставит их и выберет слот,
+    /// и клиенту останется нажать «Записаться». Город, специализация, дополнительная услуга и
+    /// тип заведения не переносятся, поэтому в строке их нет.
+    /// </remarks>
     /// <param name="sender">Жест тапа.</param>
     /// <param name="e">Параметр жеста — строка выдачи.</param>
     private async void OnBarberTapped(object? sender, TappedEventArgs e)
@@ -181,7 +187,15 @@ public partial class SearchPage : ContentPage
             return;
         }
 
-        await Shell.Current.GoToAsync(string.Concat(BarberPage.Route, "?id=", barber.Id.ToString("D")));
+        var route = string.Concat(BarberPage.Route, "?id=", barber.Id.ToString("D"));
+        var prefill = _viewModel.BookingPrefill;
+
+        if (!prefill.IsEmpty)
+        {
+            route = string.Concat(route, "&prefill=", Uri.EscapeDataString(prefill.Encode()));
+        }
+
+        await Shell.Current.GoToAsync(route);
     }
 
     /// <summary>

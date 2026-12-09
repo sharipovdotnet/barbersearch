@@ -845,6 +845,23 @@ public sealed partial class SearchViewModel : ObservableObject
     public string ResultsCountText => BarberText.ShownBarbers(Barbers.Count);
 
     /// <summary>
+    /// Контекст записи из последнего выполненного поиска: день, время и услуга.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Собирается из фильтров, которые реально ушли в сеть и вернули текущую выдачу, а не из
+    /// формы: правка после «Найти» ещё не поиск, и карточка не должна наследовать черновик.
+    /// Остальные фильтры сюда не входят — см. <see cref="BarberSearch.Mobile.Core.Search.BookingPrefill"/>.
+    /// </para>
+    /// <para>
+    /// До первого успешного поиска контекст пуст: открытая из другого места карточка получает
+    /// пустой перенос и ведёт себя как раньше.
+    /// </para>
+    /// </remarks>
+    public BookingPrefill BookingPrefill =>
+        BarberSearch.Mobile.Core.Search.BookingPrefill.FromFilters(_appliedFilters);
+
+    /// <summary>
     /// Готовит экран к показу: пересчитывает границы календаря, восстанавливает последний поиск
     /// и один раз грузит справочники.
     /// </summary>
