@@ -162,12 +162,38 @@
                         <VerticalStackLayout Grid.Column="1" Spacing="2">
                             <Label
                                 FontSize="12"
-                                Text="{loc:Translate Key='Язык'}"
+                                Text="{loc:Translate Key='Время'}"
                                 TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
-                            <Picker
-                                ItemDisplayBinding="{Binding DisplayText, x:DataType=vm:SearchLanguageOption}"
-                                ItemsSource="{Binding Languages}"
-                                SelectedItem="{Binding SelectedLanguage}" />
+                            <Grid ColumnDefinitions="*,Auto">
+                                <Grid Grid.Column="0">
+                                    <!--
+                                        Та же подпись поверх пустого поля, что и у даты: MAUI 10 TimePicker
+                                        принимает nullable Time, а пустое значение рисует пустым, поэтому
+                                        «Любое время» показывает Label, сквозь который виден нативный пикер.
+                                    -->
+                                    <Label
+                                        FontSize="14"
+                                        IsVisible="{Binding IsAnyTime}"
+                                        Text="{loc:Translate Key='Любое время'}"
+                                        TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}"
+                                        VerticalOptions="Center" />
+                                    <TimePicker
+                                        Format="t"
+                                        Time="{Binding SelectedTime, Mode=TwoWay}" />
+                                </Grid>
+                                <Button
+                                    Grid.Column="1"
+                                    BackgroundColor="Transparent"
+                                    Command="{Binding ClearTimeCommand}"
+                                    FontSize="18"
+                                    IsVisible="{Binding HasSelectedTime}"
+                                    Padding="0"
+                                    SemanticProperties.Description="{loc:Translate Key='Очистить время'}"
+                                    Text="×"
+                                    TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}"
+                                    VerticalOptions="Center"
+                                    WidthRequest="44" />
+                            </Grid>
                         </VerticalStackLayout>
                     </Grid>
 

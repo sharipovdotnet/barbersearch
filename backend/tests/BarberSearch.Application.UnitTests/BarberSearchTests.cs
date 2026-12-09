@@ -19,7 +19,7 @@ public class BarberSearchTests
     public async Task Search_WithoutMatches_ReturnsEmptyPageAndNoCursor()
     {
         var repository = new FakeBarberProfileRepository();
-        var handler = new SearchBarbersHandler(repository);
+        var handler = CreateHandler(repository);
 
         var result = await handler.Handle(
             new SearchBarbersQuery(null, null, null, null, null, null, null),
@@ -35,7 +35,7 @@ public class BarberSearchTests
     public async Task Search_ForwardsEveryFilterAndTrimsCity()
     {
         var repository = new FakeBarberProfileRepository();
-        var handler = new SearchBarbersHandler(repository);
+        var handler = CreateHandler(repository);
         var specializationId = Guid.CreateVersion7();
         var hairServiceId = Guid.CreateVersion7();
         var date = new DateOnly(2026, 12, 1);
@@ -58,7 +58,7 @@ public class BarberSearchTests
     public async Task Search_EmptyFilters_AreTreatedAsAbsent()
     {
         var repository = new FakeBarberProfileRepository();
-        var handler = new SearchBarbersHandler(repository);
+        var handler = CreateHandler(repository);
 
         var result = await handler.Handle(
             new SearchBarbersQuery("   ", Guid.Empty, Guid.Empty, null, null, "  ", null),
@@ -78,7 +78,7 @@ public class BarberSearchTests
     {
         var repository = new FakeBarberProfileRepository();
         AddOrderedItems(repository, 3);
-        var handler = new SearchBarbersHandler(repository);
+        var handler = CreateHandler(repository);
 
         var result = await handler.Handle(
             new SearchBarbersQuery(null, null, null, null, null, null, 2),
@@ -99,7 +99,7 @@ public class BarberSearchTests
     {
         var repository = new FakeBarberProfileRepository();
         var items = AddOrderedItems(repository, 5);
-        var handler = new SearchBarbersHandler(repository);
+        var handler = CreateHandler(repository);
 
         var collected = new List<BarberSearchItemResponse>();
         string? cursor = null;
@@ -127,7 +127,7 @@ public class BarberSearchTests
         var repository = new FakeBarberProfileRepository();
         AddItem(repository, 3, 4.00m);
         AddItem(repository, 4, 4.00m);
-        var handler = new SearchBarbersHandler(repository);
+        var handler = CreateHandler(repository);
 
         var first = await handler.Handle(
             new SearchBarbersQuery(null, null, null, null, null, null, 1),
@@ -148,7 +148,7 @@ public class BarberSearchTests
         AddItem(repository, 1, null);
         AddItem(repository, 2, 5.00m);
         AddItem(repository, 3, null);
-        var handler = new SearchBarbersHandler(repository);
+        var handler = CreateHandler(repository);
 
         var first = await handler.Handle(
             new SearchBarbersQuery(null, null, null, null, null, null, 2),
@@ -170,7 +170,7 @@ public class BarberSearchTests
     public async Task Search_WithBrokenCursor_ReturnsValidationNotServerError()
     {
         var repository = new FakeBarberProfileRepository();
-        var handler = new SearchBarbersHandler(repository);
+        var handler = CreateHandler(repository);
 
         var result = await handler.Handle(
             new SearchBarbersQuery(null, null, null, null, null, "broken", null),
@@ -185,7 +185,7 @@ public class BarberSearchTests
     public async Task Search_WithPageSizeOutsideBounds_ReturnsValidation()
     {
         var repository = new FakeBarberProfileRepository();
-        var handler = new SearchBarbersHandler(repository);
+        var handler = CreateHandler(repository);
 
         var tooSmall = await handler.Handle(
             new SearchBarbersQuery(null, null, null, null, null, null, 0),
@@ -202,30 +202,79 @@ public class BarberSearchTests
     }
 
     [Theory]
-    [InlineData("ru")]
-    [InlineData(" RU ")]
-    [InlineData("En")]
-    public async Task Search_WithLanguage_ParsesEnumIgnoringCaseAndTrims(string language)
+    [InlineData("09:05", 9, 5, 0)]
+    [InlineData(" 09:05 ", 9, 5, 0)]
+    [InlineData("09:05:30", 9, 5, 30)]
+    [InlineData("23:59", 23, 59, 0)]
+    public async Task Search_WithTime_ParsesHhMmAndHhMmSs(
+        string time,
+        int expectedHour,
+        int expectedMinute,
+        int expectedSecond)
     {
         var repository = new FakeBarberProfileRepository();
-        var handler = new SearchBarbersHandler(repository);
+        var handler = CreateHandler(repository);
 
         var result = await handler.Handle(
-            new SearchBarbersQuery(null, null, null, null, language, null, null),
+            new SearchBarbersQuery(
+                null,
+                null,
+                null,
+                new DateOnly(2026, 12, 20),
+                time,
+                null,
+                null),
             CancellationToken.None);
 
         Assert.True(result.IsSuccess);
         Assert.NotNull(repository.LastSearchFilter);
         Assert.Equal(
-            Enum.Parse<Language>(language.Trim(), ignoreCase: true),
-            repository.LastSearchFilter!.Language);
+            new TimeOnly(expectedHour, expectedMinute, expectedSecond),
+            repository.LastSearchFilter!.Time);
+    }
+
+    [Fact]
+    public async Task Search_WithTimeAndWithoutDate_DefaultsDateToTodayFromTimeProvider()
+    {
+        var repository = new FakeBarberProfileRepository();
+        var handler = CreateHandler(repository);
+
+        var result = await handler.Handle(
+            new SearchBarbersQuery(null, null, null, null, "10:30", null, null),
+            CancellationToken.None);
+
+        Assert.True(result.IsSuccess);
+        Assert.NotNull(repository.LastSearchFilter);
+        Assert.Equal(new TimeOnly(10, 30), repository.LastSearchFilter!.Time);
+
+        // «Сегодня» — дата UTC из TimeProvider, а не системные часы: тест фиксирует момент.
+        Assert.Equal(
+            DateOnly.FromDateTime(Now.UtcDateTime),
+            repository.LastSearchFilter.Date);
+    }
+
+    [Fact]
+    public async Task Search_WithTimeAndDate_ForwardsBoth()
+    {
+        var repository = new FakeBarberProfileRepository();
+        var handler = CreateHandler(repository);
+        var date = new DateOnly(2026, 12, 20);
+
+        var result = await handler.Handle(
+            new SearchBarbersQuery(null, null, null, date, "12:15", null, null),
+            CancellationToken.None);
+
+        Assert.True(result.IsSuccess);
+        Assert.NotNull(repository.LastSearchFilter);
+        Assert.Equal(date, repository.LastSearchFilter!.Date);
+        Assert.Equal(new TimeOnly(12, 15), repository.LastSearchFilter.Time);
     }
 
     [Fact]
     public async Task Search_ForwardsAdditionalServiceAndTrimsIt()
     {
         var repository = new FakeBarberProfileRepository();
-        var handler = new SearchBarbersHandler(repository);
+        var handler = CreateHandler(repository);
 
         var result = await handler.Handle(
             new SearchBarbersQuery(
@@ -250,7 +299,7 @@ public class BarberSearchTests
     public async Task Search_WithBlankAdditionalService_DoesNotFilter(string? additionalService)
     {
         var repository = new FakeBarberProfileRepository();
-        var handler = new SearchBarbersHandler(repository);
+        var handler = CreateHandler(repository);
 
         var result = await handler.Handle(
             new SearchBarbersQuery(
@@ -272,38 +321,44 @@ public class BarberSearchTests
     [InlineData(null)]
     [InlineData("")]
     [InlineData("   ")]
-    public async Task Search_WithBlankLanguage_DoesNotFilter(string? language)
+    public async Task Search_WithBlankTime_DoesNotFilter(string? time)
     {
         var repository = new FakeBarberProfileRepository();
-        var handler = new SearchBarbersHandler(repository);
+        var handler = CreateHandler(repository);
 
         var result = await handler.Handle(
-            new SearchBarbersQuery(null, null, null, null, language, null, null),
+            new SearchBarbersQuery(null, null, null, null, time, null, null),
             CancellationToken.None);
 
         Assert.True(result.IsSuccess);
         Assert.NotNull(repository.LastSearchFilter);
-        Assert.Null(repository.LastSearchFilter!.Language);
+        Assert.Null(repository.LastSearchFilter!.Time);
     }
 
     [Theory]
     [InlineData("1")]
     [InlineData("xx")]
-    [InlineData("Ru,En")]
-    public async Task Search_WithUnknownLanguage_ReturnsValidationNotServerError(string language)
+    [InlineData("1030")]
+    [InlineData("9:05")]
+    [InlineData("25:00")]
+    [InlineData("10:60")]
+    [InlineData("24:00")]
+    [InlineData("10:05:00:00")]
+    public async Task Search_WithUnknownTime_ReturnsValidationNotServerError(string time)
     {
         var repository = new FakeBarberProfileRepository();
-        var handler = new SearchBarbersHandler(repository);
+        var handler = CreateHandler(repository);
 
         var result = await handler.Handle(
-            new SearchBarbersQuery(null, null, null, null, language, null, null),
+            new SearchBarbersQuery(null, null, null, null, time, null, null),
             CancellationToken.None);
 
         Assert.True(result.IsFailure);
         Assert.Equal(ErrorType.VALIDATION, result.Error.Errors[0].Type);
         Assert.Equal(
-            ApiErrorCodes.Common.BarberSearchLanguageInvalid,
+            ApiErrorCodes.Common.BarberSearchTimeInvalid,
             result.Error.Errors[0].Code);
+        Assert.Equal("Time", result.Error.Errors[0].InvalidField);
         Assert.Null(repository.LastSearchFilter);
     }
 
@@ -311,7 +366,7 @@ public class BarberSearchTests
     public async Task Search_WithoutCoordinates_PassesNullLocation()
     {
         var repository = new FakeBarberProfileRepository();
-        var handler = new SearchBarbersHandler(repository);
+        var handler = CreateHandler(repository);
 
         var result = await handler.Handle(
             new SearchBarbersQuery(null, null, null, null, null, null, null),
@@ -326,7 +381,7 @@ public class BarberSearchTests
     public async Task Search_WithCoordinates_PassesLocationToRepository()
     {
         var repository = new FakeBarberProfileRepository();
-        var handler = new SearchBarbersHandler(repository);
+        var handler = CreateHandler(repository);
 
         var result = await handler.Handle(
             new SearchBarbersQuery(
@@ -352,7 +407,7 @@ public class BarberSearchTests
     public async Task Search_WithOnlyLatitude_ReturnsLocationValidation()
     {
         var repository = new FakeBarberProfileRepository();
-        var handler = new SearchBarbersHandler(repository);
+        var handler = CreateHandler(repository);
 
         var result = await handler.Handle(
             new SearchBarbersQuery(
@@ -380,7 +435,7 @@ public class BarberSearchTests
     public async Task Search_WithOnlyLongitude_ReturnsLocationValidation()
     {
         var repository = new FakeBarberProfileRepository();
-        var handler = new SearchBarbersHandler(repository);
+        var handler = CreateHandler(repository);
 
         var result = await handler.Handle(
             new SearchBarbersQuery(
@@ -418,7 +473,7 @@ public class BarberSearchTests
         string invalidField)
     {
         var repository = new FakeBarberProfileRepository();
-        var handler = new SearchBarbersHandler(repository);
+        var handler = CreateHandler(repository);
 
         var result = await handler.Handle(
             new SearchBarbersQuery(
@@ -449,7 +504,7 @@ public class BarberSearchTests
         var repository = new FakeBarberProfileRepository();
         var nearest = AddItem(repository, 1, 4.00m, distanceKm: 1.5);
         AddItem(repository, 2, 5.00m, distanceKm: 9.5);
-        var handler = new SearchBarbersHandler(repository);
+        var handler = CreateHandler(repository);
 
         var result = await handler.Handle(
             new SearchBarbersQuery(
@@ -483,7 +538,7 @@ public class BarberSearchTests
         AddItem(repository, 1, 5.00m, distanceKm: 0.4);
         AddItem(repository, 2, 4.00m, distanceKm: 2.2);
         AddItem(repository, 3, 3.00m, distanceKm: 7.9);
-        var handler = new SearchBarbersHandler(repository);
+        var handler = CreateHandler(repository);
 
         var collected = new List<BarberSearchItemResponse>();
         string? cursor = null;
@@ -524,7 +579,7 @@ public class BarberSearchTests
         AddItem(repository, 1, 5.00m, distanceKm: 1.0);
         AddItem(repository, 2, 5.00m, distanceKm: null);
         AddItem(repository, 3, 5.00m, distanceKm: null);
-        var handler = new SearchBarbersHandler(repository);
+        var handler = CreateHandler(repository);
 
         var first = await handler.Handle(
             new SearchBarbersQuery(
@@ -590,7 +645,7 @@ public class BarberSearchTests
     public async Task Search_WithGeoLocationAndRatingCursor_ReturnsCursorValidation()
     {
         var repository = new FakeBarberProfileRepository();
-        var handler = new SearchBarbersHandler(repository);
+        var handler = CreateHandler(repository);
 
         // Курсор старого формата: в нём нет расстояния, значит, он из рейтинговой выдачи.
         var oldCursor = EncodeCursorPayload($"1|4.5|{Guid.CreateVersion7():D}");
@@ -620,7 +675,7 @@ public class BarberSearchTests
     public async Task Search_WithoutLocationAndDistanceCursor_ReturnsCursorValidation()
     {
         var repository = new FakeBarberProfileRepository();
-        var handler = new SearchBarbersHandler(repository);
+        var handler = CreateHandler(repository);
 
         // Курсор с расстоянием принадлежит гео-порядку: продолжать по нему рейтинговую
         // выдачу нельзя, иначе страницы поедут.
@@ -643,7 +698,7 @@ public class BarberSearchTests
     public async Task Search_WithBlankSalonType_DoesNotFilter(string? salonType)
     {
         var repository = new FakeBarberProfileRepository();
-        var handler = new SearchBarbersHandler(repository);
+        var handler = CreateHandler(repository);
 
         var result = await handler.Handle(
             new SearchBarbersQuery(null, null, null, null, null, null, null, SalonType: salonType),
@@ -662,7 +717,7 @@ public class BarberSearchTests
     public async Task Search_WithSalonType_ParsesEnumIgnoringCaseAndTrims(string salonType)
     {
         var repository = new FakeBarberProfileRepository();
-        var handler = new SearchBarbersHandler(repository);
+        var handler = CreateHandler(repository);
 
         var result = await handler.Handle(
             new SearchBarbersQuery(null, null, null, null, null, null, null, SalonType: salonType),
@@ -683,7 +738,7 @@ public class BarberSearchTests
     public async Task Search_WithUnknownSalonType_ReturnsValidationNotServerError(string salonType)
     {
         var repository = new FakeBarberProfileRepository();
-        var handler = new SearchBarbersHandler(repository);
+        var handler = CreateHandler(repository);
 
         var result = await handler.Handle(
             new SearchBarbersQuery(null, null, null, null, null, null, null, SalonType: salonType),
@@ -696,6 +751,18 @@ public class BarberSearchTests
             result.Error.Errors[0].Code);
         Assert.Null(repository.LastSearchFilter);
     }
+
+    /// <summary>
+    /// «Сейчас» теста: фиксированный момент, от которого считается дата по умолчанию
+    /// и проверка «визит в будущем» в репозитории.
+    /// </summary>
+    private static readonly DateTimeOffset Now = new(2026, 12, 15, 8, 0, 0, TimeSpan.Zero);
+
+    /// <summary>
+    /// Обработчик с управляемыми часами: дата по умолчанию не зависит от дня прогона.
+    /// </summary>
+    private static SearchBarbersHandler CreateHandler(FakeBarberProfileRepository repository)
+        => new(repository, new FakeTimeProvider(Now));
 
     /// <summary>
     /// Кодирует произвольную полезную нагрузку курсора так же, как <c>CursorCodec</c>:

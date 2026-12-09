@@ -1424,13 +1424,16 @@ public static class ApiErrorCodes
         public const string BarberSearchLimitInvalid = "barberSearch.search.limit";
 
         /// <summary>
-        /// Язык в фильтре поиска барберов не является известным именем enum; <c>400</c>.
+        /// Время в фильтре поиска барберов не является временем суток в формате
+        /// <c>HH:mm</c> или <c>HH:mm:ss</c>; <c>400</c>.
         /// </summary>
         /// <remarks>
         /// Отдельный код, а не framework-ошибка биндера: клиент различает кривой фильтр
-        /// и серверный сбой и не показывает технический текст пользователю.
+        /// и серверный сбой и не показывает технический текст пользователю. Значение
+        /// <c>time</c> — стенные часы салона, поэтому формат фиксирован, а не зависит
+        /// от культуры запроса.
         /// </remarks>
-        public const string BarberSearchLanguageInvalid = "barberSearch.language.invalid";
+        public const string BarberSearchTimeInvalid = "barberSearch.time.invalid";
 
         /// <summary>
         /// Тип заведения в фильтре поиска барберов не является известным именем enum; <c>400</c>.

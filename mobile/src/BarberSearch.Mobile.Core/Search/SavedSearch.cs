@@ -1,4 +1,3 @@
-using BarberSearch.Domain.BarberProfiles.Enums;
 using BarberSearch.Domain.Salons;
 
 namespace BarberSearch.Mobile.Core.Search;
@@ -25,8 +24,8 @@ public sealed record SavedSearch
     /// <summary>Услуга справочника; <c>null</c> — без фильтра.</summary>
     public Guid? HairServiceId { get; init; }
 
-    /// <summary>Язык общения; <c>null</c> — без фильтра.</summary>
-    public Language? Language { get; init; }
+    /// <summary>Время, на которое искали; <c>null</c> — без времени.</summary>
+    public TimeOnly? Time { get; init; }
 
     /// <summary>Подстрока дополнительной услуги; пустая строка — фильтра нет.</summary>
     public string AdditionalService { get; init; } = string.Empty;

@@ -31,7 +31,7 @@ public class SalonTypeSearchQueryTests
             SpecializationId: null,
             HairServiceId: null,
             Date: null,
-            Language: null,
+            Time: null,
             AdditionalService: null,
             Cursor: null,
             Limit: 21,
@@ -61,7 +61,7 @@ public class SalonTypeSearchQueryTests
             SpecializationId: null,
             HairServiceId: null,
             Date: null,
-            Language: null,
+            Time: null,
             AdditionalService: null,
             Cursor: null,
             Limit: 21);

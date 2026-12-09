@@ -227,8 +227,9 @@ public sealed class BarberSearchApi : IBarberSearchApi
     /// <remarks>
     /// Пустые фильтры не передаются вовсе: сервер трактует отсутствие параметра и пустую строку
     /// одинаково, но короткий адрес читаемее в логах и кэше. Дата уходит календарной строкой
-    /// в инвариантной культуре, язык и тип заведения — именами enum (<c>Ru</c>, <c>Barbershop</c>):
-    /// числовую форму сервер отвергает.
+    /// в инвариантной культуре, время — <c>HH:mm</c> тоже инвариантно (без секунд и без
+    /// двенадцатичасовой формы: «2:30 PM» сервер не разберёт), тип заведения — именем enum
+    /// (<c>Barbershop</c>): числовую форму сервер отвергает.
     /// </remarks>
     private static string BuildSearchPath(BarberSearchFilters filters, string? cursor, int? pageSize)
     {
@@ -246,6 +247,16 @@ public sealed class BarberSearchApi : IBarberSearchApi
                 date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)));
         }
 
+        // Время — только после даты и всегда вместе с ней: форма не даёт выбрать время без дня,
+        // а сервер без даты истолковал бы «14:30» как сегодняшний день, который клиент не имел
+        // в виду. Секунды не передаются: сетка поиска — минуты.
+        if (filters.Time is { } time)
+        {
+            parameters.Add(string.Concat(
+                "time=",
+                time.ToString("HH:mm", CultureInfo.InvariantCulture)));
+        }
+
         if (filters.SpecializationId is { } specializationId)
         {
             parameters.Add(string.Concat(
@@ -260,13 +271,8 @@ public sealed class BarberSearchApi : IBarberSearchApi
                 hairServiceId.ToString("D", CultureInfo.InvariantCulture)));
         }
 
-        if (filters.Language is { } language)
-        {
-            parameters.Add(string.Concat("language=", language.ToString()));
-        }
-
-        // Формат заведения уходит именем перечисления («Barbershop»), как и язык: числовую
-        // форму сервер отвергает. null — «Любой тип»: параметра в адресе нет вовсе.
+        // Формат заведения уходит именем перечисления («Barbershop»): числовую форму сервер
+        // отвергает. null — «Любой тип»: параметра в адресе нет вовсе.
         if (filters.SalonType is { } salonType)
         {
             parameters.Add(string.Concat("salonType=", salonType.ToString()));

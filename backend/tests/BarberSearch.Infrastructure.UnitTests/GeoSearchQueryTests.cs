@@ -135,7 +135,7 @@ public class GeoSearchQueryTests
             SpecializationId: null,
             HairServiceId: null,
             Date: null,
-            Language: null,
+            Time: null,
             AdditionalService: null,
             Cursor: cursor,
             Limit: 21,

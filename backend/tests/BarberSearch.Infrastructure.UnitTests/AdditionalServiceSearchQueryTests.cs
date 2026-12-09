@@ -30,7 +30,7 @@ public class AdditionalServiceSearchQueryTests
             SpecializationId: null,
             HairServiceId: null,
             Date: null,
-            Language: null,
+            Time: null,
             AdditionalService: "  бород  ",
             Cursor: null,
             Limit: 21);
@@ -57,7 +57,7 @@ public class AdditionalServiceSearchQueryTests
             SpecializationId: null,
             HairServiceId: null,
             Date: null,
-            Language: null,
+            Time: null,
             AdditionalService: "   ",
             Cursor: null,
             Limit: 21);
@@ -95,7 +95,7 @@ public class AdditionalServiceSearchQueryTests
             SpecializationId: null,
             HairServiceId: null,
             Date: new DateOnly(2026, 11, 20),
-            Language: null,
+            Time: null,
             AdditionalService: null,
             Cursor: null,
             Limit: 21);
@@ -126,7 +126,7 @@ public class AdditionalServiceSearchQueryTests
             SpecializationId: null,
             HairServiceId: null,
             Date: new DateOnly(2026, 11, 20),
-            Language: null,
+            Time: null,
             AdditionalService: null,
             Cursor: null,
             Limit: 21);
@@ -153,7 +153,7 @@ public class AdditionalServiceSearchQueryTests
             SpecializationId: null,
             HairServiceId: null,
             Date: new DateOnly(2026, 11, 20),
-            Language: null,
+            Time: null,
             AdditionalService: null,
             Cursor: null,
             Limit: 21);

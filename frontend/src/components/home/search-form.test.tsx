@@ -1,4 +1,11 @@
-import { act, render, screen, waitFor, within } from '@testing-library/react'
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { describe, expect, it, vi } from 'vitest'
@@ -71,6 +78,21 @@ const HAIR_SERVICE_WITHOUT_SPECIALIZATION = {
 }
 
 const ADDITIONAL_SERVICES = ['Оформление бороды', 'Бритьё головы']
+
+/** Локальная дата через `offsetDays` дней: без UTC-сдвига, как в форме. */
+function localDate(offsetDays: number): string {
+  const date = new Date()
+  date.setDate(date.getDate() + offsetDays)
+
+  const pad = (value: number) => String(value).padStart(2, '0')
+
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
+}
+
+/** Сегодняшняя дата в локальном поясе — так же, как её считает форма. */
+function todayLocal(): string {
+  return localDate(0)
+}
 
 function useCatalogs() {
   server.use(
@@ -157,7 +179,7 @@ describe('SearchForm, дополнительная услуга', () => {
       date: '',
       specializationId: '',
       hairServiceId: '',
-      language: '',
+      time: '',
       additionalService: '  бород  ',
       salonType: '',
     })
@@ -188,6 +210,123 @@ describe('SearchForm, дополнительная услуга', () => {
 
     expect(onSearch).toHaveBeenCalledWith(
       expect.objectContaining({ additionalService: 'борода' })
+    )
+  })
+})
+
+/**
+ * Время — нативный `input[type=time]`: пустое значение значит «без фильтра».
+ * Время без даты сервер не понимает, поэтому форма сама подставляет сегодняшний
+ * локальный день, не пряча поле: клиент может выбрать другой день при отправке.
+ */
+describe('SearchForm, время', () => {
+  it('по умолчанию поле пустое и отправляет пустое время', () => {
+    useCatalogs()
+
+    const onSearch = vi.fn()
+
+    render(<SearchForm isSearching={false} onSearch={onSearch} />)
+
+    const input = screen.getByLabelText('Время')
+
+    expect(input).toHaveAttribute('type', 'time')
+    expect(input).toHaveValue('')
+    expect(screen.getByLabelText('Дата')).toHaveValue('')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Найти' }))
+
+    expect(onSearch).toHaveBeenCalledWith(
+      expect.objectContaining({ date: '', time: '' })
+    )
+  })
+
+  it('выбор времени при пустой дате подставляет сегодняшний локальный день', () => {
+    useCatalogs()
+
+    const onSearch = vi.fn()
+    const today = todayLocal()
+
+    render(<SearchForm isSearching={false} onSearch={onSearch} />)
+
+    const date = screen.getByLabelText('Дата')
+    const time = screen.getByLabelText('Время')
+
+    fireEvent.change(time, { target: { value: '14:30' } })
+
+    expect(time).toHaveValue('14:30')
+    expect(date).toHaveValue(today)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Найти' }))
+
+    expect(onSearch).toHaveBeenCalledTimes(1)
+    expect(onSearch).toHaveBeenCalledWith(
+      expect.objectContaining({ date: today, time: '14:30' })
+    )
+  })
+
+  it('не перезаписывает уже выбранную дату', () => {
+    useCatalogs()
+
+    const onSearch = vi.fn()
+    const chosenDate = localDate(7)
+
+    render(<SearchForm isSearching={false} onSearch={onSearch} />)
+
+    const date = screen.getByLabelText('Дата')
+    const time = screen.getByLabelText('Время')
+
+    fireEvent.change(date, { target: { value: chosenDate } })
+    fireEvent.change(time, { target: { value: '10:00' } })
+
+    expect(date).toHaveValue(chosenDate)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Найти' }))
+
+    expect(onSearch).toHaveBeenCalledWith(
+      expect.objectContaining({ date: chosenDate, time: '10:00' })
+    )
+  })
+
+  it('очистка времени снимает фильтр, но оставляет подставленную дату', () => {
+    useCatalogs()
+
+    const onSearch = vi.fn()
+    const today = todayLocal()
+
+    render(<SearchForm isSearching={false} onSearch={onSearch} />)
+
+    const time = screen.getByLabelText('Время')
+
+    fireEvent.change(time, { target: { value: '14:30' } })
+    fireEvent.change(time, { target: { value: '' } })
+
+    expect(time).toHaveValue('')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Найти' }))
+
+    expect(onSearch).toHaveBeenCalledWith(
+      expect.objectContaining({ date: today, time: '' })
+    )
+  })
+
+  it('стёртую после выбора времени дату отправка подставляет снова', () => {
+    useCatalogs()
+
+    const onSearch = vi.fn()
+    const today = todayLocal()
+
+    render(<SearchForm isSearching={false} onSearch={onSearch} />)
+
+    const date = screen.getByLabelText('Дата')
+    const time = screen.getByLabelText('Время')
+
+    fireEvent.change(time, { target: { value: '14:30' } })
+    fireEvent.change(date, { target: { value: '' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Найти' }))
+
+    expect(date).toHaveValue(today)
+    expect(onSearch).toHaveBeenCalledWith(
+      expect.objectContaining({ date: today, time: '14:30' })
     )
   })
 })
