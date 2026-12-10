@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Net;
+using BarberSearch.Contracts.Addresses.SuggestCities;
 using BarberSearch.Contracts.BarberRequests;
 using BarberSearch.Contracts.BarberRequests.CreateBarberRequest;
 using BarberSearch.Domain.BarberRequests;
@@ -36,6 +37,12 @@ namespace BarberSearch.Mobile.Core.ViewModels;
 /// второе чтение только гонялось бы с ещё не зафиксированным состоянием. <c>409</c> —
 /// единственный отказ, который лечится чтением: заявка уже есть, и человеку нужен её
 /// фактический статус, а не общая строка про неудачу.
+/// </para>
+/// <para>
+/// Поле «Город» подсказывает города общим <c>CitySuggestions</c> — тем же,
+/// что фильтр «Поиск» и форма салона: подсказки это улучшение ввода, их отказ ничего не
+/// блокирует, а выбранная строка подставляет голое имя, потому что сервер сравнивает город
+/// точно («Екатеринбург» находит салоны, «г. Екатеринбург» — нет).
 /// </para>
 /// <para>
 /// Тексты взяты из веба дословно, кроме слова «барбер» → «мастер»: это термин интерфейса
@@ -136,11 +143,15 @@ public sealed partial class BarberRequestViewModel : ObservableObject, IDisposab
     /// </summary>
     /// <remarks>
     /// <paramref name="timeProvider"/> и <paramref name="autoRetry"/> необязательны и стоят
-    /// последними: DI создаёт экран по первым двум зависимостям, а тест подставляет свои часы
+    /// последними: DI создаёт экран по первым трём зависимостям, а тест подставляет свои часы
     /// и своё расписание повторов, не собирая ничего лишнего.
     /// </remarks>
     /// <param name="api">Чтение своей заявки и её создание.</param>
     /// <param name="session">Сессия: по ней выполняется выход после одобрения заявки.</param>
+    /// <param name="citySuggestions">
+    /// Подсказки города — тот же общий класс, что у фильтра «Поиск» и формы салона: третье
+    /// поле «Город» в приложении не заводит собственную копию дебаунса и тихого отказа.
+    /// </param>
     /// <param name="timeProvider">Часы; <c>null</c> — системные.</param>
     /// <param name="autoRetry">
     /// Цикл автоповтора чтения; <c>null</c> — собственный цикл с обычным расписанием.
@@ -148,14 +159,17 @@ public sealed partial class BarberRequestViewModel : ObservableObject, IDisposab
     public BarberRequestViewModel(
         IBarberRequestsApi api,
         TokenSession session,
+        CitySuggestions citySuggestions,
         TimeProvider? timeProvider = null,
         AutoRetryLoop? autoRetry = null)
     {
         ArgumentNullException.ThrowIfNull(api);
         ArgumentNullException.ThrowIfNull(session);
+        ArgumentNullException.ThrowIfNull(citySuggestions);
 
         _api = api;
         _session = session;
+        CitySuggestions = citySuggestions;
         _timeProvider = timeProvider ?? TimeProvider.System;
 
         _autoRetry = autoRetry ?? new AutoRetryLoop();
@@ -456,6 +470,20 @@ public sealed partial class BarberRequestViewModel : ObservableObject, IDisposab
         : Loc.T("Отправить заявку");
 
     /// <summary>
+    /// Подсказки города под полем «Город» — тот же общий класс, что у «Поиска» и формы салона.
+    /// </summary>
+    /// <remarks>
+    /// Экран только владеет состоянием списка: дебаунс, минимум символов и тихий отказ живут
+    /// в <c>CitySuggestions</c>, чтобы три поля «Город» вели себя одинаково.
+    /// </remarks>
+    public CitySuggestions CitySuggestions { get; }
+
+    /// <summary>
+    /// Завершение последнего запроса подсказок города — тестам, чтобы не ждать паузу.
+    /// </summary>
+    internal Task CityQueryCompletion { get; private set; } = Task.CompletedTask;
+
+    /// <summary>
     /// Завершается, когда цикл автоповтора останавливается: тесты ждут его вместо пауз.
     /// </summary>
     internal Task AutoRetryCompletion => _autoRetry.Completion;
@@ -523,7 +551,8 @@ public sealed partial class BarberRequestViewModel : ObservableObject, IDisposab
     /// <remarks>
     /// Страница уходит из стека, и тихая попытка не должна пережить свой ViewModel. Цикл
     /// останавливается до отписки, чтобы <see cref="IsAutoRetrying"/> успел стать <c>false</c>
-    /// и привязка не осталась в положении «повтор идёт».
+    /// и привязка не осталась в положении «повтор идёт». Запрос подсказок, ждавший паузу,
+    /// тоже отменяется: под закрытой страницей ему нечего показывать.
     /// </remarks>
     public void Dispose()
     {
@@ -538,7 +567,30 @@ public sealed partial class BarberRequestViewModel : ObservableObject, IDisposab
         _autoRetry.Stop();
         _autoRetry.StateChanged -= OnAutoRetryStateChanged;
 
+        CitySuggestions.Close();
+
         GC.SuppressFinalize(this);
+    }
+
+    /// <summary>
+    /// Выбирает город из подсказки: подставляет голое имя города и закрывает список.
+    /// </summary>
+    /// <remarks>
+    /// Город пишется по <see cref="CitySuggestionResponse.City"/>, а не по подписи строки:
+    /// подпись — «г. Екатеринбург», а сервер сравнивает <c>Salon.City</c> точно. Выбор
+    /// запоминается до подстановки, иначе <see cref="OnCityChanged"/> снова запросил бы
+    /// подсказки для только что выбранного города и открыл список. Ошибки поля и отправки
+    /// снимает тот же <see cref="OnCityChanged"/>, что и при ручном вводе.
+    /// </remarks>
+    /// <param name="suggestion">Выбранная подсказка города.</param>
+    [RelayCommand]
+    private void UseCitySuggestion(CitySuggestionResponse suggestion)
+    {
+        ArgumentNullException.ThrowIfNull(suggestion);
+
+        CitySuggestions.Select(suggestion);
+
+        City = suggestion.City;
     }
 
     /// <summary>
@@ -728,6 +780,11 @@ public sealed partial class BarberRequestViewModel : ObservableObject, IDisposab
         AboutError = null;
         SubmitError = null;
         CanRetrySubmit = false;
+
+        // Сброс формы закрывает и подсказки города: открытый список над пустым полем читался
+        // бы как подсказка от прошлой заявки. Пустой город закрыл бы его и сам, но полагаться
+        // на это нельзя — поле могло остаться нетронутым.
+        CitySuggestions.Close();
 
         ApplyState(PageState.Form);
     }
@@ -931,10 +988,17 @@ public sealed partial class BarberRequestViewModel : ObservableObject, IDisposab
     /// <remarks>
     /// Единственный переход состояния: пять флагов привязки включаются и выключаются вместе,
     /// поэтому «два состояния сразу» или «ни одного» не могут появиться по забывчивости.
+    /// Форму с экрана убирает и подсказки города: открытый список под скрытым полем не
+    /// должен встретить человека при возврате к форме.
     /// </remarks>
     /// <param name="state">Состояние, которое должно остаться единственным видимым.</param>
     private void ApplyState(PageState state)
     {
+        if (state != PageState.Form)
+        {
+            CitySuggestions.Close();
+        }
+
         ShowLoading = state == PageState.Loading;
         ShowForm = state == PageState.Form;
         ShowStatus = state == PageState.Status;
@@ -1256,15 +1320,20 @@ public sealed partial class BarberRequestViewModel : ObservableObject, IDisposab
     }
 
     /// <summary>
-    /// Правка города снимает ошибку под полем и общую ошибку отправки.
+    /// Правка города снимает ошибку под полем, общую ошибку отправки и запрашивает подсказки.
     /// </summary>
+    /// <remarks>
+    /// Подсказки идут через паузу внутри <c>CitySuggestions</c>: запрос на каждую букву
+    /// отменял бы предыдущий и стоил бы сети на каждый символ. Отказ подсказок закрывает
+    /// список молча — поле остаётся обычным вводом, и отправка от него не зависит.
+    /// </remarks>
     /// <param name="value">Новое значение поля.</param>
     partial void OnCityChanged(string value)
     {
-        _ = value;
-
         CityError = null;
         OnFormInputChanged();
+
+        CityQueryCompletion = CitySuggestions.QueryAsync(value);
     }
 
     /// <summary>
