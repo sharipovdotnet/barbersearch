@@ -1,10 +1,11 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { describe, expect, it, vi } from 'vitest'
 
 import { BarberRequestForm } from '@/components/barber/barber-request-form'
 import { SessionContext, type SessionContextValue } from '@/hooks/use-session'
+import type { CitySuggestion } from '@/lib/address-suggestions'
 import type { BarberRequest } from '@/lib/barber-requests'
 import { problemDetails } from '@/test/msw/handlers'
 import { server } from '@/test/msw/server'
@@ -96,6 +97,10 @@ async function fillValidForm() {
   await user.type(screen.getByLabelText('Рабочий телефон'), '+7 999 123-45-67')
   await user.type(screen.getByLabelText('Опыт, лет'), '7')
   await user.type(screen.getByLabelText('Город'), 'Москва')
+  // Город — combobox: пока открыт список подсказок, остальная страница помечена
+  // `aria-hidden`, и кнопка отправки пропадает из дерева доступности. Уход с поля
+  // закрывает список — так же, как это делает живой клик по кнопке.
+  await user.tab()
 
   return user
 }
@@ -189,6 +194,9 @@ describe('BarberRequestForm', () => {
     await user.type(screen.getByLabelText('Рабочий телефон'), '4951234567')
     await user.type(screen.getByLabelText('Опыт, лет'), '7')
     await user.type(screen.getByLabelText('Город'), 'Москва')
+    // Список подсказок закрывается уходом с поля, иначе он прячет кнопку из
+    // дерева доступности (`data-base-ui-inert` на остальной странице).
+    await user.tab()
     await user.click(screen.getByRole('button', { name: 'Отправить заявку' }))
 
     expect(
@@ -396,5 +404,108 @@ describe('BarberRequestForm', () => {
       'Нет связи с сервером. Проверьте подключение и повторите попытку.'
     )
     expect(screen.getByRole('button', { name: 'Повторить' })).toBeInTheDocument()
+  })
+})
+
+const CITY_SUGGESTIONS: CitySuggestion[] = [
+  {
+    providerId: 'p-1',
+    display: 'г. Екатеринбург',
+    city: 'Екатеринбург',
+    region: 'Свердловская обл.',
+    country: 'Россия',
+    latitude: 56.8389,
+    longitude: 60.5975,
+  },
+]
+
+/** Подсказки города идут с сервера: `GET /api/addresses/cities`. */
+function serveCities(
+  items: readonly CitySuggestion[] = CITY_SUGGESTIONS
+): void {
+  server.use(http.get('/api/addresses/cities', () => HttpResponse.json(items)))
+}
+
+/**
+ * Поле города — серверный combobox, как в форме салона и фильтре витрины.
+ *
+ * В поле и в тело заявки попадает голое имя города (`city`), а не подпись
+ * «г. Екатеринбург»: сервер сравнивает название точно. Ошибка поля и фокус
+ * остаются прежними — их держит тот же `focusFirstError`.
+ */
+describe('BarberRequestForm, подсказки города', () => {
+  it('два символа в поле города показывают подсказки с сервера', async () => {
+    const user = userEvent.setup()
+
+    serveCities()
+    renderForm()
+
+    await user.type(screen.getByLabelText('Город'), 'Ек')
+
+    expect(
+      await screen.findByRole('option', { name: 'г. Екатеринбург' })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole('listbox', { name: 'Подсказки города' })
+    ).toBeInTheDocument()
+  })
+
+  it('выбор подсказки пишет голое имя города, закрывает список и уходит в тело', async () => {
+    const user = userEvent.setup()
+    const captured = mockCreate()
+
+    serveCities()
+    renderForm()
+
+    const city = screen.getByLabelText('Город')
+
+    await user.type(city, 'Екат')
+    await user.click(
+      await screen.findByRole('option', { name: 'г. Екатеринбург' })
+    )
+
+    expect(city).toHaveValue('Екатеринбург')
+    await waitFor(() => {
+      expect(screen.queryByRole('listbox')).not.toBeInTheDocument()
+    })
+
+    await user.type(screen.getByLabelText('Как вас представить'), 'Иван Петров')
+    await user.type(
+      screen.getByLabelText('Рабочий телефон'),
+      '+7 999 123-45-67'
+    )
+    await user.type(screen.getByLabelText('Опыт, лет'), '7')
+    await user.click(screen.getByRole('button', { name: 'Отправить заявку' }))
+
+    await vi.waitFor(() => {
+      expect(captured).toHaveLength(1)
+    })
+    expect(captured[0].body).toMatchObject({ city: 'Екатеринбург' })
+  })
+
+  it('пустой город по-прежнему отклоняется, ставит фокус и не отправляет заявку', async () => {
+    const user = userEvent.setup()
+    const captured = mockCreate()
+
+    renderForm()
+
+    await user.type(screen.getByLabelText('Как вас представить'), 'Иван Петров')
+    await user.type(
+      screen.getByLabelText('Рабочий телефон'),
+      '+7 999 123-45-67'
+    )
+    await user.type(screen.getByLabelText('Опыт, лет'), '7')
+    await user.click(screen.getByRole('button', { name: 'Отправить заявку' }))
+
+    const city = screen.getByLabelText('Город')
+
+    expect(city).toHaveFocus()
+    expect(screen.getByText('Укажите город.')).toBeInTheDocument()
+    // Подсказка ошибки остаётся на прежнем id: на него опираются форма и тесты.
+    expect(city).toHaveAttribute(
+      'aria-describedby',
+      'barber-request-city-error'
+    )
+    expect(captured).toHaveLength(0)
   })
 })

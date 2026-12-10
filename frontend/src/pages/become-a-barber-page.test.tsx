@@ -189,6 +189,9 @@ describe('BecomeABarberPage', () => {
       String(PENDING.yearsOfExperience)
     )
     await user.type(screen.getByLabelText('Город'), PENDING.city)
+    // Город — combobox: уход с поля закрывает список подсказок, который иначе
+    // помечает остальную страницу `aria-hidden` и прячет кнопку отправки.
+    await user.tab()
     await user.click(screen.getByRole('button', { name: 'Отправить заявку' }))
 
     expect(

@@ -2,7 +2,7 @@ import {
   Combobox as ComboboxPrimitive,
   type ComboboxRootChangeEventDetails,
 } from '@base-ui/react/combobox'
-import { useState } from 'react'
+import { useState, type Ref } from 'react'
 
 import {
   Field,
@@ -49,6 +49,11 @@ export type SuggestionComboboxProps<T> = {
   error?: string
   describedBy?: string
   autoFocus?: boolean
+  /**
+   * Сам `<input>` примитива: форма заявки ставит на него фокус при ошибке поля,
+   * а рисует поле Base UI, поэтому ссылку нужно прокинуть внутрь.
+   */
+  inputRef?: Ref<HTMLInputElement>
   /** Пока `false`, в сеть не ходим: например, адрес без выбранного города. */
   enabled?: boolean
   className?: string
@@ -93,6 +98,7 @@ export function SuggestionCombobox<T>({
   error,
   describedBy,
   autoFocus,
+  inputRef,
   enabled = true,
   className,
   inputClassName,
@@ -168,6 +174,7 @@ export function SuggestionCombobox<T>({
         onOpenChange={setIsOpen}
       >
         <ComboboxPrimitive.Input
+          ref={inputRef}
           id={id}
           render={<Input className={inputClassName} />}
           maxLength={maxLength}
