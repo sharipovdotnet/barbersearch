@@ -10,6 +10,12 @@
 
     <ItemGroup>
         <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="10.0.11" />
+        <!--
+            Прямой пин транзитивной зависимости: JwtBearer → Microsoft.IdentityModel.Tokens 8.19.2
+            тянет Microsoft.Bcl.Cryptography 10.0.2 с CVE-2026-128145 (GHSA-jhxf-6qff-p2jg).
+            Тестовые проекты получают 10.0.16 через ссылку на Web.
+        -->
+        <PackageReference Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
         <PackageReference Include="Microsoft.AspNetCore.OpenApi" Version="10.0.11" />
         <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.11">
           <PrivateAssets>all</PrivateAssets>
