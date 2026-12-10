@@ -10,8 +10,8 @@ namespace BarberSearch.Mobile.Core.Push;
 /// Сервер кладёт в data-payload только тип сообщения и, когда он есть, идентификатор записи
 /// (<c>{"type":"booking.reminder","bookingId":"&lt;guid&gt;"}</c> либо
 /// <c>{"type":"booking.created"}</c>). Текст — заголовок и тело — уже показан системой либо
-/// локальным уведомлением; для перехода он не нужен. Канал несёт семь клиентских событий:
-/// напоминание за час до визита (<see cref="ReminderType"/>); создание записи
+/// локальным уведомлением; для перехода он не нужен. Канал несёт семь клиентских событий
+/// о записях: напоминание за час до визита (<see cref="ReminderType"/>); создание записи
 /// (<see cref="BookingCreatedType"/>) — и когда клиент записался сам, и когда клиента записал
 /// мастер; изменения записи мастером — подтверждение (<see cref="BookingConfirmedType"/>),
 /// отмена (<see cref="BookingCancelledType"/>) и перенос (<see cref="BookingRescheduledType"/>);
@@ -23,6 +23,16 @@ namespace BarberSearch.Mobile.Core.Push;
 /// (<see cref="BarberBookingCreatedType"/>) и её отмена
 /// (<see cref="BarberBookingCancelledType"/>). Они адресованы мастеру, а не клиенту,
 /// и открывают кабинет, а не вкладку «Записи» — см. <see cref="Route"/>.
+/// </para>
+/// <para>
+/// Решения по заявке на роль мастера приходят без записи: сервер шлёт только тип —
+/// <see cref="BarberRequestApprovedType"/> или <see cref="BarberRequestRejectedType"/>, —
+/// поэтому <c>bookingId</c> у них нет и не будет. Это не ошибка разбора: поле остаётся
+/// необязательным для любого типа, а цель перехода задаёт сам тип. Одобрение открывает
+/// вкладку «Профиль» (одобренный клиент становится мастером и входит заново, после чего
+/// кабинет живёт там), отказ — саму заявку, где видна причина. Неизвестный или пустой тип
+/// по-прежнему не ошибка устройства, а сообщение из будущего среза: разбор возвращает
+/// <c>false</c>, и приложение ничего не открывает — см. <see cref="TryParse"/>.
 /// </para>
 /// <para>
 /// Собственное действие клиента push порождает только тогда, когда оно сделано вне приложения,
@@ -102,6 +112,25 @@ public sealed record PushNotificationPayload(string Type, Guid? BookingId)
     public const string BarberBookingCancelledType = "barber.booking.cancelled";
 
     /// <summary>
+    /// Тип события об одобрении заявки клиента на роль мастера.
+    /// </summary>
+    /// <remarks>
+    /// Приходит без <c>bookingId</c>: заявка — не запись. Открывает вкладку «Профиль»,
+    /// потому что после одобрения клиент входит заново и попадает в кабинет мастера,
+    /// который живёт там; см. <see cref="Route"/>.
+    /// </remarks>
+    public const string BarberRequestApprovedType = "barberRequest.approved";
+
+    /// <summary>
+    /// Тип события об отказе по заявке клиента на роль мастера.
+    /// </summary>
+    /// <remarks>
+    /// Приходит без <c>bookingId</c>: заявка — не запись. Открывает саму заявку, где видна
+    /// причина отказа; см. <see cref="Route"/>.
+    /// </remarks>
+    public const string BarberRequestRejectedType = "barberRequest.rejected";
+
+    /// <summary>
     /// Маршрут вкладки «Записи».
     /// </summary>
     /// <remarks>
@@ -124,9 +153,11 @@ public sealed record PushNotificationPayload(string Type, Guid? BookingId)
     /// Куда перейти по нажатию; <c>null</c> — у этого сообщения перехода нет.
     /// </summary>
     /// <remarks>
-    /// Клиентские события открывают «Записи»: напоминание, создание и изменения записи ведут
-    /// в один и тот же список. События мастера открывают кабинет, чей раздел по умолчанию —
-    /// записи клиентов. Отдельной страницы записи нет ни для клиента, ни для мастера.
+    /// Клиентские события о записях открывают «Записи»: напоминание, создание и изменения
+    /// записи ведут в один и тот же список. События мастера открывают кабинет, чей раздел
+    /// по умолчанию — записи клиентов. Решения по заявке ведут каждое в своё место:
+    /// одобрение — в «Профиль» (после входа кабинет мастера живёт там), отказ — в саму
+    /// заявку. Отдельной страницы записи нет ни для клиента, ни для мастера.
     /// </remarks>
     public string? Route => Type switch
     {
@@ -134,6 +165,8 @@ public sealed record PushNotificationPayload(string Type, Guid? BookingId)
             or BookingCancelledType or BookingRescheduledType
             or BookingCancelledByCustomerType or BookingRescheduledByCustomerType => BookingsRoute,
         BarberBookingCreatedType or BarberBookingCancelledType => BarberCabinetRoutes.Cabinet,
+        BarberRequestApprovedType => BarberRequestRoutes.Profile,
+        BarberRequestRejectedType => BarberRequestRoutes.Request,
         _ => null,
     };
 
@@ -143,8 +176,9 @@ public sealed record PushNotificationPayload(string Type, Guid? BookingId)
     /// <remarks>
     /// Неизвестный, пустой или отсутствующий <c>type</c> — не ошибка устройства, а сообщение,
     /// которое этот клиент не умеет открывать: <c>false</c> и <c>null</c>, чтобы вызывающий
-    /// ничего не навигировал. <c>bookingId</c> необязателен: цель — список записей, а не
-    /// карточка, поэтому переход корректен и без него.
+    /// ничего не навигировал. <c>bookingId</c> необязателен: цель — список записей, кабинет
+    /// или заявка, а не карточка, поэтому переход корректен и без него. Поэтому и решения
+    /// по заявке — чистый <c>type</c> без <c>bookingId</c> — разбираются как обычные сообщения.
     /// </remarks>
     /// <param name="extras">Extras intent'а либо <c>null</c>.</param>
     /// <param name="payload">Разобранные данные, если тип известен.</param>
@@ -176,5 +210,6 @@ public sealed record PushNotificationPayload(string Type, Guid? BookingId)
         type is ReminderType or BookingCreatedType or BookingConfirmedType
             or BookingCancelledType or BookingRescheduledType
             or BookingCancelledByCustomerType or BookingRescheduledByCustomerType
-            or BarberBookingCreatedType or BarberBookingCancelledType;
+            or BarberBookingCreatedType or BarberBookingCancelledType
+            or BarberRequestApprovedType or BarberRequestRejectedType;
 }

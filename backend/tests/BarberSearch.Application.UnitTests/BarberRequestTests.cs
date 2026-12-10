@@ -241,6 +241,94 @@ public class BarberRequestTests
     }
 
     [Fact]
+    public async Task Approve_EnqueuesTheApprovedPushInsideTheDecisionTransaction()
+    {
+        var applicant = CreateCustomer();
+        var admin = CreateAdmin();
+        var users = new FakeUserRepository();
+        users.Add(applicant);
+        users.Add(admin);
+
+        var request = CreateRequest(applicant.Id);
+        var requests = new FakeBarberRequestRepository();
+        requests.Add(request);
+
+        var tokens = new FakeRefreshTokenRepository();
+        var unitOfWork = new FakeUnitOfWork(users, requests, tokens);
+        var pushNotifier = new FakeBarberRequestPushNotifier
+        {
+            OnNotify = notified =>
+            {
+                // Уведомление о решении ставится в той же транзакции, что и само решение:
+                // строка push и переход статуса коммитятся вместе.
+                Assert.True(unitOfWork.IsInTransaction);
+                Assert.Equal(BarberRequestStatus.Approved, notified.Status);
+            }
+        };
+
+        var handler = CreateApproveHandler(
+            requests,
+            users,
+            tokens,
+            unitOfWork,
+            admin,
+            pushNotifier);
+
+        var result = await handler.Handle(
+            new ApproveBarberRequestCommand(request.Id),
+            CancellationToken.None);
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal(1, pushNotifier.Calls);
+        Assert.NotNull(pushNotifier.LastRequest);
+        Assert.Equal(request.Id, pushNotifier.LastRequest.Id);
+        Assert.Equal(BarberRequestStatus.Approved, pushNotifier.LastRequest.Status);
+        Assert.Equal(1, unitOfWork.CommitCount);
+    }
+
+    [Fact]
+    public async Task Approve_WhenThePushNotifierFails_StillCommitsTheDecision()
+    {
+        var applicant = CreateCustomer();
+        var admin = CreateAdmin();
+        var users = new FakeUserRepository();
+        users.Add(applicant);
+        users.Add(admin);
+
+        var request = CreateRequest(applicant.Id);
+        var requests = new FakeBarberRequestRepository();
+        requests.Add(request);
+
+        var tokens = new FakeRefreshTokenRepository();
+        var unitOfWork = new FakeUnitOfWork(users, requests, tokens);
+        var pushNotifier = new FakeBarberRequestPushNotifier
+        {
+            Failure = new Failure(Error.Failure(
+                "internal.database",
+                "The push notification could not be saved."))
+        };
+
+        var handler = CreateApproveHandler(
+            requests,
+            users,
+            tokens,
+            unitOfWork,
+            admin,
+            pushNotifier);
+
+        var result = await handler.Handle(
+            new ApproveBarberRequestCommand(request.Id),
+            CancellationToken.None);
+
+        // Push — best-effort: сбой постановки не откатывает уже сохранённое решение.
+        Assert.True(result.IsSuccess);
+        Assert.Equal(BarberRequestStatus.Approved, request.Status);
+        Assert.Equal(1, pushNotifier.Calls);
+        Assert.Equal(1, unitOfWork.CommitCount);
+        Assert.Equal(0, unitOfWork.RollbackCount);
+    }
+
+    [Fact]
     public async Task Approve_WhenTokenRevocationFails_RollsBackRoleAndRequest()
     {
         var applicant = CreateCustomer();
@@ -418,6 +506,49 @@ public class BarberRequestTests
         Assert.Equal(1, unitOfWork.CommitCount);
         Assert.Equal(0, unitOfWork.RollbackCount);
         Assert.False(unitOfWork.IsInTransaction);
+    }
+
+    [Fact]
+    public async Task Reject_EnqueuesTheRejectedPushInsideTheDecisionTransaction()
+    {
+        var applicant = CreateCustomer();
+        var admin = CreateAdmin();
+        var users = new FakeUserRepository();
+        users.Add(applicant);
+        users.Add(admin);
+
+        var request = CreateRequest(applicant.Id);
+        var requests = new FakeBarberRequestRepository();
+        requests.Add(request);
+
+        var tokens = new FakeRefreshTokenRepository();
+        var unitOfWork = new FakeUnitOfWork(users, requests, tokens);
+        var pushNotifier = new FakeBarberRequestPushNotifier
+        {
+            OnNotify = notified =>
+            {
+                Assert.True(unitOfWork.IsInTransaction);
+                Assert.Equal(BarberRequestStatus.Rejected, notified.Status);
+            }
+        };
+
+        var handler = CreateRejectHandler(
+            requests,
+            users,
+            unitOfWork,
+            admin,
+            pushNotifier);
+
+        var result = await handler.Handle(
+            new RejectBarberRequestCommand(request.Id, "Мало подтверждённого опыта"),
+            CancellationToken.None);
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal(1, pushNotifier.Calls);
+        Assert.NotNull(pushNotifier.LastRequest);
+        Assert.Equal(request.Id, pushNotifier.LastRequest.Id);
+        Assert.Equal(BarberRequestStatus.Rejected, pushNotifier.LastRequest.Status);
+        Assert.Equal(1, unitOfWork.CommitCount);
     }
 
     [Fact]
@@ -713,11 +844,13 @@ public class BarberRequestTests
         FakeUserRepository users,
         FakeRefreshTokenRepository tokens,
         FakeUnitOfWork unitOfWork,
-        User admin)
+        User admin,
+        FakeBarberRequestPushNotifier? pushNotifier = null)
         => new(
             requests,
             users,
             tokens,
+            pushNotifier ?? new FakeBarberRequestPushNotifier(),
             unitOfWork,
             new FakeCurrentUser(admin.Id, isAdmin: true),
             new FakeTimeProvider(Now.AddHours(1)),
@@ -727,10 +860,12 @@ public class BarberRequestTests
         FakeBarberRequestRepository requests,
         FakeUserRepository users,
         FakeUnitOfWork unitOfWork,
-        User admin)
+        User admin,
+        FakeBarberRequestPushNotifier? pushNotifier = null)
         => new(
             requests,
             users,
+            pushNotifier ?? new FakeBarberRequestPushNotifier(),
             unitOfWork,
             new FakeCurrentUser(admin.Id, isAdmin: true),
             new FakeTimeProvider(Now.AddHours(1)),

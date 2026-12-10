@@ -107,6 +107,39 @@ public class FcmPushSenderTests
     }
 
     [Fact]
+    public async Task Send_ForABarberRequestDecision_DoesNotPutAnEmptyBookingIdInData()
+    {
+        using var harness = new Harness(ConfiguredOptions());
+        var message = new PushMessage(
+            "Заявка на мастера одобрена",
+            "Профиль мастера открыт. Войдите снова, чтобы начать работу.",
+            BookingId: null,
+            PushMessage.BARBER_REQUEST_APPROVED_TYPE);
+
+        var result = await harness.Sender.SendAsync(message, "device-token");
+
+        Assert.True(result.IsSuccess);
+
+        using var body = JsonDocument.Parse(harness.Handler.Requests[1].Body);
+        var payload = body.RootElement.GetProperty("message");
+        var data = payload.GetProperty("data");
+
+        Assert.Equal(PushMessage.BARBER_REQUEST_APPROVED_TYPE, data.GetProperty("type").GetString());
+
+        // У заявки нет визита: ключа bookingId в data быть не должно, иначе клиент получил бы
+        // нулевой GUID, которого нет ни в одной таблице.
+        Assert.False(data.TryGetProperty("bookingId", out _));
+        Assert.DoesNotContain(
+            Guid.Empty.ToString("D"),
+            harness.Handler.Requests[1].Body,
+            StringComparison.Ordinal);
+
+        Assert.Equal(
+            "reminders",
+            payload.GetProperty("android").GetProperty("notification").GetProperty("channel_id").GetString());
+    }
+
+    [Fact]
     public async Task Send_Twice_ReusesTheCachedAccessToken()
     {
         using var harness = new Harness(ConfiguredOptions());

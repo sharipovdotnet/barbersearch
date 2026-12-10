@@ -5269,7 +5269,7 @@ push-события статуса, поэтому письмо и уведом�
 
 ## 20. Push notifications: reminders and booking events (added 2026-11-15)
 
-> Клиент получает Android/FCM-push по трём группам поводов: за час до **подтверждённого**
+> Клиент получает Android/FCM-push по четырём группам поводов: за час до **подтверждённого**
 > визита (`booking.reminder`), сразу после создания брони — «Вы записались…» для самозаписи
 > клиента или «Вас записали…» для ручной записи барбера (`booking.created`), и после изменения
 > записи: сотрудником салона — «Ваша запись подтверждена / отменена / перенесена»
@@ -5278,7 +5278,10 @@ push-события статуса, поэтому письмо и уведом�
 > `booking.rescheduledByCustomer`). Мастер — владелец профиля (`barber_profiles.user_id`) —
 > получает вторую пару событий: «клиент записался сам» (`barber.booking.created`) и «клиент или
 > администратор отменил запись» (`barber.booking.cancelled`); собственные создание и отмену он
-> не получает. Молчание зависит от поверхности: своё действие в приложении
+> не получает. Заявитель на роль мастера получает решение администратора —
+> `barberRequest.approved` / `barberRequest.rejected`; это не событие визита: у строки нет
+> брони и времени, а текст универсален и не несёт ПДн. Молчание зависит от поверхности: своё
+> действие в приложении
 > push не создаёт — экран уже подтвердил результат, — а с веба и других поверхностей создаёт
 > (§20.11). Текст собирает сервер по-русски; в клиентском сообщении только салон, мастер,
 > услуга и время, а в событии мастеру к ним добавлено имя клиента — и ничего больше: ни
@@ -5294,7 +5297,7 @@ push-события статуса, поэтому письмо и уведом�
 ### 20.1 Зачем
 
 Список «Записи» показывает визит, но телефон сам о нём не напоминает, а неявка стоит барберу
-слота. Канал решает четыре задачи: за час до подтверждённого визита прислать одно системное
+слота. Канал решает пять задач: за час до подтверждённого визита прислать одно системное
 уведомление с салоном, мастером, услугой и временем; сразу после создания брони —
 подтвердить запись отдельным текстом для самозаписи клиента, сделанной не в приложении, и
 для записи, которую внёс барбер; и сообщить клиенту, когда запись меняет салон —
@@ -5302,10 +5305,12 @@ push-события статуса, поэтому письмо и уведом�
 другой поверхности (§20.11). Четвёртая — сторона мастера: увидеть новую запись клиента и её
 отмену сразу, не открывая кабинет; клиент записывается сам, а снять его бронь может и
 администратор, поэтому без push мастер узнаёт об отмене только при следующем взгляде в
-«Записи». Это по-прежнему **только доставка**: у клиента нет
+«Записи». Пятая — сообщить заявителю решение по заявке на мастера: одобрение открывает роль,
+а отказ приходит с причиной в кабинете, и без push заявитель узнал бы об этом только при
+следующем открытии экрана. Это по-прежнему **только доставка**: у клиента нет
 инбокса, статуса прочтения и истории уведомлений, строка живёт до доставки и удаляется
 ретенцией. В срез не входят iOS/APNs (`PushPlatform.Ios` зарезервирован), deep link на
-конкретную запись, маркетинговые рассылки и уведомления о модерации.
+конкретную запись, маркетинговые рассылки и уведомления о модерации фото и отзывов.
 
 ### 20.2 Поток: create → deliver → cleanup
 
@@ -5360,6 +5365,16 @@ isBarberCancellation, ...)` после сохранения перехода, к
 своей отмене по-прежнему не получает. Сбой уведомителя логируется предупреждением с
 идентификатором брони и кодами ошибок и не меняет результат команды.
 
+**Решения по заявке на мастера** ставит отдельный `IBarberRequestPushNotifier`
+(`Application/Push/BarberRequest/`), и вызывают его `ApproveBarberRequestHandler` /
+`RejectBarberRequestHandler` внутри той же транзакции `IUnitOfWork`, сразу после сохранения
+решения. Получатель — автор заявки (`barber_requests.user_id`), вид выбирается по итоговому
+статусу. Уведомитель не читает ни пользователя, ни каталог: заявка уже несёт получателя и
+предмет, поэтому путь дешёвый — одна дедуплицирующая вставка. Гейт — только
+`Push:Enabled`; поверхность не важна: решение принимает администратор, а получатель — другой
+человек. Сбой постановки логируется предупреждением с идентификатором заявки и кодами ошибок
+и не откатывает решение (`BarberRequestPush`).
+
 **Роль получателя не проверяется.** Клиентские события адресованы `bookings.user_id`,
 мастерские — владельцу профиля (`barber_profiles.user_id`), и ни один уведомитель не смотрит
 на `UserRole`. Поэтому администратор или мастер, записавшийся к другому мастеру, получает
@@ -5398,7 +5413,13 @@ isBarberCancellation, ...)` после сохранения перехода, к
    общие «бронь исчезла», «перенесена» и «окно закрыто» (§20.11). События мастеру идут по
    правилам своей стороны: создание — пока бронь не `Cancelled` (`Pending`-самозапись
    доставляется, как у клиентского создания), отмена — только пока `Cancelled`; общие
-   «бронь исчезла», «перенесена» и «окно закрыто» действуют и здесь.
+   «бронь исчезла», «перенесена» и «окно закрыто» действуют и здесь. Решения по заявке на
+   мастера — третий предмет и другое правило: строка не ссылается на бронь, поэтому проверки
+   визита к ней не применяются. Доставка разрешена, пока заявка существует и её статус
+   совпадает с видом: `BarberRequestApproved` требует `Approved`, `BarberRequestRejected` —
+   `Rejected`. Исчезнувшая заявка — `barber request was deleted`, несовпавший статус —
+   `barber request is not approved` / `barber request is not rejected`; окна и переноса у
+   заявки нет. Репозиторий брони для этих видов не вызывается вовсе.
    Дальше: push не настроен — dev mode либо `Pending` (см. 20.5); нет устройств —
    `no registered device`. В доставку идут только
    токены `PushPlatform.Android`: `Ios`-строки хранятся для будущего APNs-слайса, через FCM не
@@ -5419,18 +5440,20 @@ isBarberCancellation, ...)` после сохранения перехода, к
    Это по одному неограниченному `ExecuteDelete` на таблицу, как уведомления барбера и
    `email_outbox`: отдельной пачки или курсора у ретенции нет.
 
-### 20.3 Схема (миграции `20261115154114_AddPushNotifications`, `20261117173619_AddPushNotificationKind`, `20261117195211_AddPushBookingStatusEvents`, `20261117211158_AddCustomerBookingPushEvents`, `20261121073610_AddBarberBookingPushNotifications`)
+### 20.3 Схема (миграции `20261115154114_AddPushNotifications`, `20261117173619_AddPushNotificationKind`, `20261117195211_AddPushBookingStatusEvents`, `20261117211158_AddCustomerBookingPushEvents`, `20261121073610_AddBarberBookingPushNotifications`, `20261210174838_AddBarberRequestDecisionPushNotifications`)
 
 | Таблица | Колонки | Ограничения и индексы |
 |---|---|---|
 | `push_device_tokens` | `id` uuid PK (UUIDv7 из домена), `user_id` uuid NOT NULL, `token` varchar(512) NOT NULL, `platform` smallint NOT NULL, `last_seen_at` timestamptz, `created_at`/`updated_at` timestamptz | FK `fk_push_device_tokens_users_user_id` → `users(id)` `ON DELETE CASCADE`; `ck_push_device_tokens_platform` (`platform IN (1, 2)`); `ck_push_device_tokens_token_length` (`char_length(token) BETWEEN 1 AND 512`); `ux_push_device_tokens_token` (unique); `ix_push_device_tokens_user_id` |
-| `push_notifications` | `id` uuid PK, `user_id` uuid NOT NULL, `kind` smallint NOT NULL, `booking_id` uuid NOT NULL, `start_at` timestamptz NOT NULL, `salon_name` varchar(200) NULL, `barber_name` varchar(120) NULL, `service_name` varchar(200) NULL, `customer_name` varchar(200) NULL, `salon_time_zone_id` varchar(100) NULL, `delivery` smallint NOT NULL, `delivery_attempts` int NOT NULL, `next_attempt_at` timestamptz NULL, `last_error` varchar(500) NULL, `created_at`/`updated_at` timestamptz | FK `fk_push_notifications_users_user_id` → `users(id)` `ON DELETE CASCADE`; `ck_push_notifications_kind` (`kind IN (1, 2, 3, 4, 5, 6, 7, 8, 9, 10)`); `ck_push_notifications_delivery` (`delivery IN (0,1,2,3)`); `ck_push_notifications_delivery_attempts` (`delivery_attempts BETWEEN 0 AND 5`); `ux_push_notifications_booking_id` (unique по `(booking_id, kind, start_at)`); `ix_push_notifications_user_id`; `ix_push_notifications_dispatch` (`(created_at) WHERE delivery = 0 AND delivery_attempts < 5`) |
+| `push_notifications` | `id` uuid PK, `user_id` uuid NOT NULL, `kind` smallint NOT NULL, `booking_id` uuid NULL, `start_at` timestamptz NULL, `barber_request_id` uuid NULL, `salon_name` varchar(200) NULL, `barber_name` varchar(120) NULL, `service_name` varchar(200) NULL, `customer_name` varchar(200) NULL, `salon_time_zone_id` varchar(100) NULL, `delivery` smallint NOT NULL, `delivery_attempts` int NOT NULL, `next_attempt_at` timestamptz NULL, `last_error` varchar(500) NULL, `created_at`/`updated_at` timestamptz | FK `fk_push_notifications_users_user_id` → `users(id)` `ON DELETE CASCADE`; `ck_push_notifications_kind` (`kind IN ('Reminder', …, 'BarberRequestApproved', 'BarberRequestRejected')`); `ck_push_notifications_subject` (бронь со временем начала либо заявка без времени, ровно один предмет); `ck_push_notifications_delivery` (`delivery IN (0,1,2,3)`); `ck_push_notifications_delivery_attempts` (`delivery_attempts BETWEEN 0 AND 5`); `ux_push_notifications_booking_id` (unique по `(booking_id, kind, start_at)`); `ux_push_notifications_barber_request_id` (unique по `(barber_request_id, kind) WHERE barber_request_id IS NOT NULL`); `ix_push_notifications_user_id`; `ix_push_notifications_dispatch` (`(created_at) WHERE delivery = 0 AND delivery_attempts < 5`) |
 
 `kind` — `PushNotificationKind` (`1` — `Reminder`, `2` — `BookingCreatedByCustomer`,
 `3` — `BookingCreatedByBarber`, `4` — `BookingConfirmed`, `5` — `BookingCancelledByBarber`,
 `6` — `BookingRescheduledByBarber`, `7` — `BookingCancelledByCustomer`,
 `8` — `BookingRescheduledByCustomer`, `9` — `BarberBookingCreated`, `10` —
-`BarberBookingCancelled`). Виды 1–8 адресованы клиенту, 9 и 10 — мастеру. Миграция
+`BarberBookingCancelled`, `11` — `BarberRequestApproved`, `12` —
+`BarberRequestRejected`). Виды 1–8 адресованы клиенту, 9 и 10 — мастеру, 11 и 12 —
+заявителю на роль мастера. Миграция
 `AddPushNotificationKind` добавляет колонку с
 `DEFAULT 1`, чтобы существующие напоминания получили вид `Reminder`, и тут же снимает
 `DEFAULT`: дальше значение приходит из домена явно. Миграция `AddCustomerBookingPushEvents`
@@ -5468,6 +5491,19 @@ check-ограничение: регистрация берёт `pg_advisory_xac
 `platform`, а `last_seen_at`/`updated_at` пишет через `GREATEST`, чтобы часы старого инстанса не
 откатили отметку назад. Аудит в обе таблицы не пишется — это очередь доставки, как
 `email_outbox`.
+
+Миграция `AddBarberRequestDecisionPushNotifications` делает `booking_id` и `start_at`
+nullable, добавляет `barber_request_id`, check `ck_push_notifications_subject` и
+фильтрованный уникальный индекс `ux_push_notifications_barber_request_id`, а также
+пересоздаёт `ck_push_notifications_kind` с видами 11 и 12. У строки ровно один предмет:
+бронь задают `booking_id` + `start_at`, заявку — `barber_request_id`; смешать их или
+оставить строку без предмета нельзя. Две доменные фабрики — `PushNotification.Create`
+(визит, виды 1–10) и `CreateForBarberRequest` (виды 11–12) — не дают смешать предметы.
+Строка о заявке не несёт снимков каталога и текста причины отказа: только получатель,
+предмет, вид и статус доставки. Уникальность пары `(barber_request_id, kind)` достаточна,
+потому что решение по заявке принимается один раз; `ON CONFLICT DO NOTHING` делает
+повторную постановку безопасным no-op. `booking_id`/`barber_request_id` остаются без FK,
+как и раньше: снимок повода не должен каскадно удалять уведомление.
 
 ### 20.4 API: регистрация устройства
 
@@ -5565,7 +5601,7 @@ valid». Такой ответ —
 `Pending` (20.5). Реальная отправка в FCM в этом срезе не проверялась — нет проекта Firebase;
 транспорт покрыт тестами с подменённым `HttpMessageHandler`/`IPushSender`.
 
-### 20.7 Окно напоминания, события создания и статуса, текст
+### 20.7 Окно напоминания, события создания и статуса, решения по заявке, текст
 
 Создание напоминаний идёт по полуинтервалу `(now, now + lead]`: ровно `now + lead` ещё попадает (последняя
 минута, когда напоминание полезно), `now + lead + 1 с` — уже нет; `start_at <= now` не попадает
@@ -5631,14 +5667,24 @@ valid». Такой ответ —
 `barber.booking.cancelled`; `data` по-прежнему несёт только `type` и `bookingId`. Заголовки и
 тело проверяются на точное совпадение, как и клиентские.
 
+Решения по заявке на мастера — не семья визита: ни салона, ни мастера, ни времени, ни
+условий окна у них нет. Заголовки: `Заявка на мастера одобрена` и `Заявка на мастера
+отклонена`; тела: `Профиль мастера открыт. Войдите снова, чтобы начать работу.` и
+`Причину можно посмотреть в разделе «Стать мастером».`. Одобрение меняет роль и отзывает
+живые сессии заявителя, поэтому тело прямо просит войти заново; отказ сессии не трогает.
+Причина отказа, имя, город и «о себе» в текст не попадают: они остаются в заявке и видны
+в кабинете, а payload несёт только `type` — `barberRequest.approved` /
+`barberRequest.rejected`, без `bookingId` (у заявки нет визита). Тексты проверяются на
+точное совпадение в `PushMessageTests`.
+
 ### 20.8 Файлы
 
 | Слой | Где |
 |---|---|
 | Domain | `Domain/Push/PushPlatform.cs`, `PushDelivery.cs`, `PushNotificationKind.cs`, `PushDeviceToken.cs`, `PushNotification.cs`; константы длины — `Domain/Constants.cs` |
-| Application | `Push/PushOptions.cs`, `PushMessage.cs`, `PushMessages.cs`, `PushReminderBooking.cs`, `PushBookingSnapshot.cs`, `PushBookingEnqueuer.cs`, `ServiceAccountKey.cs`, порты `IPushSender`/`IPushNotificationRepository`/`IPushDeviceTokenRepository`/`IPushSourceRepository`; `Push/BookingCreated/IBookingCreatedPushNotifier.cs`, `Push/BookingCreated/BookingCreatedPushNotifier.cs`; `Push/BookingStatus/BookingStatusChange.cs`, `IBookingStatusPushNotifier.cs`, `BookingStatusPushNotifier.cs`, `BookingStatusPush.cs`; `Push/BarberBooking/IBarberBookingPushNotifier.cs`, `BarberBookingPushNotifier.cs`, `BarberBookingPush.cs` — события мастеру; `Abstractions/IClientSurface.cs` — гейт поверхности; `Bookings/BookingChangeMessage.cs`, `Bookings/BookingChangeEmail/*` — письмо-пара приложения (19.11); `Push/RegisterPushDevice/*`, `Push/UnregisterPushDevice/*`, `Push/CreateDuePushNotifications/*`, `Push/DeliverPendingPushNotifications/*`, `Push/CleanupPushNotifications/*` |
+| Application | `Push/PushOptions.cs`, `PushMessage.cs`, `PushMessages.cs`, `PushReminderBooking.cs`, `PushBookingSnapshot.cs`, `PushBookingEnqueuer.cs`, `ServiceAccountKey.cs`, порты `IPushSender`/`IPushNotificationRepository`/`IPushDeviceTokenRepository`/`IPushSourceRepository`; `Push/BookingCreated/IBookingCreatedPushNotifier.cs`, `Push/BookingCreated/BookingCreatedPushNotifier.cs`; `Push/BookingStatus/BookingStatusChange.cs`, `IBookingStatusPushNotifier.cs`, `BookingStatusPushNotifier.cs`, `BookingStatusPush.cs`; `Push/BarberBooking/IBarberBookingPushNotifier.cs`, `BarberBookingPushNotifier.cs`, `BarberBookingPush.cs` — события мастеру; `Push/BarberRequest/IBarberRequestPushNotifier.cs`, `BarberRequestPushNotifier.cs`, `BarberRequestPush.cs` — решения по заявке на мастера; `Abstractions/IClientSurface.cs` — гейт поверхности; `Bookings/BookingChangeMessage.cs`, `Bookings/BookingChangeEmail/*` — письмо-пара приложения (19.11); `Push/RegisterPushDevice/*`, `Push/UnregisterPushDevice/*`, `Push/CreateDuePushNotifications/*`, `Push/DeliverPendingPushNotifications/*`, `Push/CleanupPushNotifications/*` |
 | Contracts | `Contracts/Push/RegisterPushDevice/RegisterPushDeviceRequest.cs`, `Contracts/Push/UnregisterPushDevice/UnregisterPushDeviceRequest.cs`; коды — `Contracts/Common/ApiErrorCodes.cs` (`Push.Send`/`Unavailable`/`TokenUnregistered`, префиксы `pushNotification.*`) |
-| Infrastructure.Postgresql | `Configurations/PushDeviceTokenConfiguration.cs`, `Configurations/PushNotificationConfiguration.cs`; `Repositories/PushDeviceTokenRepository.cs`, `PushNotificationRepository.cs`, `PushSourceRepository.cs`; `Migrations/20261115154114_AddPushNotifications*`, `Migrations/20261117173619_AddPushNotificationKind*`, `Migrations/20261117195211_AddPushBookingStatusEvents*`, `Migrations/20261117211158_AddCustomerBookingPushEvents*`, `Migrations/20261121073610_AddBarberBookingPushNotifications*`; DbSet-ы в `ApplicationDbContext` |
+| Infrastructure.Postgresql | `Configurations/PushDeviceTokenConfiguration.cs`, `Configurations/PushNotificationConfiguration.cs`; `Repositories/PushDeviceTokenRepository.cs`, `PushNotificationRepository.cs`, `PushSourceRepository.cs`; `Migrations/20261115154114_AddPushNotifications*`, `Migrations/20261117173619_AddPushNotificationKind*`, `Migrations/20261117195211_AddPushBookingStatusEvents*`, `Migrations/20261117211158_AddCustomerBookingPushEvents*`, `Migrations/20261121073610_AddBarberBookingPushNotifications*`, `Migrations/20261210174838_AddBarberRequestDecisionPushNotifications*`; DbSet-ы в `ApplicationDbContext` |
 | Infrastructure.Push | `FcmPushSender.cs`, `FcmAccessTokenProvider.cs`, `PushSenderExtensions.cs`; проект ссылается на `Application`, `Contracts`, `Shared` |
 | Web | `Controllers/PushDevicesController.cs`, `Push/PushDispatchService.cs`, `Push/PushTickResult.cs`, `Auth/HttpContextClientSurface.cs` (заголовок `X-Client-Surface`), `Program.cs` (`AddPushSender` + воркер), `Deployment/StartupSettings.cs` (диапазоны), `appsettings*.json` |
 
@@ -5662,24 +5708,32 @@ valid». Такой ответ —
 понимает, кто придёт, а это имя он и так видит в «Записях». Поэтому в заголовке видов 9 и 10
 есть `FirstName` + `LastName` клиента или гостевые поля брони; телефона и заметки там нет, а
 `data` остаётся прежним — только `type` и `bookingId`. На устройство клиента по-прежнему не
-уходит ничего о нём самом, на устройство мастера — имя его клиента. Позиция production от
-этого не меняется: `Push:Enabled=false` остаётся до поправки Политики выше, включать канал
-раньше неё нельзя.
+уходит ничего о нём самом, на устройство мастера — имя его клиента. Решения по заявке —
+обратный случай: сообщение адресовано самому заявителю, поэтому в нём нет ни его имени, ни
+города, ни «о себе», ни причины отказа. Текст универсален и собран из констант, а `data`
+несёт только `type`; заявка с ПДн остаётся в БД и показывается в кабинете. Это та же линия,
+что у клиентских событий брони: на экране блокировки не появляется ничего, чего получатель
+ещё не знает о себе. Позиция production от этого не меняется: `Push:Enabled=false` остаётся
+до поправки Политики выше, включать канал раньше неё нельзя.
 
 ### 20.10 Тесты
 
 - **Domain (697):** `PushDeviceTokenTests` — валидация токена/платформы/времени, `Touch` без
   отката назад, `TransferTo`; `PushNotificationTests` — обязательные поля, пределы снимков, вид
-  уведомления (`1..10`, включая `4`/`5`/`6`/`7`/`8`/`9`/`10`), предел `customer_name` (пустое
-  имя хранится как `NULL`) и отказ неизвестному виду, переходы
-  `MarkSent`/`MarkSkipped`/`MarkFailed`, обрезка `last_error`, бюджет попыток.
+  уведомления (`1..12`, включая `4`/`5`/`6`/`7`/`8`/`9`/`10`/`11`/`12`), предел `customer_name`
+  (пустое имя хранится как `NULL`) и отказ неизвестному виду, две фабрики и инвариант «ровно
+  один предмет» (`Create` не принимает виды 11/12, `CreateForBarberRequest` — виды 1–10 и
+  пустые идентификаторы), переходы `MarkSent`/`MarkSkipped`/`MarkFailed`, обрезка `last_error`,
+  бюджет попыток.
 - **Application (1196):** `PushMessageTests` — точные заголовок/тело напоминания, обоих событий
   создания и всех пяти событий статуса (с салоном и без, `сегодня`/`завтра`, дата в родительном
   падеже по поясу салона, UTC для неизвестного пояса, деградация без мастера/услуги, типы
   `booking.confirmed`/`booking.cancelled`/`booking.rescheduled`/`booking.cancelledByCustomer`/
   `booking.rescheduledByCustomer`, `CustomerCancelled_WithAllSnapshots_ReturnsTheExactRussianText` /
   `CustomerCancelled_WithoutSalon_UsesTheDegradedTitle` /
-  `CustomerRescheduled_WithAllSnapshots_ReturnsTheExactRussianText`); `PushRegistrationTests` — upsert,
+  `CustomerRescheduled_WithAllSnapshots_ReturnsTheExactRussianText`), решения по заявке — точные
+  заголовок/тело видов 11/12, тип без `bookingId` и отсутствие причины отказа;
+  `PushRegistrationTests` — upsert,
   передача владения, предел устройств, невозврат `last_seen_at` назад, идемпотентное снятие;
   `PushCreationTests` — окно `(now, now+lead]`, бронь, созданная внутри окна, только
   `Confirmed`, гость без `user_id`, дедупликация и допуск на опоздание тика (ровно на границе —
@@ -5697,7 +5751,10 @@ valid». Такой ответ —
   `Notify_AdminCancelledFromApp_StillEnqueuesBarberCancelled`, новый `start_at` после двух
   переносов, дедупликация по
   `(booking_id, kind, start_at)`, сосуществование с напоминанием, пустой и сбойный снимок,
-  ошибка хранилища; `BookingOwnershipTests`/`BookingConcurrencyTests`/`BookingRescheduleTests` —
+  ошибка хранилища; `PushBarberRequestNotifierTests` — disabled, статус `Approved`/`Rejected`
+  отображается в вид, получатель и предмет берутся из заявки, пустые снимки, дедупликация
+  пары `(barber_request_id, kind)`, ошибка хранилища и `Pending` бросает вместо угадывания
+  вида; `BookingOwnershipTests`/`BookingConcurrencyTests`/`BookingRescheduleTests` —
   подтверждение, отмена барбером и администратором ставят событие, клиентские отмена и перенос
   с веба — тоже, из приложения — нет, перенос на то же время — нет, сбой (или исключение)
   уведомителя не откатывает бронь; письмо об изменении записи —
@@ -5708,27 +5765,34 @@ valid». Такой ответ —
   уведомителя не откатывают бронь; `PushDeliveryTests` — причины пропуска напоминания, событий
   создания (`booking was deleted`/`booking is cancelled`/`booking was rescheduled`/`window
   closed`) и событий статуса (`booking is not confirmed`/`booking is not cancelled`/`booking is
-  not active`/`booking was deleted`/`booking was rescheduled`/`window closed`), перепроверка
+  not active`/`booking was deleted`/`booking was rescheduled`/`window closed`) и решений по
+  заявке (`barber request was deleted`/`barber request is not approved`/`barber request is not
+  rejected`, при этом репозиторий брони не читается), перепроверка
   новых видов (`Delivery_CustomerCancelled_SkipsWhenBookingIsActiveAgain`,
   `Delivery_CustomerRescheduled_SkipsWhenVisitIsTerminal`), доставка
   `Pending`-самозаписи, аренда/повтор, backoff 1/5/15, `Failed` после исчерпания бюджета,
   удаление мёртвого токена, iOS-токены не отправляются и не удаляются, dev mode называет вид
-  уведомления (`confirmation event`/`cancellation event`/`reschedule event`) и `Pending` вне
+  уведомления (`confirmation event`/`cancellation event`/`reschedule event`/`barber request
+  approval event`/`barber request rejection event`) и `Pending` вне
   Development; `PushCleanupTests` — обе границы ретенции и значения по умолчанию. Фейки —
   `Fakes/FakePush*Repository.cs`, `FakePushSender.cs`, `FakeBookingCreatedPushNotifier.cs`,
-  `FakeBookingStatusPushNotifier.cs`.
-- **Infrastructure (460):** `PushModelTests` — таблицы, колонки `kind` и `customer_name`
-  (nullable, предел 200), check-ограничения
-  (`kind IN (1, 2, 3, 4, 5, 6, 7, 8, 9, 10)`), составной уникальный индекс
-  `(booking_id, kind, start_at)`
+  `FakeBookingStatusPushNotifier.cs`, `FakeBarberRequestPushNotifier.cs`.
+- **Infrastructure (460):** `PushModelTests` — таблицы, колонки `kind`, `customer_name`
+  (nullable, предел 200), nullable `booking_id`/`start_at` и nullable `barber_request_id`,
+  check-ограничения
+  (`kind IN ('Reminder', …, 'BarberRequestApproved', 'BarberRequestRejected')`) и
+  `ck_push_notifications_subject`, составной уникальный индекс
+  `(booking_id, kind, start_at)`, фильтрованный уникальный индекс
+  `(barber_request_id, kind) WHERE barber_request_id IS NOT NULL`
   и отсутствие старого индекса по одному `booking_id`, наличие миграций
-  `AddPushBookingStatusEvents`, `AddCustomerBookingPushEvents` и
-  `AddBarberBookingPushNotifications`, каскадный FK на `users` у обеих
-  таблиц и отсутствие FK на
+  `AddPushBookingStatusEvents`, `AddCustomerBookingPushEvents`,
+  `AddBarberBookingPushNotifications` и `AddBarberRequestDecisionPushNotifications`, каскадный
+  FK на `users` у обеих таблиц и отсутствие FK на
   бронь, фильтр dispatch-индекса; `PushOptionsTests` — `IsConfigured`, разбор ключа, ленивое
   чтение; `PushStartupSettingsTests` — диапазоны секции `Push` и
   `ReminderLeadMinutes * 60 >= IntervalSeconds`; `FcmPushSenderTests` — URL/заголовок `Bearer`,
   тело сообщения и `data.type` для напоминания и события создания при общем канале `reminders`,
+  отсутствие `bookingId` в `data` у решения по заявке,
   мёртвый токен только по разобранному `UNREGISTERED`/документированному сообщению, `404` чужого
   проекта как `push.unavailable`, `400` кривого тела как `push.send`, `401/403` с обновлением
   access-токена и одним повтором, кэш OAuth-токена, отсутствие секретов в ошибках
@@ -5790,6 +5854,18 @@ valid». Такой ответ —
   (`BookingConfirmed`). Ни один уведомитель не читает `UserRole`: получатель клиентского
   события — `Booking.UserId`, поэтому сотрудник, записавшийся как клиент, обслуживается тем же
   путём, что и обычный клиент.
+- **Решения по заявке на мастера** — отдельная семья из двух видов, не связанная с визитом:
+  домен — `CreateForBarberRequest` и инвариант «ровно один предмет»; Application —
+  `PushBarberRequestNotifierTests` (гейт `Enabled`, статус → вид, предмет из заявки,
+  дедупликация пары, сбой хранилища, `Pending` бросает), `PushMessageTests` (точные тексты
+  11/12 и типы без `bookingId`), `PushDeliveryTests` (разрешённая доставка,
+  `barber request was deleted`/`not approved`/`not rejected`, репозиторий брони не читается,
+  метки dev mode); Infrastructure — nullable `barber_request_id`, check
+  `ck_push_notifications_subject`, фильтрованный индекс `(barber_request_id, kind)`, миграция
+  `AddBarberRequestDecisionPushNotifications`; Mobile — типы `barberRequest.approved` /
+  `barberRequest.rejected`, одобрение открывает `//profile`, отказ — `barber-request`.
+  Интеграционные — `Approve_ThroughTheApi_EnqueuesTheApprovalEvent` /
+  `Reject_ThroughTheApi_EnqueuesTheRejectionEvent`.
 - Сборка решения — 0 warnings / 0 errors; `has-pending-model-changes` чисто. SQL новой миграции
   `AddBarberBookingPushNotifications` проверен через `dotnet ef migrations script`:
   `DROP CONSTRAINT ck_push_notifications_kind`, `ADD customer_name varchar(200)`,
@@ -5801,6 +5877,13 @@ valid». Такой ответ —
   полный интеграционный набор в этой сессии не запускался. Реальная доставка FCM не
   выполнялась — проекта Firebase нет, поэтому проверены транспорт (HTTP-фейк) и путь
   create → deliver → cleanup на реальной БД.
+- Срез решений по заявке (2026-12-10) проверен отдельно: `dotnet build` Web — 0 warnings /
+  0 errors (через `-p:BaseOutputPath`, потому что запущенный экземпляр API держал `bin`);
+  Domain 834/834, Application 1357/1357, Infrastructure 514/514; `has-pending-model-changes`
+  чисто; новые интеграционные `PushBarberRequestDecisionTests` — 2/2 на локальной PostgreSQL 16
+  (fixture сам создал и удалил `barbersearch_it_<guid>`); мобильные Core-тесты — 2480/2480,
+  Android-сборка — 0 warnings / 0 errors. Реальная доставка FCM по-прежнему не выполнялась:
+  проекта Firebase нет.
 
 ### 20.11 События статуса записи (added 2026-11-18)
 

@@ -1,5 +1,6 @@
 using BarberSearch.Application.Abstractions;
 using BarberSearch.Application.Common;
+using BarberSearch.Application.Push.BarberRequest;
 using BarberSearch.Application.Users;
 using BarberSearch.Contracts.BarberRequests.Admin;
 using CSharpFunctionalExtensions;
@@ -18,6 +19,13 @@ namespace BarberSearch.Application.BarberRequests.Admin.RejectBarberRequest;
 /// сохраняется в заявке, чтобы он видел её в кабинете.
 /// </para>
 /// <para>
+/// Сразу после сохранения решения, в той же транзакции, ставится push-уведомление
+/// <c>BarberRequestRejected</c>. Причина отказа в текст не попадает: заявитель видит её
+/// в разделе «Стать мастером», а payload не несёт ПДн (152-ФЗ). Сбой постановки логируется
+/// предупреждением с идентификатором заявки и кодами ошибок и не меняет результат команды
+/// (<c>BarberRequestPush</c>).
+/// </para>
+/// <para>
 /// Повторное решение по уже решённой заявке — <c>409 barberRequest.review.invalidStatus</c>;
 /// пустая причина — <c>400 barberRequest.rejection.reasonRequired</c>, длиннее 500 символов —
 /// <c>400 barberRequest.rejection.reasonTooLong</c>. Заявка не попадает в <c>audit_log</c>:
@@ -29,6 +37,7 @@ public sealed class RejectBarberRequestHandler
 {
     private readonly IBarberRequestRepository _requests;
     private readonly IUserRepository _users;
+    private readonly IBarberRequestPushNotifier _pushNotifier;
     private readonly IUnitOfWork _unitOfWork;
     private readonly ICurrentUser _currentUser;
     private readonly TimeProvider _timeProvider;
@@ -37,6 +46,7 @@ public sealed class RejectBarberRequestHandler
     public RejectBarberRequestHandler(
         IBarberRequestRepository requests,
         IUserRepository users,
+        IBarberRequestPushNotifier pushNotifier,
         IUnitOfWork unitOfWork,
         ICurrentUser currentUser,
         TimeProvider timeProvider,
@@ -44,6 +54,7 @@ public sealed class RejectBarberRequestHandler
     {
         ArgumentNullException.ThrowIfNull(requests);
         ArgumentNullException.ThrowIfNull(users);
+        ArgumentNullException.ThrowIfNull(pushNotifier);
         ArgumentNullException.ThrowIfNull(unitOfWork);
         ArgumentNullException.ThrowIfNull(currentUser);
         ArgumentNullException.ThrowIfNull(timeProvider);
@@ -51,6 +62,7 @@ public sealed class RejectBarberRequestHandler
 
         _requests = requests;
         _users = users;
+        _pushNotifier = pushNotifier;
         _unitOfWork = unitOfWork;
         _currentUser = currentUser;
         _timeProvider = timeProvider;
@@ -106,6 +118,14 @@ public sealed class RejectBarberRequestHandler
             {
                 return saved.Error;
             }
+
+            // Строка push и решение — одна транзакция: уведомление о несохранённом решении
+            // невозможно. Сбой постановки не меняет результат команды (BarberRequestPush).
+            await BarberRequestPush.NotifyAsync(
+                _pushNotifier,
+                _logger,
+                request,
+                token);
 
             return BarberRequestResponseMapper.MapAdmin(request, userResult.Value);
         }, cancellationToken);

@@ -7,7 +7,8 @@ namespace BarberSearch.Application.Push;
 
 /// <summary>
 /// Русские тексты push-уведомлений: клиенту — напоминание, события создания брони и события
-/// её статуса; мастеру — новая запись клиента и её отмена.
+/// её статуса; мастеру — новая запись клиента и её отмена; заявителю — решение по заявке
+/// на мастера.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -38,6 +39,13 @@ namespace BarberSearch.Application.Push;
 /// может: методы получают только снимок визита (152-ФЗ, решение D3). Событие мастеру
 /// добавляет имя клиента — без него мастер не понимает, кто придёт; телефона и заметки
 /// по-прежнему нет.
+/// </para>
+/// <para>
+/// У решения по заявке текста два и оба универсальны: ни имени, ни города, ни «о себе», ни
+/// причины отказа в них нет (152-ФЗ). Причину заявитель видит в разделе «Стать мастером»,
+/// а свободный текст отказа в push не переносится — у строки заявки нет ни снимка, ни
+/// проверенного формата, как и у причины отмены записи (§20.11). Времени и окна у этих
+/// видов тоже нет: заявка живёт вне расписания визитов.
 /// </para>
 /// <para>
 /// Причина отмены в текст не попадает сознательно: строка payload'а не несёт персональных
@@ -104,6 +112,30 @@ public static class PushMessages
     public const string BARBER_CANCELLED_DEFAULT_TITLE = "Запись отменена";
 
     /// <summary>
+    /// Заголовок уведомления об одобренной заявке на мастера.
+    /// </summary>
+    public const string BARBER_REQUEST_APPROVED_TITLE = "Заявка на мастера одобрена";
+
+    /// <summary>
+    /// Тело уведомления об одобренной заявке: роль уже выдана, но сессии отозваны сменой
+    /// роли, поэтому заявителю нужно войти заново.
+    /// </summary>
+    public const string BARBER_REQUEST_APPROVED_BODY =
+        "Профиль мастера открыт. Войдите снова, чтобы начать работу.";
+
+    /// <summary>
+    /// Заголовок уведомления об отклонённой заявке на мастера.
+    /// </summary>
+    public const string BARBER_REQUEST_REJECTED_TITLE = "Заявка на мастера отклонена";
+
+    /// <summary>
+    /// Тело уведомления об отклонённой заявке: причина живёт в заявке, а не в payload'е —
+    /// свободный текст отказа в push не переносится (152-ФЗ).
+    /// </summary>
+    public const string BARBER_REQUEST_REJECTED_BODY =
+        "Причину можно посмотреть в разделе «Стать мастером».";
+
+    /// <summary>
     /// Слово для визита в те же локальные сутки салона.
     /// </summary>
     public const string TODAY = "сегодня";
@@ -152,9 +184,9 @@ public static class PushMessages
 
     /// <summary>
     /// Собирает сообщение по виду уведомления: напоминание, событие создания или событие
-    /// статуса брони.
+    /// статуса брони, а также решение по заявке на мастера.
     /// </summary>
-    /// <param name="notification">Снимок визита с видом уведомления.</param>
+    /// <param name="notification">Снимок визита или заявки с видом уведомления.</param>
     /// <param name="now">Текущий момент в UTC.</param>
     public static PushMessage For(PushNotification notification, DateTimeOffset now)
     {
@@ -183,6 +215,13 @@ public static class PushMessages
                 BarberEvent(notification, now, created: true),
             PushNotificationKind.BarberBookingCancelled =>
                 BarberEvent(notification, now, created: false),
+
+            // Решение по заявке — не визит: ни салона, ни мастера, ни времени в тексте нет,
+            // и окно/перенос к нему неприменимы.
+            PushNotificationKind.BarberRequestApproved =>
+                BarberRequestDecision(notification, approved: true),
+            PushNotificationKind.BarberRequestRejected =>
+                BarberRequestDecision(notification, approved: false),
             _ => throw new ArgumentOutOfRangeException(
                 nameof(notification),
                 notification.Kind,
@@ -325,6 +364,30 @@ public static class PushMessages
     }
 
     /// <summary>
+    /// Собирает событие о решении по заявке на мастера: текст универсален и не содержит
+    /// ни имени заявителя, ни города, ни причины отказа.
+    /// </summary>
+    /// <remarks>
+    /// <paramref name="notification"/> передаёт только предмет строки: <see cref="PushMessage.BookingId"/>
+    /// у уведомления о заявке пуст, поэтому в <c>data</c> уйдёт один тип. Текст не зависит
+    /// от времени сервера — окна у заявки нет.
+    /// </remarks>
+    private static PushMessage BarberRequestDecision(
+        PushNotification notification,
+        bool approved)
+        => approved
+            ? new PushMessage(
+                BARBER_REQUEST_APPROVED_TITLE,
+                BARBER_REQUEST_APPROVED_BODY,
+                notification.BookingId,
+                PushMessage.BARBER_REQUEST_APPROVED_TYPE)
+            : new PushMessage(
+                BARBER_REQUEST_REJECTED_TITLE,
+                BARBER_REQUEST_REJECTED_BODY,
+                notification.BookingId,
+                PushMessage.BARBER_REQUEST_REJECTED_TYPE);
+
+    /// <summary>
     /// Тип события статуса для <c>data.type</c>: по нему мобильное приложение выбирает
     /// обработчик перехода (все события статуса открывают «Записи»).
     /// </summary>
@@ -365,9 +428,9 @@ public static class PushMessages
         }
 
         builder
-            .Append(DayWord(notification.StartAt, now, timeZone))
+            .Append(DayWord(notification.StartAt!.Value, now, timeZone))
             .Append(" в ")
-            .Append(SalonTimeZone.FormatTimeOfDay(notification.StartAt, timeZone));
+            .Append(SalonTimeZone.FormatTimeOfDay(notification.StartAt.Value, timeZone));
 
         return builder.ToString();
     }
@@ -383,7 +446,7 @@ public static class PushMessages
         => ComposeVisitBody(
             notification.BarberName,
             notification.ServiceName,
-            notification.StartAt,
+            notification.StartAt!.Value,
             now,
             timeZone);
 
@@ -462,9 +525,9 @@ public static class PushMessages
         }
 
         builder
-            .Append(CreationDayWord(notification.StartAt, now, timeZone))
+            .Append(CreationDayWord(notification.StartAt!.Value, now, timeZone))
             .Append(" в ")
-            .Append(SalonTimeZone.FormatTimeOfDay(notification.StartAt, timeZone));
+            .Append(SalonTimeZone.FormatTimeOfDay(notification.StartAt.Value, timeZone));
 
         if (!string.IsNullOrWhiteSpace(notification.SalonName))
         {

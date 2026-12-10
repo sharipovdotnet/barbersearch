@@ -1232,7 +1232,11 @@ namespace BarberSearch.Infrastructure.Postgresql.Migrations
                         .HasColumnType("character varying(120)")
                         .HasColumnName("barber_name");
 
-                    b.Property<Guid>("BookingId")
+                    b.Property<Guid?>("BarberRequestId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("barber_request_id");
+
+                    b.Property<Guid?>("BookingId")
                         .HasColumnType("uuid")
                         .HasColumnName("booking_id");
 
@@ -1283,7 +1287,7 @@ namespace BarberSearch.Infrastructure.Postgresql.Migrations
                         .HasColumnType("character varying(200)")
                         .HasColumnName("service_name");
 
-                    b.Property<DateTimeOffset>("StartAt")
+                    b.Property<DateTimeOffset?>("StartAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("start_at");
 
@@ -1305,6 +1309,11 @@ namespace BarberSearch.Infrastructure.Postgresql.Migrations
                     b.HasIndex("UserId")
                         .HasDatabaseName("ix_push_notifications_user_id");
 
+                    b.HasIndex("BarberRequestId", "Kind")
+                        .IsUnique()
+                        .HasDatabaseName("ux_push_notifications_barber_request_id")
+                        .HasFilter("barber_request_id IS NOT NULL");
+
                     b.HasIndex("BookingId", "Kind", "StartAt")
                         .IsUnique()
                         .HasDatabaseName("ux_push_notifications_booking_id");
@@ -1315,7 +1324,9 @@ namespace BarberSearch.Infrastructure.Postgresql.Migrations
 
                             t.HasCheckConstraint("ck_push_notifications_delivery_attempts", "delivery_attempts BETWEEN 0 AND 5");
 
-                            t.HasCheckConstraint("ck_push_notifications_kind", "kind IN ('Reminder', 'BookingCreatedByCustomer', 'BookingCreatedByBarber', 'BookingConfirmed', 'BookingCancelledByBarber', 'BookingRescheduledByBarber', 'BookingCancelledByCustomer', 'BookingRescheduledByCustomer', 'BarberBookingCreated', 'BarberBookingCancelled')");
+                            t.HasCheckConstraint("ck_push_notifications_kind", "kind IN ('Reminder', 'BookingCreatedByCustomer', 'BookingCreatedByBarber', 'BookingConfirmed', 'BookingCancelledByBarber', 'BookingRescheduledByBarber', 'BookingCancelledByCustomer', 'BookingRescheduledByCustomer', 'BarberBookingCreated', 'BarberBookingCancelled', 'BarberRequestApproved', 'BarberRequestRejected')");
+
+                            t.HasCheckConstraint("ck_push_notifications_subject", "(booking_id IS NOT NULL AND start_at IS NOT NULL AND barber_request_id IS NULL) OR (booking_id IS NULL AND start_at IS NULL AND barber_request_id IS NOT NULL)");
                         });
                 });
 
