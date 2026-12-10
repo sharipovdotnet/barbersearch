@@ -42,6 +42,8 @@ public sealed class AdminRequestViewModelTests
         Assert.Equal("Игорь Мастер", viewModel.DisplayNameText);
         Assert.Equal("Игорь Иванов", viewModel.ApplicantNameText);
         Assert.Equal("igor@example.com", viewModel.ApplicantEmailText);
+        Assert.False(viewModel.HasPhone);
+        Assert.Equal("Не указан", viewModel.PhoneText);
         Assert.Equal("Москва", viewModel.CityText);
         Assert.Equal("5 лет", viewModel.ExperienceText);
         Assert.Equal("Нет", viewModel.SalonText);
@@ -67,6 +69,64 @@ public sealed class AdminRequestViewModelTests
         Assert.False(harness.ViewModel.HasAbout);
         Assert.True(harness.ViewModel.HasNoAbout);
         Assert.Equal(string.Empty, harness.ViewModel.AboutText);
+    }
+
+    [Fact]
+    public async Task InitializeAsync_WithPhone_ShowsNumberAndAllowsCalling()
+    {
+        var harness = new Harness();
+        harness.Api.GetRequest = _ => Task.FromResult(RequestOf(phoneNumber: "+79001234567"));
+
+        await harness.InitializeAsync();
+
+        Assert.True(harness.ViewModel.HasPhone);
+        Assert.Equal("+79001234567", harness.ViewModel.PhoneText);
+    }
+
+    [Fact]
+    public async Task InitializeAsync_WithoutPhone_ExplainsMissingNumber()
+    {
+        var harness = new Harness();
+        harness.Api.GetRequest = _ => Task.FromResult(RequestOf(phoneNumber: null));
+
+        await harness.InitializeAsync();
+
+        Assert.False(harness.ViewModel.HasPhone);
+        Assert.Equal("Не указан", harness.ViewModel.PhoneText);
+    }
+
+    [Fact]
+    public async Task InitializeAsync_ReReadWithoutPhone_DoesNotKeepStaleNumber()
+    {
+        var harness = new Harness();
+        harness.Api.GetRequest = _ => Task.FromResult(RequestOf(phoneNumber: "+79001234567"));
+
+        await harness.InitializeAsync();
+        Assert.True(harness.ViewModel.HasPhone);
+
+        harness.Api.GetRequest = _ => Task.FromResult(RequestOf(phoneNumber: null));
+        await harness.ViewModel.InitializeAsync();
+
+        Assert.False(harness.ViewModel.HasPhone);
+        Assert.Equal("Не указан", harness.ViewModel.PhoneText);
+    }
+
+    [Fact]
+    public async Task InitializeAsync_ReReadFailure_ClearsStalePhone()
+    {
+        var harness = new Harness();
+        harness.Api.GetRequest = _ => Task.FromResult(RequestOf(phoneNumber: "+79001234567"));
+
+        await harness.InitializeAsync();
+        Assert.True(harness.ViewModel.HasPhone);
+
+        harness.Api.GetRequest = _ => Task.FromException<AdminBarberRequestResponse>(
+            new HttpRequestException("refused"));
+        await harness.ViewModel.InitializeAsync();
+
+        Assert.True(harness.ViewModel.ShowError);
+        Assert.False(harness.ViewModel.HasPhone);
+        Assert.Equal(string.Empty, harness.ViewModel.PhoneText);
     }
 
     [Fact]
@@ -421,7 +481,8 @@ public sealed class AdminRequestViewModelTests
         string? about = "Стригу с 2018 года.",
         BarberRequestStatus status = BarberRequestStatus.Pending,
         DateTimeOffset? reviewedAt = null,
-        string? rejectionReason = null) =>
+        string? rejectionReason = null,
+        string? phoneNumber = null) =>
         new(
             RequestId,
             status,
@@ -434,7 +495,7 @@ public sealed class AdminRequestViewModelTests
             reviewedAt,
             rejectionReason,
             null,
-            null,
+            phoneNumber,
             new AdminBarberRequestApplicantResponse(
                 Guid.CreateVersion7(),
                 "Игорь Иванов",

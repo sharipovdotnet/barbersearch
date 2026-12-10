@@ -1,5 +1,6 @@
 using BarberSearch.Mobile.Core.Navigation;
 using BarberSearch.Mobile.Core.ViewModels.Admin;
+using Microsoft.Maui.ApplicationModel.Communication;
 
 namespace BarberSearch.Mobile.Pages;
 
@@ -148,6 +149,37 @@ public partial class AdminRequestPage : ContentPage, IQueryAttributable
         }
 
         _viewModel.StartRejectionCommand.Execute(null);
+    }
+
+    /// <summary>
+    /// Звонит заявителю: телефон карточки — единственное место, где он становится действием.
+    /// </summary>
+    /// <remarks>
+    /// Набор номера — платформенная возможность, поэтому она живёт в странице, а не в Core.
+    /// Сбой или телефон без dialer-а не меняют экран: карточка остаётся как была.
+    /// </remarks>
+    /// <param name="sender">Телефон в карточке.</param>
+    /// <param name="e">Аргументы нажатия.</param>
+    private void OnPhoneClicked(object? sender, EventArgs e)
+    {
+        if (!_viewModel.HasPhone || string.IsNullOrEmpty(_viewModel.PhoneText))
+        {
+            return;
+        }
+
+        if (!PhoneDialer.Default.IsSupported)
+        {
+            return;
+        }
+
+        try
+        {
+            PhoneDialer.Default.Open(_viewModel.PhoneText);
+        }
+        catch (Exception)
+        {
+            // Набор номера не открылся: экран остаётся как был, причина не блокирует работу.
+        }
     }
 
     /// <summary>

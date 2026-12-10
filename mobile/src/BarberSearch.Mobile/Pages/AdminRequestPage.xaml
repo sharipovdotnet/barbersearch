@@ -223,6 +223,41 @@
                                     TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
                             </VerticalStackLayout>
 
+                            <!--
+                                Телефон заявителя: номер — ссылка на набор, отсутствие номера
+                                объясняется словами и не притворяется действием.
+                            -->
+                            <VerticalStackLayout Spacing="2">
+                                <Label
+                                    FontSize="12"
+                                    Text="{loc:Translate Key='Телефон'}"
+                                    TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
+                                <Button
+                                    Padding="0"
+                                    BackgroundColor="Transparent"
+                                    Clicked="OnPhoneClicked"
+                                    FontSize="14"
+                                    HorizontalOptions="Start"
+                                    IsVisible="{Binding HasPhone}"
+                                    MinimumHeightRequest="44"
+                                    Text="{Binding PhoneText}"
+                                    TextColor="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource PrimaryDark}}" />
+                                <Label
+                                    FontSize="14"
+                                    LineBreakMode="WordWrap"
+                                    Text="{loc:Translate Key='Не указан'}"
+                                    TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}">
+                                    <Label.Triggers>
+                                        <DataTrigger
+                                            Binding="{Binding HasPhone}"
+                                            TargetType="Label"
+                                            Value="True">
+                                            <Setter Property="IsVisible" Value="False" />
+                                        </DataTrigger>
+                                    </Label.Triggers>
+                                </Label>
+                            </VerticalStackLayout>
+
                             <VerticalStackLayout Spacing="2">
                                 <Label
                                     FontSize="12"

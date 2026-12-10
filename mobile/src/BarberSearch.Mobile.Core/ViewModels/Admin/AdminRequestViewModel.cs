@@ -174,6 +174,18 @@ public sealed partial class AdminRequestViewModel : ObservableObject
     private string _applicantEmailText = string.Empty;
 
     /// <summary>
+    /// Рабочий телефон заявителя: канонический номер либо «Не указан», если его нет.
+    /// </summary>
+    [ObservableProperty]
+    private string _phoneText = string.Empty;
+
+    /// <summary>
+    /// Телефон у заявки есть: по номеру можно позвонить, а не только прочитать его.
+    /// </summary>
+    [ObservableProperty]
+    private bool _hasPhone;
+
+    /// <summary>
     /// Город из заявки.
     /// </summary>
     [ObservableProperty]
@@ -833,6 +845,12 @@ public sealed partial class AdminRequestViewModel : ObservableObject
         DisplayNameText = request.DisplayName;
         ApplicantNameText = request.Applicant.FullName;
         ApplicantEmailText = request.Applicant.Email;
+
+        var phoneNumber = request.PhoneNumber ?? string.Empty;
+
+        HasPhone = phoneNumber.Length > 0;
+        PhoneText = HasPhone ? phoneNumber : Loc.T("Не указан");
+
         CityText = request.City;
         ExperienceText = BarberText.Experience(request.YearsOfExperience);
         SalonText = request.HasSalon ? Loc.T("Да") : Loc.T("Нет");
@@ -849,11 +867,26 @@ public sealed partial class AdminRequestViewModel : ObservableObject
     }
 
     /// <summary>
+    /// Забывает телефон: в состоянии без карточки номер прошлой заявки не должен пережить
+    /// повторное чтение.
+    /// </summary>
+    private void ClearPhone()
+    {
+        HasPhone = false;
+        PhoneText = string.Empty;
+    }
+
+    /// <summary>
     /// Показывает ровно одно состояние страницы.
     /// </summary>
     /// <param name="state">Состояние, которое должно остаться единственным видимым.</param>
     private void ApplyState(PageState state)
     {
+        if (state != PageState.Content)
+        {
+            ClearPhone();
+        }
+
         ShowLoading = state == PageState.Loading;
         ShowContent = state == PageState.Content;
         ShowError = state == PageState.Error;
