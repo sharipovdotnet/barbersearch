@@ -22,9 +22,11 @@ import {
   SALON_BARBER_SEARCH_MAX_LENGTH,
   SALON_BARBER_SEARCH_MIN_LENGTH,
   attachSalonBarber,
+  attachSalonBarberByEmail,
   describeSalonBarberError,
   detachSalonBarber,
   fetchSalonBarbers,
+  isEmailQuery,
   isSalonBarberActionStale,
   searchSalonBarberCandidates,
   type SalonBarber,
@@ -47,6 +49,8 @@ type SearchStatus = 'idle' | 'loading' | 'ready' | 'error'
  * «Убрать» — сервер всё равно отвечает `409`, но мёртвую кнопку UI не показывает.
  * После привязки или открепления список перечитывается: ответ `204` не несёт строк.
  * Поиск и добавление стоят первыми: при длинном составе блок не прячется под списком.
+ * Если поиск по полному email пуст, предлагаем добавить по email: сервер находит
+ * мастера без профиля и создаёт минимальный профиль сам.
  */
 export function SalonBarbersDialog({
   salon,
@@ -70,17 +74,19 @@ export function SalonBarbersDialog({
   const [searchAttempt, setSearchAttempt] = useState(0)
 
   const [addingId, setAddingId] = useState<string | null>(null)
+  const [addingEmail, setAddingEmail] = useState(false)
   const [removingId, setRemovingId] = useState<string | null>(null)
   const [pendingRemovalId, setPendingRemovalId] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
   const [announcement, setAnnouncement] = useState<string | null>(null)
 
-  const isBusy = addingId !== null || removingId !== null
+  const isBusy = addingId !== null || addingEmail || removingId !== null
 
   const trimmedSearch = search.trim()
   const canSearch =
     trimmedSearch.length >= SALON_BARBER_SEARCH_MIN_LENGTH &&
     trimmedSearch.length <= SALON_BARBER_SEARCH_MAX_LENGTH
+  const isEmailSearch = canSearch && isEmailQuery(trimmedSearch)
   const effectiveSearchStatus: SearchStatus = !canSearch
     ? 'idle'
     : loadedQuery === trimmedSearch
@@ -205,6 +211,37 @@ export function SalonBarbersDialog({
       }
     } finally {
       setAddingId(null)
+    }
+  }
+
+  async function handleAddByEmail(email: string) {
+    if (addingEmail) {
+      return
+    }
+
+    setAddingEmail(true)
+    setActionError(null)
+    setAnnouncement(null)
+
+    try {
+      await attachSalonBarberByEmail(salon.salonId, email)
+      setAnnouncement(t('Мастер добавлен по email: {email}.', { email }))
+      resetSearch()
+      reload()
+    } catch (cause) {
+      setActionError(
+        describeSalonBarberError(
+          cause,
+          t('Не удалось добавить мастера по email. Попробуйте ещё раз.')
+        )
+      )
+
+      if (isSalonBarberActionStale(cause)) {
+        reload()
+        setSearchAttempt((current) => current + 1)
+      }
+    } finally {
+      setAddingEmail(false)
     }
   }
 
@@ -359,11 +396,51 @@ export function SalonBarbersDialog({
                 </div>
               )}
 
-              {effectiveSearchStatus === 'ready' && candidates.length === 0 && (
-                <p className="text-sm text-muted-foreground">
-                  {t('Ничего не найдено. Уточните имя или email.')}
-                </p>
-              )}
+              {effectiveSearchStatus === 'ready' &&
+                candidates.length === 0 &&
+                (isEmailSearch ? (
+                  <div className="space-y-3 rounded-lg border p-3">
+                    <div className="min-w-0">
+                      <p className="text-sm font-medium break-words">
+                        {t('Добавить по email: {email}', {
+                          email: trimmedSearch,
+                        })}
+                      </p>
+                      <p className="mt-1 text-sm text-muted-foreground">
+                        {t(
+                          'Если профиль мастера ещё не заполнен, он создастся автоматически, и мастер появится в салоне.'
+                        )}
+                      </p>
+                    </div>
+                    <Button
+                      type="button"
+                      size="sm"
+                      className="h-11 sm:h-8"
+                      disabled={isBusy}
+                      aria-label={t('Добавить по email {email}', {
+                        email: trimmedSearch,
+                      })}
+                      onClick={() => {
+                        void handleAddByEmail(trimmedSearch)
+                      }}
+                    >
+                      {addingEmail && (
+                        <Loader2
+                          data-icon="inline-start"
+                          aria-hidden
+                          className="animate-spin"
+                        />
+                      )}
+                      {addingEmail
+                        ? t('Добавляем…')
+                        : t('Добавить по email')}
+                    </Button>
+                  </div>
+                ) : (
+                  <p className="text-sm text-muted-foreground">
+                    {t('Ничего не найдено. Уточните имя или email.')}
+                  </p>
+                ))}
 
               {effectiveSearchStatus === 'ready' && candidates.length > 0 && (
                 <ul className="space-y-2">

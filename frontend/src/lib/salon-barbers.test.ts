@@ -4,9 +4,11 @@ import { describe, expect, it } from 'vitest'
 import { ApiError } from '@/lib/api'
 import {
   attachSalonBarber,
+  attachSalonBarberByEmail,
   describeSalonBarberError,
   detachSalonBarber,
   fetchSalonBarbers,
+  isEmailQuery,
   isSalonBarberActionStale,
   searchSalonBarberCandidates,
 } from '@/lib/salon-barbers'
@@ -116,6 +118,51 @@ describe('attachSalonBarber and detachSalonBarber', () => {
   })
 })
 
+describe('attachSalonBarberByEmail', () => {
+  it('прикрепляет мастера по email через POST с CSRF и телом email', async () => {
+    const csrfCalls = countRequests('/api/auth/csrf')
+    let body: unknown = null
+    let csrfToken: string | null = null
+
+    server.use(
+      http.post(
+        `/api/salons/${SALON_ID}/barbers/by-email`,
+        async ({ request }) => {
+          body = await request.json()
+          csrfToken = request.headers.get('X-CSRF-TOKEN')
+
+          return new HttpResponse(null, { status: 204 })
+        }
+      )
+    )
+
+    await attachSalonBarberByEmail(SALON_ID, 'new@barbersearch.test')
+
+    expect(body).toEqual({ email: 'new@barbersearch.test' })
+    expect(csrfToken).toBe('csrf-token')
+    expect(csrfCalls()).toBe(1)
+  })
+})
+
+describe('isEmailQuery', () => {
+  it('узнаёт полный email без пробелов', () => {
+    expect(isEmailQuery('user@example.com')).toBe(true)
+    expect(isEmailQuery('a@b.co')).toBe(true)
+    expect(isEmailQuery('user.name+tag@sub.example.ru')).toBe(true)
+  })
+
+  it('не принимает имя, неполный адрес и строку с пробелом', () => {
+    expect(isEmailQuery('')).toBe(false)
+    expect(isEmailQuery('Тимур')).toBe(false)
+    expect(isEmailQuery('user@example')).toBe(false)
+    expect(isEmailQuery('user@')).toBe(false)
+    expect(isEmailQuery('@example.com')).toBe(false)
+    expect(isEmailQuery('user@.com')).toBe(false)
+    expect(isEmailQuery('user example@test.ru')).toBe(false)
+    expect(isEmailQuery(' user@example.com')).toBe(false)
+  })
+})
+
 function apiError(status: number, codes: string[] = []): ApiError {
   return new ApiError(status, { status, errorCodes: codes }, 'failure')
 }
@@ -148,6 +195,28 @@ describe('describeSalonBarberError', () => {
     expect(describeSalonBarberError(apiError(401))).toBe(
       'Сессия истекла — войдите снова.'
     )
+  })
+
+  it('объясняет добавление по email без общей ветки 404/409', () => {
+    expect(
+      describeSalonBarberError(apiError(400, ['salon.barbers.email.invalid']))
+    ).toBe('Проверьте email.')
+
+    expect(
+      describeSalonBarberError(
+        apiError(404, ['salon.barbers.email.notFound'])
+      )
+    ).toBe('Пользователь с таким email не найден.')
+
+    expect(
+      describeSalonBarberError(apiError(409, ['salon.barbers.notBarber']))
+    ).toBe(
+      'Этот пользователь ещё не мастер: нужно подать заявку «Стать мастером» и дождаться одобрения.'
+    )
+
+    expect(
+      describeSalonBarberError(apiError(409, ['salon.barbers.accountInactive']))
+    ).toBe('Аккаунт мастера выключен.')
   })
 
   it('409/404 считает список устаревшим, 403/429 — нет', () => {
