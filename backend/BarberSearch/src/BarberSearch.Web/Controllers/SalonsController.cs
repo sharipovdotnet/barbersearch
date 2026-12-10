@@ -1,6 +1,7 @@
 using BarberSearch.Application.Abstractions;
 using BarberSearch.Application.Salons.ActivateSalon;
 using BarberSearch.Application.Salons.AddSalonBarber;
+using BarberSearch.Application.Salons.AddSalonBarberByEmail;
 using BarberSearch.Application.Salons.Admin.ApproveSalon;
 using BarberSearch.Application.Salons.Admin.RejectSalon;
 using BarberSearch.Application.Salons.CreateOwnSalon;
@@ -301,6 +302,33 @@ public class SalonsController : ApiController
         CancellationToken cancellationToken)
         => ToActionResult(await handler.Handle(
             new AddSalonBarberCommand(salonId, request.BarberProfileId),
+            cancellationToken));
+
+    /// <summary>
+    /// Прикрепляет барбера к салону по адресу электронной почты.
+    /// </summary>
+    /// <remarks>
+    /// Доступно администратору и владельцу салона; чужой салон — <c>403 auth.forbidden</c>.
+    /// Пользователь должен существовать (<c>404 salon.barbers.email.notFound</c>), иметь
+    /// роль <c>Barber</c> (<c>409 salon.barbers.notBarber</c>) и быть активным
+    /// (<c>409 salon.barbers.accountInactive</c>). Если профиля ещё нет, создаётся
+    /// минимальный профиль (<c>isVerified = false</c>) и прикрепляется к салону.
+    /// Существующий выключенный профиль — <c>409 salon.barbers.inactive</c>, повторная
+    /// привязка — <c>409 barberProfile.addSalon.duplicate</c>. Ответ — <c>204</c>.
+    /// </remarks>
+    /// <param name="salonId">Идентификатор салона.</param>
+    /// <param name="request">Email прикрепляемого барбера.</param>
+    /// <param name="handler">Обработчик команды.</param>
+    /// <param name="cancellationToken">Токен отмены.</param>
+    [Authorize]
+    [HttpPost("{salonId:guid}/barbers/by-email")]
+    public async Task<ActionResult> AddBarberByEmail(
+        Guid salonId,
+        [FromBody] AddSalonBarberByEmailRequest request,
+        [FromServices] ICommandHandler<AddSalonBarberByEmailCommand> handler,
+        CancellationToken cancellationToken)
+        => ToActionResult(await handler.Handle(
+            new AddSalonBarberByEmailCommand(salonId, request.Email),
             cancellationToken));
 
     /// <summary>

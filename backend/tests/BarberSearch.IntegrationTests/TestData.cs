@@ -82,6 +82,34 @@ internal sealed class TestData
     }
 
     /// <summary>
+    /// Создаёт пользователя с ролью <c>Barber</c>, но без профиля барбера — состояние
+    /// одобренной заявки до завершения онбординга. Это цель прикрепления по email.
+    /// </summary>
+    /// <param name="email">Адрес электронной почты пользователя.</param>
+    /// <param name="isActive">Оставить ли аккаунт включённым.</param>
+    public async Task<User> CreateBarberUserWithoutProfileAsync(
+        string email,
+        bool isActive = true)
+    {
+        var user = await _app.CreateUserAsync(email, UserRole.Barber);
+
+        if (isActive)
+        {
+            return user;
+        }
+
+        await using var scope = _app.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+
+        var tracked = await db.Users.SingleAsync(candidate => candidate.Id == user.Id);
+
+        Require(tracked.Deactivate());
+        await db.SaveChangesAsync();
+
+        return tracked;
+    }
+
+    /// <summary>
     /// Создаёт барбера, салон и услугу — всё, что нужно для <c>POST api/bookings</c>.
     /// </summary>
     /// <remarks>

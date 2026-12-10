@@ -74,6 +74,21 @@ public sealed class BarberProfileRepository : RepositoryBase<BarberProfile>, IBa
             id,
             cancellationToken);
 
+    public async Task<Result<BarberProfile?, Failure>> GetWithSalonsByUserIdAsync(
+        Guid userId,
+        CancellationToken cancellationToken = default)
+    {
+        // Уникальный индекс ux_barber_profiles_user_id гарантирует не больше одной строки.
+        // Отслеживание включено: вызывающий добавляет привязку и сохраняет профиль через
+        // UpdateAsync; xmin приходит вместе с прочитанной строкой. null — профиля ещё нет,
+        // это штатное состояние барбера, не завершившего онбординг, а не ошибка.
+        var profile = await Context.BarberProfiles
+            .Include(x => x.Salons)
+            .FirstOrDefaultAsync(x => x.UserId == userId, cancellationToken);
+
+        return profile;
+    }
+
     public Task<Result<BarberProfile, Failure>> GetWithSalonsAndSchedulesAsync(
         Guid id,
         CancellationToken cancellationToken = default)
