@@ -817,6 +817,75 @@ public class PushMessageTests
         Assert.Equal("Стрижка · сегодня в 14:30 · салон «Барбершоп»", message.Body);
     }
 
+    [Fact]
+    public void ApprovedBarberRequest_ReturnsTheExactRussianTextAndType()
+    {
+        var now = new DateTimeOffset(2026, 11, 15, 12, 0, 0, TimeSpan.Zero);
+        var notification = CreateBarberRequestNotification(
+            PushNotificationKind.BarberRequestApproved);
+
+        var message = PushMessages.For(notification, now);
+
+        Assert.Equal("Заявка на мастера одобрена", message.Title);
+        Assert.Equal(
+            "Профиль мастера открыт. Войдите снова, чтобы начать работу.",
+            message.Body);
+        Assert.Equal(PushMessage.BARBER_REQUEST_APPROVED_TYPE, message.Type);
+        Assert.Null(message.BookingId);
+    }
+
+    [Fact]
+    public void RejectedBarberRequest_ReturnsTheExactRussianTextAndType()
+    {
+        var now = new DateTimeOffset(2026, 11, 15, 12, 0, 0, TimeSpan.Zero);
+        var notification = CreateBarberRequestNotification(
+            PushNotificationKind.BarberRequestRejected);
+
+        var message = PushMessages.For(notification, now);
+
+        Assert.Equal("Заявка на мастера отклонена", message.Title);
+        Assert.Equal(
+            "Причину можно посмотреть в разделе «Стать мастером».",
+            message.Body);
+        Assert.Equal(PushMessage.BARBER_REQUEST_REJECTED_TYPE, message.Type);
+        Assert.Null(message.BookingId);
+    }
+
+    [Theory]
+    [InlineData(PushNotificationKind.BarberRequestApproved)]
+    [InlineData(PushNotificationKind.BarberRequestRejected)]
+    public void BarberRequestDecision_ContainsNoApplicantPersonalData(PushNotificationKind kind)
+    {
+        // В уведомлении нет ни имени, ни города, ни «о себе», ни причины отказа: текст
+        // универсален, а данные заявки остаются в кабинете (152-ФЗ).
+        var notification = CreateBarberRequestNotification(kind);
+
+        var message = PushMessages.For(
+            notification,
+            new DateTimeOffset(2026, 11, 15, 12, 0, 0, TimeSpan.Zero));
+
+        Assert.DoesNotContain("Алексей", message.Title, StringComparison.Ordinal);
+        Assert.DoesNotContain("Алексей", message.Body, StringComparison.Ordinal);
+        Assert.DoesNotContain("Москва", message.Title, StringComparison.Ordinal);
+        Assert.DoesNotContain("Москва", message.Body, StringComparison.Ordinal);
+        Assert.DoesNotContain("null", message.Body, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void BarberRequestDataTypes_AreStableForTheMobileClient()
+    {
+        // Тип в data — единственный признак повода для приложения; менять его без
+        // одновременного изменения мобильного обработчика нельзя.
+        Assert.Equal("barberRequest.approved", PushMessage.BARBER_REQUEST_APPROVED_TYPE);
+        Assert.Equal("barberRequest.rejected", PushMessage.BARBER_REQUEST_REJECTED_TYPE);
+    }
+
+    private static PushNotification CreateBarberRequestNotification(PushNotificationKind kind)
+        => PushNotification.CreateForBarberRequest(
+            kind,
+            UserId,
+            Guid.CreateVersion7()).Value;
+
     private static PushNotification Create(
         DateTimeOffset startAt,
         string? salonName,

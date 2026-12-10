@@ -1,7 +1,7 @@
 namespace BarberSearch.Application.Push;
 
 /// <summary>
-/// Готовое push-сообщение: заголовок, текст, визит и тип для data-payload'а.
+/// Готовое push-сообщение: заголовок, текст, предмет и тип для data-payload'а.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -13,10 +13,16 @@ namespace BarberSearch.Application.Push;
 /// статуса) открывают вкладку «Записи», поэтому новый тип не требует нового экрана.
 /// </para>
 /// <para>
+/// <see cref="BookingId"/> пуст у уведомления о решении по заявке на мастера: у него нет
+/// визита. Тогда в <c>data</c> уходит только тип, а не нулевой GUID, которого не существует
+/// ни в одной таблице: <c>bookingId</c> печатается лишь при непустом значении
+/// (<c>FcmPushSender</c>).
+/// </para>
+/// <para>
 /// В клиентских сообщениях персональных данных нет (152-ФЗ): ни имени, ни телефона, ни
 /// заметки. События мастеру добавляют имя клиента — без него мастер не понимает, кто придёт;
-/// телефона и заметки не добавляют и они. Это не проверка «на выходе», а отсутствие таких
-/// полей во входных данных.
+/// телефона и заметки не добавляют и они. События о заявке не несут даже имени заявителя,
+/// его города и причины отказа: текст универсален.
 /// </para>
 /// <para>
 /// В <c>data</c> по-прежнему только тип и идентификатор визита: имя клиента есть только в
@@ -25,9 +31,9 @@ namespace BarberSearch.Application.Push;
 /// </remarks>
 /// <param name="Title">Заголовок уведомления.</param>
 /// <param name="Body">Текст уведомления.</param>
-/// <param name="BookingId">Визит, к которому относится уведомление.</param>
+/// <param name="BookingId">Визит, к которому относится уведомление; <c>null</c> — заявка.</param>
 /// <param name="Type">Тип сообщения в <c>data.type</c>.</param>
-public sealed record PushMessage(string Title, string Body, Guid BookingId, string Type)
+public sealed record PushMessage(string Title, string Body, Guid? BookingId, string Type)
 {
     /// <summary>
     /// Тип напоминания за час до визита.
@@ -74,4 +80,14 @@ public sealed record PushMessage(string Title, string Body, Guid BookingId, stri
     /// Тип события мастеру «запись отменена клиентом или администратором».
     /// </summary>
     public const string BARBER_BOOKING_CANCELLED_TYPE = "barber.booking.cancelled";
+
+    /// <summary>
+    /// Тип события «администратор одобрил заявку на мастера».
+    /// </summary>
+    public const string BARBER_REQUEST_APPROVED_TYPE = "barberRequest.approved";
+
+    /// <summary>
+    /// Тип события «администратор отклонил заявку на мастера».
+    /// </summary>
+    public const string BARBER_REQUEST_REJECTED_TYPE = "barberRequest.rejected";
 }

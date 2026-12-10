@@ -6,7 +6,7 @@ using Entity = BarberSearch.Domain.Common.Entity;
 namespace BarberSearch.Domain.Push;
 
 /// <summary>
-/// Push-уведомление клиенту о визите — строка outbox-очереди.
+/// Push-уведомление — строка outbox-очереди: о визите либо о решении по заявке на мастера.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -14,6 +14,13 @@ namespace BarberSearch.Domain.Push;
 /// доставки и удаляется ретенцией (<c>Push:RetentionDays</c>, 30 дней). Поэтому сущность —
 /// <see cref="Entity"/>, а не агрегат: вложенных сущностей нет, снаружи доступны только
 /// переходы доставки.
+/// </para>
+/// <para>
+/// У строки ровно один предмет. Событие о визите задаёт <see cref="BookingId"/> и
+/// <see cref="StartAt"/>; решение по заявке — <see cref="BarberRequestId"/>, и тогда брони
+/// и времени начала в строке нет (схема закрепляет это check-ограничением
+/// <c>ck_push_notifications_subject</c>). Две фабрики — <see cref="Create"/> для визита и
+/// <see cref="CreateForBarberRequest"/> для заявки — не дают смешать предметы.
 /// </para>
 /// <para>
 /// Снимок на момент создания: <see cref="SalonName"/>, <see cref="BarberName"/>,
@@ -25,17 +32,20 @@ namespace BarberSearch.Domain.Push;
 /// События клиенту персональных данных не несут (152-ФЗ): ни имени, ни телефона, ни заметки —
 /// только салон, мастер, услуга и время. События мастеру (виды 9 и 10) добавляют
 /// <see cref="CustomerName"/>: без имени мастер не понимает, кто придёт, а телефон и заметка
-/// клиента остаются закрытыми. Текст сообщения собирается из этих полей
-/// (<c>PushMessages</c>), поэтому других ПДн в push физически неоткуда взяться.
+/// клиента остаются закрытыми. События о заявке (виды 11 и 12) снимков не несут вовсе:
+/// ни имени, ни города, ни «о себе», ни причины отказа. Текст сообщения собирается из этих
+/// полей (<c>PushMessages</c>), поэтому других ПДн в push физически неоткуда взяться.
 /// </para>
 /// <para>
 /// «Сейчас» домен не читает: момент следующей попытки и предел попыток приходят аргументами
-/// от Application (AGENT.md §7.6). Уникальный индекс <c>ux_push_notifications_booking_id</c>
-/// по тройке <c>(booking_id, kind, start_at)</c> держит правило «одно уведомление каждого вида
-/// на визит и его время» на уровне БД, поэтому повторный тик и второй экземпляр приложения
-/// дублей не создают, а напоминание, событие создания и события статуса одной брони
-/// сосуществуют. <c>start_at</c> в ключе появился ради повторных переносов: каждый новый
-/// целевой момент — отдельное событие, а два переноса на одно и то же время — один дубль.
+/// от Application (AGENT.md §7.6). Уникальные индексы держат правило «одно уведомление
+/// каждого вида на предмет» на уровне БД: <c>ux_push_notifications_booking_id</c> по тройке
+/// <c>(booking_id, kind, start_at)</c> — для визита, <c>ux_push_notifications_barber_request_id</c>
+/// по паре <c>(barber_request_id, kind)</c> — для заявки. Поэтому повторный тик и второй
+/// экземпляр приложения дублей не создают, а напоминание, событие создания и события статуса
+/// одной брони сосуществуют. <c>start_at</c> в ключе появился ради повторных переносов:
+/// каждый новый целевой момент — отдельное событие, а два переноса на одно и то же время —
+/// один дубль.
 /// </para>
 /// </remarks>
 public sealed class PushNotification : Entity
@@ -71,33 +81,50 @@ public sealed class PushNotification : Entity
     private const string TIME_ZONE_CODE = "pushNotification.create.salonTimeZoneId";
 
     /// <summary>
-    /// Вид уведомления: напоминание, событие создания или событие статуса брони.
+    /// Вид уведомления: напоминание, событие создания или событие статуса брони либо решение
+    /// по заявке на мастера.
     /// </summary>
     /// <remarks>
     /// Вместе с <see cref="BookingId"/> и <see cref="StartAt"/> входит в уникальный индекс
-    /// <c>ux_push_notifications_booking_id</c>: на один визит и его время — не больше одного
+    /// <c>ux_push_notifications_booking_id</c>, а вместе с <see cref="BarberRequestId"/> —
+    /// в <c>ux_push_notifications_barber_request_id</c>: на один предмет — не больше одного
     /// уведомления каждого вида.
     /// </remarks>
     public PushNotificationKind Kind { get; private set; }
 
     /// <summary>
-    /// Получатель: клиент, записавшийся на визит, или владелец профиля мастера для видов
+    /// Получатель: клиент, записавшийся на визит, владелец профиля мастера для видов
     /// <see cref="PushNotificationKind.BarberBookingCreated"/> и
-    /// <see cref="PushNotificationKind.BarberBookingCancelled"/>.
+    /// <see cref="PushNotificationKind.BarberBookingCancelled"/> или автор заявки для видов
+    /// <see cref="PushNotificationKind.BarberRequestApproved"/> и
+    /// <see cref="PushNotificationKind.BarberRequestRejected"/>.
     /// </summary>
     public Guid UserId { get; private set; }
 
     /// <summary>
-    /// Бронь, к которой относится уведомление; в паре с <see cref="Kind"/> и
-    /// <see cref="StartAt"/> уникальна.
+    /// Бронь, к которой относится уведомление; <c>null</c> — уведомление о заявке на мастера.
+    /// В паре с <see cref="Kind"/> и <see cref="StartAt"/> уникальна.
     /// </summary>
-    public Guid BookingId { get; private set; }
+    public Guid? BookingId { get; private set; }
 
     /// <summary>
-    /// Начало визита в UTC — снимок на момент создания строки. Для события переноса это
-    /// новое время: ключ уникальности отличает его от уведомления о прежнем времени.
+    /// Начало визита в UTC — снимок на момент создания строки; <c>null</c> — уведомление
+    /// о заявке на мастера. Для события переноса это новое время: ключ уникальности отличает
+    /// его от уведомления о прежнем времени.
     /// </summary>
-    public DateTimeOffset StartAt { get; private set; }
+    public DateTimeOffset? StartAt { get; private set; }
+
+    /// <summary>
+    /// Заявка на мастера, к которой относится уведомление; <c>null</c> — уведомление о визите.
+    /// В паре с <see cref="Kind"/> уникальна.
+    /// </summary>
+    /// <remarks>
+    /// Решение по заявке принимается однократно, поэтому пары <c>(barber_request_id, kind)</c>
+    /// достаточно: повторная постановка того же вида — дубль, а одобрение и отклонение одной
+    /// заявки не встречаются вместе. Времени начала у заявки нет — <see cref="StartAt"/>
+    /// остаётся <c>null</c>.
+    /// </remarks>
+    public Guid? BarberRequestId { get; private set; }
 
     /// <summary>
     /// Снимок названия салона; <c>null</c> — салон на момент создания был недоступен.
@@ -166,8 +193,10 @@ public sealed class PushNotification : Entity
     /// <remarks>
     /// Обязательны <paramref name="kind"/>, <paramref name="userId"/>, <paramref name="bookingId"/>
     /// и <paramref name="startAt"/>: уведомление без получателя, визита, времени или вида нечем
-    /// отправить и не по чему перепроверить. Снимки необязательны, но их пределы проверяются
-    /// здесь: строка сверх предела не пролезет в колонку.
+    /// отправить и не по чему перепроверить. Виды заявки (11 и 12) здесь запрещены — у них
+    /// другой предмет и другая фабрика (<see cref="CreateForBarberRequest"/>), поэтому
+    /// <see cref="BarberRequestId"/> всегда остаётся <c>null</c>. Снимки необязательны, но их
+    /// пределы проверяются здесь: строка сверх предела не пролезет в колонку.
     /// </remarks>
     /// <param name="kind">Вид уведомления.</param>
     /// <param name="userId">Клиент-получатель.</param>
@@ -199,6 +228,13 @@ public sealed class PushNotification : Entity
             errors.Add(Error.Validation(
                 CREATE_INVALID_CODE,
                 "Push notification kind is not defined.",
+                nameof(kind)));
+        }
+        else if (IsBarberRequestKind(kind))
+        {
+            errors.Add(Error.Validation(
+                CREATE_INVALID_CODE,
+                "A push notification about a visit cannot use a barber request kind.",
                 nameof(kind)));
         }
 
@@ -239,11 +275,73 @@ public sealed class PushNotification : Entity
             UserId = userId,
             BookingId = bookingId,
             StartAt = startAt,
+            BarberRequestId = null,
             SalonName = NormalizeSnapshot(salonName),
             BarberName = NormalizeSnapshot(barberName),
             ServiceName = NormalizeSnapshot(serviceName),
             CustomerName = NormalizeSnapshot(customerName),
             SalonTimeZoneId = NormalizeSnapshot(salonTimeZoneId),
+            Delivery = PushDelivery.Pending
+        };
+    }
+
+    /// <summary>
+    /// Создаёт уведомление заявителю о решении администратора по заявке на мастера.
+    /// </summary>
+    /// <remarks>
+    /// Допустимы только <see cref="PushNotificationKind.BarberRequestApproved"/> и
+    /// <see cref="PushNotificationKind.BarberRequestRejected"/>: остальные виды — про визит,
+    /// и у них есть своя фабрика <see cref="Create"/>. Бронь, время начала и снимки каталога
+    /// остаются <c>null</c>: у заявки нет ни визита, ни салона, а имя, город и причину отказа
+    /// в push не кладут (152-ФЗ). Пустой получатель или пустая заявка — ошибки
+    /// <c>pushNotification.create.invalid</c>: отправить или перепроверить такую строку нечем.
+    /// </remarks>
+    /// <param name="kind">Вид решения: одобрение или отклонение.</param>
+    /// <param name="userId">Заявитель-получатель.</param>
+    /// <param name="barberRequestId">Заявка, к которой относится уведомление.</param>
+    public static Result<PushNotification, Failure> CreateForBarberRequest(
+        PushNotificationKind kind,
+        Guid userId,
+        Guid barberRequestId)
+    {
+        var errors = DomainErrors.Collect();
+
+        if (!IsBarberRequestKind(kind))
+        {
+            errors.Add(Error.Validation(
+                CREATE_INVALID_CODE,
+                "A barber request push notification requires an approval or rejection kind.",
+                nameof(kind)));
+        }
+
+        if (userId == Guid.Empty)
+        {
+            errors.Add(Error.Validation(
+                CREATE_INVALID_CODE,
+                "Push notification recipient cannot be empty.",
+                nameof(userId)));
+        }
+
+        if (barberRequestId == Guid.Empty)
+        {
+            errors.Add(Error.Validation(
+                CREATE_INVALID_CODE,
+                "A push notification requires a barber request.",
+                nameof(barberRequestId)));
+        }
+
+        if (errors.Count != 0)
+        {
+            return new Failure(errors);
+        }
+
+        return new PushNotification
+        {
+            Kind = kind,
+            UserId = userId,
+            BookingId = null,
+            StartAt = null,
+            BarberRequestId = barberRequestId,
             Delivery = PushDelivery.Pending
         };
     }
@@ -274,8 +372,9 @@ public sealed class PushNotification : Entity
     /// Отмечает, что доставка не нужна или невозможна.
     /// </summary>
     /// <remarks>
-    /// Причина — стабильная строка без ПДн и без токена, например <c>booking is not confirmed</c>;
-    /// она сохраняется в <see cref="LastError"/> как диагностика. Состояние терминальное.
+    /// Причина — стабильная строка без ПДн и без токена, например <c>booking is not confirmed</c>
+    /// или <c>barber request is not approved</c>; она сохраняется в <see cref="LastError"/> как
+    /// диагностика. Состояние терминальное.
     /// </remarks>
     /// <param name="reason">Причина пропуска без ПДн; пустая строка сохраняется как <c>null</c>.</param>
     public UnitResult<Failure> MarkSkipped(string? reason)
@@ -415,6 +514,13 @@ public sealed class PushNotification : Entity
                 nameof(salonTimeZoneId)));
         }
     }
+
+    /// <summary>
+    /// Признак «вид относится к решению по заявке на мастера», а не к визиту.
+    /// </summary>
+    private static bool IsBarberRequestKind(PushNotificationKind kind)
+        => kind is PushNotificationKind.BarberRequestApproved
+            or PushNotificationKind.BarberRequestRejected;
 
     /// <summary>
     /// Приводит снимок к каноническому виду: пробелы по краям срезаются, пустая строка

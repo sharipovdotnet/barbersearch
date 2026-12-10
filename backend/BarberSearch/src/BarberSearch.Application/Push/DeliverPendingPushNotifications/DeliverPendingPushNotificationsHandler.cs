@@ -1,6 +1,8 @@
 using BarberSearch.Application.Abstractions;
+using BarberSearch.Application.BarberRequests;
 using BarberSearch.Application.Bookings;
 using BarberSearch.Contracts.Common;
+using BarberSearch.Domain.BarberRequests;
 using BarberSearch.Domain.Bookings;
 using BarberSearch.Domain.Push;
 using CSharpFunctionalExtensions;
@@ -44,6 +46,15 @@ using BookingStatus = BarberSearch.Domain.Bookings.BookingStatus;
 /// бронь — <c>booking was deleted</c>, несовпадение <c>StartAt</c> со снимком —
 /// <c>booking was rescheduled</c> (новый перенос отменяет старый), наступившее начало —
 /// <c>window closed</c>.
+/// </para>
+/// <para>
+/// Решение по заявке на мастера — третий предмет и другое правило: строка не ссылается на
+/// бронь, поэтому проверки визита к ней не применяются вовсе. Доставка разрешена, пока
+/// заявка существует и её статус совпадает с видом: <c>BarberRequestApproved</c> требует
+/// <c>Approved</c>, <c>BarberRequestRejected</c> — <c>Rejected</c>. Исчезнувшая заявка —
+/// <c>barber request was deleted</c>, несовпавший статус — <c>barber request is not approved</c>
+/// или <c>barber request is not rejected</c>. Ни окна, ни переноса у заявки нет, и репозиторий
+/// брони для этих видов не вызывается.
 /// </para>
 /// <para>
 /// Одно уведомление — все устройства пользователя: FCM HTTP v1 не умеет батч, поэтому
@@ -105,6 +116,21 @@ public sealed class DeliverPendingPushNotificationsHandler
     private const string WINDOW_CLOSED_REASON = "window closed";
 
     /// <summary>
+    /// Причина пропуска «заявка на мастера удалена после создания уведомления».
+    /// </summary>
+    private const string BARBER_REQUEST_DELETED_REASON = "barber request was deleted";
+
+    /// <summary>
+    /// Причина пропуска «заявка больше не одобрена» — только для вида 11.
+    /// </summary>
+    private const string BARBER_REQUEST_NOT_APPROVED_REASON = "barber request is not approved";
+
+    /// <summary>
+    /// Причина пропуска «заявка больше не отклонена» — только для вида 12.
+    /// </summary>
+    private const string BARBER_REQUEST_NOT_REJECTED_REASON = "barber request is not rejected";
+
+    /// <summary>
     /// Причина пропуска «у пользователя нет зарегистрированных устройств».
     /// </summary>
     private const string NO_DEVICE_REASON = "no registered device";
@@ -127,6 +153,7 @@ public sealed class DeliverPendingPushNotificationsHandler
     private readonly IPushNotificationRepository _notifications;
     private readonly IPushDeviceTokenRepository _tokens;
     private readonly IBookingRepository _bookings;
+    private readonly IBarberRequestRepository _barberRequests;
     private readonly IPushSender _pushSender;
     private readonly PushOptions _options;
     private readonly TimeProvider _timeProvider;
@@ -136,6 +163,7 @@ public sealed class DeliverPendingPushNotificationsHandler
         IPushNotificationRepository notifications,
         IPushDeviceTokenRepository tokens,
         IBookingRepository bookings,
+        IBarberRequestRepository barberRequests,
         IPushSender pushSender,
         PushOptions options,
         TimeProvider timeProvider,
@@ -144,6 +172,7 @@ public sealed class DeliverPendingPushNotificationsHandler
         ArgumentNullException.ThrowIfNull(notifications);
         ArgumentNullException.ThrowIfNull(tokens);
         ArgumentNullException.ThrowIfNull(bookings);
+        ArgumentNullException.ThrowIfNull(barberRequests);
         ArgumentNullException.ThrowIfNull(pushSender);
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(timeProvider);
@@ -152,6 +181,7 @@ public sealed class DeliverPendingPushNotificationsHandler
         _notifications = notifications;
         _tokens = tokens;
         _bookings = bookings;
+        _barberRequests = barberRequests;
         _pushSender = pushSender;
         _options = options;
         _timeProvider = timeProvider;
@@ -214,10 +244,12 @@ public sealed class DeliverPendingPushNotificationsHandler
                 {
                     // Режим разработки: показываем текст, чтобы его можно было проверить глазами,
                     // но не отправляем и не оставляем строку в Pending навсегда. Вид уведомления
-                    // называется явно: «reminder» для события создания был бы ложью.
+                    // называется явно: «reminder» для события создания был бы ложью, а предмет
+                    // называет идентификатор — брони или заявки, а не пустой booking_id.
                     _logger.LogInformation(
-                        "Push is not configured: booking {BookingId} {NotificationKind} would be «{Title}» / «{Body}».",
-                        notification.BookingId,
+                        "Push is not configured: {Subject} {SubjectId} {NotificationKind} would be «{Title}» / «{Body}».",
+                        SubjectName(notification),
+                        SubjectId(notification),
                         KindLabel(notification.Kind),
                         message.Title,
                         message.Body);
@@ -339,8 +371,9 @@ public sealed class DeliverPendingPushNotificationsHandler
                 }
 
                 _logger.LogWarning(
-                    "Push delivery for booking {BookingId} failed; the next tick will retry.",
-                    notification.BookingId);
+                    "Push delivery for {Subject} {SubjectId} failed; the next tick will retry.",
+                    SubjectName(notification),
+                    SubjectId(notification));
 
                 failed++;
                 continue;
@@ -393,6 +426,12 @@ public sealed class DeliverPendingPushNotificationsHandler
     /// Перенос и закрытое окно общие для всех видов.
     /// </para>
     /// <para>
+    /// Решение по заявке — отдельный предмет: у строки нет брони и времени, поэтому ветка
+    /// заявки стоит <b>до</b> чтения брони и возвращает свой ответ сразу. Иначе репозиторий
+    /// брони получил бы пустой идентификатор, а окно «визит уже начался» отсекло бы решение
+    /// по заявке, к которому оно неприменимо.
+    /// </para>
+    /// <para>
     /// Неизвестный вид — ошибка программы, а не повод доставить сообщение «на всякий
     /// случай»: <c>Enum.IsDefined</c> в домене и check-ограничение в базе такого не
     /// допускают, поэтому здесь исключение.
@@ -403,7 +442,21 @@ public sealed class DeliverPendingPushNotificationsHandler
         DateTimeOffset now,
         CancellationToken cancellationToken)
     {
-        var bookingResult = await _bookings.GetByIdAsync(notification.BookingId, cancellationToken);
+        if (notification.Kind is PushNotificationKind.BarberRequestApproved
+            or PushNotificationKind.BarberRequestRejected)
+        {
+            return await ResolveBarberRequestSkipReasonAsync(notification, cancellationToken);
+        }
+
+        // Check ck_push_notifications_subject гарантирует оба поля у строки о визите.
+        // Защита от пустого идентификатора нужна, чтобы не звать репозиторий с Guid.Empty.
+        if (notification.BookingId is not { } bookingId
+            || notification.StartAt is not { } startAt)
+        {
+            return Result.Success<string?, Failure>(BOOKING_DELETED_REASON);
+        }
+
+        var bookingResult = await _bookings.GetByIdAsync(bookingId, cancellationToken);
 
         switch (notification.Kind)
         {
@@ -486,17 +539,64 @@ public sealed class DeliverPendingPushNotificationsHandler
         // Перенос и закрытое окно общие для всех видов: снимок StartAt — это повод, а не
         // текущее состояние визита. Для переноса он же отсекает устаревшее событие, когда
         // визит уже перенесли ещё раз.
-        if (bookingResult.Value.StartAt != notification.StartAt)
+        if (bookingResult.Value.StartAt != startAt)
         {
             return Result.Success<string?, Failure>(RESCHEDULED_REASON);
         }
 
-        if (now >= notification.StartAt)
+        if (now >= startAt)
         {
             return Result.Success<string?, Failure>(WINDOW_CLOSED_REASON);
         }
 
         return Result.Success<string?, Failure>(null);
+    }
+
+    /// <summary>
+    /// Проверяет повод уведомления о решении по заявке: заявка существует, а её статус
+    /// совпадает с видом. Проверки визита сюда не применяются.
+    /// </summary>
+    /// <remarks>
+    /// Статус заявки неизменен после решения, поэтому «одобрение» при <c>Rejected</c> и
+    /// «отклонение» при <c>Approved</c> — это устаревшая или испорченная строка, а не
+    /// нормальный путь. Оба случая дают стабильную причину и не роняют тик.
+    /// </remarks>
+    private async Task<Result<string?, Failure>> ResolveBarberRequestSkipReasonAsync(
+        PushNotification notification,
+        CancellationToken cancellationToken)
+    {
+        // Check ck_push_notifications_subject гарантирует заявку у видов 11 и 12;
+        // защита нужна, чтобы не звать репозиторий с Guid.Empty.
+        if (notification.BarberRequestId is not { } barberRequestId)
+        {
+            return Result.Success<string?, Failure>(BARBER_REQUEST_DELETED_REASON);
+        }
+
+        var requestResult = await _barberRequests.GetByIdAsync(barberRequestId, cancellationToken);
+        if (requestResult.IsFailure)
+        {
+            return Result.Success<string?, Failure>(BARBER_REQUEST_DELETED_REASON);
+        }
+
+        var status = requestResult.Value.Status;
+
+        return notification.Kind switch
+        {
+            PushNotificationKind.BarberRequestApproved
+                => Result.Success<string?, Failure>(
+                    status == BarberRequestStatus.Approved
+                        ? null
+                        : BARBER_REQUEST_NOT_APPROVED_REASON),
+            PushNotificationKind.BarberRequestRejected
+                => Result.Success<string?, Failure>(
+                    status == BarberRequestStatus.Rejected
+                        ? null
+                        : BARBER_REQUEST_NOT_REJECTED_REASON),
+            _ => throw new ArgumentOutOfRangeException(
+                nameof(notification),
+                notification.Kind,
+                "The kind is not a barber request decision.")
+        };
     }
 
     /// <summary>
@@ -515,8 +615,22 @@ public sealed class DeliverPendingPushNotificationsHandler
                 or PushNotificationKind.BookingRescheduledByCustomer => "reschedule event",
             PushNotificationKind.BarberBookingCreated => "barber creation event",
             PushNotificationKind.BarberBookingCancelled => "barber cancellation event",
+            PushNotificationKind.BarberRequestApproved => "barber request approval event",
+            PushNotificationKind.BarberRequestRejected => "barber request rejection event",
             _ => "unknown event"
         };
+
+    /// <summary>
+    /// Предмет уведомления для журнала: визит или заявка на мастера.
+    /// </summary>
+    private static string SubjectName(PushNotification notification)
+        => notification.BookingId is null ? "barber request" : "booking";
+
+    /// <summary>
+    /// Идентификатор предмета для журнала: брони или заявки; пустого GUID в строке нет.
+    /// </summary>
+    private static Guid? SubjectId(PushNotification notification)
+        => notification.BookingId ?? notification.BarberRequestId;
 
     /// <summary>
     /// Переводит уведомление в <c>Skipped</c> с причиной и сохраняет его.

@@ -1,6 +1,7 @@
 using BarberSearch.Application.Push;
 using BarberSearch.Application.Push.DeliverPendingPushNotifications;
 using BarberSearch.Application.UnitTests.Fakes;
+using BarberSearch.Domain.BarberRequests;
 using BarberSearch.Domain.Bookings;
 using BarberSearch.Domain.Push;
 using CSharpFunctionalExtensions;
@@ -1202,6 +1203,175 @@ public class PushDeliveryTests
         Assert.Empty(context.Sender.Calls);
     }
 
+    [Fact]
+    public async Task Deliver_ForApprovedBarberRequest_SendsTheApprovedTextWithoutABookingId()
+    {
+        var context = CreateContext();
+        var request = CreateBarberRequest(approved: true);
+        context.BarberRequests.Add(request);
+        var notification = CreateBarberRequestNotification(
+            request.Id,
+            PushNotificationKind.BarberRequestApproved);
+        context.Notifications.Seed(notification);
+        context.Tokens.Seed(CreateToken("device-1"));
+
+        var result = await context.Handler.Handle(
+            new DeliverPendingPushNotificationsCommand(),
+            CancellationToken.None);
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal(1, result.Value.Sent);
+        Assert.Equal(0, result.Value.Skipped);
+        Assert.Equal(PushDelivery.Sent, notification.Delivery);
+
+        var call = Assert.Single(context.Sender.Calls);
+        Assert.Equal("Заявка на мастера одобрена", call.Message.Title);
+        Assert.Equal(
+            "Профиль мастера открыт. Войдите снова, чтобы начать работу.",
+            call.Message.Body);
+        Assert.Equal(PushMessage.BARBER_REQUEST_APPROVED_TYPE, call.Message.Type);
+        Assert.Null(call.Message.BookingId);
+
+        // Заявка — не визит: бронь не читается вовсе, окно и перенос не проверяются.
+        Assert.DoesNotContain("getById", context.Bookings.Operations);
+        Assert.Empty(context.Bookings.Bookings);
+    }
+
+    [Fact]
+    public async Task Deliver_ForRejectedBarberRequest_SendsTheRejectedText()
+    {
+        var context = CreateContext();
+        var request = CreateBarberRequest(approved: false);
+        context.BarberRequests.Add(request);
+        var notification = CreateBarberRequestNotification(
+            request.Id,
+            PushNotificationKind.BarberRequestRejected);
+        context.Notifications.Seed(notification);
+        context.Tokens.Seed(CreateToken("device-1"));
+
+        var result = await context.Handler.Handle(
+            new DeliverPendingPushNotificationsCommand(),
+            CancellationToken.None);
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal(1, result.Value.Sent);
+        Assert.Equal(PushDelivery.Sent, notification.Delivery);
+
+        var call = Assert.Single(context.Sender.Calls);
+        Assert.Equal("Заявка на мастера отклонена", call.Message.Title);
+        Assert.Equal(
+            "Причину можно посмотреть в разделе «Стать мастером».",
+            call.Message.Body);
+        Assert.Equal(PushMessage.BARBER_REQUEST_REJECTED_TYPE, call.Message.Type);
+        Assert.Null(call.Message.BookingId);
+
+        // Причина отказа в текст не попадает, даже если она сохранена в заявке.
+        Assert.DoesNotContain("Мало опыта", call.Message.Body, StringComparison.Ordinal);
+        Assert.DoesNotContain("Мало опыта", call.Message.Title, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Deliver_WhenBarberRequestIsGone_MarksSkippedAsDeleted()
+    {
+        var context = CreateContext();
+        var notification = CreateBarberRequestNotification(
+            Guid.CreateVersion7(),
+            PushNotificationKind.BarberRequestApproved);
+        context.Notifications.Seed(notification);
+        context.Tokens.Seed(CreateToken("device-1"));
+
+        var result = await context.Handler.Handle(
+            new DeliverPendingPushNotificationsCommand(),
+            CancellationToken.None);
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal(1, result.Value.Skipped);
+        Assert.Equal("barber request was deleted", notification.LastError);
+        Assert.Empty(context.Sender.Calls);
+        Assert.DoesNotContain("getById", context.Bookings.Operations);
+    }
+
+    [Fact]
+    public async Task Deliver_WhenApprovedBarberRequestIsNotApproved_MarksSkipped()
+    {
+        var context = CreateContext();
+        var request = CreateBarberRequest(approved: false);
+        context.BarberRequests.Add(request);
+        var notification = CreateBarberRequestNotification(
+            request.Id,
+            PushNotificationKind.BarberRequestApproved);
+        context.Notifications.Seed(notification);
+        context.Tokens.Seed(CreateToken("device-1"));
+
+        var result = await context.Handler.Handle(
+            new DeliverPendingPushNotificationsCommand(),
+            CancellationToken.None);
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal(1, result.Value.Skipped);
+        Assert.Equal("barber request is not approved", notification.LastError);
+        Assert.Empty(context.Sender.Calls);
+    }
+
+    [Fact]
+    public async Task Deliver_WhenRejectedBarberRequestIsNotRejected_MarksSkipped()
+    {
+        var context = CreateContext();
+        var request = CreateBarberRequest(approved: true);
+        context.BarberRequests.Add(request);
+        var notification = CreateBarberRequestNotification(
+            request.Id,
+            PushNotificationKind.BarberRequestRejected);
+        context.Notifications.Seed(notification);
+        context.Tokens.Seed(CreateToken("device-1"));
+
+        var result = await context.Handler.Handle(
+            new DeliverPendingPushNotificationsCommand(),
+            CancellationToken.None);
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal(1, result.Value.Skipped);
+        Assert.Equal("barber request is not rejected", notification.LastError);
+        Assert.Empty(context.Sender.Calls);
+    }
+
+    [Theory]
+    [InlineData(PushNotificationKind.BarberRequestApproved, "barber request approval event")]
+    [InlineData(PushNotificationKind.BarberRequestRejected, "barber request rejection event")]
+    public async Task Deliver_WhenBarberRequestEventIsNotConfigured_LogsTheRequestIdAndKind(
+        PushNotificationKind kind,
+        string label)
+    {
+        var context = CreateContext(pushConfigured: false, devMode: true);
+        var request = CreateBarberRequest(
+            approved: kind == PushNotificationKind.BarberRequestApproved);
+        context.BarberRequests.Add(request);
+        var notification = CreateBarberRequestNotification(request.Id, kind);
+        context.Notifications.Seed(notification);
+        context.Tokens.Seed(CreateToken("device-1"));
+
+        var result = await context.Handler.Handle(
+            new DeliverPendingPushNotificationsCommand(),
+            CancellationToken.None);
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal(1, result.Value.Skipped);
+        Assert.Equal("push is not configured", notification.LastError);
+
+        Assert.Contains(
+            context.Logger.Messages,
+            message => message.Contains(label, StringComparison.Ordinal)
+                       && message.Contains(request.Id.ToString("D"), StringComparison.Ordinal));
+
+        // У решения по заявке нет брони: нулевой bookingId в журнал не попадает.
+        Assert.All(
+            context.Logger.Messages,
+            message => Assert.DoesNotContain(
+                Guid.Empty.ToString("D"),
+                message,
+                StringComparison.Ordinal));
+    }
+
     [Theory]
     [InlineData(PushNotificationKind.BookingConfirmed, "confirmation event")]
     [InlineData(PushNotificationKind.BookingCancelledByBarber, "cancellation event")]
@@ -1296,6 +1466,38 @@ public class PushDeliveryTests
             SalonTimeZone,
             customerName).Value;
 
+    private static PushNotification CreateBarberRequestNotification(
+        Guid barberRequestId,
+        PushNotificationKind kind)
+        => PushNotification.CreateForBarberRequest(
+            kind,
+            UserId,
+            barberRequestId).Value;
+
+    private static BarberRequest CreateBarberRequest(bool approved)
+    {
+        var request = BarberRequest.Create(
+            UserId,
+            "Алексей Смирнов",
+            7,
+            "Москва",
+            "Стригу с 2015 года.",
+            hasSalon: false,
+            Now.AddDays(-1),
+            "9991234567").Value;
+
+        if (approved)
+        {
+            Assert.True(request.Approve(Guid.CreateVersion7(), Now.AddHours(-1)).IsSuccess);
+        }
+        else
+        {
+            Assert.True(request.Reject(Guid.CreateVersion7(), "Мало опыта", Now.AddHours(-1)).IsSuccess);
+        }
+
+        return request;
+    }
+
     private static PushDeviceToken CreateToken(
         string token,
         PushPlatform platform = PushPlatform.Android)
@@ -1306,6 +1508,7 @@ public class PushDeliveryTests
         var notifications = new FakePushNotificationRepository();
         var tokens = new FakePushDeviceTokenRepository();
         var bookings = new FakeBookingRepository();
+        var barberRequests = new FakeBarberRequestRepository();
         var sender = new FakePushSender { IsConfigured = pushConfigured };
         var clock = new FakeTimeProvider(Now);
         var logger = new RecordingLogger<DeliverPendingPushNotificationsHandler>();
@@ -1314,6 +1517,7 @@ public class PushDeliveryTests
             notifications,
             tokens,
             bookings,
+            barberRequests,
             sender,
             new PushOptions
             {
@@ -1325,7 +1529,15 @@ public class PushDeliveryTests
             clock,
             logger);
 
-        return new Context(handler, notifications, tokens, bookings, sender, clock, logger);
+        return new Context(
+            handler,
+            notifications,
+            tokens,
+            bookings,
+            barberRequests,
+            sender,
+            clock,
+            logger);
     }
 
     private sealed record Context(
@@ -1333,6 +1545,7 @@ public class PushDeliveryTests
         FakePushNotificationRepository Notifications,
         FakePushDeviceTokenRepository Tokens,
         FakeBookingRepository Bookings,
+        FakeBarberRequestRepository BarberRequests,
         FakePushSender Sender,
         FakeTimeProvider Clock,
         RecordingLogger<DeliverPendingPushNotificationsHandler> Logger);

@@ -7,13 +7,16 @@ using Microsoft.EntityFrameworkCore.Metadata.Builders;
 namespace BarberSearch.Infrastructure.Postgresql.Configurations;
 
 /// <summary>
-/// Конфигурация таблицы <c>push_notifications</c> — очередь push-уведомлений о брони.
+/// Конфигурация таблицы <c>push_notifications</c> — очередь push-уведомлений: о визите
+/// или о решении по заявке на мастера.
 /// </summary>
 /// <remarks>
 /// <para>
-/// Получатель — клиент брони или владелец профиля мастера: виды 9 и 10 адресованы мастеру,
-/// остальные — клиенту. Схема одна: обе стороны получают снимок визита и доставляются тем же
-/// воркером.
+/// У строки ровно один предмет: визит (<c>booking_id</c> + <c>start_at</c>, бронь клиента или
+/// владельца профиля мастера — виды 1–10) либо заявка на мастера (<c>barber_request_id</c>,
+/// виды 11–12). Это закрепляет check <c>ck_push_notifications_subject</c>: смешать предметы
+/// или оставить строку без предмета нельзя. Получатель — клиент брони, владелец профиля
+/// мастера или автор заявки; схема одна, и доставляются все строки одним воркером.
 /// </para>
 /// <para>
 /// Таблица — снимок на момент создания: названия салона, мастера и услуги и пояс салона
@@ -32,6 +35,13 @@ namespace BarberSearch.Infrastructure.Postgresql.Configurations;
 /// <c>booking was rescheduled</c> (AGENT.md §20.11).
 /// </para>
 /// <para>
+/// У заявки свой ключ — фильтрованный уникальный индекс
+/// <c>ux_push_notifications_barber_request_id</c> по паре <c>(barber_request_id, kind)</c>
+/// с предикатом <c>barber_request_id IS NOT NULL</c>: решение по заявке принимается один раз,
+/// поэтому пары достаточно, а строки о визите (у них <c>barber_request_id</c> пуст) в индекс
+/// не входят. Тот же предикат держит <c>ON CONFLICT DO NOTHING</c> от смешивания предметов.
+/// </para>
+/// <para>
 /// <c>ix_push_notifications_dispatch</c> повторяет фильтр выборки доставки:
 /// <c>delivery = Pending AND delivery_attempts &lt; 5</c>, ключ — <c>created_at</c> (порядок
 /// очереди). <c>next_attempt_at</c> остаётся в предикате после индекса: он меняется при
@@ -40,8 +50,10 @@ namespace BarberSearch.Infrastructure.Postgresql.Configurations;
 /// </para>
 /// <para>
 /// <c>user_id</c> — внешний ключ на <c>users</c> с <c>ON DELETE CASCADE</c>: очередь не
-/// переживает удаление аккаунта. <c>booking_id</c> остаётся без FK: визит — снимок, и его
-/// история не должна каскадно удалять напоминание до/после доставки.
+/// переживает удаление аккаунта. <c>booking_id</c> и <c>barber_request_id</c> остаются без FK:
+/// визит и заявка — снимок повода, и их история не должна каскадно удалять уведомление
+/// до/после доставки. Отсутствующая заявка на момент доставки — причина пропуска
+/// <c>barber request was deleted</c>, а не ошибка тика.
 /// </para>
 /// </remarks>
 public class PushNotificationConfiguration : IEntityTypeConfiguration<PushNotification>
@@ -60,6 +72,10 @@ public class PushNotificationConfiguration : IEntityTypeConfiguration<PushNotifi
                 "ck_push_notifications_delivery_attempts",
                 FormattableString.Invariant(
                     $"delivery_attempts BETWEEN 0 AND {Constants.MAX_NOTIFICATION_DELIVERY_ATTEMPTS}"));
+            table.HasCheckConstraint(
+                "ck_push_notifications_subject",
+                "(booking_id IS NOT NULL AND start_at IS NOT NULL AND barber_request_id IS NULL) " +
+                "OR (booking_id IS NULL AND start_at IS NULL AND barber_request_id IS NOT NULL)");
         });
 
         builder.HasKey(x => x.Id).HasName("pk_push_notifications");
@@ -73,6 +89,7 @@ public class PushNotificationConfiguration : IEntityTypeConfiguration<PushNotifi
         builder.Property(x => x.Kind).HasColumnName("kind").HasConversion<string>();
         builder.Property(x => x.BookingId).HasColumnName("booking_id");
         builder.Property(x => x.StartAt).HasColumnName("start_at");
+        builder.Property(x => x.BarberRequestId).HasColumnName("barber_request_id");
 
         builder.Property(x => x.SalonName)
             .HasColumnName("salon_name")
@@ -112,6 +129,14 @@ public class PushNotificationConfiguration : IEntityTypeConfiguration<PushNotifi
         builder.HasIndex(x => new { x.BookingId, x.Kind, x.StartAt })
             .IsUnique()
             .HasDatabaseName("ux_push_notifications_booking_id");
+
+        // Решение по заявке принимается один раз: пары (barber_request_id, kind) достаточно,
+        // а предикат не пускает в индекс строки о визите (у них barber_request_id пуст).
+        // Повторная постановка того же вида — ON CONFLICT DO NOTHING, то есть дубль.
+        builder.HasIndex(x => new { x.BarberRequestId, x.Kind })
+            .IsUnique()
+            .HasFilter("barber_request_id IS NOT NULL")
+            .HasDatabaseName("ux_push_notifications_barber_request_id");
 
         // Устройства получателя читаются по user_id при доставке (диагностика и будущий инбокс).
         builder.HasIndex(x => x.UserId)

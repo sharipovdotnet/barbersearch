@@ -18,8 +18,9 @@ namespace BarberSearch.Infrastructure.Push;
 /// Пакет для FCM не нужен: адрес — <c>https://fcm.googleapis.com/v1/projects/{projectId}/messages:send</c>,
 /// тело — стандартный <c>{"message":{…}}</c>, авторизация — <c>Bearer</c> из
 /// <see cref="FcmAccessTokenProvider"/>. Сообщение содержит <c>notification</c> (заголовок и
-/// текст), <c>data</c> (<c>type</c> из <see cref="PushMessage.Type"/> и <c>bookingId</c>) и
-/// <c>android.priority=high</c> плюс <c>android.notification.channel_id="reminders"</c> —
+/// текст), <c>data</c> (<c>type</c> из <see cref="PushMessage.Type"/> и <c>bookingId</c>, если
+/// он есть) и <c>android.priority=high</c> плюс
+/// <c>android.notification.channel_id="reminders"</c> —
 /// канал, который создаёт мобильное приложение; без него Android 8+ молча отбрасывает
 /// уведомление. Канал общий для напоминаний и событий создания: это канал доставки, а не
 /// тип сообщения.
@@ -215,13 +216,25 @@ public sealed class FcmPushSender : IPushSender
     /// </summary>
     /// <remarks>
     /// Значения <c>data</c> — строки, как требует FCM; <c>bookingId</c> — канонический
-    /// <c>D</c>-формат GUID, чтобы клиент разобрал его без вариантов. Ничего, кроме типа
-    /// и идентификатора визита, в data не кладётся.
+    /// <c>D</c>-формат GUID, чтобы клиент разобрал его без вариантов. Ключ печатается только
+    /// при непустом <see cref="PushMessage.BookingId"/>: у уведомления о решении по заявке
+    /// визита нет, и нулевой GUID в <c>data</c> отправил бы клиент в несуществующую запись.
+    /// Ничего, кроме типа и идентификатора визита, в data не кладётся.
     /// </remarks>
     internal static string BuildPayload(PushMessage message, string token)
     {
         ArgumentNullException.ThrowIfNull(message);
         ArgumentException.ThrowIfNullOrWhiteSpace(token);
+
+        var data = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["type"] = message.Type
+        };
+
+        if (message.BookingId is { } bookingId)
+        {
+            data["bookingId"] = bookingId.ToString("D");
+        }
 
         var payload = new
         {
@@ -233,11 +246,7 @@ public sealed class FcmPushSender : IPushSender
                     title = message.Title,
                     body = message.Body
                 },
-                data = new Dictionary<string, string>(StringComparer.Ordinal)
-                {
-                    ["type"] = message.Type,
-                    ["bookingId"] = message.BookingId.ToString("D")
-                },
+                data,
                 android = new
                 {
                     priority = "high",

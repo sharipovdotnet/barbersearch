@@ -85,9 +85,10 @@ public class PushModelTests
         Assert.Equal("pk_push_notifications", entity.GetKeys().Single().GetName());
         Assert.Equal(
             [
-                "barber_name", "booking_id", "created_at", "customer_name", "delivery",
-                "delivery_attempts", "id", "kind", "last_error", "next_attempt_at", "salon_name",
-                "salon_time_zone_id", "service_name", "start_at", "updated_at", "user_id"
+                "barber_name", "barber_request_id", "booking_id", "created_at", "customer_name",
+                "delivery", "delivery_attempts", "id", "kind", "last_error", "next_attempt_at",
+                "salon_name", "salon_time_zone_id", "service_name", "start_at", "updated_at",
+                "user_id"
             ],
             entity.GetProperties()
                 .Select(property => property.GetColumnName())
@@ -107,6 +108,21 @@ public class PushModelTests
         Assert.Equal("customer_name", customerName.GetColumnName());
         Assert.True(customerName.IsNullable);
         Assert.Equal(200, customerName.GetMaxLength());
+
+        // У строки один предмет: бронь со временем начала либо заявка без времени.
+        var bookingId = entity.FindProperty(nameof(PushNotification.BookingId));
+        Assert.NotNull(bookingId);
+        Assert.True(bookingId.IsNullable);
+
+        var startAt = entity.FindProperty(nameof(PushNotification.StartAt));
+        Assert.NotNull(startAt);
+        Assert.True(startAt.IsNullable);
+
+        var barberRequestId = entity.FindProperty(nameof(PushNotification.BarberRequestId));
+        Assert.NotNull(barberRequestId);
+        Assert.Equal("barber_request_id", barberRequestId.GetColumnName());
+        Assert.Equal(typeof(Guid?), barberRequestId.ClrType);
+        Assert.True(barberRequestId.IsNullable);
     }
 
     [Fact]
@@ -121,7 +137,7 @@ public class PushModelTests
             "kind IN ('Reminder', 'BookingCreatedByCustomer', 'BookingCreatedByBarber', " +
             "'BookingConfirmed', 'BookingCancelledByBarber', 'BookingRescheduledByBarber', " +
             "'BookingCancelledByCustomer', 'BookingRescheduledByCustomer', 'BarberBookingCreated', " +
-            "'BarberBookingCancelled')",
+            "'BarberBookingCancelled', 'BarberRequestApproved', 'BarberRequestRejected')",
             Assert.Single(
                 entity.GetCheckConstraints(),
                 check => check.Name == "ck_push_notifications_kind").Sql);
@@ -135,6 +151,14 @@ public class PushModelTests
             Assert.Single(
                 entity.GetCheckConstraints(),
                 check => check.Name == "ck_push_notifications_delivery_attempts").Sql);
+
+        // Предмет ровно один: либо бронь со временем начала, либо заявка без времени.
+        Assert.Equal(
+            "(booking_id IS NOT NULL AND start_at IS NOT NULL AND barber_request_id IS NULL) " +
+            "OR (booking_id IS NULL AND start_at IS NULL AND barber_request_id IS NOT NULL)",
+            Assert.Single(
+                entity.GetCheckConstraints(),
+                check => check.Name == "ck_push_notifications_subject").Sql);
 
         var recipientForeignKey = Assert.Single(entity.GetForeignKeys());
         Assert.Equal("fk_push_notifications_users_user_id", recipientForeignKey.GetConstraintName());
@@ -150,6 +174,16 @@ public class PushModelTests
         Assert.Equal(
             ["booking_id", "kind", "start_at"],
             booking.Properties.Select(property => property.GetColumnName()).ToArray());
+
+        // У заявки свой ключ и свой предикат: строки о визите в индекс не входят.
+        var barberRequest = Assert.Single(
+            entity.GetIndexes(),
+            index => index.GetDatabaseName() == "ux_push_notifications_barber_request_id");
+        Assert.True(barberRequest.IsUnique);
+        Assert.Equal(
+            ["barber_request_id", "kind"],
+            barberRequest.Properties.Select(property => property.GetColumnName()).ToArray());
+        Assert.Equal("barber_request_id IS NOT NULL", barberRequest.GetFilter());
 
         // Старого индекса «только по booking_id» больше нет: иначе событие создания
         // вытесняло бы напоминание той же брони.
@@ -195,6 +229,11 @@ public class PushModelTests
             context.Database.GetMigrations(),
             migration => migration.EndsWith(
                 "_AddBarberBookingPushNotifications",
+                StringComparison.Ordinal));
+        Assert.Contains(
+            context.Database.GetMigrations(),
+            migration => migration.EndsWith(
+                "_AddBarberRequestDecisionPushNotifications",
                 StringComparison.Ordinal));
 
         // Снимок модели обновлён вместе с миграцией: следующая миграция не должна

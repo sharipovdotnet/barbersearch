@@ -69,7 +69,7 @@ public sealed class PushReminderTests
 
         Assert.True(SalonTimeZone.TryResolve(row.SalonTimeZoneId, out var zone));
         Assert.Contains(
-            SalonTimeZone.FormatTimeOfDay(row.StartAt, zone),
+            SalonTimeZone.FormatTimeOfDay(row.StartAt!.Value, zone),
             captured.Message.Body,
             StringComparison.Ordinal);
 

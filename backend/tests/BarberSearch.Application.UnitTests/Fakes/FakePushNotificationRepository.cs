@@ -10,12 +10,13 @@ namespace BarberSearch.Application.UnitTests.Fakes;
 /// In-memory <see cref="IPushNotificationRepository"/> для тестов обработчиков.
 /// </summary>
 /// <remarks>
-/// <see cref="TryAddAsync"/> повторяет уникальный индекс по тройке
+/// <see cref="TryAddAsync"/> повторяет уникальные индексы. Для визита — тройка
 /// <c>(booking_id, kind, start_at)</c>: повтор того же вида для того же визита и того же
 /// времени возвращает <c>false</c>, поэтому тест «повторный тик не создаёт дубль» проверяет
 /// поведение обработчика, а не отсутствие дедупликации. Напоминание, событие создания и
 /// события статуса одной брони при этом сосуществуют, а повторный перенос на новое время
-/// создаёт новую строку.
+/// создаёт новую строку. Для заявки на мастера — пара <c>(barber_request_id, kind)</c>:
+/// решения одного вида по одной заявке дважды не бывает.
 /// </remarks>
 public sealed class FakePushNotificationRepository : IPushNotificationRepository
 {
@@ -47,10 +48,19 @@ public sealed class FakePushNotificationRepository : IPushNotificationRepository
             return Task.FromResult(Result.Failure<bool, Failure>(OnAdd(notification).Error));
         }
 
-        if (_items.Any(candidate =>
-                candidate.BookingId == notification.BookingId
-                && candidate.Kind == notification.Kind
-                && candidate.StartAt == notification.StartAt))
+        if (notification.BarberRequestId is { } barberRequestId)
+        {
+            if (_items.Any(candidate =>
+                    candidate.BarberRequestId == barberRequestId
+                    && candidate.Kind == notification.Kind))
+            {
+                return Task.FromResult(Result.Success<bool, Failure>(false));
+            }
+        }
+        else if (_items.Any(candidate =>
+                     candidate.BookingId == notification.BookingId
+                     && candidate.Kind == notification.Kind
+                     && candidate.StartAt == notification.StartAt))
         {
             return Task.FromResult(Result.Success<bool, Failure>(false));
         }

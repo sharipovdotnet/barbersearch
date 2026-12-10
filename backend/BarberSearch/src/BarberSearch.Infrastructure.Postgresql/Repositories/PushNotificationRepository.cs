@@ -16,13 +16,16 @@ namespace BarberSearch.Infrastructure.Postgresql.Repositories;
 /// </summary>
 /// <remarks>
 /// <para>
-/// Вставка идёт сырым <c>INSERT … ON CONFLICT DO NOTHING</c>: дедупликацию держит уникальный
-/// индекс <c>ux_push_notifications_booking_id</c> по тройке
-/// <c>(booking_id, kind, start_at)</c>, а EF Core не умеет выразить «не падать на конфликте».
-/// Метод возвращает <c>false</c>, если такое уведомление уже есть, — по этому признаку
-/// обработчик считает реально созданные строки. <c>start_at</c> в ключе позволяет повторным
-/// переносам создавать новые строки, но не даёт двум событиям одного вида на одно время
-/// задвоиться.
+/// Вставка идёт сырым <c>INSERT … ON CONFLICT DO NOTHING</c>: дедупликацию держат уникальные
+/// индексы — <c>ux_push_notifications_booking_id</c> по тройке
+/// <c>(booking_id, kind, start_at)</c> для визита и
+/// <c>ux_push_notifications_barber_request_id</c> по паре <c>(barber_request_id, kind)</c>
+/// для заявки, — а EF Core не умеет выразить «не падать на конфликте». Метод возвращает
+/// <c>false</c>, если такое уведомление уже есть, — по этому признаку обработчик считает
+/// реально созданные строки. <c>start_at</c> в ключе позволяет повторным переносам создавать
+/// новые строки, но не даёт двум событиям одного вида на одно время задвоиться; у заявки
+/// времени нет, поэтому её ключ — пара. <c>booking_id</c> и <c>start_at</c> у строки о заявке
+/// пусты, <c>barber_request_id</c> у строки о визите пуст: предмет ровно один.
 /// </para>
 /// <para>
 /// Пачка доставки <b>забирается</b> условным <c>UPDATE … RETURNING</c> с
@@ -62,12 +65,13 @@ public sealed class PushNotificationRepository
             var inserted = await Context.Database.ExecuteSqlInterpolatedAsync(
                 $"""
                  INSERT INTO push_notifications (
-                     id, user_id, kind, booking_id, start_at, salon_name, barber_name,
-                     service_name, customer_name, salon_time_zone_id, delivery,
+                     id, user_id, kind, booking_id, start_at, barber_request_id, salon_name,
+                     barber_name, service_name, customer_name, salon_time_zone_id, delivery,
                      delivery_attempts, next_attempt_at, last_error, created_at, updated_at)
                  VALUES (
                      {notification.Id}, {notification.UserId}, {notification.Kind.ToString()},
                      {notification.BookingId}, {notification.StartAt},
+                     {notification.BarberRequestId},
                      {notification.SalonName}, {notification.BarberName},
                      {notification.ServiceName}, {notification.CustomerName},
                      {notification.SalonTimeZoneId},

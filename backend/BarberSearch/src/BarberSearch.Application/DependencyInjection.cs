@@ -1,6 +1,7 @@
 using BarberSearch.Application.Abstractions;
 using BarberSearch.Application.Bookings.BookingChangeEmail;
 using BarberSearch.Application.Push.BarberBooking;
+using BarberSearch.Application.Push.BarberRequest;
 using BarberSearch.Application.Push.BookingCreated;
 using BarberSearch.Application.Push.BookingStatus;
 using BarberSearch.Application.Reviews;
@@ -53,6 +54,12 @@ public static class DependencyInjection
         // отменили. Отдельный сервис, потому что получатель другой (владелец профиля),
         // а у гостевой брони клиента-пользователя нет.
         services.AddScoped<IBarberBookingPushNotifier, BarberBookingPushNotifier>();
+
+        // Решение по заявке на мастера — третий предмет push-очереди, а не событие брони.
+        // Скан ниже регистрирует только обработчики, поэтому уведомитель объявлен явно:
+        // его вызывают ApproveBarberRequestHandler и RejectBarberRequestHandler внутри
+        // транзакции решения.
+        services.AddScoped<IBarberRequestPushNotifier, BarberRequestPushNotifier>();
 
         // Письмо об отмене/переносе из приложения — scoped: пишет через ApplicationDbContext
         // запроса и читает снимок каталога тем же scope. Push и письмо — два канала одного

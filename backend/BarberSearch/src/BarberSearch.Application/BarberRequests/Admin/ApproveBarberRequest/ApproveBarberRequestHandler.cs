@@ -1,5 +1,6 @@
 using BarberSearch.Application.Abstractions;
 using BarberSearch.Application.Common;
+using BarberSearch.Application.Push.BarberRequest;
 using BarberSearch.Application.RefreshTokens;
 using BarberSearch.Application.Users;
 using BarberSearch.Contracts.BarberRequests.Admin;
@@ -21,6 +22,13 @@ namespace BarberSearch.Application.BarberRequests.Admin.ApproveBarberRequest;
 /// <c>Barber</c>, все его refresh-токены отзываются. <c>User.ChangeRole</c> ротирует
 /// security stamp, поэтому выданные access-токен и cookie тоже перестают действовать —
 /// заявитель войдёт заново и уже барбером. Это ожидаемое поведение, а не дефект.
+/// </para>
+/// <para>
+/// В той же транзакции, сразу после сохранения решения, ставится push-уведомление
+/// <c>BarberRequestApproved</c>: строка очереди и решение коммитятся вместе, поэтому
+/// уведомления о несохранённом решении не бывает. Уведомление best-effort: его сбой
+/// логируется предупреждением с идентификатором заявки и кодами ошибок и не меняет результат
+/// команды (<c>BarberRequestPush</c>).
 /// </para>
 /// <para>
 /// Перед сменой роли проверяется, что заявитель всё ещё <c>Customer</c>: пока заявка ждала
@@ -45,6 +53,7 @@ public sealed class ApproveBarberRequestHandler
     private readonly IBarberRequestRepository _requests;
     private readonly IUserRepository _users;
     private readonly IRefreshTokenRepository _refreshTokens;
+    private readonly IBarberRequestPushNotifier _pushNotifier;
     private readonly IUnitOfWork _unitOfWork;
     private readonly ICurrentUser _currentUser;
     private readonly TimeProvider _timeProvider;
@@ -54,6 +63,7 @@ public sealed class ApproveBarberRequestHandler
         IBarberRequestRepository requests,
         IUserRepository users,
         IRefreshTokenRepository refreshTokens,
+        IBarberRequestPushNotifier pushNotifier,
         IUnitOfWork unitOfWork,
         ICurrentUser currentUser,
         TimeProvider timeProvider,
@@ -62,6 +72,7 @@ public sealed class ApproveBarberRequestHandler
         ArgumentNullException.ThrowIfNull(requests);
         ArgumentNullException.ThrowIfNull(users);
         ArgumentNullException.ThrowIfNull(refreshTokens);
+        ArgumentNullException.ThrowIfNull(pushNotifier);
         ArgumentNullException.ThrowIfNull(unitOfWork);
         ArgumentNullException.ThrowIfNull(currentUser);
         ArgumentNullException.ThrowIfNull(timeProvider);
@@ -70,6 +81,7 @@ public sealed class ApproveBarberRequestHandler
         _requests = requests;
         _users = users;
         _refreshTokens = refreshTokens;
+        _pushNotifier = pushNotifier;
         _unitOfWork = unitOfWork;
         _currentUser = currentUser;
         _timeProvider = timeProvider;
@@ -160,6 +172,14 @@ public sealed class ApproveBarberRequestHandler
             {
                 return savedRequest.Error;
             }
+
+            // Строка push и решение — одна транзакция: уведомление о несохранённом решении
+            // невозможно. Сбой постановки не меняет результат команды (BarberRequestPush).
+            await BarberRequestPush.NotifyAsync(
+                _pushNotifier,
+                _logger,
+                request,
+                token);
 
             return BarberRequestResponseMapper.MapAdmin(request, user);
         }, cancellationToken);

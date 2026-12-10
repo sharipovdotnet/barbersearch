@@ -85,6 +85,7 @@ public class PushNotificationTests
         Assert.Equal(UserId, notification.UserId);
         Assert.Equal(BookingId, notification.BookingId);
         Assert.Equal(StartAt, notification.StartAt);
+        Assert.Null(notification.BarberRequestId);
         Assert.Equal("Барбершоп", notification.SalonName);
         Assert.Null(notification.BarberName);
         Assert.Equal("Стрижка", notification.ServiceName);
@@ -165,6 +166,101 @@ public class PushNotificationTests
         Assert.Equal("pushNotification.create.invalid", result.Error.Errors.Single().Code);
     }
 
+    [Theory]
+    [InlineData(PushNotificationKind.BarberRequestApproved)]
+    [InlineData(PushNotificationKind.BarberRequestRejected)]
+    public void Create_WithBarberRequestKind_ReturnsValidationError(PushNotificationKind kind)
+    {
+        // У решения по заявке другой предмет и другая фабрика: строка о визите не может
+        // нести вид заявки, иначе ck_push_notifications_subject отверг бы вставку.
+        var result = PushNotification.Create(
+            kind,
+            UserId,
+            BookingId,
+            StartAt,
+            "Барбершоп",
+            "Иван",
+            "Стрижка",
+            "Asia/Yekaterinburg");
+
+        Assert.True(result.IsFailure);
+        Assert.Equal("pushNotification.create.invalid", result.Error.Errors.Single().Code);
+    }
+
+    [Theory]
+    [InlineData(PushNotificationKind.BarberRequestApproved)]
+    [InlineData(PushNotificationKind.BarberRequestRejected)]
+    public void CreateForBarberRequest_WithAValidDecision_StoresOnlyTheRequestSubject(
+        PushNotificationKind kind)
+    {
+        var barberRequestId = Guid.CreateVersion7();
+
+        var result = PushNotification.CreateForBarberRequest(kind, UserId, barberRequestId);
+
+        Assert.True(result.IsSuccess);
+
+        var notification = result.Value;
+
+        Assert.Equal(kind, notification.Kind);
+        Assert.Equal(UserId, notification.UserId);
+        Assert.Equal(barberRequestId, notification.BarberRequestId);
+        Assert.Null(notification.BookingId);
+        Assert.Null(notification.StartAt);
+        Assert.Null(notification.SalonName);
+        Assert.Null(notification.BarberName);
+        Assert.Null(notification.ServiceName);
+        Assert.Null(notification.CustomerName);
+        Assert.Null(notification.SalonTimeZoneId);
+        Assert.Equal(PushDelivery.Pending, notification.Delivery);
+        Assert.Equal(0, notification.DeliveryAttempts);
+        Assert.Null(notification.NextAttemptAt);
+        Assert.Null(notification.LastError);
+    }
+
+    [Theory]
+    [InlineData(PushNotificationKind.Reminder)]
+    [InlineData(PushNotificationKind.BookingCreatedByCustomer)]
+    [InlineData(PushNotificationKind.BookingConfirmed)]
+    [InlineData(PushNotificationKind.BarberBookingCancelled)]
+    public void CreateForBarberRequest_WithABookingKind_ReturnsValidationError(
+        PushNotificationKind kind)
+    {
+        var result = PushNotification.CreateForBarberRequest(
+            kind,
+            UserId,
+            Guid.CreateVersion7());
+
+        Assert.True(result.IsFailure);
+        Assert.Equal("pushNotification.create.invalid", result.Error.Errors.Single().Code);
+    }
+
+    [Fact]
+    public void CreateForBarberRequest_WithUndefinedKind_ReturnsValidationError()
+    {
+        var result = PushNotification.CreateForBarberRequest(
+            (PushNotificationKind)99,
+            UserId,
+            Guid.CreateVersion7());
+
+        Assert.True(result.IsFailure);
+        Assert.Equal("pushNotification.create.invalid", result.Error.Errors.Single().Code);
+    }
+
+    [Fact]
+    public void CreateForBarberRequest_WithoutRecipientAndRequest_ReturnsBothErrors()
+    {
+        var result = PushNotification.CreateForBarberRequest(
+            PushNotificationKind.BarberRequestApproved,
+            Guid.Empty,
+            Guid.Empty);
+
+        Assert.True(result.IsFailure);
+        Assert.Equal(2, result.Error.Errors.Count);
+        Assert.All(
+            result.Error.Errors,
+            error => Assert.Equal("pushNotification.create.invalid", error.Code));
+    }
+
     [Fact]
     public void PushNotificationKind_Values_AreStableForTheDatabaseConstraint()
     {
@@ -180,6 +276,8 @@ public class PushNotificationTests
         Assert.Equal(8, (int)PushNotificationKind.BookingRescheduledByCustomer);
         Assert.Equal(9, (int)PushNotificationKind.BarberBookingCreated);
         Assert.Equal(10, (int)PushNotificationKind.BarberBookingCancelled);
+        Assert.Equal(11, (int)PushNotificationKind.BarberRequestApproved);
+        Assert.Equal(12, (int)PushNotificationKind.BarberRequestRejected);
     }
 
     [Fact]
