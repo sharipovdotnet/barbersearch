@@ -3435,6 +3435,16 @@ Read endpoints (added 2026-10-19):
   schedule, but refuses to remove the salon owner (`409 salon.barbers.owner`); a missing link
   is `404 barberProfile.removeSalon.notFound`. Foreign salon — `403 auth.forbidden`, unknown
   salon/profile — `404`. No migration: this is the existing `barber_salons` row.
+- **`POST api/salons/{id}/barbers/by-email`** (2026-12-11, `fix/salon-barber-add-by-email`) —
+  attaching an already approved barber who has not finished onboarding and therefore has no
+  `barber_profiles` row. Body `{ "email": "…" }`, `[Authorize]`, ownership in the handler. Checks in
+  order: salon `404` → `403` → email `400 salon.barbers.email.invalid` → user
+  `404 salon.barbers.email.notFound` → role `409 salon.barbers.notBarber` → account
+  `409 salon.barbers.accountInactive` → existing profile (`409 salon.barbers.inactive`, duplicate
+  `barberProfile.addSalon.duplicate`) → create + attach. A missing profile is created minimal
+  (`is_verified = false`, `is_active = true`, `yearsOfExperience = Constants.MIN_YEARS_OF_EXPERIENCE`,
+  display name from the user's first/last name, falling back to the email local part) and linked to
+  the user in the same transaction; response `204`. No migration.
 - **`GET api/barbers/{id}`** — card with profile, services, salons + schedules, specializations and
   rating; `404` for a missing/inactive/unverified profile. Response is `BarberProfileResponse` and
   nested records; no domain entity is serialized. Each service carries

@@ -49,6 +49,17 @@ namespace BarberSearch.Mobile.Core.ViewModels.Barber;
 /// прикрепления поиск сбрасывается — добавленный мастер не остаётся кандидатом.
 /// </para>
 /// <para>
+/// Добавление по email — второй путь для мастера, которого поиск кандидатов не находит:
+/// тот отдаёт только пользователей с готовым профилем, а одобренная заявка без онбординга
+/// профиля ещё не имеет. Поле то же самое, что у поиска: когда набранное в нём —
+/// полный адрес <c>локальная часть@домен.зона</c>, под кандидатами появляется блок
+/// <see cref="CanAddByEmail"/> с кнопкой <see cref="AddByEmailCommand"/>. Отправляется
+/// <c>POST …/barbers/by-email</c>; успех идёт той же дорогой, что прикрепление, — сброс
+/// поиска, перечитывание состава и объявление «Мастер добавлен по email: {email}.», — а
+/// причина отказа разбирается <see cref="SalonBarberText.ActionError"/>. Поиск от этого не
+/// меняется: пауза, отмена прошлого запроса и автоповтор остаются прежними.
+/// </para>
+/// <para>
 /// Владельца салона нельзя убрать: <see cref="SalonBarberItem.CanDetach"/> у него
 /// <c>false</c>, кнопки нет, и команда до сервера не доходит. Сервер всё равно ответил бы
 /// <c>409 salon.barbers.owner</c>, но показывать действие, которое гарантированно
@@ -175,6 +186,13 @@ public sealed partial class BarberSalonBarbersViewModel : ObservableObject
     private bool _isBusy;
 
     /// <summary>
+    /// Идёт добавление по email: у кнопки свой индикатор, а повторное нажатие не отправляет
+    /// второй запрос.
+    /// </summary>
+    [ObservableProperty]
+    private bool _isAddingByEmail;
+
+    /// <summary>
     /// Причина неудачи чтения состава; <c>null</c>, когда читать удалось.
     /// </summary>
     [ObservableProperty]
@@ -238,6 +256,25 @@ public sealed partial class BarberSalonBarbersViewModel : ObservableObject
         and <= MaximumCandidateSearchLength;
 
     /// <summary>
+    /// В поле набран полный email: под кандидатами показывается блок «Добавить по email».
+    /// </summary>
+    /// <remarks>
+    /// Отдельно от <see cref="CanAddByEmail"/>, чтобы блок не исчезал на время записи:
+    /// видимость решает этот признак, а доступность кнопки — <see cref="CanAddByEmail"/>.
+    /// </remarks>
+    public bool HasEmailToAdd => LooksLikeEmail(TrimmedSearch);
+
+    /// <summary>
+    /// Мастера можно добавить по адресу из поля поиска: это полный email и экран не занят.
+    /// </summary>
+    /// <remarks>
+    /// Адрес проверяется до сервера только по форме «локальная часть@домен.зона»: правила
+    /// почты сложнее, и окончательное слово за сервером (<c>salon.barbers.email.invalid</c>).
+    /// Пока идёт любая запись, повторное нажатие не отправляет второй запрос.
+    /// </remarks>
+    public bool CanAddByEmail => HasEmailToAdd && !IsBusy && !IsAddingByEmail;
+
+    /// <summary>
     /// Подсказка под полем поиска: пустая строка, «мало символов» или «ничего не найдено».
     /// </summary>
     /// <remarks>
@@ -277,6 +314,46 @@ public sealed partial class BarberSalonBarbersViewModel : ObservableObject
     /// Строка поиска без пробелов по краям — по ней считаются границы и строится запрос.
     /// </summary>
     private string TrimmedSearch => SearchText.Trim();
+
+    /// <summary>
+    /// Проверяет форму адреса: локальная часть@домен.зона, без пробелов и лишних «@».
+    /// </summary>
+    /// <remarks>
+    /// Это только признак для показа блока, а не валидатор почты: адрес с редкой, но
+    /// законной формой сервер всё равно проверит сам, а строка «не похожа на адрес»
+    /// дешёвая и не требует сети. Домен обязан содержать точку, а зона — хотя бы два
+    /// символа: без этого «имя» и «имя@пример» включали бы блок на обычном поиске.
+    /// </remarks>
+    /// <param name="value">Строка из поля поиска без пробелов по краям.</param>
+    /// <returns><c>true</c>, если строка похожа на полный email.</returns>
+    private static bool LooksLikeEmail(string value)
+    {
+        if (value.Length == 0 || value.Any(char.IsWhiteSpace))
+        {
+            return false;
+        }
+
+        var at = value.IndexOf('@');
+
+        if (at <= 0 || at != value.LastIndexOf('@'))
+        {
+            return false;
+        }
+
+        var local = value[..at];
+        var domain = value[(at + 1)..];
+
+        if (local.Length == 0 || domain.Length < 3)
+        {
+            return false;
+        }
+
+        var labels = domain.Split('.');
+
+        return labels.Length >= 2
+            && labels.All(static label => label.Length > 0)
+            && labels[^1].Length >= 2;
+    }
 
     /// <summary>
     /// Цикл повтора состава: тестам нужен счётчик попыток и завершение.
@@ -341,6 +418,7 @@ public sealed partial class BarberSalonBarbersViewModel : ObservableObject
         IsFirstLoading = false;
         IsLoadingCandidates = false;
         IsBusy = false;
+        IsAddingByEmail = false;
         ErrorMessage = null;
         CandidatesError = null;
         ActionError = null;
@@ -468,6 +546,49 @@ public sealed partial class BarberSalonBarbersViewModel : ObservableObject
             token => _api.AddBarberAsync(SalonId, barberProfileId, token),
             changedText,
             cancellationToken);
+    }
+
+    /// <summary>
+    /// Добавляет мастера по email из поля поиска.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Команда берёт строку из поля, а не параметр: блок стоит под тем же полем, и
+    /// отдельное поле адреса вводило бы второй источник правды. Перед запросом строка
+    /// проверяется <see cref="CanAddByEmail"/> — если это не адрес, сервер не вызывается.
+    /// </para>
+    /// <para>
+    /// Дальше путь общий с прикреплением: успех перечитывает состав, сбрасывает поиск и
+    /// объявляет <see cref="Changed"/>, ошибка <c>404</c>/<c>409</c> перечитывает списки.
+    /// Отдельный <see cref="IsAddingByEmail"/> нужен индикатору блока, а <see cref="IsBusy"/>
+    /// внутри <see cref="RunActionAsync"/> — тому, чтобы прикрепление и открепление не
+    /// пошли одновременно с этим запросом.
+    /// </para>
+    /// </remarks>
+    /// <param name="cancellationToken">Токен отмены.</param>
+    [RelayCommand]
+    private async Task AddByEmailAsync(CancellationToken cancellationToken)
+    {
+        var email = TrimmedSearch;
+
+        if (!CanAddByEmail || SalonId == Guid.Empty)
+        {
+            return;
+        }
+
+        IsAddingByEmail = true;
+
+        try
+        {
+            await RunActionAsync(
+                token => _api.AddBarberByEmailAsync(SalonId, email, token),
+                SalonBarberText.AddedByEmail(email),
+                cancellationToken);
+        }
+        finally
+        {
+            IsAddingByEmail = false;
+        }
     }
 
     /// <summary>
@@ -1007,6 +1128,8 @@ public sealed partial class BarberSalonBarbersViewModel : ObservableObject
         OnPropertyChanged(nameof(CandidatesHint));
         OnPropertyChanged(nameof(HasCandidates));
         OnPropertyChanged(nameof(HasCandidatesError));
+        OnPropertyChanged(nameof(HasEmailToAdd));
+        OnPropertyChanged(nameof(CanAddByEmail));
     }
 
     /// <summary>
@@ -1038,6 +1161,19 @@ public sealed partial class BarberSalonBarbersViewModel : ObservableObject
     /// </summary>
     /// <param name="value">Причина неудачи.</param>
     partial void OnCandidatesErrorChanged(string? value) => NotifyCandidatesState();
+
+    /// <summary>
+    /// Занятость действия изменилась: кнопка добавления по email гаснет на время записи.
+    /// </summary>
+    /// <param name="value">Идёт прикрепление или открепление.</param>
+    partial void OnIsBusyChanged(bool value) => OnPropertyChanged(nameof(CanAddByEmail));
+
+    /// <summary>
+    /// Добавление по email началось или закончилось: кнопка и индикатор блока.
+    /// </summary>
+    /// <param name="value">Идёт добавление по email.</param>
+    partial void OnIsAddingByEmailChanged(bool value) =>
+        OnPropertyChanged(nameof(CanAddByEmail));
 
     /// <summary>
     /// Ошибка действия появилась или исчезла.

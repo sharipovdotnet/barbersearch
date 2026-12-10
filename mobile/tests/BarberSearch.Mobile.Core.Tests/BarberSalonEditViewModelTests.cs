@@ -1396,6 +1396,12 @@ public sealed class BarberSalonEditViewModelTests
             CancellationToken cancellationToken = default) =>
             throw new NotSupportedException("Правка не прикрепляет мастеров.");
 
+        public Task AddBarberByEmailAsync(
+            Guid salonId,
+            string email,
+            CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException("Правка не добавляет мастеров по email.");
+
         public Task RemoveBarberAsync(
             Guid salonId,
             Guid barberProfileId,

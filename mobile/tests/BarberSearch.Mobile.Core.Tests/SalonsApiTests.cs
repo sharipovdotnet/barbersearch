@@ -525,6 +525,66 @@ public sealed class SalonsApiTests
     }
 
     [Fact]
+    public async Task AddBarberByEmailAsync_ValidEmail_PostsEmailToByEmailPath()
+    {
+        var handler = new StubHandler(HttpStatusCode.NoContent);
+        using var httpClient = CreateHttpClient(handler);
+        var api = new SalonsApi(httpClient);
+
+        await api.AddBarberByEmailAsync(SalonId, "master@example.com");
+
+        Assert.Equal(HttpMethod.Post, handler.LastMethod);
+        Assert.Equal(
+            string.Concat("/api/salons/", SalonId.ToString(), "/barbers/by-email"),
+            handler.LastRequestUri!.AbsolutePath);
+
+        using var body = JsonDocument.Parse(handler.LastBody!);
+
+        Assert.Equal("master@example.com", body.RootElement.GetProperty("email").GetString());
+    }
+
+    [Fact]
+    public async Task AddBarberByEmailAsync_NotBarber_ParsesCode()
+    {
+        const string problemJson = """
+            {
+              "title": "Conflict",
+              "status": 409,
+              "detail": "The user is not a barber.",
+              "errorCodes": ["salon.barbers.notBarber"]
+            }
+            """;
+
+        var handler = new StubHandler(
+            HttpStatusCode.Conflict,
+            problemJson,
+            "application/problem+json");
+        using var httpClient = CreateHttpClient(handler);
+        var api = new SalonsApi(httpClient);
+
+        var exception = await Assert.ThrowsAsync<BarberSearchApiException>(
+            () => api.AddBarberByEmailAsync(SalonId, "customer@example.com"));
+
+        Assert.Equal(HttpStatusCode.Conflict, exception.StatusCode);
+        Assert.Contains("salon.barbers.notBarber", exception.ErrorCodes, StringComparer.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    public async Task AddBarberByEmailAsync_BlankEmail_ThrowsWithoutRequest(string email)
+    {
+        var handler = new StubHandler(HttpStatusCode.NoContent);
+        using var httpClient = CreateHttpClient(handler);
+        var api = new SalonsApi(httpClient);
+
+        await Assert.ThrowsAsync<ArgumentException>(
+            () => api.AddBarberByEmailAsync(SalonId, email));
+
+        Assert.Null(handler.LastRequestUri);
+    }
+
+    [Fact]
     public async Task RemoveBarberAsync_ValidProfile_DeletesBarberPath()
     {
         var handler = new StubHandler(HttpStatusCode.NoContent);

@@ -227,6 +227,51 @@
                         </BindableLayout.ItemTemplate>
                     </VerticalStackLayout>
 
+                    <!--
+                        Добавление по email: второй путь для мастера, которого поиск не
+                        нашёл. Поиск кандидатов отдаёт только пользователей с готовым
+                        профилем, а одобренная заявка без онбординга профиля в него не
+                        попадает — сервер же находит учётную запись по адресу и при
+                        необходимости создаёт минимальный профиль сам.
+
+                        Блок стоит под кандидатами, а не над полем: пока адрес набран,
+                        найденные мастера остаются первыми — их достаточно коснуться
+                        строкой «Добавить». Видимость решает HasEmailToAdd, поэтому блок
+                        не исчезает на время записи; доступность кнопки — CanAddByEmail,
+                        и она гаснет, пока идёт любой запрос экрана.
+                    -->
+                    <VerticalStackLayout IsVisible="{Binding HasEmailToAdd}" Spacing="8">
+                        <BoxView
+                            HeightRequest="1"
+                            Color="{AppThemeBinding Light={StaticResource Border}, Dark={StaticResource BorderDark}}" />
+
+                        <Label
+                            FontFamily="GeistSemiBold"
+                            FontSize="14"
+                            LineBreakMode="WordWrap"
+                            Text="{loc:Translate Key='Добавить по email'}" />
+
+                        <Label
+                            FontSize="12"
+                            LineBreakMode="WordWrap"
+                            Text="{loc:Translate Key='Если профиль мастера ещё не заполнен, он создастся автоматически.'}"
+                            TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
+
+                        <!-- Запись идёт: тот же индикатор, что у поиска выше. -->
+                        <ActivityIndicator
+                            HorizontalOptions="Center"
+                            IsRunning="{Binding IsAddingByEmail}"
+                            IsVisible="{Binding IsAddingByEmail}" />
+
+                        <Button
+                            Command="{Binding AddByEmailCommand}"
+                            HorizontalOptions="Start"
+                            IsEnabled="{Binding CanAddByEmail}"
+                            MinimumHeightRequest="44"
+                            MinimumWidthRequest="44"
+                            Text="{loc:Translate Key='Добавить по email'}" />
+                    </VerticalStackLayout>
+
                 </VerticalStackLayout>
             </Border>
 

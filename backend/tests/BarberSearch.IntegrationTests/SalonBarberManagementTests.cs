@@ -243,6 +243,120 @@ public sealed class SalonBarberManagementTests
         Assert.Empty(await data.GetSalonLinksAsync(stranger.Id));
     }
 
+    [Fact(Timeout = 240_000)]
+    public async Task Owner_attaches_approved_barber_by_email_and_a_minimal_profile_is_created()
+    {
+        await using var app = await TestApp.StartAsync(_database);
+        var data = new TestData(app);
+        var owner = await CreateOwnerAsync(app, data, "By Email Owner");
+
+        await app.AuthenticateAsync(owner.Email);
+        var salonId = await CreateOwnSalonAsync(app, "By Email Salon");
+
+        var barberEmail = $"salon-email-barber-{Guid.NewGuid():N}@barbersearch.test";
+        var barber = await data.CreateBarberUserWithoutProfileAsync(barberEmail);
+
+        // Одобренная заявка без онбординга: профиля ещё нет, поиск кандидатов его не видит.
+        await using (var scope = app.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            Assert.False(await db.BarberProfiles.AnyAsync(profile => profile.UserId == barber.Id));
+        }
+
+        using (var attach = await app.Client.PostAsJsonAsync(
+                   $"api/salons/{salonId}/barbers/by-email",
+                   new AddSalonBarberByEmailRequest($"  {barberEmail.ToUpperInvariant()}  ")))
+        {
+            Assert.Equal(HttpStatusCode.NoContent, attach.StatusCode);
+        }
+
+        var afterAttach = await ReadBarbersAsync(app, salonId);
+        Assert.Equal(2, afterAttach.Count);
+
+        var newRow = Assert.Single(
+            afterAttach,
+            row => row.GetProperty("userId").GetGuid() == barber.Id);
+        var newProfileId = newRow.GetProperty("barberProfileId").GetGuid();
+
+        Assert.Equal("Integration Test", newRow.GetProperty("displayName").GetString());
+        Assert.Equal(barberEmail, newRow.GetProperty("email").GetString());
+        Assert.True(newRow.GetProperty("isActive").GetBoolean());
+        Assert.False(newRow.GetProperty("isVerified").GetBoolean());
+
+        var links = await data.GetSalonLinksAsync(newProfileId);
+        var link = Assert.Single(links);
+        Assert.Equal(salonId, link.SalonId);
+        Assert.True(link.IsPrimary);
+
+        // Новый профиль привязан к пользователю: иначе кабинет барбера его не найдёт.
+        await using (var scope = app.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            var linkedUser = await db.Users.SingleAsync(user => user.Id == barber.Id);
+            Assert.Equal(newProfileId, linkedUser.BarberProfileId);
+        }
+
+        using (var duplicate = await app.Client.PostAsJsonAsync(
+                   $"api/salons/{salonId}/barbers/by-email",
+                   new AddSalonBarberByEmailRequest(barberEmail)))
+        {
+            Assert.Equal(HttpStatusCode.Conflict, duplicate.StatusCode);
+            Assert.Contains(
+                "barberProfile.addSalon.duplicate",
+                await duplicate.Content.ReadAsStringAsync());
+        }
+
+        Assert.Single(await data.GetSalonLinksAsync(newProfileId));
+
+        var customerEmail = $"salon-email-customer-{Guid.NewGuid():N}@barbersearch.test";
+        var customer = await app.CreateUserAsync(customerEmail, UserRole.Customer);
+
+        using (var notBarber = await app.Client.PostAsJsonAsync(
+                   $"api/salons/{salonId}/barbers/by-email",
+                   new AddSalonBarberByEmailRequest(customerEmail)))
+        {
+            Assert.Equal(HttpStatusCode.Conflict, notBarber.StatusCode);
+            Assert.Contains(
+                ApiErrorCodes.Salon.BarberNotBarber,
+                await notBarber.Content.ReadAsStringAsync());
+        }
+
+        using (var unknown = await app.Client.PostAsJsonAsync(
+                   $"api/salons/{salonId}/barbers/by-email",
+                   new AddSalonBarberByEmailRequest(
+                       $"salon-email-unknown-{Guid.NewGuid():N}@barbersearch.test")))
+        {
+            Assert.Equal(HttpStatusCode.NotFound, unknown.StatusCode);
+            Assert.Contains(
+                ApiErrorCodes.Salon.BarberEmailNotFound,
+                await unknown.Content.ReadAsStringAsync());
+        }
+
+        // Отказы не оставили профилей: транзакция откатывается целиком.
+        await using (var scope = app.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            Assert.Equal(
+                1,
+                await db.BarberProfiles.CountAsync(profile => profile.UserId == barber.Id));
+            Assert.False(
+                await db.BarberProfiles.AnyAsync(profile => profile.UserId == customer.Id));
+        }
+
+        var otherOwner = await CreateOwnerAsync(app, data, "Other By Email Owner");
+        await app.AuthenticateAsync(otherOwner.Email);
+
+        using (var foreign = await app.Client.PostAsJsonAsync(
+                   $"api/salons/{salonId}/barbers/by-email",
+                   new AddSalonBarberByEmailRequest(barberEmail)))
+        {
+            Assert.Equal(HttpStatusCode.Forbidden, foreign.StatusCode);
+            Assert.Contains(
+                ApiErrorCodes.Auth.Forbidden,
+                await foreign.Content.ReadAsStringAsync());
+        }
+    }
+
     private static async Task<Owner> CreateOwnerAsync(
         TestApp app,
         TestData data,

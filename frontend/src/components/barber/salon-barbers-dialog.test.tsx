@@ -18,6 +18,10 @@ const CANDIDATE_USER_ID = '99999999-9999-4999-8999-999999999999'
 
 const LIST_URL = `/api/salons/${SALON_ID}/barbers`
 const SEARCH_URL = `/api/salons/${SALON_ID}/barber-candidates`
+const BY_EMAIL_URL = `/api/salons/${SALON_ID}/barbers/by-email`
+
+/** Мастер с ролью, но без профиля: поиск его не находит, добавление по email — да. */
+const INVITED_EMAIL = 'invited@barbersearch.test'
 
 const SALON: BarberSalonSummary = {
   salonId: SALON_ID,
@@ -64,6 +68,15 @@ const CANDIDATE = {
   userId: CANDIDATE_USER_ID,
   displayName: 'Новый Барберов',
   email: 'new@barbersearch.test',
+  isActive: true,
+  isVerified: false,
+}
+
+const INVITED = {
+  barberProfileId: '12121212-1212-4212-8212-121212121212',
+  userId: '13131313-1313-4313-8313-131313131313',
+  displayName: 'Приглашённый Мастеров',
+  email: INVITED_EMAIL,
   isActive: true,
   isVerified: false,
 }
@@ -175,6 +188,177 @@ describe('SalonBarbersDialog', () => {
     ).toBeInTheDocument()
     expect(await screen.findByText(CANDIDATE.email)).toBeInTheDocument()
     expect(listCalls).toBe(2)
+  })
+
+  it('предлагает добавить по email, когда поиск по полному email пуст', async () => {
+    const user = userEvent.setup()
+
+    server.use(
+      http.get(LIST_URL, () => HttpResponse.json([OWNER])),
+      http.get(SEARCH_URL, () => HttpResponse.json([]))
+    )
+
+    renderDialog()
+
+    expect(await screen.findByText(OWNER.displayName)).toBeInTheDocument()
+
+    await user.type(screen.getByLabelText('Поиск мастера'), INVITED_EMAIL)
+
+    expect(
+      await screen.findByText(`Добавить по email: ${INVITED_EMAIL}`)
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText(
+        'Если профиль мастера ещё не заполнен, он создастся автоматически, и мастер появится в салоне.'
+      )
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole('button', {
+        name: `Добавить по email ${INVITED_EMAIL}`,
+      })
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByText('Ничего не найдено. Уточните имя или email.')
+    ).not.toBeInTheDocument()
+  })
+
+  it('не предлагает добавление по email для обычного имени', async () => {
+    const user = userEvent.setup()
+
+    server.use(
+      http.get(LIST_URL, () => HttpResponse.json([OWNER])),
+      http.get(SEARCH_URL, () => HttpResponse.json([]))
+    )
+
+    renderDialog()
+
+    expect(await screen.findByText(OWNER.displayName)).toBeInTheDocument()
+
+    await user.type(screen.getByLabelText('Поиск мастера'), 'Никого')
+
+    expect(
+      await screen.findByText('Ничего не найдено. Уточните имя или email.')
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: /Добавить по email/ })
+    ).not.toBeInTheDocument()
+  })
+
+  it('добавляет мастера по email, объявляет успех и перечитывает состав', async () => {
+    const user = userEvent.setup()
+    let listCalls = 0
+    let body: unknown = null
+
+    server.use(
+      http.get(LIST_URL, () => {
+        listCalls += 1
+
+        return HttpResponse.json(listCalls === 1 ? [OWNER] : [OWNER, INVITED])
+      }),
+      http.get(SEARCH_URL, () => HttpResponse.json([])),
+      http.post(BY_EMAIL_URL, async ({ request }) => {
+        body = await request.json()
+
+        return new HttpResponse(null, { status: 204 })
+      })
+    )
+
+    renderDialog()
+
+    expect(await screen.findByText(OWNER.displayName)).toBeInTheDocument()
+
+    await user.type(screen.getByLabelText('Поиск мастера'), INVITED_EMAIL)
+
+    await user.click(
+      await screen.findByRole('button', {
+        name: `Добавить по email ${INVITED_EMAIL}`,
+      })
+    )
+
+    await waitFor(() => {
+      expect(body).toEqual({ email: INVITED_EMAIL })
+    })
+
+    expect(
+      await screen.findByText(`Мастер добавлен по email: ${INVITED_EMAIL}.`)
+    ).toBeInTheDocument()
+    expect(await screen.findByText(INVITED.displayName)).toBeInTheDocument()
+    expect(screen.getByLabelText('Поиск мастера')).toHaveValue('')
+    expect(listCalls).toBe(2)
+  })
+
+  it('409 «не мастер» объясняет, что нужна одобренная заявка', async () => {
+    const user = userEvent.setup()
+    let listCalls = 0
+
+    server.use(
+      http.get(LIST_URL, () => {
+        listCalls += 1
+
+        return HttpResponse.json([OWNER])
+      }),
+      http.get(SEARCH_URL, () => HttpResponse.json([])),
+      http.post(BY_EMAIL_URL, () =>
+        HttpResponse.json(
+          problemDetails(409, {
+            errorCodes: ['salon.barbers.notBarber'],
+          }),
+          { status: 409 }
+        )
+      )
+    )
+
+    renderDialog()
+
+    expect(await screen.findByText(OWNER.displayName)).toBeInTheDocument()
+
+    await user.type(screen.getByLabelText('Поиск мастера'), INVITED_EMAIL)
+    await user.click(
+      await screen.findByRole('button', {
+        name: `Добавить по email ${INVITED_EMAIL}`,
+      })
+    )
+
+    expect(
+      await screen.findByText(
+        'Этот пользователь ещё не мастер: нужно подать заявку «Стать мастером» и дождаться одобрения.'
+      )
+    ).toBeInTheDocument()
+    await waitFor(() => {
+      expect(listCalls).toBe(2)
+    })
+  })
+
+  it('404 email.notFound объясняет, что пользователь не найден', async () => {
+    const user = userEvent.setup()
+
+    server.use(
+      http.get(LIST_URL, () => HttpResponse.json([OWNER])),
+      http.get(SEARCH_URL, () => HttpResponse.json([])),
+      http.post(BY_EMAIL_URL, () =>
+        HttpResponse.json(
+          problemDetails(404, {
+            errorCodes: ['salon.barbers.email.notFound'],
+          }),
+          { status: 404 }
+        )
+      )
+    )
+
+    renderDialog()
+
+    expect(await screen.findByText(OWNER.displayName)).toBeInTheDocument()
+
+    await user.type(screen.getByLabelText('Поиск мастера'), INVITED_EMAIL)
+    await user.click(
+      await screen.findByRole('button', {
+        name: `Добавить по email ${INVITED_EMAIL}`,
+      })
+    )
+
+    expect(
+      await screen.findByText('Пользователь с таким email не найден.')
+    ).toBeInTheDocument()
   })
 
   it('убирает барбера только после подтверждения', async () => {

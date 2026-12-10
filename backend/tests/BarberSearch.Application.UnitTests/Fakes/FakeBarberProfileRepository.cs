@@ -139,6 +139,9 @@ public sealed class FakeBarberProfileRepository : IBarberProfileRepository, IFak
     /// <summary>Сколько раз обработчик сохранял профиль через <see cref="UpdateAsync"/>.</summary>
     public int UpdateCallCount { get; private set; }
 
+    /// <summary>Сколько раз обработчик вставлял профиль через <see cref="AddAsync"/>.</summary>
+    public int AddCallCount { get; private set; }
+
     public void Add(BarberProfile profile) => _profiles[profile.Id] = profile;
 
     public void BeginTransaction()
@@ -213,6 +216,16 @@ public sealed class FakeBarberProfileRepository : IBarberProfileRepository, IFak
         Guid id,
         CancellationToken cancellationToken = default)
         => LoadProfile("salons", id);
+
+    public Task<Result<BarberProfile?, Failure>> GetWithSalonsByUserIdAsync(
+        Guid userId,
+        CancellationToken cancellationToken = default)
+    {
+        LoadCalls.Add("salonsByUserId");
+
+        return Task.FromResult<Result<BarberProfile?, Failure>>(
+            _profiles.Values.FirstOrDefault(profile => profile.UserId == userId));
+    }
 
     public Task<Result<BarberProfile, Failure>> GetWithSalonsAndSchedulesAsync(
         Guid id,
@@ -757,6 +770,8 @@ public sealed class FakeBarberProfileRepository : IBarberProfileRepository, IFak
         BarberProfile barberProfile,
         CancellationToken cancellationToken = default)
     {
+        AddCallCount++;
+
         var result = AddBehavior?.Invoke(barberProfile) ?? UnitResult.Success<Failure>();
 
         if (result.IsSuccess)

@@ -1175,6 +1175,26 @@ public static class ApiErrorCodes
         public const string BarberInactive = "salon.barbers.inactive";
 
         /// <summary>
+        /// Email для прикрепления барбера пуст, не является адресом или длиннее предела; <c>400</c>.
+        /// </summary>
+        public const string BarberEmailInvalid = "salon.barbers.email.invalid";
+
+        /// <summary>
+        /// Пользователя с таким email нет; <c>404</c>.
+        /// </summary>
+        public const string BarberEmailNotFound = "salon.barbers.email.notFound";
+
+        /// <summary>
+        /// Пользователь с таким email существует, но его роль — не <c>Barber</c>; <c>409</c>.
+        /// </summary>
+        public const string BarberNotBarber = "salon.barbers.notBarber";
+
+        /// <summary>
+        /// Учётная запись пользователя с таким email выключена; <c>409</c>.
+        /// </summary>
+        public const string BarberAccountInactive = "salon.barbers.accountInactive";
+
+        /// <summary>
         /// Попытка убрать владельца салона из его же салона; <c>409</c>.
         /// </summary>
         public const string BarberOwnerImmutable = "salon.barbers.owner";

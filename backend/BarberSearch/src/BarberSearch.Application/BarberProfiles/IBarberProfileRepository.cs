@@ -54,6 +54,20 @@ public interface IBarberProfileRepository
         CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Корень профиля владельца вместе с салонами. Сущность отслеживается контекстом.
+    /// </summary>
+    /// <remarks>
+    /// У пользователя не больше одного профиля (уникальный индекс <c>ux_barber_profiles_user_id</c>).
+    /// Отсутствие профиля — успех с <c>null</c>, а не <c>404</c>: прикрепление барбера по email
+    /// создаёт минимальный профиль, когда онбординг ещё не завершён.
+    /// </remarks>
+    /// <param name="userId">Владелец профиля (<c>barber_profiles.user_id</c>).</param>
+    /// <param name="cancellationToken">Токен отмены.</param>
+    Task<Result<BarberProfile?, Failure>> GetWithSalonsByUserIdAsync(
+        Guid userId,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Корень профиля с салонами и их расписанием. Сущность отслеживается контекстом.
     /// </summary>
     /// <remarks>
