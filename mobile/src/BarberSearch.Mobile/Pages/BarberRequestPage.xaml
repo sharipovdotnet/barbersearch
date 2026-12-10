@@ -4,6 +4,7 @@
     xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
     xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
     xmlns:behaviors="clr-namespace:BarberSearch.Mobile.Behaviors"
+    xmlns:city="clr-namespace:BarberSearch.Contracts.Addresses.SuggestCities;assembly=BarberSearch.Contracts"
     xmlns:loc="clr-namespace:BarberSearch.Mobile.Localization"
     xmlns:vm="clr-namespace:BarberSearch.Mobile.Core.ViewModels;assembly=BarberSearch.Mobile.Core"
     x:DataType="vm:BarberRequestViewModel"
@@ -90,8 +91,49 @@
                     Text="{Binding ExperienceYearsError}"
                     TextColor="{AppThemeBinding Light={StaticResource Destructive}, Dark={StaticResource DestructiveDark}}" />
 
+                <!--
+                    Город: подсказки — строки под полем, как в форме салона и в «Поиске».
+                    У MAUI нет нативного комбобокса, а выпадающее окно пришлось бы рисовать
+                    вручную поверх прокручиваемой формы.
+                -->
                 <Label Text="{loc:Translate Key='Город'}" />
-                <Entry Text="{Binding City}" />
+                <Entry
+                    x:Name="CityEntry"
+                    Placeholder="{loc:Translate Key='Начните вводить город'}"
+                    Text="{Binding City}" />
+
+                <VerticalStackLayout
+                    IsVisible="{Binding CitySuggestions.IsVisible}"
+                    Spacing="4">
+                    <VerticalStackLayout
+                        BindableLayout.ItemsSource="{Binding CitySuggestions.Items}"
+                        IsVisible="{Binding CitySuggestions.IsOpen}"
+                        Spacing="4">
+                        <BindableLayout.ItemTemplate>
+                            <DataTemplate x:DataType="city:CitySuggestionResponse">
+                                <Border
+                                    Padding="10,8"
+                                    Stroke="{AppThemeBinding Light={StaticResource Border}, Dark={StaticResource BorderDark}}"
+                                    StrokeShape="RoundRectangle 8">
+                                    <Border.GestureRecognizers>
+                                        <TapGestureRecognizer CommandParameter="{Binding .}" Tapped="OnCitySuggestionTapped" />
+                                    </Border.GestureRecognizers>
+                                    <Label
+                                        LineBreakMode="WordWrap"
+                                        Text="{Binding Display}" />
+                                </Border>
+                            </DataTemplate>
+                        </BindableLayout.ItemTemplate>
+                    </VerticalStackLayout>
+
+                    <!-- Пустой ответ — не ошибка: текст веба, а поле остаётся вводом. -->
+                    <Label
+                        FontSize="12"
+                        IsVisible="{Binding CitySuggestions.IsEmpty}"
+                        Text="{loc:Translate Key='Ничего не найдено.'}"
+                        TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
+                </VerticalStackLayout>
+
                 <Label
                     FontSize="12"
                     IsVisible="{Binding HasCityError}"

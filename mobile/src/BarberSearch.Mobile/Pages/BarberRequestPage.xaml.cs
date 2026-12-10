@@ -1,3 +1,4 @@
+using BarberSearch.Contracts.Addresses.SuggestCities;
 using BarberSearch.Mobile.Core.ViewModels;
 
 namespace BarberSearch.Mobile.Pages;
@@ -92,6 +93,28 @@ public partial class BarberRequestPage : ContentPage
         _viewModel.Dispose();
 
         base.OnDisappearing();
+    }
+
+    /// <summary>
+    /// Подставляет город из выбранной подсказки и убирает клавиатуру.
+    /// </summary>
+    /// <remarks>
+    /// Обработчик живёт на странице, а не в ViewModel: <c>TapGestureRecognizer</c> внутри
+    /// <c>BindableLayout</c> не отдаёт команду параметром строки, поэтому выбранная подсказка
+    /// передаётся в команду экрана из code-behind — как в форме салона.
+    /// </remarks>
+    /// <param name="sender">Распознаватель нажатия строки.</param>
+    /// <param name="e">Параметр строки — сама подсказка города.</param>
+    private void OnCitySuggestionTapped(object? sender, TappedEventArgs e)
+    {
+        if (e.Parameter is not CitySuggestionResponse suggestion)
+        {
+            return;
+        }
+
+        _viewModel.UseCitySuggestionCommand.Execute(suggestion);
+
+        CityEntry.Unfocus();
     }
 
     /// <summary>

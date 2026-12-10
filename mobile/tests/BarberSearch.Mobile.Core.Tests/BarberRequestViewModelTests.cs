@@ -1,7 +1,16 @@
 using System.Net;
+using BarberSearch.Contracts.Addresses.SuggestCities;
+using BarberSearch.Contracts.BarberProfiles.GetBarberProfile;
+using BarberSearch.Contracts.BarberProfiles.GetBarberSlots;
+using BarberSearch.Contracts.BarberProfiles.SearchBarbers;
 using BarberSearch.Contracts.BarberRequests;
 using BarberSearch.Contracts.BarberRequests.CreateBarberRequest;
 using BarberSearch.Contracts.BarberRequests.GetMyBarberRequest;
+using BarberSearch.Contracts.Common;
+using BarberSearch.Contracts.HairServices.GetHairServices;
+using BarberSearch.Contracts.Reviews.GetReviews;
+using BarberSearch.Contracts.Salons.GetSalonDirectory;
+using BarberSearch.Contracts.Specializations.GetSpecializations;
 using BarberSearch.Domain.BarberRequests;
 using BarberSearch.Mobile.Core.Api;
 using BarberSearch.Mobile.Core.Api.BarberRequests;
@@ -28,6 +37,10 @@ namespace BarberSearch.Mobile.Core.Tests;
 /// <para>
 /// Даты считаются от <see cref="FixedTimeProvider"/>: «подана» и «рассмотрена» зависят от
 /// текущего года, и тест не должен менять результат 31 декабря.
+/// </para>
+/// <para>
+/// Подсказки города собираются без паузы и без сети: пауза приходит делегатом, а публичное
+/// API подменено, поэтому дебаунс и тихий отказ проверяются без ожидания таймеров.
 /// </para>
 /// </remarks>
 public sealed class BarberRequestViewModelTests
@@ -66,6 +79,19 @@ public sealed class BarberRequestViewModelTests
     private static readonly DateTimeOffset CreatedAt = new(2026, 11, 1, 12, 30, 0, TimeSpan.Zero);
 
     private static readonly DateTimeOffset ReviewedAt = new(2026, 11, 5, 9, 15, 0, TimeSpan.Zero);
+
+    /// <summary>
+    /// Подсказка города с подписью, отличной от имени: поле обязано взять <c>City</c>, а не
+    /// <c>Display</c> — сервер сравнивает город точно.
+    /// </summary>
+    private static readonly CitySuggestionResponse MoscowSuggestion = new(
+        "fias-msk",
+        "г. Москва",
+        "Москва",
+        "Москва",
+        "Россия",
+        55.7558,
+        37.6173);
 
     [Fact]
     public async Task InitializeAsync_NoRequest_ShowsForm()
@@ -488,6 +514,145 @@ public sealed class BarberRequestViewModelTests
         Assert.True(harness.ViewModel.HasCityError);
         Assert.Equal(CityTooLongText, harness.ViewModel.CityError);
         Assert.Equal(0, harness.Api.CreateCalls);
+    }
+
+    [Fact]
+    public async Task CityTyping_TwoCharacters_QueriesSuggestionsAndOpensList()
+    {
+        using var harness = await CreateFormAsync();
+
+        harness.CityApi.Suggestions = _ => Task.FromResult<IReadOnlyList<CitySuggestionResponse>>(
+            [MoscowSuggestion]);
+
+        harness.ViewModel.City = "Мо";
+
+        await harness.ViewModel.CityQueryCompletion;
+
+        Assert.Equal("Мо", Assert.Single(harness.CityApi.Queries));
+        Assert.True(harness.ViewModel.CitySuggestions.IsVisible);
+        Assert.Equal(
+            MoscowSuggestion.Display,
+            Assert.Single(harness.ViewModel.CitySuggestions.Items).Display);
+    }
+
+    [Fact]
+    public async Task CityTyping_OneCharacter_ClosesListWithoutRequest()
+    {
+        using var harness = await CreateFormAsync();
+
+        harness.CityApi.Suggestions = _ => Task.FromResult<IReadOnlyList<CitySuggestionResponse>>(
+            [MoscowSuggestion]);
+
+        harness.ViewModel.City = "Мо";
+
+        await harness.ViewModel.CityQueryCompletion;
+
+        Assert.True(harness.ViewModel.CitySuggestions.IsVisible);
+
+        harness.ViewModel.City = "М";
+
+        await harness.ViewModel.CityQueryCompletion;
+
+        // Одна буква — уже не запрос: сервер ответил бы 400, а список закрывается.
+        Assert.Equal("Мо", Assert.Single(harness.CityApi.Queries));
+        Assert.False(harness.ViewModel.CitySuggestions.IsVisible);
+        Assert.Empty(harness.ViewModel.CitySuggestions.Items);
+    }
+
+    [Fact]
+    public async Task UseCitySuggestion_WritesBareCityAndClosesList()
+    {
+        using var harness = await CreateFormAsync();
+
+        harness.CityApi.Suggestions = _ => Task.FromResult<IReadOnlyList<CitySuggestionResponse>>(
+            [MoscowSuggestion]);
+
+        var viewModel = harness.ViewModel;
+
+        viewModel.City = "Мо";
+
+        await viewModel.CityQueryCompletion;
+
+        Assert.True(viewModel.CitySuggestions.IsVisible);
+
+        viewModel.UseCitySuggestionCommand.Execute(MoscowSuggestion);
+
+        // В поле — голое имя города, а не подпись строки: сервер сравнивает Salon.City точно.
+        Assert.Equal("Москва", viewModel.City);
+        Assert.NotEqual(MoscowSuggestion.Display, viewModel.City);
+        Assert.False(viewModel.CitySuggestions.IsVisible);
+        Assert.Empty(viewModel.CitySuggestions.Items);
+
+        await viewModel.CityQueryCompletion;
+
+        // Выбор запоминается до подстановки: для «Москва» нового запроса нет и список не оживает.
+        Assert.Equal("Мо", Assert.Single(harness.CityApi.Queries));
+        Assert.False(viewModel.CitySuggestions.IsVisible);
+    }
+
+    [Fact]
+    public async Task CitySuggestions_Failure_StaysSilentAndFormSubmits()
+    {
+        using var harness = await CreateFormAsync();
+
+        harness.CityApi.Suggestions = _ => Task.FromException<IReadOnlyList<CitySuggestionResponse>>(
+            new HttpRequestException("refused"));
+
+        harness.ViewModel.City = "Мо";
+
+        await harness.ViewModel.CityQueryCompletion;
+
+        // Подсказки — улучшение ввода: отказ не показывает ошибку и не блокирует заявку.
+        Assert.False(harness.ViewModel.CitySuggestions.IsVisible);
+        Assert.Empty(harness.ViewModel.CitySuggestions.Items);
+        Assert.Null(harness.ViewModel.CityError);
+        Assert.Null(harness.ViewModel.SubmitError);
+
+        FillValidForm(harness.ViewModel);
+
+        await harness.ViewModel.CityQueryCompletion;
+        await harness.ViewModel.SubmitCommand.ExecuteAsync(null);
+
+        Assert.Equal(1, harness.Api.CreateCalls);
+        Assert.Equal("Екатеринбург", Assert.Single(harness.Api.CreateRequests).City);
+    }
+
+    [Fact]
+    public async Task SubmitAsync_CityTypedByHand_SendsTypedCity()
+    {
+        using var harness = await CreateFormAsync();
+
+        FillValidForm(harness.ViewModel);
+
+        await harness.ViewModel.CityQueryCompletion;
+        await harness.ViewModel.SubmitCommand.ExecuteAsync(null);
+
+        // Ручной ввод не требует выбора из подсказок: город уходит таким, каким его набрали.
+        Assert.Equal(1, harness.Api.CreateCalls);
+        Assert.Equal("Екатеринбург", Assert.Single(harness.Api.CreateRequests).City);
+        Assert.False(harness.ViewModel.HasCityError);
+    }
+
+    [Fact]
+    public async Task SubmitAsync_Created_ClosesCitySuggestions()
+    {
+        using var harness = await CreateFormAsync();
+
+        harness.CityApi.Suggestions = _ => Task.FromResult<IReadOnlyList<CitySuggestionResponse>>(
+            [MoscowSuggestion]);
+
+        FillValidForm(harness.ViewModel);
+
+        await harness.ViewModel.CityQueryCompletion;
+
+        Assert.True(harness.ViewModel.CitySuggestions.IsVisible);
+
+        await harness.ViewModel.SubmitCommand.ExecuteAsync(null);
+
+        // Заявка создана — форма ушла с экрана, и открытый список города не должен её встречать.
+        Assert.True(harness.ViewModel.ShowStatus);
+        Assert.False(harness.ViewModel.CitySuggestions.IsVisible);
+        Assert.Empty(harness.ViewModel.CitySuggestions.Items);
     }
 
     [Fact]
@@ -1083,7 +1248,8 @@ public sealed class BarberRequestViewModelTests
             Store.Tokens = new StoredTokens("access-1", "refresh-1");
             Session = new TokenSession(Store);
             Time = new FixedTimeProvider(now ?? Now);
-            ViewModel = new BarberRequestViewModel(Api, Session, Time, autoRetry);
+            CitySuggestions = new CitySuggestions(CityApi, static (_, _) => Task.CompletedTask);
+            ViewModel = new BarberRequestViewModel(Api, Session, CitySuggestions, Time, autoRetry);
         }
 
         public FakeTokenStore Store { get; } = new();
@@ -1093,6 +1259,10 @@ public sealed class BarberRequestViewModelTests
         public FixedTimeProvider Time { get; }
 
         public FakeBarberRequestsApi Api { get; } = new();
+
+        public FakeCitySearchApi CityApi { get; } = new();
+
+        public CitySuggestions CitySuggestions { get; }
 
         public BarberRequestViewModel ViewModel { get; }
 
@@ -1147,6 +1317,71 @@ public sealed class BarberRequestViewModelTests
 
             return Create(request);
         }
+    }
+
+    /// <summary>
+    /// Подменённое публичное API: экран заявки берёт из него только подсказки города.
+    /// </summary>
+    /// <remarks>
+    /// Остальные чтения честно падают: если экран внезапно начнёт их звать, тест скажет об
+    /// этом, а не вернёт пустоту.
+    /// </remarks>
+    private sealed class FakeCitySearchApi : IBarberSearchApi
+    {
+        public Func<string, Task<IReadOnlyList<CitySuggestionResponse>>> Suggestions { get; set; } =
+            static _ => Task.FromResult<IReadOnlyList<CitySuggestionResponse>>([]);
+
+        public List<string> Queries { get; } = [];
+
+        public Task<IReadOnlyList<CitySuggestionResponse>> GetCitySuggestionsAsync(
+            string query,
+            CancellationToken cancellationToken = default)
+        {
+            Queries.Add(query);
+
+            return Suggestions(query);
+        }
+
+        public Task<PagedResponse<BarberSearchItemResponse>> SearchBarbersAsync(
+            BarberSearchFilters filters,
+            string? cursor = null,
+            int? pageSize = null,
+            CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException("Экран заявки не ищет мастеров.");
+
+        public Task<IReadOnlyList<SpecializationResponse>> GetSpecializationsAsync(
+            CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException("Экран заявки не читает справочники.");
+
+        public Task<IReadOnlyList<HairServiceResponse>> GetHairServicesAsync(
+            CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException("Экран заявки не читает справочники.");
+
+        public Task<BarberProfileResponse> GetBarberProfileAsync(
+            Guid id,
+            CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException("Экран заявки не читает карточки.");
+
+        public Task<BarberSlotsResponse> GetSlotsAsync(
+            Guid barberProfileId,
+            DateOnly slotDate,
+            Guid? hairServiceId,
+            Guid? salonId,
+            CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException("Экран заявки не читает слоты.");
+
+        public Task<PagedResponse<ReviewResponse>> GetReviewsAsync(
+            Guid barberProfileId,
+            string? cursor = null,
+            int? pageSize = null,
+            CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException("Экран заявки не читает отзывы.");
+
+        public Task<IReadOnlyList<SalonDirectoryItemResponse>> SearchSalonsAsync(
+            string? city,
+            string? search,
+            CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException("Экран заявки не читает каталог.");
     }
 
     /// <summary>

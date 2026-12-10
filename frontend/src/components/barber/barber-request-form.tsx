@@ -2,6 +2,7 @@ import { useRef, useState, type FormEvent, type RefObject } from 'react'
 import { Loader2 } from 'lucide-react'
 
 import { PhoneInput } from '@/components/phone-input'
+import { SuggestionCombobox } from '@/components/suggestion-combobox'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import {
@@ -14,6 +15,11 @@ import {
 } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
+import {
+  CITY_SUGGESTIONS_MIN_LENGTH,
+  fetchCitySuggestions,
+  type CitySuggestion,
+} from '@/lib/address-suggestions'
 import {
   BARBER_REQUEST_LIMITS,
   createBarberRequest,
@@ -151,6 +157,13 @@ export function BarberRequestForm({
     setFailure(null)
   }
 
+  /** Ручная правка города снимает ошибку поля и общий отказ отправки. */
+  function handleCityChange(value: string) {
+    setCity(value)
+    setErrors((current) => ({ ...current, city: undefined }))
+    setFailure(null)
+  }
+
   return (
     <form
       className="flex flex-col gap-4"
@@ -258,29 +271,29 @@ export function BarberRequestForm({
             </FieldError>
           </Field>
 
-          <Field data-invalid={Boolean(errors.city)}>
-            <FieldLabel htmlFor="barber-request-city">{t('Город')}</FieldLabel>
-            <Input
-              ref={cityRef}
-              id="barber-request-city"
-              name="city"
-              type="text"
-              autoComplete="address-level2"
-              maxLength={BARBER_REQUEST_LIMITS.city}
-              value={city}
-              disabled={isPending}
-              aria-invalid={Boolean(errors.city)}
-              aria-describedby={
-                errors.city ? 'barber-request-city-error' : undefined
-              }
-              onChange={(event) => {
-                setCity(event.target.value)
-                setErrors((current) => ({ ...current, city: undefined }))
-                setFailure(null)
-              }}
-            />
-            <FieldError id="barber-request-city-error">{errors.city}</FieldError>
-          </Field>
+          <SuggestionCombobox<CitySuggestion>
+            id="barber-request-city"
+            label={t('Город')}
+            value={city}
+            onValueChange={handleCityChange}
+            onSelect={(suggestion) => {
+              // Город пишем по `city`, а не по подписи: подпись — «г. Екатеринбург».
+              setCity(suggestion.city)
+              setErrors((current) => ({ ...current, city: undefined }))
+              setFailure(null)
+            }}
+            getKey={(suggestion) => suggestion.providerId ?? suggestion.display}
+            getLabel={(suggestion) => suggestion.display}
+            fetchSuggestions={fetchCitySuggestions}
+            minLength={CITY_SUGGESTIONS_MIN_LENGTH}
+            maxLength={BARBER_REQUEST_LIMITS.city}
+            listLabel={t('Подсказки города')}
+            placeholder={t('Начните вводить город')}
+            inputRef={cityRef}
+            enabled={!isPending}
+            disabled={isPending}
+            error={errors.city}
+          />
         </div>
 
         <Field data-invalid={Boolean(errors.about)}>
