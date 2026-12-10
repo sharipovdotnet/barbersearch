@@ -261,6 +261,40 @@ public interface ISalonsApi
         CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Прикрепляет мастера к салону по email учётной записи.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Отдельный маршрут от <see cref="AddBarberAsync"/>: поиск кандидатов отдаёт только
+    /// пользователей с уже существующим профилем мастера, а здесь сервер находит учётную
+    /// запись по email и, если профиля ещё нет, создаёт минимальный профиль сам. Поэтому
+    /// владелец может добавить мастера, который прошёл модерацию роли, но не заполнил
+    /// публичную карточку.
+    /// </para>
+    /// <para>
+    /// Успех — <c>204</c> без тела: клиент перечитывает состав. Ошибки: <c>400</c>
+    /// <c>salon.barbers.email.invalid</c> — сервер не признал адрес; <c>404</c>
+    /// <c>salon.notFound</c> — салон недоступен; <c>404</c>
+    /// <c>salon.barbers.email.notFound</c> — учётной записи нет; <c>409</c>
+    /// <c>salon.barbers.notBarber</c> — пользователь не мастер; <c>409</c>
+    /// <c>salon.barbers.accountInactive</c> — учётная запись выключена; <c>409</c>
+    /// <c>salon.barbers.inactive</c> — выключен профиль мастера; <c>409</c>
+    /// <c>barberProfile.addSalon.duplicate</c> — уже работает в салоне; <c>403</c>
+    /// <c>auth.forbidden</c> — салон чужой.
+    /// </para>
+    /// </remarks>
+    /// <param name="salonId">Идентификатор салона.</param>
+    /// <param name="email">Почта учётной записи мастера; строку готовит экран.</param>
+    /// <param name="cancellationToken">Токен отмены.</param>
+    /// <exception cref="BarberSearchApiException">
+    /// Салон чужой или не найден, адрес отклонён, пользователь не найден или не мастер.
+    /// </exception>
+    Task AddBarberByEmailAsync(
+        Guid salonId,
+        string email,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Открепляет мастера от салона: убирает привязку и расписание пары.
     /// </summary>
     /// <remarks>

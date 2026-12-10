@@ -1430,6 +1430,12 @@ public sealed class BarberSalonCreateViewModelTests
             CancellationToken cancellationToken = default) =>
             throw new NotSupportedException("Форма создания не прикрепляет мастеров.");
 
+        public Task AddBarberByEmailAsync(
+            Guid salonId,
+            string email,
+            CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException("Форма создания не добавляет мастеров по email.");
+
         public Task RemoveBarberAsync(
             Guid salonId,
             Guid barberProfileId,

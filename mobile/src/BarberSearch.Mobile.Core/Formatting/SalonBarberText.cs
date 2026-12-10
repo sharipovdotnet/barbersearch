@@ -23,8 +23,9 @@ namespace BarberSearch.Mobile.Core.Formatting;
 /// Серверный <c>detail</c> не показывается никогда — он английский.
 /// </para>
 /// <para>
-/// Действие и чтение разведены: <see cref="ActionError"/> отвечает на прикрепление и
-/// открепление, <see cref="ReadError"/> — на чтение состава и поиск. Разница в том, что
+/// Действие и чтение разведены: <see cref="ActionError"/> отвечает на прикрепление,
+/// добавление по email и открепление, <see cref="ReadError"/> — на чтение состава и поиск.
+/// Разница в том, что
 /// чтение не бывает «устаревшим» и ему не нужны тексты про уже прикреплённого мастера, а
 /// действию не нужен текст «не удалось загрузить».
 /// </para>
@@ -35,6 +36,26 @@ public static class SalonBarberText
     /// Код повторной привязки: профиль уже работает в этом салоне.
     /// </summary>
     public const string DuplicateCode = "barberProfile.addSalon.duplicate";
+
+    /// <summary>
+    /// Код отклонённого email в добавлении по адресу: сервер не признал строку адресом.
+    /// </summary>
+    public const string EmailInvalidCode = "salon.barbers.email.invalid";
+
+    /// <summary>
+    /// Код отсутствующей учётной записи при добавлении по email.
+    /// </summary>
+    public const string EmailNotFoundCode = "salon.barbers.email.notFound";
+
+    /// <summary>
+    /// Код пользователя без роли мастера: его нельзя прикрепить к салону.
+    /// </summary>
+    public const string NotBarberCode = "salon.barbers.notBarber";
+
+    /// <summary>
+    /// Код выключенной учётной записи при добавлении по email.
+    /// </summary>
+    public const string AccountInactiveCode = "salon.barbers.accountInactive";
 
     /// <summary>
     /// Код отсутствующего профиля мастера: профиль удалён или заблокирован.
@@ -84,6 +105,18 @@ public static class SalonBarberText
     /// <param name="name">Отображаемое имя прикреплённого мастера.</param>
     /// <returns>Текст баннера для страницы.</returns>
     public static string Added(string name) => Loc.T("Мастер добавлен: {0}.", name);
+
+    /// <summary>
+    /// Баннер успешного добавления по email: адрес называет, кого именно добавили.
+    /// </summary>
+    /// <remarks>
+    /// Адрес, а не имя: профиль мог быть создан этим же запросом, и имени у него ещё нет —
+    /// почта остаётся единственным, что человек ввёл сам.
+    /// </remarks>
+    /// <param name="email">Почта добавленного мастера.</param>
+    /// <returns>Текст баннера для страницы.</returns>
+    public static string AddedByEmail(string email) =>
+        Loc.T("Мастер добавлен по email: {0}.", email);
 
     /// <summary>
     /// Баннер успешного открепления.
@@ -161,6 +194,28 @@ public static class SalonBarberText
             if (HasCode(apiException, DuplicateCode))
             {
                 return Loc.T("Этот мастер уже работает в салоне.");
+            }
+
+            // Коды добавления по email: публичный код важнее статуса, поэтому 404 и 409
+            // получают свою причину, а не общее «салон недоступен» / «состав изменился».
+            if (HasCode(apiException, EmailInvalidCode))
+            {
+                return Loc.T("Проверьте email: адрес введён неверно.");
+            }
+
+            if (HasCode(apiException, EmailNotFoundCode))
+            {
+                return Loc.T("Пользователь с таким email не найден. Проверьте адрес.");
+            }
+
+            if (HasCode(apiException, NotBarberCode))
+            {
+                return Loc.T("Этот пользователь не мастер — добавить его в салон нельзя.");
+            }
+
+            if (HasCode(apiException, AccountInactiveCode))
+            {
+                return Loc.T("Учётная запись с таким email деактивирована.");
             }
 
             if (HasCode(apiException, BarberNotFoundCode))

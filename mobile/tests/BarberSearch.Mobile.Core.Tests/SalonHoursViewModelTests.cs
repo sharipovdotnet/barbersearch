@@ -657,6 +657,12 @@ public sealed class SalonHoursViewModelTests
             CancellationToken cancellationToken = default) =>
             throw new NotSupportedException("Секция часов не прикрепляет мастеров.");
 
+        public Task AddBarberByEmailAsync(
+            Guid salonId,
+            string email,
+            CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException("Секция часов не добавляет мастеров по email.");
+
         public Task RemoveBarberAsync(
             Guid salonId,
             Guid barberProfileId,

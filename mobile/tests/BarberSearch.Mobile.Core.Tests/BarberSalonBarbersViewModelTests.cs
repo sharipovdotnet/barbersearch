@@ -706,6 +706,170 @@ public sealed class BarberSalonBarbersViewModelTests
         Assert.Single(harness.Api.BarbersSalonIds);
     }
 
+    [Theory]
+    [InlineData("master@example.com", true)]
+    [InlineData("  master@example.com  ", true)]
+    [InlineData("a.b+tag@sub.example.co", true)]
+    [InlineData("master@example", false)]
+    [InlineData("master@example.c", false)]
+    [InlineData("master@.com", false)]
+    [InlineData("master@example..com", false)]
+    [InlineData("master@@example.com", false)]
+    [InlineData("master example@example.com", false)]
+    [InlineData("Иван Петров", false)]
+    public void Search_EmailShape_ControlsAddByEmail(string search, bool expected)
+    {
+        var harness = new Harness();
+
+        harness.ViewModel.SearchText = search;
+
+        Assert.Equal(expected, harness.ViewModel.HasEmailToAdd);
+        Assert.Equal(expected, harness.ViewModel.CanAddByEmail);
+    }
+
+    [Fact]
+    public async Task AddByEmail_Success_CallsApiClearsSearchReloadsAndRaisesChanged()
+    {
+        var harness = new Harness(ownerUserId: BarberCabinetFixtures.CustomerId);
+        var attached = false;
+
+        harness.Api.Barbers = (_, _) => Task.FromResult<IReadOnlyList<SalonBarberResponse>>(
+            attached
+                ? [Barber(userId: BarberCabinetFixtures.CustomerId), Barber(SecondBarberProfileId, SecondUserId, "Иван Петров")]
+                : [Barber(userId: BarberCabinetFixtures.CustomerId)]);
+        harness.Api.AddByEmail = (_, _, _) =>
+        {
+            attached = true;
+
+            return Task.CompletedTask;
+        };
+
+        var viewModel = harness.ViewModel;
+
+        await viewModel.ActivateAsync();
+
+        viewModel.SearchText = "master@example.com";
+
+        await viewModel.CandidatesOperation;
+
+        Assert.True(viewModel.CanAddByEmail);
+
+        string? changed = null;
+
+        viewModel.Changed += (_, text) => changed = text;
+
+        await viewModel.AddByEmailCommand.ExecuteAsync(null);
+
+        Assert.Equal("Мастер добавлен по email: master@example.com.", changed);
+        Assert.Equal(2, harness.Api.BarbersSalonIds.Count);
+        Assert.Equal(2, viewModel.Barbers.Count);
+        Assert.Empty(viewModel.Candidates);
+        Assert.Equal(string.Empty, viewModel.SearchText);
+        Assert.False(viewModel.HasEmailToAdd);
+        Assert.False(viewModel.CanAddByEmail);
+        Assert.False(viewModel.IsBusy);
+        Assert.False(viewModel.IsAddingByEmail);
+        Assert.Null(viewModel.ActionError);
+
+        var request = Assert.Single(harness.Api.AddByEmailRequests);
+
+        Assert.Equal(BarberCabinetFixtures.SalonId, request.SalonId);
+        Assert.Equal("master@example.com", request.Email);
+    }
+
+    [Fact]
+    public async Task AddByEmail_EmailNotFound404_ExplainsAndReloads()
+    {
+        var harness = new Harness();
+
+        harness.Api.AddByEmail = (_, _, _) => Task.FromException(
+            BarberCabinetApiError.Create(
+                HttpStatusCode.NotFound,
+                SalonBarberText.EmailNotFoundCode));
+
+        var viewModel = harness.ViewModel;
+
+        await viewModel.ActivateAsync();
+
+        viewModel.SearchText = "unknown@example.com";
+
+        await viewModel.CandidatesOperation;
+
+        await viewModel.AddByEmailCommand.ExecuteAsync(null);
+
+        Assert.Equal(
+            "Пользователь с таким email не найден. Проверьте адрес.",
+            viewModel.ActionError);
+        Assert.True(viewModel.HasActionError);
+        Assert.Equal(2, harness.Api.BarbersSalonIds.Count);
+        Assert.Equal("unknown@example.com", viewModel.SearchText);
+        Assert.False(viewModel.IsBusy);
+        Assert.False(viewModel.IsAddingByEmail);
+    }
+
+    [Fact]
+    public async Task AddByEmail_NotBarber409_ExplainsRoleAndReloads()
+    {
+        var harness = new Harness();
+
+        harness.Api.AddByEmail = (_, _, _) => Task.FromException(
+            BarberCabinetApiError.Create(
+                HttpStatusCode.Conflict,
+                SalonBarberText.NotBarberCode));
+
+        var viewModel = harness.ViewModel;
+
+        await viewModel.ActivateAsync();
+
+        viewModel.SearchText = "customer@example.com";
+
+        await viewModel.CandidatesOperation;
+
+        await viewModel.AddByEmailCommand.ExecuteAsync(null);
+
+        Assert.Equal(
+            "Этот пользователь не мастер — добавить его в салон нельзя.",
+            viewModel.ActionError);
+        Assert.Equal(2, harness.Api.BarbersSalonIds.Count);
+        Assert.False(viewModel.IsAddingByEmail);
+    }
+
+    [Fact]
+    public async Task AddByEmail_NotAnEmail_DoesNotReachServer()
+    {
+        var harness = new Harness();
+
+        var viewModel = harness.ViewModel;
+
+        await viewModel.ActivateAsync();
+
+        viewModel.SearchText = "Иван Петров";
+
+        await viewModel.CandidatesOperation;
+
+        Assert.False(viewModel.CanAddByEmail);
+
+        await viewModel.AddByEmailCommand.ExecuteAsync(null);
+
+        Assert.Empty(harness.Api.AddByEmailRequests);
+        Assert.Null(viewModel.ActionError);
+    }
+
+    [Theory]
+    [InlineData(SalonBarberText.EmailInvalidCode, HttpStatusCode.BadRequest, "Проверьте email: адрес введён неверно.")]
+    [InlineData(SalonBarberText.EmailNotFoundCode, HttpStatusCode.NotFound, "Пользователь с таким email не найден. Проверьте адрес.")]
+    [InlineData(SalonBarberText.NotBarberCode, HttpStatusCode.Conflict, "Этот пользователь не мастер — добавить его в салон нельзя.")]
+    [InlineData(SalonBarberText.AccountInactiveCode, HttpStatusCode.Conflict, "Учётная запись с таким email деактивирована.")]
+    public void ActionError_EmailCodes_HaveOwnReason(
+        string code,
+        HttpStatusCode statusCode,
+        string expected)
+    {
+        var exception = BarberCabinetApiError.Create(statusCode, code);
+
+        Assert.Equal(expected, SalonBarberText.ActionError(exception, SalonBarberText.ActionFailed));
+    }
+
     [Fact]
     public async Task Detach_Success_ReloadsListClearsSearchAndRaisesChanged()
     {
@@ -923,6 +1087,9 @@ public sealed class BarberSalonBarbersViewModelTests
         public Func<Guid, Guid, CancellationToken, Task> Add { get; set; } =
             static (_, _, _) => Task.CompletedTask;
 
+        public Func<Guid, string, CancellationToken, Task> AddByEmail { get; set; } =
+            static (_, _, _) => Task.CompletedTask;
+
         public Func<Guid, Guid, CancellationToken, Task> Remove { get; set; } =
             static (_, _, _) => Task.CompletedTask;
 
@@ -931,6 +1098,8 @@ public sealed class BarberSalonBarbersViewModelTests
         public List<(Guid SalonId, string? Search)> CandidateQueries { get; } = [];
 
         public List<(Guid SalonId, Guid BarberProfileId)> AddRequests { get; } = [];
+
+        public List<(Guid SalonId, string Email)> AddByEmailRequests { get; } = [];
 
         public List<(Guid SalonId, Guid BarberProfileId)> RemoveRequests { get; } = [];
 
@@ -961,6 +1130,16 @@ public sealed class BarberSalonBarbersViewModelTests
             AddRequests.Add((salonId, barberProfileId));
 
             await Add(salonId, barberProfileId, cancellationToken);
+        }
+
+        public async Task AddBarberByEmailAsync(
+            Guid salonId,
+            string email,
+            CancellationToken cancellationToken = default)
+        {
+            AddByEmailRequests.Add((salonId, email));
+
+            await AddByEmail(salonId, email, cancellationToken);
         }
 
         public async Task RemoveBarberAsync(

@@ -251,6 +251,31 @@ public sealed class SalonsApi : ISalonsApi
     }
 
     /// <inheritdoc />
+    public async Task AddBarberByEmailAsync(
+        Guid salonId,
+        string email,
+        CancellationToken cancellationToken = default)
+    {
+        EnsureSalonId(salonId);
+        EnsureEmail(email);
+
+        using var httpRequest = new HttpRequestMessage(
+            HttpMethod.Post,
+            BuildSalonPath(salonId, "barbers/by-email"))
+        {
+            Content = JsonContent.Create(
+                new AddSalonBarberByEmailRequest(email),
+                options: ApiJson.Options),
+        };
+
+        using var response = await _httpClient
+            .SendAsync(httpRequest, cancellationToken)
+            .ConfigureAwait(false);
+
+        await EnsureSuccessAsync(response, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
     public async Task RemoveBarberAsync(
         Guid salonId,
         Guid barberProfileId,
@@ -328,6 +353,23 @@ public sealed class SalonsApi : ISalonsApi
         if (salonId == Guid.Empty)
         {
             throw new ArgumentException("The salon identifier must not be empty.", nameof(salonId));
+        }
+    }
+
+    /// <summary>
+    /// Отсекает пустой email до запроса.
+    /// </summary>
+    /// <remarks>
+    /// Клиент не решает, «настоящий» ли адрес: это правило сервера, и его отказ
+    /// (<c>salon.barbers.email.invalid</c>) объясняет экран. Здесь отсекается только пустая
+    /// строка — запрос без адреса заведомо бессмыслен. Строку не тримим: её готовит экран,
+    /// как и строку поиска кандидатов.
+    /// </remarks>
+    private static void EnsureEmail(string email)
+    {
+        if (string.IsNullOrWhiteSpace(email))
+        {
+            throw new ArgumentException("The email must not be empty.", nameof(email));
         }
     }
 
