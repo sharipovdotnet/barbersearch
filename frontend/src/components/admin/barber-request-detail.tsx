@@ -16,8 +16,9 @@ import { formatDateTime, formatExperience } from '@/lib/format'
 /**
  * Карточка заявки: кто подал, что написал и что с этим решено.
  *
- * Email заявителя есть только в админском контракте — публичная страница его не
- * показывает. Действия доступны только у `Pending`: повторное решение сервер
+ * Телефон и email заявителя есть только в админском контракте — публичная страница
+ * их не показывает, а администратору они нужны, чтобы связаться с заявителем.
+ * Действия доступны только у `Pending`: повторное решение сервер
  * отклонит `409`, поэтому кнопок у разобранной заявки нет. Оба решения
  * подтверждаются `alertdialog`; диалог остаётся открытым, пока не придёт ответ.
  */
@@ -105,6 +106,21 @@ export function BarberRequestDetail({
             <span className="block break-all text-muted-foreground">
               {request.applicant.email}
             </span>
+          </ContextItem>
+
+          {/* Телефон стоит рядом с «Заявителем»: администратор звонит по нему,
+              поэтому номер — `tel:`-ссылка, а не текст. */}
+          <ContextItem label={t('Телефон')}>
+            {request.phoneNumber === null ? (
+              <span className="text-muted-foreground">{t('Не указан')}</span>
+            ) : (
+              <a
+                href={`tel:${request.phoneNumber}`}
+                className="break-words underline-offset-3 hover:text-foreground hover:underline focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
+              >
+                {request.phoneNumber}
+              </a>
+            )}
           </ContextItem>
 
           {request.reviewedAt && (

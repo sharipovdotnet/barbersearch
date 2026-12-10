@@ -233,6 +233,39 @@ describe('BarberRequestsScreen', () => {
     expect(params.has('cursor')).toBe(false)
   })
 
+  it('показывает рабочий телефон заявителя кликабельной tel:-ссылкой', async () => {
+    mockAdminRequests([PENDING])
+
+    openAt('/admin/barber-requests')
+    renderScreen()
+
+    const detail = await screen.findByRole('region', {
+      name: PENDING.displayName,
+    })
+
+    expect(within(detail).getByText('Телефон')).toBeInTheDocument()
+    expect(
+      within(detail).getByRole('link', { name: '+79991234567' })
+    ).toHaveAttribute('href', 'tel:+79991234567')
+  })
+
+  it('у заявки без телефона показывает «Не указан» вместо ссылки', async () => {
+    mockAdminRequests([{ ...PENDING, phoneNumber: null }])
+
+    openAt('/admin/barber-requests')
+    renderScreen()
+
+    const detail = await screen.findByRole('region', {
+      name: PENDING.displayName,
+    })
+
+    expect(within(detail).getByText('Телефон')).toBeInTheDocument()
+    expect(within(detail).getByText('Не указан')).toBeInTheDocument()
+    expect(
+      within(detail).queryByRole('link', { name: '+79991234567' })
+    ).not.toBeInTheDocument()
+  })
+
   it('смена фильтра начинает новую выборку и не оставляет карточку прошлой', async () => {
     const user = userEvent.setup()
     const state = mockAdminRequests([PENDING, APPROVED])
