@@ -1,4 +1,5 @@
 using BarberSearch.Contracts.Addresses.SuggestCities;
+using BarberSearch.Mobile.Core.Navigation;
 using BarberSearch.Mobile.Core.ViewModels;
 
 namespace BarberSearch.Mobile.Pages;
@@ -29,7 +30,11 @@ public partial class BarberRequestPage : ContentPage
     /// <summary>
     /// Маршрут экрана в Shell.
     /// </summary>
-    public const string Route = "barber-request";
+    /// <remarks>
+    /// Строка живёт в Core (<see cref="BarberRequestRoutes.Request"/>): её знает и разбор
+    /// push-уведомления, который не может ссылаться на MAUI-страницу.
+    /// </remarks>
+    public const string Route = BarberRequestRoutes.Request;
 
     private readonly BarberRequestViewModel _viewModel;
 

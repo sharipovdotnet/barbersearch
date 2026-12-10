@@ -645,10 +645,16 @@ in Core owns both base addresses.
   account role: the same app serves customers, masters and admins, and the backend never filters
   a recipient by `UserRole`. A master or an admin who books another master is that master's
   customer and receives all seven customer events on the same device, while the profile they own
-  keeps receiving the two master events. All nine texts are composed by the
-  server and all nine reuse the same `reminders` channel and the same «Присылать напоминания»
-  switch; the seven customer texts open «Записи», while the two master texts open `barber-cabinet`
-  (its default section — client bookings). Switching reminders off unregisters the device, so
+  keeps receiving the two master events. The two barber-request decisions are a separate pair:
+  `barberRequest.approved` reaches the applicant after an administrator approves the request (the
+  role change revokes the applicant's sessions, so the text asks them to sign in again) and opens
+  the «Профиль» tab, where the master cabinet lives after the next sign-in;
+  `barberRequest.rejected` opens the barber-request screen so the reason is visible. Neither carries
+  a `bookingId`. All eleven texts are composed by the
+  server and all eleven reuse the same `reminders` channel and the same «Присылать напоминания»
+  switch; the seven customer booking texts open «Записи», the two master texts open `barber-cabinet`
+  (its default section — client bookings), and the two decision texts open `//profile` and
+  `barber-request` respectively. Switching reminders off unregisters the device, so
   while the switch is off the server cannot send any of them — the master events included; a
   separate toggle would need a second registration concept and is out of scope. The creation event
   arrives on the worker's next tick when it pushes, and a guest booking (no account) produces no
@@ -709,7 +715,8 @@ in Core owns both base addresses.
   which attempts to unregister the device and keeps the marker if the request fails, so the next
   ensure retries while the toggle is off. The switch and the `reminders` channel are shared with
   every booking event, none of which has a toggle of its own: switching reminders off stops every
-  push the channel carries, the reminder and all eight booking events (six customer, two master).
+  push the channel carries, the reminder, all eight booking events (six customer, two master) and
+  the two barber-request decisions.
   The channel is `reminders`, importance `Default`; its
   visible name and description are localized keys «Напоминания» / «Напоминания о записях» and are
   created/updated by `App` **after** localization is initialized (not in `MauiProgram`), only when
@@ -719,9 +726,10 @@ in Core owns both base addresses.
   `...default_notification_channel_id=reminders`, so a background notification shown by the system
   gets the same icon and channel. `POST_NOTIFICATIONS` is declared in the manifest and requested
   only after push is configured. A foreground message is posted locally (`AndroidNotifications`), a
-  background one is shown by the system. A tap on any of the seven customer events opens the
-  «Записи» tab via `//bookings`, and a tap on either master event opens `barber-cabinet` instead
-  (its default section — client bookings, not the «Записи» tab): cold start reads the extras in
+  background one is shown by the system. A tap on any of the seven customer booking events opens the
+  «Записи» tab via `//bookings`, a tap on either master event opens `barber-cabinet` instead
+  (its default section — client bookings, not the «Записи» tab), the approval decision opens
+  `//profile`, and the rejection decision opens `barber-request`. Cold start reads the extras in
   `MainActivity.OnCreate` **only when
   `savedInstanceState is null`** (a restored process must not jump tabs), warm start in
   `OnNewIntent` (`LaunchMode.SingleTop`), and the router waits for `Shell.Current`. There is no

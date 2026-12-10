@@ -215,6 +215,75 @@ public sealed class PushNotificationPayloadTests
     }
 
     [Fact]
+    public void TryParse_BarberRequestApprovedExtras_OpensProfileTab()
+    {
+        // Решение по заявке приходит type-only: заявка — не запись, bookingId у неё нет.
+        // После одобрения клиент становится мастером и входит заново, поэтому цель —
+        // вкладка «Профиль», где живёт кабинет.
+        var extras = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["type"] = PushNotificationPayload.BarberRequestApprovedType,
+        };
+
+        var parsed = PushNotificationPayload.TryParse(extras, out var payload);
+
+        Assert.True(parsed);
+        Assert.NotNull(payload);
+        Assert.Equal(PushNotificationPayload.BarberRequestApprovedType, payload.Type);
+        Assert.Null(payload.BookingId);
+        Assert.Equal("//profile", payload.Route);
+    }
+
+    [Fact]
+    public void TryParse_BarberRequestRejectedExtras_OpensBarberRequestPage()
+    {
+        // Отказ тоже type-only: причина видна в самой заявке, а не в карточке записи.
+        var extras = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["type"] = PushNotificationPayload.BarberRequestRejectedType,
+        };
+
+        var parsed = PushNotificationPayload.TryParse(extras, out var payload);
+
+        Assert.True(parsed);
+        Assert.NotNull(payload);
+        Assert.Equal(PushNotificationPayload.BarberRequestRejectedType, payload.Type);
+        Assert.Null(payload.BookingId);
+        Assert.Equal("barber-request", payload.Route);
+    }
+
+    [Theory]
+    [InlineData(PushNotificationPayload.BarberRequestApprovedType, "//profile")]
+    [InlineData(PushNotificationPayload.BarberRequestRejectedType, "barber-request")]
+    public void Route_BarberRequestDecisionType_OpensItsOwnRoute(string type, string route)
+    {
+        // Тип задаёт цель сам: bookingId у решений нет и не появится.
+        Assert.Equal(route, new PushNotificationPayload(type, null).Route);
+    }
+
+    [Fact]
+    public void BarberRequestRoutes_MatchShellRoutes()
+    {
+        // Core не может читать константу страницы заявки, поэтому строка задана здесь
+        // и должна совпадать с BarberRequestPage.Route и вкладкой «Профиль».
+        Assert.Equal("barber-request", BarberRequestRoutes.Request);
+        Assert.Equal("//profile", BarberRequestRoutes.Profile);
+    }
+
+    [Fact]
+    public void TryParse_UnknownBarberRequestType_HasNoTarget()
+    {
+        // Соседний тип из будущего среза не должен открывать заявку только по префиксу.
+        var extras = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["type"] = "barberRequest.pending",
+        };
+
+        Assert.False(PushNotificationPayload.TryParse(extras, out var payload));
+        Assert.Null(payload);
+    }
+
+    [Fact]
     public void Route_EveryCustomerType_OpensBookingsTab()
     {
         // Два новых события мастера не должны перетянуть на себя маршрут клиентских
