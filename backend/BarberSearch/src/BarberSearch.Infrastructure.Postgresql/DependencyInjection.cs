@@ -3,6 +3,7 @@ using BarberSearch.Application.Admin;
 using BarberSearch.Application.Audit;
 using BarberSearch.Application.BarberProfiles;
 using BarberSearch.Application.BarberRequests;
+using BarberSearch.Application.BarberStatistics;
 using BarberSearch.Application.Bookings;
 using BarberSearch.Application.EmailChanges;
 using BarberSearch.Application.Emails;
@@ -107,6 +108,9 @@ public static class DependencyInjection
 
         // Cross-aggregate чтение админской статистики: отдельный репозиторий, как у сводки.
         services.AddScoped<IAdminStatisticsRepository, AdminStatisticsRepository>();
+
+        // Cross-aggregate чтение статистики мастера, как у админской.
+        services.AddScoped<IBarberStatisticsRepository, BarberStatisticsRepository>();
 
         return services;
     }
