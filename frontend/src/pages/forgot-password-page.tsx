@@ -69,7 +69,7 @@ export function ForgotPasswordPage() {
   const headingRef = useRef<HTMLHeadingElement>(null)
 
   useEffect(() => {
-    document.title = t('Восстановление пароля — Hairo')
+    document.title = t('Восстановление пароля — Klipp')
   }, [locale, t])
 
   // Фокус на заголовке после смены состояния: форма исчезает, и пользователь

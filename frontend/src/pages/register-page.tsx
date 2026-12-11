@@ -30,7 +30,7 @@ export function RegisterPage() {
   const { status, user } = useSession()
 
   useEffect(() => {
-    document.title = t('Регистрация — Hairo')
+    document.title = t('Регистрация — Klipp')
   }, [locale, t])
 
   return (

@@ -22,7 +22,7 @@ export function AccountReviewsPage() {
   const { locale, t } = useI18n()
 
   useEffect(() => {
-    document.title = t('Мои отзывы — Hairo')
+    document.title = t('Мои отзывы — Klipp')
   }, [locale, t])
 
   return (

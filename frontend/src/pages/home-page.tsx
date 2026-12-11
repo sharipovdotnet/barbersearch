@@ -41,7 +41,7 @@ export function HomePage() {
   )
 
   useEffect(() => {
-    document.title = t('Hairo — поиск мастеров и запись')
+    document.title = t('Klipp — поиск мастеров и запись')
   }, [t, locale])
 
   useEffect(() => {

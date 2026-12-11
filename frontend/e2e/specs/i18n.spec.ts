@@ -27,7 +27,7 @@ test('переключает витрину на английский и зап�
   ).toBeVisible()
   await expect(page.getByRole('button', { name: 'Search' })).toBeVisible()
   await expect(page.locator('html')).toHaveAttribute('lang', 'en')
-  await expect(page).toHaveTitle('Hairo — find barbers and book')
+  await expect(page).toHaveTitle('Klipp — find barbers and book')
   await expect(
     page.getByRole('group', { name: 'Interface language' })
   ).toBeVisible()

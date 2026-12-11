@@ -48,8 +48,8 @@ export function BarberPage({ id }: { id: string }) {
     parseBarberPrefill(window.location.search)
   )
   const title = profile
-    ? `${profile.displayName} — Hairo`
-    : t('Мастер — Hairo')
+    ? `${profile.displayName} — Klipp`
+    : t('Мастер — Klipp')
 
   useEffect(() => {
     document.title = title

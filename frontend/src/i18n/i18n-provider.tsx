@@ -49,7 +49,7 @@ export function I18nProvider({
       .querySelector('meta[name="description"]')
       ?.setAttribute(
         'content',
-        t('Hairo — поиск мастеров и онлайн-запись в салоны.')
+        t('Klipp — поиск мастеров и онлайн-запись в салоны.')
       )
   }, [locale])
 

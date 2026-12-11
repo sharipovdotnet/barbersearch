@@ -132,7 +132,7 @@ the results repeats the web's plural (`Показан 1 мастер`, `Пока
 to `#barbers` after submit.
 
 The screen opens with the product's mark: the web header's scissors (`site-header.tsx`, lucide
-`scissors`) in a `Primary` tile beside «Hairo», with the landing headline
+`scissors`) in a `Primary` tile beside «Klipp», with the landing headline
 (`home-hero.tsx`) as the tagline. The mark is the lucide path itself — the two circles as arcs, the
 three cuts as segments — declared once in `Controls/ScissorsMark.xaml` (a `ContentView` around a
 single `Path`, because `Path` is sealed); `StrokeColor` repaints it through `AppThemeBinding` like
@@ -141,7 +141,7 @@ the tab icons, where an SVG in `Resources/Images` would stay one colour. A `Geom
 (MAUI 10.0.110, API 36), so the single path string is deliberate. The mark repeats where the web
 header would be: `BrandTitleView` in `Shell.TitleView` puts it before the section name on each of
 the four root tabs, and the signed-out «Профиль» opens its sign-in block with the same tile and
-«Вход в Hairo». The empty results block copies the web's empty-state card
+«Вход в Klipp». The empty results block copies the web's empty-state card
 (`barber-results.tsx`): a dashed `Border`, a `Muted` circle with the mark and centred text. The web
 puts its `Search` icon in that circle; the phone keeps the scissors on purpose, so the empty screen
 carries the product's face instead of repeating the «Найти» button above it.

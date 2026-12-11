@@ -278,7 +278,7 @@ public sealed partial class BarberBookingItem : ObservableObject
         : string.Concat(Booking.Salon.City, ", ", Booking.Salon.Address);
 
     /// <summary>
-    /// Услуга и салон одной строкой: «Стрижка · Hairo».
+    /// Услуга и салон одной строкой: «Стрижка · Klipp».
     /// </summary>
     public string ServiceSalonText => IsGap
         ? string.Empty

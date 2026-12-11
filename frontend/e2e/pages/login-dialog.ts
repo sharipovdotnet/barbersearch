@@ -18,7 +18,7 @@ export class LoginDialog {
   }
 
   get heading(): Locator {
-    return this.dialog.getByRole('heading', { name: 'Вход в Hairo' })
+    return this.dialog.getByRole('heading', { name: 'Вход в Klipp' })
   }
 
   get email(): Locator {

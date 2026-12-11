@@ -62,7 +62,7 @@ export function VerifyEmailPage() {
   const hasRefreshedRef = useRef(false)
 
   useEffect(() => {
-    document.title = t('Подтверждение email — Hairo')
+    document.title = t('Подтверждение email — Klipp')
   }, [locale, t])
 
   useEffect(() => {

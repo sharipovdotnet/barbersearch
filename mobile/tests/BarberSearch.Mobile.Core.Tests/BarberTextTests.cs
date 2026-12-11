@@ -156,7 +156,7 @@ public sealed class BarberTextTests
     /// </summary>
     [Fact]
     public void Place_SalonKind_JoinsNameCityAndSalonCaption() =>
-        Assert.Equal("Hairo · Москва · Салон", BarberText.Place(PlaceKind.Salon, "Hairo", "Москва"));
+        Assert.Equal("Klipp · Москва · Салон", BarberText.Place(PlaceKind.Salon, "Klipp", "Москва"));
 
     [Theory]
     [InlineData(0.0, "10 м")]

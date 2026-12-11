@@ -254,7 +254,7 @@ describe('ForgotPasswordPage: документ и доступность', () =>
 
     renderPage()
 
-    expect(document.title).toBe('Восстановление пароля — Hairo')
+    expect(document.title).toBe('Восстановление пароля — Klipp')
 
     await submitEmail(user, 'client@barbersearch.test')
 
@@ -263,6 +263,6 @@ describe('ForgotPasswordPage: документ и доступность', () =>
     })
 
     await waitFor(() => expect(heading).toHaveFocus())
-    expect(document.title).toBe('Восстановление пароля — Hairo')
+    expect(document.title).toBe('Восстановление пароля — Klipp')
   })
 })

@@ -143,7 +143,7 @@ internal static class BarberCabinetData
     /// <returns>Салон ответа расписания.</returns>
     public static BarberScheduleSalonResponse ScheduleSalon(
         Guid? salonId = null,
-        string name = "Hairo",
+        string name = "Klipp",
         string city = "Москва",
         string timeZoneId = BarberCabinetFixtures.Moscow,
         bool isPrimary = true,
@@ -446,7 +446,7 @@ internal static class BarberCabinetData
     /// <returns>Привязанный салон.</returns>
     public static BarberSalonSummaryResponse SalonSummary(
         Guid? salonId = null,
-        string name = "Hairo",
+        string name = "Klipp",
         string city = "Москва",
         bool isPrimary = false,
         SalonModerationStatus status = SalonModerationStatus.Active,
@@ -484,7 +484,7 @@ internal static class BarberCabinetData
     /// <returns>Строка каталога.</returns>
     public static SalonDirectoryItemResponse DirectorySalon(
         Guid? id = null,
-        string name = "Hairo",
+        string name = "Klipp",
         string city = "Москва",
         PlaceKind kind = PlaceKind.Salon,
         SalonType type = SalonType.Barbershop) =>
@@ -525,7 +525,7 @@ internal static class BarberCabinetData
             kind == BarberNotificationKind.Upcoming ? BarberCabinetFixtures.BookingId : null,
             startAt ?? created.AddMinutes(30),
             "Стрижка",
-            "Hairo",
+            "Klipp",
             BarberCabinetFixtures.Moscow,
             bookingsCount,
             BarberNotificationDelivery.Sent);

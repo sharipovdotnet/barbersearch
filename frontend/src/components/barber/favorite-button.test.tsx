@@ -199,7 +199,7 @@ describe('FavoriteButton: гость', () => {
     await user.click(screen.getByRole('button', { name: 'В избранное' }))
 
     expect(
-      await screen.findByRole('dialog', { name: 'Вход в Hairo' })
+      await screen.findByRole('dialog', { name: 'Вход в Klipp' })
     ).toBeInTheDocument()
   })
 
@@ -240,7 +240,7 @@ describe('FavoriteButton: гость', () => {
     await user.click(button)
 
     const dialog = await screen.findByRole('dialog', {
-      name: 'Вход в Hairo',
+      name: 'Вход в Klipp',
     })
 
     await user.type(within(dialog).getByLabelText('Email'), testUser.email)

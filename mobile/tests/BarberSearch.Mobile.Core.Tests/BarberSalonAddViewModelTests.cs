@@ -50,7 +50,7 @@ public sealed class BarberSalonAddViewModelTests
         Assert.Equal("Ha", query.Search);
         Assert.False(viewModel.IsCatalogLoading);
         Assert.True(viewModel.ShowCatalogResults);
-        Assert.Equal("Hairo", viewModel.Catalog[0].Name);
+        Assert.Equal("Klipp", viewModel.Catalog[0].Name);
         Assert.Equal("Салон", viewModel.Catalog[0].KindText);
         Assert.False(viewModel.CanAddSalon);
     }

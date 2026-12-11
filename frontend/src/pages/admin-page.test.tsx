@@ -56,7 +56,7 @@ describe('AdminPage: очередь фото', () => {
     ).toBeInTheDocument()
 
     await waitFor(() => {
-      expect(document.title).toBe('Фото — администрирование Hairo')
+      expect(document.title).toBe('Фото — администрирование Klipp')
     })
 
     const rail = screen.getByRole('navigation', {
@@ -102,7 +102,7 @@ describe('AdminPage: очередь фото', () => {
     })
 
     await waitFor(() => {
-      expect(document.title).toBe('Фото — администрирование Hairo')
+      expect(document.title).toBe('Фото — администрирование Klipp')
     })
   })
 })

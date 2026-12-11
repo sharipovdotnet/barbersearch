@@ -64,7 +64,7 @@ public sealed class SalonsApiTests
         var api = new SalonsApi(httpClient);
 
         await api.CreateOwnAsync(new CreateSalonRequest(
-            "Hairo",
+            "Klipp",
             "Ленина, 1",
             "Москва",
             "Россия",
@@ -83,7 +83,7 @@ public sealed class SalonsApiTests
             ApiJson.Options);
 
         Assert.NotNull(parsed);
-        Assert.Equal("Hairo", parsed.Name);
+        Assert.Equal("Klipp", parsed.Name);
         Assert.Equal("Ленина, 1", parsed.Address);
         Assert.Equal("Москва", parsed.City);
         Assert.Equal("Россия", parsed.Country);
@@ -656,7 +656,7 @@ public sealed class SalonsApiTests
         """;
 
     private static CreateSalonRequest CreateRequest() => new(
-        "Hairo",
+        "Klipp",
         "Ленина, 1",
         "Москва",
         "Россия",

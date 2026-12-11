@@ -121,12 +121,12 @@ public sealed class BarberSalonEditViewModelTests
         var viewModel = harness.ViewModel;
 
         Assert.Equal(BarberCabinetFixtures.SalonId, viewModel.SalonId);
-        Assert.Equal("Hairo", viewModel.SalonName);
+        Assert.Equal("Klipp", viewModel.SalonName);
         Assert.Equal("Екатеринбург", viewModel.City);
         Assert.Equal("Ленина, 10", viewModel.Address);
         Assert.Equal("Россия", viewModel.Country);
         Assert.Equal("+7 999 123-45-67", viewModel.PhoneNumber);
-        Assert.Equal("https://hairo.example", viewModel.WebsiteUrl);
+        Assert.Equal("https://klipp.example", viewModel.WebsiteUrl);
         Assert.Equal("620000", viewModel.PostalCode);
         Assert.Equal("Europe/Moscow", viewModel.SelectedTimeZone);
         Assert.Contains("Europe/Moscow", viewModel.TimeZones);
@@ -391,7 +391,7 @@ public sealed class BarberSalonEditViewModelTests
 
         Assert.Equal(BarberCabinetFixtures.SalonId, contacts.SalonId);
         Assert.Equal("+7 999 123-45-67", contacts.Request.PhoneNumber);
-        Assert.Equal("https://hairo.example", contacts.Request.WebsiteUrl);
+        Assert.Equal("https://klipp.example", contacts.Request.WebsiteUrl);
 
         Assert.Equal("Данные салона сохранены.", saved);
         Assert.Null(viewModel.ErrorMessage);
@@ -642,7 +642,7 @@ public sealed class BarberSalonEditViewModelTests
         var viewModel = harness.ViewModel;
 
         viewModel.PhoneNumber = "+7 999 12";
-        viewModel.WebsiteUrl = "hairo";
+        viewModel.WebsiteUrl = "klipp";
 
         await viewModel.SaveCommand.ExecuteAsync(null);
 
@@ -654,7 +654,7 @@ public sealed class BarberSalonEditViewModelTests
         Assert.Null(viewModel.PhoneNumberError);
         Assert.NotNull(viewModel.WebsiteError);
 
-        viewModel.WebsiteUrl = "https://hairo.example";
+        viewModel.WebsiteUrl = "https://klipp.example";
 
         Assert.Null(viewModel.WebsiteError);
     }
@@ -1222,14 +1222,14 @@ public sealed class BarberSalonEditViewModelTests
         double latitude = 56.8389,
         double longitude = 60.6057,
         string? phoneNumber = "+7 999 123-45-67",
-        string? websiteUrl = "https://hairo.example",
+        string? websiteUrl = "https://klipp.example",
         string? postalCode = "620000",
         PlaceKind kind = PlaceKind.Salon,
         bool isListed = true,
         bool canEdit = false) =>
         new(new BarberSalonSummaryResponse(
             BarberCabinetFixtures.SalonId,
-            "Hairo",
+            "Klipp",
             "Екатеринбург",
             "Ленина, 10",
             timeZoneId,

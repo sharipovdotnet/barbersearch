@@ -129,7 +129,7 @@ public sealed partial class BarberBookingRescheduleViewModel : ObservableObject
     private string _momentText = string.Empty;
 
     /// <summary>
-    /// Услуга и салон визита: «Стрижка · Hairo».
+    /// Услуга и салон визита: «Стрижка · Klipp».
     /// </summary>
     [ObservableProperty]
     private string _serviceSalonText = string.Empty;

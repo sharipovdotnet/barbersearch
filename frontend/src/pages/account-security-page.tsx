@@ -57,7 +57,7 @@ export function AccountSecurityPage() {
   const [verificationSent] = useState(readVerificationSent)
 
   useEffect(() => {
-    document.title = t('Безопасность — Hairo')
+    document.title = t('Безопасность — Klipp')
   }, [locale, t])
 
   useEffect(() => {

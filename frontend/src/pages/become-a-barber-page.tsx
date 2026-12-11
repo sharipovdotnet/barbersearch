@@ -50,7 +50,7 @@ export function BecomeABarberPage() {
   const { status, user } = useSession()
 
   useEffect(() => {
-    document.title = t('Стать мастером — Hairo')
+    document.title = t('Стать мастером — Klipp')
   }, [t, locale])
 
   return (

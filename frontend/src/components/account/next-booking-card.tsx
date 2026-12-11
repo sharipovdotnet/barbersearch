@@ -71,7 +71,7 @@ export function NextBookingCard({
       id: booking.id,
       title: `${view.serviceName} — ${view.barberName}`,
       description: [
-        t('Запись в Hairo.'),
+        t('Запись в Klipp.'),
         t('Услуга: {name}.', { name: view.serviceName }),
         t('Мастер: {name}.', { name: view.barberName }),
         t('Салон: {address}.', { address }),

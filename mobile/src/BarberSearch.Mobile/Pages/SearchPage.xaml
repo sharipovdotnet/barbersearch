@@ -42,7 +42,7 @@
                     <Label
                         FontFamily="GeistSemiBold"
                         FontSize="24"
-                        Text="Hairo" />
+                        Text="Klipp" />
                     <Label
                         FontSize="12"
                         LineBreakMode="WordWrap"

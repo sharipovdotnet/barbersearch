@@ -86,7 +86,7 @@ describe('AccountFavoritesPage', () => {
     ).toBeInTheDocument()
 
     await waitFor(() => {
-      expect(document.title).toBe('Избранное — Hairo')
+      expect(document.title).toBe('Избранное — Klipp')
     })
   })
 
