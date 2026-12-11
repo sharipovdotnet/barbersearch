@@ -21,8 +21,12 @@
     -->
     <Grid Padding="16,12,16,0" RowDefinitions="Auto,Auto,*" RowSpacing="12">
 
-        <!-- Шапка: заголовок, подпись и колокольчик 44×44 с бейджем непрочитанных. -->
-        <Grid Grid.Row="0" ColumnDefinitions="*,Auto" ColumnSpacing="12">
+        <!--
+            Шапка: заголовок, подпись, статистика и колокольчик 44×44 с бейджем
+            непрочитанных. Заголовок — единственная растягиваемая колонка, поэтому на
+            320 pt он переносится на две строки, а обе иконки остаются целыми.
+        -->
+        <Grid Grid.Row="0" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
             <VerticalStackLayout Spacing="2" VerticalOptions="Center">
                 <Label
                     FontFamily="GeistSemiBold"
@@ -37,13 +41,35 @@
             </VerticalStackLayout>
 
             <!--
+                Статистика: тот же lucide chart-no-axes-column, что в вебе. Отдельная страница
+                поверх кабинета, а не пятый сегмент: на 320 pt пять равных долей оставили бы
+                подписи без места, а возврат сюда оставляет кабинет и выбранный раздел на
+                месте. Видимость та же, что у колокольчика: без профиля мастера читать нечего.
+            -->
+            <Border
+                Grid.Column="1"
+                BackgroundColor="Transparent"
+                HeightRequest="44"
+                IsVisible="{Binding BarberProfileId, Converter={StaticResource NotNull}}"
+                SemanticProperties.Description="{loc:Translate Key='Статистика'}"
+                Stroke="{AppThemeBinding Light={StaticResource Border}, Dark={StaticResource BorderDark}}"
+                StrokeShape="RoundRectangle 22"
+                VerticalOptions="Start"
+                WidthRequest="44">
+                <Border.GestureRecognizers>
+                    <TapGestureRecognizer Tapped="OnStatisticsTapped" />
+                </Border.GestureRecognizers>
+                <controls:ChartMark StrokeColor="{AppThemeBinding Light={StaticResource Foreground}, Dark={StaticResource ForegroundDark}}" />
+            </Border>
+
+            <!--
                 Колокольчик: тот же lucide bell, что в шапке кабинета веба. Бейдж — соседний
                 элемент, а не часть знака; счётчик ограничен «99+» в ViewModel. Нажатие
                 открывает инбокс уведомлений; до готовности гейта профиля у него нет,
                 поэтому колокольчик в карточках входа, отказа и «профиля нет» скрыт.
             -->
             <Grid
-                Grid.Column="1"
+                Grid.Column="2"
                 HeightRequest="44"
                 IsVisible="{Binding BarberProfileId, Converter={StaticResource NotNull}}"
                 VerticalOptions="Start"

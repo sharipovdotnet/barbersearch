@@ -330,10 +330,11 @@ values follow the same rule — “professional”, never “barber” or “mas
 ## «Кабинет мастера» (the barber cabinet)
 
 The barber's working screen: the visits of the day, the weekly schedule, the salons where the
-person works and the public card. It is one screen with four sections, opened from «Профиль» and
-pushed over its stack with the tab bar hidden — the role is rare, so it is not a fifth tab. The
-web cabinet is the reference for structure, states and wording; the mobile adaptations are
-recorded in `AGENT.md` §5.
+person works and the public card — one screen with four sections, opened from «Профиль» and
+pushed over its stack with the tab bar hidden (the role is rare, so it is not a fifth tab). The
+barber statistics page is a child page over that cabinet, opened from its header; the admin
+statistics section stays on the web. The web cabinet is the reference for structure, states and wording; the mobile
+adaptations are recorded in `AGENT.md` §5.
 
 ### Getting there
 
@@ -376,6 +377,7 @@ and is retried by «Дальше».
 | `barber-booking-note` | The barber's note for a visit, 0 / 1000 characters | `item`, `owner` |
 | `barber-onboarding` | Creates the profile, rotates the token pair and attaches the first salon (skippable) | — |
 | `barber-notifications` | The notification inbox, keyset pages, «Прочитать все» | `owner` (the cabinet page), `barberProfileId` |
+| `barber-statistics` | Read-only statistics for a period: overview tiles, clients, top services, the weekday rhythm and the best day, salons, reviews and «Требуют внимания»; 7/30/90/365-day presets and custom dates up to 366 days, comparison with the previous period, and the «Как считаем» panel | `owner` (the cabinet page), `barberProfileId` |
 | `barber-profile-edit` | Edits the public card; grade stays read-only | `owner`, `profile` |
 | `barber-service-editor` | Adds a service from the directory or edits its price and duration; hide and restore stay in the section | `owner`, `barberProfileId`, optional `item` |
 | `barber-salon-create` | Creates an owned place (kind, catalogue flag, name, city/address with suggestions, country, time zone, coordinates, phone, website; listed → review, hidden → active at once) | `owner` (the salons section ViewModel) |
@@ -398,6 +400,8 @@ Reads:
 - `GET api/salons?city=&search=`, `GET api/specializations`, `GET api/hair-services`.
 - `GET api/barber-requests/mine` — the onboarding prefill.
 - `GET api/barber/notifications?cursor=&pageSize=`, `GET api/barber/notifications/unread-count`.
+- `GET api/barber/statistics?from=yyyy-MM-dd&to=yyyy-MM-dd&compare=` — the statistics page;
+  read-only and `BarberOnly`, with no `salonId` in v1.
 
 Writes:
 
@@ -458,6 +462,14 @@ Writes:
   hair-service catalogue keeps its own «Повторить», because it arms no loop.
 - **Empty** — no bookings in the day or the scope, no attached salon, no exceptions, no time off,
   no notifications, no photos; each keeps the web's wording.
+- **Statistics** — «Загружаем статистику…» while the period loads; an empty period shows «За этот
+  период данных нет. Попробуйте расширить период.» with a «30 дней» shortcut, and a period with
+  bookings but no completed visits shows «Завершённых визитов пока нет. Статистика появится после
+  первого визита.»; a failed first read shows its reason, «Пробуем снова…» while the loop runs and
+  «Повторить» for the immediate retry, while a failed refresh keeps the numbers and shows its
+  reason under them; `401` swaps the screen for «Сеанс истёк. Войдите заново.» with «Войти», `403`
+  for «Раздел доступен только мастеру.», and an invalid custom period for «Проверьте период:
+  максимум — 366 дней.» without a request.
 - **Session expired** — the sign-in card with «Войти»; the cabinet stays on the stack, only the
   tap navigates to «Профиль».
 - **Not a barber** — «Это кабинет мастера» for a customer or an administrator.
@@ -481,8 +493,9 @@ Writes:
 
 The phone carries the four admin queues where the job is a **decision on a record**, and nothing
 else of `/admin`: reviews awaiting publication, photo pre-moderation (avatars and portfolio),
-profiles awaiting verification, and requests to become a professional. Statistics, the catalogue,
-salons, users, bookings and the audit log stay on the web (`AGENT.md` §5 records why).
+profiles awaiting verification, and requests to become a professional. The admin statistics
+section, the catalogue, salons, users, bookings and the audit log stay on the web (`AGENT.md` §5
+records why).
 
 The entry is a row in the «Профиль» hub, visible only when `GET api/users/me` answers
 `role: "Admin"`, with a red badge that sums the pending queues of `GET api/admin/summary`. The hub
@@ -866,7 +879,11 @@ stays at 0 warnings; the iOS C# compile is clean after an iOS
 `PlatformTheme` no-op partial and the CA1711 suppressions: one explicit line in the existing
 `Platforms/**/*.cs` section (the `AppDelegate`/`AndroidPushPermission` names) plus the pointwise
 `IPushPermission.cs` entry. No real FCM delivery was exercised: there is no Firebase project, so the
-transport is covered by stubs and the backend integration tests use a capturing sender.
+transport is covered by stubs and the backend integration tests use a capturing sender. The
+barber-statistics slice adds the client, the formatters, the ViewModel and the route (69 cases),
+bringing the suite to **2571 tests**; its recorded Android build
+(`dotnet build src/BarberSearch.Mobile/BarberSearch.Mobile.csproj -f net10.0-android`) is green
+with 0 warnings.
 
 ## iOS
 

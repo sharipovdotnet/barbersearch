@@ -9,7 +9,7 @@ using BarberBookingsSectionView = BarberSearch.Mobile.Views.Barber.BarberBooking
 namespace BarberSearch.Mobile.Pages;
 
 /// <summary>
-/// Кабинет мастера: шапка с колокольчиком, четыре раздела и гейт сессии.
+/// Кабинет мастера: шапка со статистикой и колокольчиком, четыре раздела и гейт сессии.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -709,6 +709,42 @@ public partial class BarberCabinetPage : ContentPage
         // на возврате: строка уведомления ведёт именно туда.
         await Shell.Current.GoToAsync(
             BarberCabinetRoutes.Notifications,
+            new Dictionary<string, object>
+            {
+                ["owner"] = this,
+                ["barberProfileId"] = profileId,
+            });
+    }
+
+    /// <summary>
+    /// Открывает статистику мастера и передаёт ей профиль.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Статистика — страница поверх кабинета: вход — иконка в шапке слева от колокольчика,
+    /// поэтому кабинет остаётся экраном с четырьмя разделами. Профиль нужен странице,
+    /// чтобы прочитать статистику: собственного <c>/me</c> у неё нет.
+    /// </para>
+    /// <para>
+    /// Себя страница передаёт как <c>owner</c>: «Открыть записи» ведёт в раздел кабинета и
+    /// просит его на возврате, как это делает инбокс уведомлений. Страница гаснет до
+    /// перехода — Shell не поднимает <c>OnDisappearing</c> при push, и таймеры иначе
+    /// тикали бы под чужой страницей.
+    /// </para>
+    /// </remarks>
+    private async void OnStatisticsTapped(object? sender, EventArgs e)
+    {
+        // Статистика читается по профилю мастера: до готовности гейта профиля нет,
+        // и открывать страницу, которая сразу закроется, незачем.
+        if (_viewModel.BarberProfileId is not { } profileId)
+        {
+            return;
+        }
+
+        SuspendActivity();
+
+        await Shell.Current.GoToAsync(
+            BarberCabinetRoutes.Statistics,
             new Dictionary<string, object>
             {
                 ["owner"] = this,

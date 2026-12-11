@@ -147,6 +147,11 @@ public sealed class Localization : ILocalization
             [PluralKey.Requests] = new("{0} заявка", "{0} заявки", "{0} заявок", null),
             [PluralKey.Visits] = new("{0} визит", "{0} визита", "{0} визитов", null),
             [PluralKey.Attempts] = new("{0} попытка", "{0} попытки", "{0} попыток", null),
+            [PluralKey.UnclosedVisits] = new(
+                "{0} визит не закрыт",
+                "{0} визита не закрыты",
+                "{0} визитов не закрыты",
+                null),
         };
 
     private static readonly Dictionary<PluralKey, PluralForms> EnglishPlurals =
@@ -166,6 +171,11 @@ public sealed class Localization : ILocalization
             [PluralKey.Requests] = new("{0} request", null, null, "{0} requests"),
             [PluralKey.Visits] = new("{0} visit", null, null, "{0} visits"),
             [PluralKey.Attempts] = new("{0} attempt", null, null, "{0} attempts"),
+            [PluralKey.UnclosedVisits] = new(
+                "{0} visit is not closed",
+                null,
+                null,
+                "{0} visits are not closed"),
         };
 
     private readonly ILocaleStore _store;
