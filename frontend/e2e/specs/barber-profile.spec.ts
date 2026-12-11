@@ -49,15 +49,19 @@ test.describe('профиль барбера', () => {
       `/barbers/${fixtures.profileBarber.profileId}`
     )
 
-    // Четыре раздела кабинета: записи, расписание, салоны и профиль.
-    await expect(profile.nav.getByRole('link')).toHaveCount(4)
+    // Пять разделов кабинета: записи, статистика, расписание, салоны и профиль.
+    await expect(profile.nav.getByRole('link')).toHaveCount(5)
+    await expect(profile.navLink('Статистика')).toHaveAttribute(
+      'href',
+      '/barber/statistics'
+    )
     await expect(profile.navLink('Профиль')).toHaveAttribute(
       'aria-current',
       'page'
     )
   })
 
-  test('четвёртый пункт навигации ведёт на /barber/profile', async ({ page }) => {
+  test('пятый пункт навигации ведёт на /barber/profile', async ({ page }) => {
     // Начинаем с соседнего раздела: ссылка должна быть настоящим переходом,
     // а не подменой заголовка на текущей странице.
     await page.goto('/barber/schedule')
