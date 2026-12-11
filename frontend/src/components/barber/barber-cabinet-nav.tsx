@@ -2,6 +2,7 @@ import type { MouseEvent } from 'react'
 import {
   CalendarCheck,
   CalendarClock,
+  ChartNoAxesColumn,
   MapPin,
   UserRound,
   type LucideIcon,
@@ -12,12 +13,13 @@ import {
   BARBER_PROFILE_PATH,
   BARBER_SALONS_PATH,
   BARBER_SCHEDULE_PATH,
+  BARBER_STATISTICS_PATH,
 } from '@/lib/barber-cabinet-path'
 import { isPlainClick, navigate } from '@/lib/router'
 import { cn } from '@/lib/utils'
 import { useI18n } from '@/i18n'
 
-type Section = 'bookings' | 'schedule' | 'salons' | 'profile'
+type Section = 'bookings' | 'statistics' | 'schedule' | 'salons' | 'profile'
 
 const ITEMS: readonly {
   section: Section
@@ -30,6 +32,12 @@ const ITEMS: readonly {
     href: BARBER_CABINET_PATH,
     label: 'Записи',
     icon: CalendarCheck,
+  },
+  {
+    section: 'statistics',
+    href: BARBER_STATISTICS_PATH,
+    label: 'Статистика',
+    icon: ChartNoAxesColumn,
   },
   {
     section: 'schedule',
@@ -52,18 +60,20 @@ const ITEMS: readonly {
 ]
 
 /**
- * Четыре раздела кабинета барбера: записи клиентов, расписание, салоны и профиль.
+ * Пять разделов кабинета барбера: записи клиентов, статистика, расписание, салоны
+ * и профиль.
  *
  * Ссылки настоящие, поэтому средний клик и «открыть в новой вкладке» работают;
- * `aria-current` помечает текущий раздел. На 320 px четыре подписи в строку не
- * влезают, поэтому там сетка 2×2 с ячейками 44 px; с `sm:` — прежняя строка.
+ * `aria-current` помечает текущий раздел. На 320 px пять подписей в строку не
+ * влезают, поэтому там сетка `grid-cols-3` (3 + 2) с ячейками 44 px; с `sm:` —
+ * прежняя строка `inline-flex` с переносом.
  */
 export function BarberCabinetNav({ active }: { active: Section }) {
   const { t } = useI18n()
 
   return (
     <nav aria-label={t('Разделы кабинета мастера')} className="mb-5">
-      <ul className="grid w-full grid-cols-2 gap-1 rounded-lg border bg-muted/40 p-1 sm:inline-flex sm:w-auto">
+      <ul className="grid w-full grid-cols-3 gap-1 rounded-lg border bg-muted/40 p-1 sm:inline-flex sm:w-auto sm:flex-wrap">
         {ITEMS.map((item) => {
           const Icon = item.icon
           const isCurrent = item.section === active
@@ -74,7 +84,7 @@ export function BarberCabinetNav({ active }: { active: Section }) {
                 href={item.href}
                 aria-current={isCurrent ? 'page' : undefined}
                 className={cn(
-                  'flex h-11 min-w-0 items-center justify-center gap-1.5 rounded-md px-2 text-sm transition-colors outline-none focus-visible:ring-3 focus-visible:ring-ring/50 sm:h-8 sm:gap-2 sm:px-3',
+                  'flex h-11 min-w-0 items-center justify-center gap-1.5 rounded-md px-1 text-sm transition-colors outline-none focus-visible:ring-3 focus-visible:ring-ring/50 sm:h-8 sm:gap-2 sm:px-3',
                   isCurrent
                     ? 'bg-background font-medium text-foreground shadow-sm'
                     : 'text-muted-foreground hover:text-foreground'

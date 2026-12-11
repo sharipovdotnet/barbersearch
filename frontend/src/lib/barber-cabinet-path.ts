@@ -3,16 +3,18 @@
  *
  * Отдельный модуль по образцу `account-path.ts`: шапка и страница должны одинаково
  * понимать, что считается кабинетом, а не сравнивать строки в JSX. У кабинета
- * четыре раздела — записи клиентов, расписание, салоны и профиль — и отдельные
- * адреса онбординга (профиль создаётся до того, как кабинет станет доступен),
- * переноса записей (шаг из списка записей) и уведомлений (утилита, а не пункт
- * навигации).
+ * пять разделов — записи клиентов, статистика, расписание, салоны и профиль.
+ * Статистика — такой же пункт навигации, как остальные, а не утилита. Отдельные
+ * адреса остаются у онбординга (профиль создаётся до того, как кабинет станет
+ * доступен), переноса записей (шаг из списка записей) и уведомлений (утилита:
+ * вход — колокольчик в заголовке, а не пункт навигации).
  */
 
 export const BARBER_CABINET_PATH = '/barber'
 export const BARBER_SCHEDULE_PATH = '/barber/schedule'
 export const BARBER_SALONS_PATH = '/barber/salons'
 export const BARBER_PROFILE_PATH = '/barber/profile'
+export const BARBER_STATISTICS_PATH = '/barber/statistics'
 export const BARBER_ONBOARDING_PATH = '/barber/onboarding'
 export const BARBER_IMPORT_PATH = '/barber/import'
 export const BARBER_NOTIFICATIONS_PATH = '/barber/notifications'
@@ -46,6 +48,11 @@ export function isBarberSalonsPath(pathname: string): boolean {
  */
 export function isBarberProfilePath(pathname: string): boolean {
   return pathname === BARBER_PROFILE_PATH
+}
+
+/** Ровно `/barber/statistics` — пятый раздел кабинета, статистика мастера. */
+export function isBarberStatisticsPath(pathname: string): boolean {
+  return pathname === BARBER_STATISTICS_PATH
 }
 
 /** Ровно `/barber/onboarding`. */

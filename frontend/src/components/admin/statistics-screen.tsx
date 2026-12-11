@@ -3,11 +3,6 @@ import { useEffect, useState } from 'react'
 
 import { AdminSignInGate } from '@/components/admin/admin-gate'
 import { AdminPageHeader } from '@/components/admin/admin-page-header'
-import { StatSection } from '@/components/admin/statistics/stat-section'
-import {
-  MetricStrip,
-  type StatisticsMetric,
-} from '@/components/admin/statistics/metric-strip'
 import { StatusBar } from '@/components/admin/statistics/status-bar'
 import { TrendChart } from '@/components/admin/statistics/trend-chart'
 import {
@@ -15,18 +10,20 @@ import {
   CityTopTable,
   ServiceTopTable,
 } from '@/components/admin/statistics/top-table'
+import {
+  MetricStrip,
+  type StatisticsMetric,
+} from '@/components/statistics/metric-strip'
+import { StatSection } from '@/components/statistics/stat-section'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useAdminStatistics } from '@/hooks/use-admin-statistics'
 import { useI18n } from '@/i18n'
 import {
-  STATISTICS_PRESETS,
-  formatStatisticsRange,
   isEmptyStatistics,
   parseStatisticsPeriod,
   resolveStatisticsPeriod,
-  statisticsDays,
   statisticsPath,
   statisticsPresetPeriod,
   type AdminStatistics,
@@ -42,6 +39,11 @@ import {
 } from '@/lib/format'
 import { PLACE_KIND_LABELS, isPlaceKind } from '@/lib/place-kind'
 import { navigate, useLocation } from '@/lib/router'
+import {
+  STATISTICS_PRESETS,
+  formatStatisticsRange,
+  statisticsDays,
+} from '@/lib/statistics-period'
 
 /**
  * `/admin/statistics` — «Статистика сервиса» за период.
@@ -210,7 +212,6 @@ export function StatisticsScreen() {
             {formatStatisticsRange({
               from: data.period.previous.from,
               to: data.period.previous.to,
-              compare: false,
             })}
           </>
         )}

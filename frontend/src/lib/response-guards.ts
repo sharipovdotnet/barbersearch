@@ -57,6 +57,10 @@ import type {
 import type { BarberBooking } from '@/lib/barber-bookings'
 import type { BarberBookingOptions } from '@/lib/barber-booking-options'
 import type {
+  BarberStatistics,
+  BarberStatisticsWeekday,
+} from '@/lib/barber-statistics'
+import type {
   BarberNotification,
   BarberNotificationDelivery,
   BarberNotificationKind,
@@ -1690,6 +1694,312 @@ export function isAdminStatistics(value: unknown): value is AdminStatistics {
   }
 
   return true
+}
+
+/** Неотрицательное конечное число: деньги и средние значения. */
+function isNonNegativeNumber(value: unknown): value is number {
+  return isNumber(value) && value >= 0
+}
+
+/** Деньги в статистике: сумма не может быть отрицательной. */
+function isMoney(value: unknown): value is number {
+  return isNonNegativeNumber(value)
+}
+
+/**
+ * Календарно существующий ISO-день.
+ *
+ * `isStatisticsDay` проверяет только форму, поэтому `2026-02-30` прошёл бы как
+ * «почти день»; для периода статистики такая дата — битый ответ.
+ */
+function isCalendarDay(value: unknown): value is string {
+  if (!isStatisticsDay(value)) {
+    return false
+  }
+
+  const date = new Date(`${value}T00:00:00Z`)
+
+  return (
+    !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value
+  )
+}
+
+/**
+ * Пояс салона: непустая строка вида `Area/Location` (плюс `UTC`).
+ *
+ * Формат именно «IANA-подобный»: guard проверяет форму, а не наличие пояса
+ * в базе ICU — неизвестный пояс форматтер всё равно заменит поясом браузера.
+ */
+const BARBER_TIME_ZONE_PATTERN = /^[A-Za-z][A-Za-z0-9_+-]*(?:\/[A-Za-z0-9_+-]+)*$/
+
+function isBarberTimeZone(value: unknown): value is string {
+  return typeof value === 'string' && BARBER_TIME_ZONE_PATTERN.test(value)
+}
+
+function isBarberStatisticsNoShow(value: unknown): boolean {
+  return (
+    isRecord(value) &&
+    isNonNegativeInteger(value.count) &&
+    isNonNegativeInteger(value.sample) &&
+    isNullablePercentage(value.rate)
+  )
+}
+
+/** Показатели обзора: те же поля у текущего периода и у `previous`. */
+function hasBarberStatisticsOverviewValues(value: unknown): boolean {
+  return (
+    isRecord(value) &&
+    isNonNegativeInteger(value.visits) &&
+    isMoney(value.turnover) &&
+    (value.averageCheck === null || isNonNegativeNumber(value.averageCheck)) &&
+    isNonNegativeInteger(value.bookingsCreated) &&
+    isNonNegativeInteger(value.cancellations) &&
+    isBarberStatisticsNoShow(value.noShow)
+  )
+}
+
+function hasBarberStatisticsSeriesPoint(value: unknown): boolean {
+  return (
+    isRecord(value) &&
+    isCalendarDay(value.date) &&
+    isNonNegativeInteger(value.created) &&
+    isNonNegativeInteger(value.completed)
+  )
+}
+
+/**
+ * Ряд динамики: `day`/`week` и валидные точки.
+ *
+ * Для дневной гранулярности длина ряда равна длине периода (ряд плотный, пустые
+ * дни — нули); недельный ряд сервер строит по ISO-неделям, и первая/последняя
+ * могут быть неполными, поэтому длину здесь не фиксируем.
+ */
+function hasBarberStatisticsSeries(value: unknown, days: number): boolean {
+  if (
+    !isRecord(value) ||
+    (value.granularity !== 'day' && value.granularity !== 'week') ||
+    !Array.isArray(value.points) ||
+    !value.points.every(hasBarberStatisticsSeriesPoint)
+  ) {
+    return false
+  }
+
+  return value.granularity !== 'day' || value.points.length === days
+}
+
+/** ISO-номер дня недели: целое 1..7. */
+function isBarberStatisticsWeekdayNumber(
+  value: unknown
+): value is BarberStatisticsWeekday['weekday'] {
+  return (
+    typeof value === 'number' &&
+    Number.isInteger(value) &&
+    value >= 1 &&
+    value <= 7
+  )
+}
+
+/**
+ * Один день недели: счётчики и среднее.
+ *
+ * `occurrences` — сколько раз день встретился в периоде. В периоде из семи и более
+ * дней каждый день встречается хотя бы раз; в коротком периоде возможны нули, и
+ * тогда среднее обязано быть `null` — ноль здесь был бы враньём.
+ */
+function hasBarberStatisticsWeekday(value: unknown, days: number): boolean {
+  if (
+    !isRecord(value) ||
+    !isBarberStatisticsWeekdayNumber(value.weekday) ||
+    !isNonNegativeInteger(value.visits) ||
+    !isNonNegativeInteger(value.occurrences)
+  ) {
+    return false
+  }
+
+  if (value.occurrences === 0) {
+    return days < 7 && value.average === null
+  }
+
+  return isNonNegativeNumber(value.average)
+}
+
+/** Ровно семь уникальных дней недели: сервер нумерует их 1..7 без пропусков. */
+function hasBarberStatisticsWeekdays(value: unknown, days: number): boolean {
+  if (!Array.isArray(value) || value.length !== 7) {
+    return false
+  }
+
+  const seen = new Set<number>()
+
+  for (const entry of value) {
+    if (
+      !isRecord(entry) ||
+      !isBarberStatisticsWeekdayNumber(entry.weekday) ||
+      seen.has(entry.weekday) ||
+      !hasBarberStatisticsWeekday(entry, days)
+    ) {
+      return false
+    }
+
+    seen.add(entry.weekday)
+  }
+
+  return true
+}
+
+function hasBarberStatisticsClientsValues(value: unknown): boolean {
+  return (
+    isRecord(value) &&
+    isNonNegativeInteger(value.withVisit) &&
+    isNonNegativeInteger(value.new) &&
+    isNonNegativeInteger(value.returning) &&
+    isNonNegativeInteger(value.guestVisits) &&
+    isNullablePercentage(value.returnRate)
+  )
+}
+
+function isBarberStatisticsServiceRow(value: unknown): boolean {
+  return (
+    isRecord(value) &&
+    isNonEmptyString(value.barberServiceId) &&
+    isString(value.name) &&
+    isNonNegativeInteger(value.visits) &&
+    isMoney(value.turnover)
+  )
+}
+
+function isBarberStatisticsSalonRow(value: unknown): boolean {
+  return (
+    isRecord(value) &&
+    isNonEmptyString(value.salonId) &&
+    isString(value.name) &&
+    isNonNegativeInteger(value.visits) &&
+    isMoney(value.turnover)
+  )
+}
+
+function hasBarberStatisticsQuality(value: unknown): boolean {
+  return (
+    isRecord(value) &&
+    isNullableNumber(value.rating) &&
+    isNonNegativeInteger(value.reviewsCount) &&
+    isNonNegativeInteger(value.newReviews) &&
+    isNonNegativeInteger(value.pendingReviews)
+  )
+}
+
+function hasBarberStatisticsAttention(value: unknown): boolean {
+  return (
+    isRecord(value) &&
+    isNonNegativeInteger(value.unclosedVisits) &&
+    isNullableString(value.oldestStartAt)
+  )
+}
+
+/**
+ * Тело статистики мастера: все секции контракта §3.
+ *
+ * Guard строгий в том, что читает экран: обязательные секции, валидные дни,
+ * `days >= 1`, пояс салона, `previous` — `null` или полный набор, неотрицательные
+ * целые счётчики, конечные деньги `>= 0`, доли `0..1`, плотный дневной ряд длиной
+ * в период и ровно семь уникальных дней недели. Лишние поля сервера игнорируются,
+ * поэтому расширение контракта не ломает экран; битое тело — ошибка экрана,
+ * а не «почти числа» и частичный рендер.
+ */
+export function isBarberStatistics(value: unknown): value is BarberStatistics {
+  if (
+    !isRecord(value) ||
+    !isRecord(value.period) ||
+    !isRecord(value.overview) ||
+    !isRecord(value.series) ||
+    !isRecord(value.clients) ||
+    !isRecord(value.services) ||
+    !isRecord(value.quality) ||
+    !isRecord(value.attention)
+  ) {
+    return false
+  }
+
+  const {
+    period,
+    overview,
+    series,
+    weekdays,
+    clients,
+    services,
+    salons,
+    quality,
+    attention,
+  } = value
+
+  if (
+    !isCalendarDay(period.from) ||
+    !isCalendarDay(period.to) ||
+    !isNonNegativeInteger(period.days) ||
+    period.days < 1 ||
+    !isBarberTimeZone(period.timeZone) ||
+    !isString(value.generatedAt) ||
+    !isNonEmptyString(value.currency)
+  ) {
+    return false
+  }
+
+  if (
+    period.previous !== null &&
+    (!isRecord(period.previous) ||
+      !isCalendarDay(period.previous.from) ||
+      !isCalendarDay(period.previous.to))
+  ) {
+    return false
+  }
+
+  if (
+    !hasBarberStatisticsOverviewValues(overview) ||
+    !(
+      overview.previous === null ||
+      hasBarberStatisticsOverviewValues(overview.previous)
+    )
+  ) {
+    return false
+  }
+
+  if (!hasBarberStatisticsSeries(series, period.days)) {
+    return false
+  }
+
+  if (!hasBarberStatisticsWeekdays(weekdays, period.days)) {
+    return false
+  }
+
+  if (
+    !hasBarberStatisticsClientsValues(clients) ||
+    !(
+      clients.previous === null ||
+      hasBarberStatisticsClientsValues(clients.previous)
+    )
+  ) {
+    return false
+  }
+
+  if (
+    !Array.isArray(services.rows) ||
+    !services.rows.every(isBarberStatisticsServiceRow) ||
+    !(
+      services.other === null ||
+      (isRecord(services.other) &&
+        isNonNegativeInteger(services.other.visits) &&
+        isMoney(services.other.turnover))
+    ) ||
+    !Array.isArray(salons) ||
+    !salons.every(isBarberStatisticsSalonRow)
+  ) {
+    return false
+  }
+
+  return (
+    hasBarberStatisticsQuality(quality) &&
+    hasBarberStatisticsAttention(attention)
+  )
 }
 
 /**

@@ -8,6 +8,7 @@ import {
   BARBER_PROFILE_PATH,
   BARBER_SALONS_PATH,
   BARBER_SCHEDULE_PATH,
+  BARBER_STATISTICS_PATH,
   isBarberCabinetPath,
   isBarberImportPath,
   isBarberNotificationsPath,
@@ -15,6 +16,7 @@ import {
   isBarberProfilePath,
   isBarberSalonsPath,
   isBarberSchedulePath,
+  isBarberStatisticsPath,
 } from '@/lib/barber-cabinet-path'
 
 describe('адреса кабинета барбера', () => {
@@ -49,6 +51,15 @@ describe('адреса кабинета барбера', () => {
     expect(isBarberCabinetPath('/barber/notifications')).toBe(false)
     expect(isBarberCabinetPath('/barber/salons')).toBe(false)
     expect(isBarberCabinetPath('/barber/profile')).toBe(false)
+    expect(isBarberCabinetPath('/barber/statistics')).toBe(false)
+  })
+
+  it('статистика — пятый раздел с точным адресом', () => {
+    expect(BARBER_STATISTICS_PATH).toBe('/barber/statistics')
+    expect(isBarberStatisticsPath('/barber/statistics')).toBe(true)
+    expect(isBarberStatisticsPath('/barber/statistics/x')).toBe(false)
+    expect(isBarberStatisticsPath('/barber/statistics2')).toBe(false)
+    expect(isBarberStatisticsPath('/barber')).toBe(false)
   })
 
   it('остальные предикаты не перехватывают профиль', () => {

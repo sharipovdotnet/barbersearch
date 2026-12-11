@@ -12,6 +12,7 @@ import barberPages from './barber-pages.json'
 import barberProfile from './barber-profile.json'
 import barberPublic from './barber-public.json'
 import barberSchedule from './barber-schedule.json'
+import barberStatistics from './barber-statistics.json'
 import common from './common.json'
 import errors from './errors.json'
 import home from './home.json'
@@ -35,6 +36,7 @@ export const en: Record<string, string> = {
   ...barber,
   ...barberPublic,
   ...barberCabinet,
+  ...barberStatistics,
   ...barberSchedule,
   ...barberProfile,
   ...barberImport,

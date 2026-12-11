@@ -6,13 +6,9 @@ import {
   describeAdminStatisticsError,
   defaultStatisticsPeriod,
   fetchAdminStatistics,
-  formatStatisticsRange,
   isEmptyStatistics,
-  isStatisticsDay,
   parseStatisticsPeriod,
   resolveStatisticsPeriod,
-  STATISTICS_MAX_DAYS,
-  statisticsDays,
   statisticsPath,
   statisticsPresetPeriod,
   todayUtc,
@@ -192,14 +188,6 @@ describe('admin-statistics', () => {
     })
   })
 
-  it('считает дни включительно и проверяет ISO-дату', () => {
-    expect(statisticsDays('2026-10-10', '2026-11-08')).toBe(30)
-    expect(statisticsDays('2026-11-08', '2026-10-10')).toBeNull()
-    expect(isStatisticsDay('2026-02-30')).toBe(false)
-    expect(isStatisticsDay('2026-11-08')).toBe(true)
-    expect(STATISTICS_MAX_DAYS).toBe(366)
-  })
-
   it('строит адрес с периодом и сравнением', () => {
     expect(statisticsPath(PERIOD)).toBe(
       '/admin/statistics?from=2026-10-10&to=2026-11-08'
@@ -207,17 +195,6 @@ describe('admin-statistics', () => {
     expect(statisticsPath({ ...PERIOD, compare: true })).toBe(
       '/admin/statistics?from=2026-10-10&to=2026-11-08&compare=1'
     )
-  })
-
-  it('подписывает период без лишнего года и со сравнением', () => {
-    expect(formatStatisticsRange(PERIOD)).toBe('10 окт. — 8 нояб. 2026')
-    expect(
-      formatStatisticsRange({
-        from: '2025-12-20',
-        to: '2026-01-05',
-        compare: false,
-      })
-    ).toBe('20 дек. 2025 — 5 янв. 2026')
   })
 
   it('считает пустой период по созданным записям и заявкам', () => {

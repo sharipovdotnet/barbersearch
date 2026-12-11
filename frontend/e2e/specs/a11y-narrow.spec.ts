@@ -388,7 +388,7 @@ test.describe('axe: 320 px, профиль барбера', () => {
     await profile.waitForReady()
     await expect(profile.emptyServices).toBeVisible()
 
-    // Длинные подписи и сетка 2×2 навигации не должны расширять страницу.
+    // Длинные подписи и сетка 3×2 навигации не должны расширять страницу.
     const overflow = await page.evaluate(
       () =>
         document.documentElement.scrollWidth -
@@ -402,6 +402,7 @@ test.describe('axe: 320 px, профиль барбера', () => {
     // пустой прайс и axe-скан не должны тянуть ленивый справочник.
     const actions = [
       profile.nav.getByRole('link', { name: 'Записи', exact: true }),
+      profile.nav.getByRole('link', { name: 'Статистика', exact: true }),
       profile.nav.getByRole('link', { name: 'Расписание', exact: true }),
       profile.nav.getByRole('link', { name: 'Салоны', exact: true }),
       profile.nav.getByRole('link', { name: 'Профиль', exact: true }),
