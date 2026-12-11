@@ -196,7 +196,7 @@ backend/                                  ← workspace root
             ├── OpenApi/                  ← Bearer security scheme для Swagger UI
             ├── Common/                   ← ApiController (Result → HTTP) + FailureProblemDetails (ErrorType → status)
             │                               + MediaDelivery (разбор ?size, ETag/304, политика кэша)
-            ├── Controllers/              ← 34 контроллера: 33 доменных (152 endpoints) + AuthController (14 actions)
+            ├── Controllers/              ← 36 контроллеров: 35 доменных (160 endpoints) + AuthController (14 actions)
             ├── Deployment/               ← StartupSettings, DataProtection, ForwardedHeaders, CORS,
             │                               rate limit, health checks + Serilog wiring (§18):
             │                               SerilogExtensions, LoggingLevels, FileLoggingSettings
@@ -1080,10 +1080,10 @@ The rules below were pushed to the application layer because the aggregate canno
 | Solution | ✅ 15 проектов; Debug/Release — 0 ошибок, 0 предупреждений |
 | Domain | ✅ 31 тип; бизнес-правила без исключений (§7.5); domain events открыты (§12.6) |
 | Tests | ✅ 754 domain + 1291 application + 488 infrastructure + 380 integration (2913 total); unit-проекты зелёные локально (2026-12-03), integration — локально на PostgreSQL (`BARBERSEARCH_TEST_POSTGRES`) или в CI |
-| Application | ✅ 173 обработчика (126 command + 47 query), 22 абстракции репозиториев, `AddApplication()`; валидация в домене, кроме `IPasswordPolicy` (R-10) |
+| Application | ✅ 174 обработчика (126 command + 48 query), 23 абстракции репозиториев, `AddApplication()`; валидация в домене, кроме `IPasswordPolicy` (R-10) |
 | Contracts | ✅ 55 request-записей; response-DTO и `PagedResponse<T>`; публичные коды — `ApiErrorCodes` (R-28) |
-| Infrastructure | ✅ 28 конфигураций, 22 репозитория, `IUnitOfWork`, 28 таблиц; 5 FK `NOT VALID`, `ex_bookings_no_overlap`, `ex_barber_salons_primary_per_profile`, `citext`/`ux_specializations_name`, `xmin` у 16 сущностей, `audit_log` (R-34) с allowlist из девяти типов — `User`, `BarberProfile`, `PortfolioPhoto` (`portfolio_photo`), `BarberService` (`barber_service`), `Review`, `Salon`, `HairService`, `Specialization`, `Booking` (у брони `Status`/`BarberNote`/`CancellationReason`/`StartAt`/`EndAt`/`Price`, создание не пишется; у фото портфолио — профиль, `url`, подпись, порядок, публикация, блокировка и `moderationStatus`, создание пишется, до десяти кадров на профиль; у `User` — `Email` (скалярное свойство с конвертером `Email.Value ↔ string`, а не owned-тип: иначе EF теряет снимок старого адреса при замене инстанса, D4) и `AvatarUrl`/`AvatarModerationStatus` вместе с прежним `IsAvatarBlocked`; у салона пишутся `ModerationStatus`, а также `Kind`/`IsListed` — они задаются при создании и попадают в `values` строки `salon.created`, но не `OwnerUserId`/`RejectionReason`; у профиля — `Bio`/`LatePolicy` (#96; `displayName` не пишется: owned-тип, EF теряет снимок старого значения при замене инстанса), у прайса — профиль, услуга каталога, цена, длительность и `isActive`, создание пишется); `barber_requests` в allowlist **не входит** (смена роли уже пишется как `user.updated`, а город/«о себе» — PII); `bookings.*` без FK сознательно; `email_outbox` (§19) без FK и без аудита; `push_device_tokens` и `push_notifications` — обе с FK на `users` `ON DELETE CASCADE`, без аудита (§20) |
-| Web | ✅ 34 контроллера / 169 endpoint (155 доменных + 14 auth); `ApiController` + `FailureProblemDetails`; cookie + JWT, security stamp, политики, rate limiting (§17); сжатие и таймаут 30 с (R-14); `RefreshTokenCleanupService` (R-50), `EmailVerificationTokenCleanupService`, `PasswordResetTokenCleanupService`, `ReminderDispatchService` (воркер напоминаний барберу), `EmailDispatchService` (воркер outbox, §19) и `PushDispatchService` (воркер push, §20); Serilog — единственный провайдер логирования, консоль + файл `logs/barbersearch-.log` (§18) |
+| Infrastructure | ✅ 28 конфигураций, 23 репозитория, `IUnitOfWork`, 28 таблиц; 5 FK `NOT VALID`, `ex_bookings_no_overlap`, `ex_barber_salons_primary_per_profile`, `citext`/`ux_specializations_name`, `xmin` у 16 сущностей, `audit_log` (R-34) с allowlist из девяти типов — `User`, `BarberProfile`, `PortfolioPhoto` (`portfolio_photo`), `BarberService` (`barber_service`), `Review`, `Salon`, `HairService`, `Specialization`, `Booking` (у брони `Status`/`BarberNote`/`CancellationReason`/`StartAt`/`EndAt`/`Price`, создание не пишется; у фото портфолио — профиль, `url`, подпись, порядок, публикация, блокировка и `moderationStatus`, создание пишется, до десяти кадров на профиль; у `User` — `Email` (скалярное свойство с конвертером `Email.Value ↔ string`, а не owned-тип: иначе EF теряет снимок старого адреса при замене инстанса, D4) и `AvatarUrl`/`AvatarModerationStatus` вместе с прежним `IsAvatarBlocked`; у салона пишутся `ModerationStatus`, а также `Kind`/`IsListed` — они задаются при создании и попадают в `values` строки `salon.created`, но не `OwnerUserId`/`RejectionReason`; у профиля — `Bio`/`LatePolicy` (#96; `displayName` не пишется: owned-тип, EF теряет снимок старого значения при замене инстанса), у прайса — профиль, услуга каталога, цена, длительность и `isActive`, создание пишется); `barber_requests` в allowlist **не входит** (смена роли уже пишется как `user.updated`, а город/«о себе» — PII); `bookings.*` без FK сознательно; `email_outbox` (§19) без FK и без аудита; `push_device_tokens` и `push_notifications` — обе с FK на `users` `ON DELETE CASCADE`, без аудита (§20) |
+| Web | ✅ 36 контроллеров / 174 endpoint (160 доменных + 14 auth); `ApiController` + `FailureProblemDetails`; cookie + JWT, security stamp, политики, rate limiting (§17); сжатие и таймаут 30 с (R-14); `RefreshTokenCleanupService` (R-50), `EmailVerificationTokenCleanupService`, `PasswordResetTokenCleanupService`, `ReminderDispatchService` (воркер напоминаний барберу), `EmailDispatchService` (воркер outbox, §19) и `PushDispatchService` (воркер push, §20); Serilog — единственный провайдер логирования, консоль + файл `logs/barbersearch-.log` (§18) |
 | Swagger / health | ✅ `AddOpenApi` + `UseSwaggerUI`; `/health/live`, `/health/ready` |
 | Ops | ✅ `Dockerfile`/`Dockerfile.migrations`, `docker-compose.yml`, `Directory.Build.props`, `global.json`, `.editorconfig`, CI (`.github/workflows/backend-ci.yml`: build, tests, migrations model check, образы `barbersearch-api`/`barbersearch-migrations` в GHCR + efbundle на main), deploy workflow (`.github/workflows/deploy.yml` — Environment с approval, `deploy/release.sh`); фактический выкат — отдельный шаг оператора (`DEPLOY.md`) |
 
@@ -2620,13 +2620,14 @@ Caching before measuring is how a system becomes fast and wrong at the same time
 
 ## 16. Web / API layer (added 2026-10-16)
 
-**33 domain controllers (+ `AuthController`), 166 endpoints: 152 domain + 14 auth** — one endpoint
+**35 domain controllers (+ `AuthController`), 174 endpoints: 160 domain + 14 auth** — one endpoint
 per Application operation, plus the fourteen `AuthController` actions (§17). The route always names
 the aggregate that owns the child entity:
 
 | Controller | Route prefix | Handlers |
 |---|---|---|
 | `UsersController` | `api/users` | 15 |
+| `QuickSignInController` | `api/auth/quick-sign-in` | 3 (device registration under the session; anonymous revoke and unlock under the `auth` limiter) |
 | `BarberProfilesController` | `api/barber-profiles` | 26 |
 | `PortfolioPhotosController` | `api/barber-profiles/{id}/photos` | 7 (publication publish/hide, description, block/unblock, approve/reject) |
 | `PortfolioMediaController` | `api/media/portfolio` | 1 (anonymous media delivery; `?size=sm\|md\|lg` variants) |
@@ -2635,7 +2636,7 @@ the aggregate that owns the child entity:
 | `BarberSalonsController` | `api/barber-profiles/{id}/salons/{salonId}` | 3 |
 | `WorkingSchedulesController` | `api/barber-profiles/{id}/salons/{salonId}/working-schedules` | 2 |
 | `BarberScheduleController` | `api/barber-profiles/{id}` | 4 (read, replace week, set/remove date exception) |
-| `SalonsController` | `api/salons` | 13 (1 public directory + 1 barber self-create + 2 owner/admin edits + 4 salon-barber composition + 2 activation + 2 moderation) |
+| `SalonsController` | `api/salons` | 17 (1 public directory + 1 admin create + 1 barber self-create + 2 owner/admin edits + 3 working hours + 5 salon-barber composition + 2 activation + 2 moderation) |
 | `HairServicesController` | `api/hair-services` | 5 (4 admin writes + public list) |
 | `SpecializationsController` | `api/specializations` | 5 (4 admin writes + public list) |
 | `BarbersController` | `api/barbers` | 4 (search, card, slots, additional-service suggestions) |
@@ -2655,6 +2656,7 @@ the aggregate that owns the child entity:
 | `AdminBookingsController` | `api/admin/bookings` | 2 (list + by id, admin only, read-only) |
 | `AdminSummaryController` | `api/admin/summary` | 1 (aggregate read, admin only, no parameters) |
 | `AdminStatisticsController` | `api/admin/statistics` | 1 (aggregate read, admin only, required period) |
+| `BarberStatisticsController` | `api/barber/statistics` | 1 (aggregate read, `BarberOnly`, local salon days; `no-store` set by the action) |
 | `BarberRequestsController` | `api/barber-requests` | 2 (create + mine) |
 | `AdminBarberRequestsController` | `api/admin/barber-requests` | 4 (list + by id + approve + reject, admin only) |
 | `PushDevicesController` | `api/push/devices` | 2 (register + unregister an FCM device; any authenticated role, `204`, §20.4) |
@@ -3214,8 +3216,18 @@ Read endpoints (added 2026-10-19):
   `AsNoTracking`-style `SqlQuery<T>` with parameters (no concatenated SQL) and never writes.
   The service is `TimeProvider`-based for `due`/`closed`/stuck; PII (email, client name, user id)
   is absent from the response. No mutations, no `audit_log`, no cache on the server; the client
-  holds the period in the URL and reads only on demand. No new schema or index (see §15.2);
-  `no-store` comes from the shared middleware.
+  holds the period in the URL and reads only on demand. No new schema or index (see §15.2).
+  Общего middleware с `no-store` нет: заголовок выставляет само действие — так делает
+  `BarberStatisticsController`; у админской статистики такого заголовка нет.
+- **Статистика барбера (2026-12-11, срез barber-statistics).** `GET api/v1/barber/statistics` —
+  `BarberOnly`, профиль из claim'а `barber_profile_id`, один `[HttpGet]`; `compare` добавляет
+  предыдущий период той же длины, `salonId` сужает агрегаты по броням и проверяется на
+  принадлежность мастеру. Период — локальные календарные дни салона (`period.timeZone` — IANA),
+  не UTC-сутки; кривой период — `400 barber.statistics.period`, чужой салон —
+  `400 barber.statistics.salon`. `quality`/`attention` — снимки профиля и его незакрытых
+  визитов, а не пересчёт за период. `Cache-Control: no-store` выставляет само действие
+  (`[ResponseCache(NoStore = true, …)]`); схема не менялась, индекс/миграция не добавлялись,
+  `EXPLAIN` не снимался; серверного кэша и мутаций нет.
 - **Barber requests (2026-11-06, issue-46).** `POST api/barber-requests` (cookie mutation, CSRF;
   any authenticated role but only `Customer`, otherwise `403 barberRequest.create.forbidden`)
   creates a `Pending` request from the current user and answers `201` with
