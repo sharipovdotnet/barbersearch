@@ -43,10 +43,17 @@ assembly comes along transitively — it is types only, no EF Core and no databa
 
 ## API
 
-The base address is resolved at startup by `DevelopmentEndpoints` (Core) from a single host: the
-Android emulator reaches the host as `10.0.2.2:5243`, the iOS simulator and a physical phone as
-`localhost:5243`. A phone has no way to see the developer machine's own address, so the port travels
-over the cable (or Wi-Fi debugging) through `adb reverse` — the app itself stays on `localhost`:
+Out of the box the app talks to the production stand, `https://klipp.pro/` (`ProductionEndpoints` in
+Core). It is a single origin: Caddy serves the SPA at `/` and proxies `/api` to the backend, so the
+API and the site share one base address and every request stays relative (`api/v1/…` for the client,
+`privacy` for the Policy link). The address is HTTPS with the default port: an iOS build has no ATS
+exceptions and Play flags apps with cleartext traffic.
+
+For local development build with `-p:LocalBackend=true`. Then the address comes from
+`DevelopmentEndpoints` (Core) and depends on one host: the Android emulator reaches the machine as
+`10.0.2.2:5243`, the iOS simulator and a physical phone as `localhost:5243`. A phone has no way to
+see the developer machine's own address, so the port travels over the cable (or Wi-Fi debugging)
+through `adb reverse` — the app itself stays on `localhost`:
 
 ```powershell
 adb reverse tcp:5243 tcp:5243    # API
@@ -54,8 +61,8 @@ adb reverse tcp:5173 tcp:5173    # the site behind the Policy link
 ```
 
 The forward lives as long as the connection: run it again after the cable, the phone or the adb
-server restarts. The Android manifest allows cleartext HTTP for that local client only — remove it
-when a stand with HTTPS appears.
+server restarts. The Android manifest allows cleartext HTTP for that local build only — the production
+stand is HTTPS and needs none.
 
 Authentication runs on the token branch of the auth controller: `POST /api/auth/login` returns the
 access token and the refresh token **in the body** (`TokenResponse`), `POST /api/auth/refresh`
@@ -776,15 +783,8 @@ stored codes, the System default and the write/read round-trip.
 
 ## Build and run
 
-Local backend first (see `../backend/AGENT.md` §5):
-
-```powershell
-cd backend
-docker compose up -d
-dotnet run --project BarberSearch/src/BarberSearch.Web    # http://localhost:5243
-```
-
-Then the app. On Windows build the Android target explicitly — the iOS target needs macOS:
+The app builds against the production stand by default, so no local backend is needed. On Windows
+build the Android target explicitly — the iOS target needs macOS:
 
 ```powershell
 cd mobile
@@ -794,8 +794,17 @@ dotnet build src/BarberSearch.Mobile/BarberSearch.Mobile.csproj -f net10.0-andro
 
 The APK lands in `src/BarberSearch.Mobile/bin/Debug/net10.0-android/` (`ru.barbersearch.mobile-Signed.apk`).
 
-On a physical phone, forward the two dev ports once per connection before `-t:Run` (the app is built
-against `localhost`, see API):
+To run against a local backend instead (see `../backend/AGENT.md` §5), start it and add
+`-p:LocalBackend=true` to the build or run command:
+
+```powershell
+cd backend
+docker compose up -d
+dotnet run --project BarberSearch/src/BarberSearch.Web    # http://localhost:5243
+```
+
+A physical phone in that local build needs the two dev ports forwarded once per connection before
+`-t:Run` (the app is built against `localhost`, see API):
 
 ```powershell
 adb reverse tcp:5243 tcp:5243
@@ -816,7 +825,7 @@ instead — the backend then has to listen on the LAN interface, and the firewal
 ports:
 
 ```powershell
-dotnet build src/BarberSearch.Mobile/BarberSearch.Mobile.csproj -f net10.0-android -p:DevApiHost=192.168.1.10
+dotnet build src/BarberSearch.Mobile/BarberSearch.Mobile.csproj -f net10.0-android -p:LocalBackend=true -p:DevApiHost=192.168.1.10
 ```
 
 If the app starts and immediately closes right after a package was added or removed, the cause is a
@@ -883,7 +892,10 @@ transport is covered by stubs and the backend integration tests use a capturing 
 barber-statistics slice adds the client, the formatters, the ViewModel and the route (69 cases),
 bringing the suite to **2571 tests**; its recorded Android build
 (`dotnet build src/BarberSearch.Mobile/BarberSearch.Mobile.csproj -f net10.0-android`) is green
-with 0 warnings.
+with 0 warnings. The endpoint slice adds five invariants of the production address (`https`,
+trailing slash, default port, route join, the Policy link on the same host), bringing the suite to
+**2576 tests**; both Android builds — the default one and `-p:LocalBackend=true` — are green with
+0 warnings.
 
 ## iOS
 
