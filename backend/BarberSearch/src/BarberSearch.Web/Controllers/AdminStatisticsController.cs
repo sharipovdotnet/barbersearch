@@ -1,8 +1,10 @@
+using Asp.Versioning;
 using BarberSearch.Application.Abstractions;
 using BarberSearch.Application.Admin.GetAdminStatistics;
 using BarberSearch.Contracts.Admin;
 using BarberSearch.Web.Auth;
 using BarberSearch.Web.Common;
+using BarberSearch.Web.Versioning;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -30,7 +32,8 @@ namespace BarberSearch.Web.Controllers;
 /// </remarks>
 [ApiController]
 [Authorize(Policy = AuthorizationPolicies.AdminOnly)]
-[Route("api/admin/statistics")]
+[Route("api/v{version:apiVersion}/admin/statistics")]
+[ApiVersion(ApiVersions.V1)]
 public class AdminStatisticsController : ApiController
 {
     /// <summary>

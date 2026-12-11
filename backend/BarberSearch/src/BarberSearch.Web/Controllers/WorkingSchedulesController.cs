@@ -1,9 +1,11 @@
+using Asp.Versioning;
 using BarberSearch.Application.Abstractions;
 using BarberSearch.Application.BarberProfiles.ScheduleConflicts;
 using BarberSearch.Application.WorkingSchedules.SetWorkingScheduleDayOff;
 using BarberSearch.Application.WorkingSchedules.SetWorkingScheduleWorkingHours;
 using BarberSearch.Contracts.WorkingSchedules.SetWorkingScheduleWorkingHours;
 using BarberSearch.Web.Common;
+using BarberSearch.Web.Versioning;
 using Microsoft.AspNetCore.Mvc;
 
 namespace BarberSearch.Web.Controllers;
@@ -22,7 +24,8 @@ namespace BarberSearch.Web.Controllers;
 /// </para>
 /// </remarks>
 [ApiController]
-[Route("api/barber-profiles/{barberProfileId:guid}/salons/{salonId:guid}/working-schedules")]
+[Route("api/v{version:apiVersion}/barber-profiles/{barberProfileId:guid}/salons/{salonId:guid}/working-schedules")]
+[ApiVersion(ApiVersions.V1)]
 public class WorkingSchedulesController : ApiController
 {
     /// <summary>

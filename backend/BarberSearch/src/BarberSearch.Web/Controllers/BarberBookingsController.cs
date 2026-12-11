@@ -1,3 +1,4 @@
+using Asp.Versioning;
 using BarberSearch.Application.Abstractions;
 using BarberSearch.Application.Bookings.CreateBooking;
 using BarberSearch.Application.Bookings.GetBarberBookings;
@@ -7,6 +8,7 @@ using BarberSearch.Contracts.Bookings.CreateBooking;
 using BarberSearch.Contracts.Common;
 using BarberSearch.Web.Auth;
 using BarberSearch.Web.Common;
+using BarberSearch.Web.Versioning;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -26,7 +28,8 @@ namespace BarberSearch.Web.Controllers;
 /// </para>
 /// </remarks>
 [ApiController]
-[Route("api/barber/bookings")]
+[Route("api/v{version:apiVersion}/barber/bookings")]
+[ApiVersion(ApiVersions.V1)]
 [Authorize(Policy = AuthorizationPolicies.BarberOnly)]
 public class BarberBookingsController : ApiController
 {

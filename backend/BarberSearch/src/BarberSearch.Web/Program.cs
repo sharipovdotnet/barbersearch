@@ -1,4 +1,5 @@
 using System.Globalization;
+using Asp.Versioning.ApiExplorer;
 using BarberSearch.Application.Notifications;
 using BarberSearch.Application.QuickSignIn;
 using BarberSearch.Infrastructure.Email;
@@ -11,8 +12,8 @@ using BarberSearch.Web.Common;
 using BarberSearch.Web.Deployment;
 using BarberSearch.Web.Emails;
 using BarberSearch.Web.Notifications;
-using BarberSearch.Web.OpenApi;
 using BarberSearch.Web.Push;
+using BarberSearch.Web.Versioning;
 using BarberSearch.Infrastructure.Storage;
 using Serilog;
 
@@ -173,6 +174,11 @@ try
             options.Filters.Add<CookieMutationAntiforgeryFilter>())
         .AddJsonOptions(options => JsonSettings.Configure(options.JsonSerializerOptions));
 
+    // Версионирование API: сегмент URL /api/v{version}/... — единственное место, где задан способ
+    // передачи версии. Регистрация идёт после AddControllers: конвенции версионирования
+    // применяются к уже известным контроллерам.
+    builder.Services.AddAppApiVersioning();
+
     // Ответы об ошибках в формате ProblemDetails: контроллеры отдают их сами (см. Web/Common),
     // а этот сервис отвечает за необработанные исключения и за 401/403 middleware аутентификации.
     builder.Services.AddProblemDetails();
@@ -212,10 +218,6 @@ try
             .AllowCredentials()));
     }
 
-    // Learn more about configuring OpenAPI at https://aka.ms/aspnet/openapi
-    builder.Services.AddOpenApi(options =>
-        options.AddDocumentTransformer<BearerSecuritySchemeTransformer>());
-
     var app = builder.Build();
 
     // Forwarded headers — первыми: от них зависят scheme, RemoteIpAddress и HTTPS-redirect.
@@ -240,6 +242,20 @@ try
     // Configure the HTTP request pipeline.
     app.UseExceptionHandler();
 
+    // Легаси-пути без сегмента версии (/api/bookings) переписываются на /api/v1/bookings,
+    // пока клиенты не перейдут на явную версию. Стоит после журнала запросов: в лог попадает
+    // URL, который клиент вызвал на самом деле, поэтому объём легаси-трафика измерим.
+    app.UseLegacyApiRouteCompatibility();
+
+    // Неподдерживаемая версия (/api/v2/...) отвергается 400 здесь, до маршрутизации
+    // и до авторизации: иначе fallback-политика ответила бы 401, как на любой неизвестный путь.
+    app.UseUnsupportedApiVersionGuard();
+
+    // UseRouting вызывается явно, а не автоматически: автоподстановка ставит маршрутизацию
+    // в самое начало конвейера, и переписанный путь до неё не дошёл бы — легаси-запросы
+    // получали бы 401 от fallback-политики вместо своего обработчика.
+    app.UseRouting();
+
     // Общий таймаут покрывает весь бизнес-путь: аутентификацию, rate limiter и контроллеры.
     // Health-эндпоинты выведены из него собственной политикой (см. MapAppHealthChecks).
     app.UseRequestTimeouts();
@@ -253,10 +269,25 @@ try
     {
         // Fallback-политика закрывает всё, что не помечено явно, поэтому документ и UI
         // открываются анонимно — иначе Swagger не загрузится.
-        app.MapOpenApi().AllowAnonymous();
+        // WithDocumentPerVersion: отдавать по /openapi/{version}.json документ своей версии,
+        // а не единственный общий.
+        app.MapOpenApi().WithDocumentPerVersion().AllowAnonymous();
 
-        // Swagger UI читает документ, который построил AddOpenApi, — отдельная генерация не нужна.
-        app.UseSwaggerUI(options => options.SwaggerEndpoint("/openapi/v1.json", "BarberSearch API v1"));
+        // Swagger UI: по документу на версию, свежая версия — первой (её UI и открывает).
+        var apiDocumentNames = app.Services
+            .GetRequiredService<IApiVersionDescriptionProvider>()
+            .ApiVersionDescriptions
+            .Select(description => description.GroupName);
+
+        app.UseSwaggerUI(options =>
+        {
+            foreach (var documentName in apiDocumentNames.Reverse())
+            {
+                options.SwaggerEndpoint(
+                    $"/openapi/{documentName}.json",
+                    $"BarberSearch API {documentName}");
+            }
+        });
     }
 
     app.UseHttpsRedirection();

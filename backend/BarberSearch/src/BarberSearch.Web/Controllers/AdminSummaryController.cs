@@ -1,8 +1,10 @@
+using Asp.Versioning;
 using BarberSearch.Application.Abstractions;
 using BarberSearch.Application.Admin.GetAdminSummary;
 using BarberSearch.Contracts.Admin;
 using BarberSearch.Web.Auth;
 using BarberSearch.Web.Common;
+using BarberSearch.Web.Versioning;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -35,7 +37,8 @@ namespace BarberSearch.Web.Controllers;
 /// </remarks>
 [ApiController]
 [Authorize(Policy = AuthorizationPolicies.AdminOnly)]
-[Route("api/admin/summary")]
+[Route("api/v{version:apiVersion}/admin/summary")]
+[ApiVersion(ApiVersions.V1)]
 public class AdminSummaryController : ApiController
 {
     /// <summary>

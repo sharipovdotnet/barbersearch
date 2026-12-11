@@ -1,3 +1,4 @@
+using Asp.Versioning;
 using BarberSearch.Application.Abstractions;
 using BarberSearch.Application.BarberRequests.Admin.ApproveBarberRequest;
 using BarberSearch.Application.BarberRequests.Admin.GetAdminBarberRequest;
@@ -8,6 +9,7 @@ using BarberSearch.Contracts.BarberRequests.RejectBarberRequest;
 using BarberSearch.Contracts.Common;
 using BarberSearch.Web.Auth;
 using BarberSearch.Web.Common;
+using BarberSearch.Web.Versioning;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -31,7 +33,8 @@ namespace BarberSearch.Web.Controllers;
 /// </remarks>
 [ApiController]
 [Authorize(Policy = AuthorizationPolicies.AdminOnly)]
-[Route("api/admin/barber-requests")]
+[Route("api/v{version:apiVersion}/admin/barber-requests")]
+[ApiVersion(ApiVersions.V1)]
 public class AdminBarberRequestsController : ApiController
 {
     /// <summary>

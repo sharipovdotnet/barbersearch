@@ -1,3 +1,4 @@
+using Asp.Versioning;
 using BarberSearch.Application.Abstractions;
 using BarberSearch.Application.Users.Admin.ApproveUserAvatar;
 using BarberSearch.Application.Users.Admin.BlockUserAvatar;
@@ -10,6 +11,7 @@ using BarberSearch.Contracts.Photos;
 using BarberSearch.Contracts.Users.Admin;
 using BarberSearch.Web.Auth;
 using BarberSearch.Web.Common;
+using BarberSearch.Web.Versioning;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -30,7 +32,8 @@ namespace BarberSearch.Web.Controllers;
 /// </remarks>
 [ApiController]
 [Authorize(Policy = AuthorizationPolicies.AdminOnly)]
-[Route("api/admin/users")]
+[Route("api/v{version:apiVersion}/admin/users")]
+[ApiVersion(ApiVersions.V1)]
 public class AdminUsersController : ApiController
 {
     /// <summary>

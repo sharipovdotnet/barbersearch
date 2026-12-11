@@ -1,3 +1,4 @@
+using Asp.Versioning;
 using BarberSearch.Application.Abstractions;
 using BarberSearch.Application.Notifications.GetNotificationSettings;
 using BarberSearch.Application.Notifications.UpdateNotificationSettings;
@@ -5,6 +6,7 @@ using BarberSearch.Contracts.Notifications;
 using BarberSearch.Contracts.Notifications.UpdateNotificationSettings;
 using BarberSearch.Web.Auth;
 using BarberSearch.Web.Common;
+using BarberSearch.Web.Versioning;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -27,7 +29,8 @@ namespace BarberSearch.Web.Controllers;
 /// </para>
 /// </remarks>
 [ApiController]
-[Route("api/barber/notification-settings")]
+[Route("api/v{version:apiVersion}/barber/notification-settings")]
+[ApiVersion(ApiVersions.V1)]
 [Authorize(Policy = AuthorizationPolicies.BarberOnly)]
 public sealed class BarberNotificationSettingsController : ApiController
 {

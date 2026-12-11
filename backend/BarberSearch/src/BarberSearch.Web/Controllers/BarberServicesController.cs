@@ -1,3 +1,4 @@
+using Asp.Versioning;
 using BarberSearch.Application.Abstractions;
 using BarberSearch.Application.BarberServices.ActivateBarberService;
 using BarberSearch.Application.BarberServices.DeactivateBarberService;
@@ -6,6 +7,7 @@ using BarberSearch.Application.BarberServices.UpdateBarberServicePrice;
 using BarberSearch.Contracts.BarberServices.UpdateBarberServiceDuration;
 using BarberSearch.Contracts.BarberServices.UpdateBarberServicePrice;
 using BarberSearch.Web.Common;
+using BarberSearch.Web.Versioning;
 using Microsoft.AspNetCore.Mvc;
 
 namespace BarberSearch.Web.Controllers;
@@ -18,7 +20,8 @@ namespace BarberSearch.Web.Controllers;
 /// Добавление и удаление услуги живут в <see cref="BarberProfilesController"/>.
 /// </remarks>
 [ApiController]
-[Route("api/barber-profiles/{barberProfileId:guid}/services")]
+[Route("api/v{version:apiVersion}/barber-profiles/{barberProfileId:guid}/services")]
+[ApiVersion(ApiVersions.V1)]
 public class BarberServicesController : ApiController
 {
     /// <summary>

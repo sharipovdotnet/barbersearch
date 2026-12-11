@@ -13,24 +13,33 @@ namespace BarberSearch.Infrastructure.UnitTests;
 /// <summary>
 /// Проверяет витрину без входа (R-25): три GET-действия <c>BarbersController</c> и список
 /// отзывов помечены <c>[AllowAnonymous]</c> и ограничены политикой <c>reads</c>, а
-/// <c>GET api/bookings</c>, создание отзывов и остальные write-эндпоинты остаются закрытыми.
+/// <c>GET api/v1/bookings</c>, создание отзывов и остальные write-эндпоинты остаются закрытыми.
 /// </summary>
 /// <remarks>
 /// Kestrel не поднимается: <see cref="WebApplication"/> собирается и маршрутизируется, но
 /// сервер не запускается. Metadata читается с <see cref="RouteEndpoint"/> после
 /// <c>MapControllers</c> — то же, что видит middleware в рантайме.
+/// <para>
+/// Шаблоны маршрутов — с сегментом версии (R-55): проверка идёт по сырому шаблону атрибутной
+/// маршрутизации, а он с версионированием выглядит как <c>api/v{version:apiVersion}/…</c>.
+/// </para>
 /// </remarks>
 public class AnonymousReadEndpointTests
 {
     private const string GetMethod = "GET";
     private const string PostMethod = "POST";
 
+    /// <summary>
+    /// Префикс версионируемого маршрута: констрейнт <c>apiVersion</c> — часть шаблона.
+    /// </summary>
+    private const string VersionPrefix = "api/v{version:apiVersion}/";
+
     private static readonly string[] AnonymousReadRoutes =
     [
-        "api/barbers",
-        "api/barbers/{barberProfileId:guid}",
-        "api/barbers/{barberProfileId:guid}/slots",
-        "api/reviews"
+        $"{VersionPrefix}barbers",
+        $"{VersionPrefix}barbers/{{barberProfileId:guid}}",
+        $"{VersionPrefix}barbers/{{barberProfileId:guid}}/slots",
+        $"{VersionPrefix}reviews"
     ];
 
     [Fact]
@@ -55,12 +64,12 @@ public class AnonymousReadEndpointTests
     {
         var endpoints = BuildEndpoints();
 
-        // GET api/bookings — личные брони, POST api/reviews — запись от имени пользователя:
+        // GET api/v1/bookings — личные брони, POST api/v1/reviews — запись от имени пользователя:
         // оба должны остаться за fallback-политикой, без публичной политики чтения.
         foreach (var (method, route) in new[]
                  {
-                     (GetMethod, "api/bookings"),
-                     (PostMethod, "api/reviews")
+                     (GetMethod, $"{VersionPrefix}bookings"),
+                     (PostMethod, $"{VersionPrefix}reviews")
                  })
         {
             var endpoint = FindEndpoint(endpoints, method, route);

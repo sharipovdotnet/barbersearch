@@ -1,3 +1,4 @@
+using Asp.Versioning;
 using BarberSearch.Application.Abstractions;
 using BarberSearch.Application.Specializations.ActivateSpecialization;
 using BarberSearch.Application.Specializations.CreateSpecialization;
@@ -11,6 +12,7 @@ using BarberSearch.Contracts.Specializations.RenameSpecialization;
 using BarberSearch.Web.Auth;
 using BarberSearch.Web.Common;
 using BarberSearch.Web.Deployment;
+using BarberSearch.Web.Versioning;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
@@ -30,7 +32,8 @@ namespace BarberSearch.Web.Controllers;
 /// </remarks>
 [ApiController]
 [Authorize(Policy = AuthorizationPolicies.AdminOnly)]
-[Route("api/specializations")]
+[Route("api/v{version:apiVersion}/specializations")]
+[ApiVersion(ApiVersions.V1)]
 public class SpecializationsController : ApiController
 {
     /// <summary>

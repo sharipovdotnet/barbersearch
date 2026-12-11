@@ -40,7 +40,7 @@ public abstract class ApiController : ControllerBase
     /// собственный профиль владельца независимо от верификации. Поэтому
     /// <c>POST api/barber-profiles</c> больше не идёт через этот метод: он строит
     /// <c>CreatedAtAction(nameof(Get), …)</c> и отвечает <c>201</c> с
-    /// <c>Location: /api/barber-profiles/{id}</c>. Остальные create-эндпоинты правило
+    /// <c>Location: /api/v1/barber-profiles/{id}</c> (с R-55 — с сегментом версии). Остальные create-эндпоинты правило
     /// по-прежнему описывает: <c>GET api/bookings</c> и <c>GET api/reviews</c> — только списки
     /// (созданный отзыв к тому же скрыт до публикации), у <c>salons</c> и <c>users</c> чтения
     /// по id нет, у <c>hair-services</c> и <c>specializations</c> — только публичные списки
