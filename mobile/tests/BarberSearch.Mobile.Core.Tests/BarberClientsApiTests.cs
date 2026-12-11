@@ -31,7 +31,7 @@ public sealed class BarberClientsApiTests
         var clients = await api.SearchClientsAsync("  +7 900 000-00-00  ");
 
         Assert.Equal(HttpMethod.Get, handler.LastMethod);
-        Assert.Equal("/api/barber/clients", handler.LastRequestUri!.AbsolutePath);
+        Assert.Equal("/api/v1/barber/clients", handler.LastRequestUri!.AbsolutePath);
 
         // Пробелы по краям срезаны, а сам запрос экранирован: «+» иначе стал бы пробелом
         // при разборе строки запроса.
@@ -81,7 +81,7 @@ public sealed class BarberClientsApiTests
 
         var options = await api.GetBookingOptionsAsync();
 
-        Assert.Equal("/api/barber/booking-options", handler.LastRequestUri!.AbsolutePath);
+        Assert.Equal("/api/v1/barber/booking-options", handler.LastRequestUri!.AbsolutePath);
         Assert.Equal(string.Empty, handler.LastRequestUri.Query);
 
         var service = Assert.Single(options.Services);
@@ -109,7 +109,7 @@ public sealed class BarberClientsApiTests
             HairServiceId,
             SalonId);
 
-        Assert.Equal("/api/barber/slots", handler.LastRequestUri!.AbsolutePath);
+        Assert.Equal("/api/v1/barber/slots", handler.LastRequestUri!.AbsolutePath);
 
         var query = QueryParameters(handler.LastRequestUri);
 

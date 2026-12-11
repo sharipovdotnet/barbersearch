@@ -49,7 +49,7 @@ public sealed class BookingsApiTests
 
         Assert.Equal(CreatedId, id);
         Assert.Equal(HttpMethod.Post, handler.LastMethod);
-        Assert.Equal("/api/bookings", handler.LastRequestUri!.AbsolutePath);
+        Assert.Equal("/api/v1/bookings", handler.LastRequestUri!.AbsolutePath);
 
         using var document = JsonDocument.Parse(handler.LastBody!);
         var root = document.RootElement;
@@ -149,7 +149,7 @@ public sealed class BookingsApiTests
         Assert.Empty(page.Items);
         Assert.Null(page.NextCursor);
         Assert.Equal(HttpMethod.Get, handler.LastMethod);
-        Assert.Equal("/api/bookings", handler.LastRequestUri!.AbsolutePath);
+        Assert.Equal("/api/v1/bookings", handler.LastRequestUri!.AbsolutePath);
 
         var query = QueryParameters(handler.LastRequestUri);
 
@@ -280,7 +280,7 @@ public sealed class BookingsApiTests
 
         Assert.Equal(HttpMethod.Post, handler.LastMethod);
         Assert.Equal(
-            string.Concat("/api/bookings/", BookingId.ToString("D"), "/cancellation"),
+            string.Concat("/api/v1/bookings/", BookingId.ToString("D"), "/cancellation"),
             handler.LastRequestUri!.AbsolutePath);
 
         // Клиент причину отмены не пишет: тело не отправляется вовсе, а не пустой объект.
@@ -353,7 +353,7 @@ public sealed class BookingsApiTests
         var slots = await api.GetRescheduleSlotsAsync(BookingId, new DateOnly(2026, 11, 15));
 
         Assert.Equal(
-            string.Concat("/api/bookings/", BookingId.ToString("D"), "/reschedule-slots"),
+            string.Concat("/api/v1/bookings/", BookingId.ToString("D"), "/reschedule-slots"),
             handler.LastRequestUri!.AbsolutePath);
 
         // Дата — календарная строка салона: только yyyy-MM-dd в инвариантной культуре,
@@ -387,7 +387,7 @@ public sealed class BookingsApiTests
 
         Assert.Equal(HttpMethod.Post, handler.LastMethod);
         Assert.Equal(
-            string.Concat("/api/bookings/", BookingId.ToString("D"), "/reschedule"),
+            string.Concat("/api/v1/bookings/", BookingId.ToString("D"), "/reschedule"),
             handler.LastRequestUri!.AbsolutePath);
 
         var parsed = JsonSerializer.Deserialize<RescheduleBookingRequest>(handler.LastBody!, ApiJson.Options);

@@ -22,7 +22,7 @@ namespace BarberSearch.Mobile.Core.Api.Admin;
 /// </remarks>
 public sealed class AdminReviewsApi : IAdminReviewsApi
 {
-    private const string ReviewsPath = "api/admin/reviews";
+    private static readonly string ReviewsPath = ApiRoutes.Path("admin/reviews");
 
     private readonly HttpClient _httpClient;
 
@@ -152,7 +152,7 @@ public sealed class AdminReviewsApi : IAdminReviewsApi
     /// Собирает адрес публикации: один и тот же путь у <c>POST</c> и <c>DELETE</c>.
     /// </summary>
     private static string BuildPublicationPath(Guid reviewId) => string.Concat(
-        "api/reviews/",
+        ApiRoutes.Path("reviews/"),
         reviewId.ToString("D", CultureInfo.InvariantCulture),
         "/publication");
 

@@ -133,7 +133,7 @@ public sealed class AdminRequestsApi : IAdminRequestsApi
         int pageSize)
     {
         var path = string.Concat(
-            "api/admin/barber-requests?status=",
+            ApiRoutes.Path("admin/barber-requests?status="),
             StatusValue(filter),
             "&pageSize=",
             pageSize.ToString(CultureInfo.InvariantCulture));
@@ -156,7 +156,7 @@ public sealed class AdminRequestsApi : IAdminRequestsApi
     /// Собирает адрес одной заявки.
     /// </summary>
     private static string BuildRequestPath(Guid requestId) => string.Concat(
-        "api/admin/barber-requests/",
+        ApiRoutes.Path("admin/barber-requests/"),
         requestId.ToString("D", CultureInfo.InvariantCulture));
 
     /// <summary>

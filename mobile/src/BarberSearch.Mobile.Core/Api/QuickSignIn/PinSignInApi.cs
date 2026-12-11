@@ -26,9 +26,9 @@ namespace BarberSearch.Mobile.Core.Api.QuickSignIn;
 /// </remarks>
 public sealed class PinSignInApi : IPinSignInApi, IPinDeviceApi
 {
-    private const string DevicesPath = "api/auth/quick-sign-in/devices";
-    private const string RevokePath = "api/auth/quick-sign-in/devices/revoke";
-    private const string UnlockPath = "api/auth/quick-sign-in/unlock";
+    private static readonly string DevicesPath = ApiRoutes.Path("auth/quick-sign-in/devices");
+    private static readonly string RevokePath = ApiRoutes.Path("auth/quick-sign-in/devices/revoke");
+    private static readonly string UnlockPath = ApiRoutes.Path("auth/quick-sign-in/unlock");
 
     /// <summary>
     /// Размер ключа устройства: ровно 32 случайных байта.

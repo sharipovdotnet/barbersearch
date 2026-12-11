@@ -39,7 +39,7 @@ public sealed class AuthApi : IAuthApi
         ArgumentNullException.ThrowIfNull(request);
 
         using var response = await _httpClient
-            .PostAsJsonAsync("api/auth/register", request, ApiJson.Options, cancellationToken)
+            .PostAsJsonAsync(ApiRoutes.Path("auth/register"), request, ApiJson.Options, cancellationToken)
             .ConfigureAwait(false);
 
         if (!response.IsSuccessStatusCode)
@@ -64,7 +64,7 @@ public sealed class AuthApi : IAuthApi
     {
         using var response = await _httpClient
             .PostAsJsonAsync(
-                "api/auth/password-reset",
+                ApiRoutes.Path("auth/password-reset"),
                 new RequestPasswordResetRequest(email),
                 ApiJson.Options,
                 cancellationToken)
@@ -85,7 +85,7 @@ public sealed class AuthApi : IAuthApi
         CancellationToken cancellationToken = default)
     {
         using var response = await _httpClient
-            .PostAsJsonAsync("api/auth/login", new LoginRequest(email, password), ApiJson.Options, cancellationToken)
+            .PostAsJsonAsync(ApiRoutes.Path("auth/login"), new LoginRequest(email, password), ApiJson.Options, cancellationToken)
             .ConfigureAwait(false);
 
         return await ReadTokensAsync(response, cancellationToken).ConfigureAwait(false);
@@ -97,7 +97,7 @@ public sealed class AuthApi : IAuthApi
         CancellationToken cancellationToken = default)
     {
         using var response = await _httpClient
-            .PostAsJsonAsync("api/auth/refresh", new RefreshTokenRequest(refreshToken), ApiJson.Options, cancellationToken)
+            .PostAsJsonAsync(ApiRoutes.Path("auth/refresh"), new RefreshTokenRequest(refreshToken), ApiJson.Options, cancellationToken)
             .ConfigureAwait(false);
 
         return await ReadTokensAsync(response, cancellationToken).ConfigureAwait(false);
@@ -109,7 +109,7 @@ public sealed class AuthApi : IAuthApi
         CancellationToken cancellationToken = default)
     {
         using var response = await _httpClient
-            .PostAsJsonAsync("api/auth/logout", new LogoutRequest(refreshToken), ApiJson.Options, cancellationToken)
+            .PostAsJsonAsync(ApiRoutes.Path("auth/logout"), new LogoutRequest(refreshToken), ApiJson.Options, cancellationToken)
             .ConfigureAwait(false);
 
         if (!response.IsSuccessStatusCode)

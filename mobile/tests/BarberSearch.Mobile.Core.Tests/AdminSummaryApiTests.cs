@@ -35,7 +35,7 @@ public sealed class AdminSummaryApiTests
         await api.GetSummaryAsync();
 
         Assert.Equal(HttpMethod.Get, handler.LastMethod);
-        Assert.Equal("/api/admin/summary", handler.LastRequestUri!.AbsolutePath);
+        Assert.Equal("/api/v1/admin/summary", handler.LastRequestUri!.AbsolutePath);
 
         // Никаких параметров: роль сервер берёт из токена, а не из строки запроса.
         Assert.Equal(string.Empty, handler.LastRequestUri.Query);

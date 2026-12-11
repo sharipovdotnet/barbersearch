@@ -234,7 +234,7 @@ public sealed class BarberScheduleApi : IBarberScheduleApi
     /// Собирает адрес дочернего ресурса профиля.
     /// </summary>
     private static string BuildProfilePath(Guid barberProfileId, string tail) => string.Concat(
-        "api/barber-profiles/",
+        ApiRoutes.Path("barber-profiles/"),
         barberProfileId.ToString("D", CultureInfo.InvariantCulture),
         "/",
         tail);

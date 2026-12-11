@@ -22,7 +22,7 @@ namespace BarberSearch.Mobile.Core.Api.Salons;
 /// а числа в <c>kind</c> запрещены настройками JSON.
 /// </para>
 /// <para>
-/// Дочерние ресурсы адресуются через салон (<c>api/salons/{id}/...</c>): адрес, контакты,
+/// Дочерние ресурсы адресуются через салон (<c>api/v1/salons/{id}/...</c>): адрес, контакты,
 /// часы и состав правятся только через агрегат-корень, и маршрут это отражает. Записи
 /// отвечают <c>204</c> без тела, поэтому их ответ не читается; исключение — <c>PUT</c> часов
 /// работы, который возвращает затронутых мастеров. <c>201</c> есть только у создания салона —
@@ -34,7 +34,7 @@ public sealed class SalonsApi : ISalonsApi
     /// <summary>
     /// Адрес создания салона владельцем: профиль барбера берётся из токена.
     /// </summary>
-    private const string CreateOwnPath = "api/salons/own";
+    private static readonly string CreateOwnPath = ApiRoutes.Path("salons/own");
 
     private readonly HttpClient _httpClient;
 
@@ -303,7 +303,7 @@ public sealed class SalonsApi : ISalonsApi
     /// понимает маршрут <c>{salonId:guid}</c>; культура на него не влияет.
     /// </remarks>
     private static string BuildSalonPath(Guid salonId, string tail) =>
-        string.Concat("api/salons/", salonId.ToString(), "/", tail);
+        string.Concat(ApiRoutes.Path("salons/"), salonId.ToString(), "/", tail);
 
     /// <summary>
     /// Собирает адрес поиска кандидатов: <c>search</c> добавляется только для непустой строки.

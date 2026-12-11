@@ -55,7 +55,7 @@ public sealed class PinSignInApiTests
 
         Assert.Equal(Device, registered);
         Assert.Equal(HttpMethod.Post, handler.LastMethod);
-        Assert.Equal("/api/auth/quick-sign-in/devices", handler.LastUri!.AbsolutePath);
+        Assert.Equal("/api/v1/auth/quick-sign-in/devices", handler.LastUri!.AbsolutePath);
         Assert.Equal("Bearer", handler.LastAuthorization!.Scheme);
         Assert.Equal("access-1", handler.LastAuthorization.Parameter);
 
@@ -80,7 +80,7 @@ public sealed class PinSignInApiTests
         await api.UnlockAsync(Device, Pin);
 
         Assert.Equal(HttpMethod.Post, handler.LastMethod);
-        Assert.Equal("/api/auth/quick-sign-in/unlock", handler.LastUri!.AbsolutePath);
+        Assert.Equal("/api/v1/auth/quick-sign-in/unlock", handler.LastUri!.AbsolutePath);
         Assert.Null(handler.LastAuthorization);
 
         using var body = JsonDocument.Parse(handler.LastBody!);
@@ -247,7 +247,7 @@ public sealed class PinSignInApiTests
         await api.RevokeAsync(Device);
 
         Assert.Equal(HttpMethod.Post, handler.LastMethod);
-        Assert.Equal("/api/auth/quick-sign-in/devices/revoke", handler.LastUri!.AbsolutePath);
+        Assert.Equal("/api/v1/auth/quick-sign-in/devices/revoke", handler.LastUri!.AbsolutePath);
         Assert.Null(handler.LastAuthorization);
 
         using var body = JsonDocument.Parse(handler.LastBody!);

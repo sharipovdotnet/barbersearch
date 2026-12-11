@@ -20,7 +20,7 @@ namespace BarberSearch.Mobile.Core.Api.Barber;
 /// HTTP-клиент собственного профиля мастера.
 /// </summary>
 /// <remarks>
-/// Дочерние сущности адресуются через профиль (<c>api/barber-profiles/{id}/...</c>): они
+/// Дочерние сущности адресуются через профиль (<c>api/v1/barber-profiles/{id}/...</c>): они
 /// правятся только через агрегат-корень, и маршрут это отражает. Записи отвечают <c>204</c>,
 /// поэтому их тело не читается; <c>201</c> есть только у создания профиля и у загрузки
 /// фотографии — там клиенту нужен идентификатор из ответа. <c>X-CSRF-TOKEN</c> не отправляется:
@@ -71,7 +71,7 @@ public sealed class BarberProfileApi : IBarberProfileApi
     {
         ArgumentNullException.ThrowIfNull(request);
 
-        using var httpRequest = new HttpRequestMessage(HttpMethod.Post, "api/barber-profiles")
+        using var httpRequest = new HttpRequestMessage(HttpMethod.Post, ApiRoutes.Path("barber-profiles"))
         {
             Content = JsonContent.Create(request, options: ApiJson.Options),
         };
@@ -496,10 +496,10 @@ public sealed class BarberProfileApi : IBarberProfileApi
     private static string BuildProfilePath(Guid barberProfileId, string? tail = null) =>
         tail is null
             ? string.Concat(
-                "api/barber-profiles/",
+                ApiRoutes.Path("barber-profiles/"),
                 barberProfileId.ToString("D", CultureInfo.InvariantCulture))
             : string.Concat(
-                "api/barber-profiles/",
+                ApiRoutes.Path("barber-profiles/"),
                 barberProfileId.ToString("D", CultureInfo.InvariantCulture),
                 "/",
                 tail);

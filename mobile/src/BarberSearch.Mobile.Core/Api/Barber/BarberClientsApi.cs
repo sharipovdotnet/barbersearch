@@ -10,7 +10,7 @@ namespace BarberSearch.Mobile.Core.Api.Barber;
 /// HTTP-клиент данных формы ручной записи мастера.
 /// </summary>
 /// <remarks>
-/// Слоты читаются из <c>api/barber/slots</c>, а не из публичного <c>api/barbers/{id}/slots</c>:
+/// Слоты читаются из <c>api/v1/barber/slots</c>, а не из публичного <c>api/v1/barbers/{id}/slots</c>:
 /// у кабинета нет идентификатора профиля в запросе, и профиль может быть ещё не подтверждён.
 /// Переиспользовать публичный клиент нельзя — он ходит на другую ручку и на другой
 /// (анонимный) <see cref="HttpClient"/>.
@@ -40,7 +40,7 @@ public sealed class BarberClientsApi : IBarberClientsApi
         ArgumentNullException.ThrowIfNull(search);
 
         var path = string.Concat(
-            "api/barber/clients?search=",
+            ApiRoutes.Path("barber/clients?search="),
             Uri.EscapeDataString(search.Trim()));
 
         using var response = await _httpClient
@@ -63,7 +63,7 @@ public sealed class BarberClientsApi : IBarberClientsApi
         CancellationToken cancellationToken = default)
     {
         using var response = await _httpClient
-            .GetAsync("api/barber/booking-options", cancellationToken)
+            .GetAsync(ApiRoutes.Path("barber/booking-options"), cancellationToken)
             .ConfigureAwait(false);
 
         await EnsureSuccessAsync(response, cancellationToken).ConfigureAwait(false);
@@ -125,7 +125,7 @@ public sealed class BarberClientsApi : IBarberClientsApi
                 salon.ToString("D", CultureInfo.InvariantCulture)));
         }
 
-        return string.Concat("api/barber/slots?", string.Join('&', parameters));
+        return string.Concat(ApiRoutes.Path("barber/slots?"), string.Join('&', parameters));
     }
 
     /// <summary>

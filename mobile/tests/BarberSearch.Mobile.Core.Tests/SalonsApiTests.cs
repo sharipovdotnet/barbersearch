@@ -51,7 +51,7 @@ public sealed class SalonsApiTests
 
         Assert.Equal(CreatedId, id);
         Assert.Equal(HttpMethod.Post, handler.LastMethod);
-        Assert.Equal("/api/salons/own", handler.LastRequestUri!.AbsolutePath);
+        Assert.Equal("/api/v1/salons/own", handler.LastRequestUri!.AbsolutePath);
     }
 
     [Fact]
@@ -202,7 +202,7 @@ public sealed class SalonsApiTests
 
         Assert.Equal(HttpMethod.Put, handler.LastMethod);
         Assert.Equal(
-            string.Concat("/api/salons/", SalonId.ToString(), "/location"),
+            string.Concat("/api/v1/salons/", SalonId.ToString(), "/location"),
             handler.LastRequestUri!.AbsolutePath);
 
         var parsed = JsonSerializer.Deserialize<UpdateSalonLocationRequest>(
@@ -273,7 +273,7 @@ public sealed class SalonsApiTests
 
         Assert.Equal(HttpMethod.Put, handler.LastMethod);
         Assert.Equal(
-            string.Concat("/api/salons/", SalonId.ToString(), "/contact-info"),
+            string.Concat("/api/v1/salons/", SalonId.ToString(), "/contact-info"),
             handler.LastRequestUri!.AbsolutePath);
 
         var parsed = JsonSerializer.Deserialize<UpdateSalonContactInfoRequest>(
@@ -315,7 +315,7 @@ public sealed class SalonsApiTests
 
         Assert.Equal(HttpMethod.Get, handler.LastMethod);
         Assert.Equal(
-            string.Concat("/api/salons/", SalonId.ToString(), "/barbers"),
+            string.Concat("/api/v1/salons/", SalonId.ToString(), "/barbers"),
             handler.LastRequestUri!.AbsolutePath);
         Assert.Equal(string.Empty, handler.LastRequestUri.Query);
 
@@ -401,7 +401,7 @@ public sealed class SalonsApiTests
 
         Assert.Equal(HttpMethod.Get, handler.LastMethod);
         Assert.Equal(
-            string.Concat("/api/salons/", SalonId.ToString(), "/barber-candidates"),
+            string.Concat("/api/v1/salons/", SalonId.ToString(), "/barber-candidates"),
             handler.LastRequestUri!.AbsolutePath);
 
         // Строка уходит экранированной: иначе пробел и «&» развалили бы query на параметры.
@@ -428,7 +428,7 @@ public sealed class SalonsApiTests
         var candidates = await api.SearchBarberCandidatesAsync(SalonId, search);
 
         Assert.Equal(
-            string.Concat("/api/salons/", SalonId.ToString(), "/barber-candidates"),
+            string.Concat("/api/v1/salons/", SalonId.ToString(), "/barber-candidates"),
             handler.LastRequestUri!.AbsolutePath);
         Assert.Equal(string.Empty, handler.LastRequestUri.Query);
         Assert.Empty(candidates);
@@ -471,7 +471,7 @@ public sealed class SalonsApiTests
 
         Assert.Equal(HttpMethod.Post, handler.LastMethod);
         Assert.Equal(
-            string.Concat("/api/salons/", SalonId.ToString(), "/barbers"),
+            string.Concat("/api/v1/salons/", SalonId.ToString(), "/barbers"),
             handler.LastRequestUri!.AbsolutePath);
 
         var parsed = JsonSerializer.Deserialize<AddSalonBarberRequest>(
@@ -535,7 +535,7 @@ public sealed class SalonsApiTests
 
         Assert.Equal(HttpMethod.Post, handler.LastMethod);
         Assert.Equal(
-            string.Concat("/api/salons/", SalonId.ToString(), "/barbers/by-email"),
+            string.Concat("/api/v1/salons/", SalonId.ToString(), "/barbers/by-email"),
             handler.LastRequestUri!.AbsolutePath);
 
         using var body = JsonDocument.Parse(handler.LastBody!);
@@ -596,7 +596,7 @@ public sealed class SalonsApiTests
         Assert.Equal(HttpMethod.Delete, handler.LastMethod);
         Assert.Equal(
             string.Concat(
-                "/api/salons/",
+                "/api/v1/salons/",
                 SalonId.ToString(),
                 "/barbers/",
                 BarberProfileId.ToString()),

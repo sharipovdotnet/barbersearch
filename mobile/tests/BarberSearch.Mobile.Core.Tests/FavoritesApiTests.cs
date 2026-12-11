@@ -32,7 +32,7 @@ public sealed class FavoritesApiTests
         await api.GetFavoritesAsync();
 
         Assert.Equal(HttpMethod.Get, handler.LastMethod);
-        Assert.Equal("/api/users/me/favorites", handler.LastRequestUri!.AbsolutePath);
+        Assert.Equal("/api/v1/users/me/favorites", handler.LastRequestUri!.AbsolutePath);
 
         // Никаких параметров: владельца сервер берёт из токена.
         Assert.Equal(string.Empty, handler.LastRequestUri.Query);
@@ -86,7 +86,7 @@ public sealed class FavoritesApiTests
 
         Assert.Equal(HttpMethod.Post, handler.LastMethod);
         Assert.Equal(
-            $"/api/users/{UserId:D}/favorites/{BarberProfileId:D}",
+            $"/api/v1/users/{UserId:D}/favorites/{BarberProfileId:D}",
             handler.LastRequestUri!.AbsolutePath);
         Assert.Null(handler.LastBody);
     }
@@ -102,7 +102,7 @@ public sealed class FavoritesApiTests
 
         Assert.Equal(HttpMethod.Delete, handler.LastMethod);
         Assert.Equal(
-            $"/api/users/{UserId:D}/favorites/{BarberProfileId:D}",
+            $"/api/v1/users/{UserId:D}/favorites/{BarberProfileId:D}",
             handler.LastRequestUri!.AbsolutePath);
         Assert.Null(handler.LastBody);
     }

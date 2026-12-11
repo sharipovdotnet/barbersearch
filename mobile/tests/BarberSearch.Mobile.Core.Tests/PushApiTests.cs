@@ -30,7 +30,7 @@ public sealed class PushApiTests
         await api.RegisterDeviceAsync(DeviceToken, PushPlatform.Android);
 
         Assert.Equal(HttpMethod.Post, handler.LastMethod);
-        Assert.Equal("/api/push/devices", handler.LastRequestUri!.AbsolutePath);
+        Assert.Equal("/api/v1/push/devices", handler.LastRequestUri!.AbsolutePath);
 
         using var document = JsonDocument.Parse(handler.LastBody!);
         var root = document.RootElement;
@@ -52,7 +52,7 @@ public sealed class PushApiTests
         await api.UnregisterDeviceAsync(DeviceToken);
 
         Assert.Equal(HttpMethod.Post, handler.LastMethod);
-        Assert.Equal("/api/push/devices/unregister", handler.LastRequestUri!.AbsolutePath);
+        Assert.Equal("/api/v1/push/devices/unregister", handler.LastRequestUri!.AbsolutePath);
 
         // Токен в теле, а не в пути: иначе он попал бы в журналы прокси и историю URL.
         Assert.Equal(DeviceToken, JsonDocument.Parse(handler.LastBody!).RootElement.GetProperty("token").GetString());

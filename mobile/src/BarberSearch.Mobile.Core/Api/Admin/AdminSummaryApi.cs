@@ -13,7 +13,7 @@ namespace BarberSearch.Mobile.Core.Api.Admin;
 /// </remarks>
 public sealed class AdminSummaryApi : IAdminSummaryApi
 {
-    private const string SummaryPath = "api/admin/summary";
+    private static readonly string SummaryPath = ApiRoutes.Path("admin/summary");
 
     private readonly HttpClient _httpClient;
 

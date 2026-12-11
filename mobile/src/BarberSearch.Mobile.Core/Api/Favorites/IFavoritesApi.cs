@@ -13,8 +13,8 @@ namespace BarberSearch.Mobile.Core.Api.Favorites;
 /// </para>
 /// <para>
 /// Запись принимает <c>userId</c>, потому что маршрут сервера —
-/// <c>api/users/{userId}/favorites/{barberProfileId}</c>. Свой идентификатор экран уже знает
-/// из <c>GET api/auth/me</c>: в токене его нет, и разбирать JWT ради этого не нужно.
+/// <c>api/v1/users/{userId}/favorites/{barberProfileId}</c>. Свой идентификатор экран уже знает
+/// из <c>GET api/v1/auth/me</c>: в токене его нет, и разбирать JWT ради этого не нужно.
 /// </para>
 /// </remarks>
 public interface IFavoritesApi

@@ -22,7 +22,7 @@ namespace BarberSearch.Mobile.Core.Api.Barber;
 /// </remarks>
 public sealed class BarberBookingsApi : IBarberBookingsApi
 {
-    private const string BookingsPath = "api/barber/bookings";
+    private static readonly string BookingsPath = ApiRoutes.Path("barber/bookings");
 
     private readonly HttpClient _httpClient;
 
@@ -301,7 +301,7 @@ public sealed class BarberBookingsApi : IBarberBookingsApi
     /// Собирает адрес действия над записью.
     /// </summary>
     private static string BuildBookingPath(Guid bookingId, string action) => string.Concat(
-        "api/bookings/",
+        ApiRoutes.Path("bookings/"),
         bookingId.ToString("D", CultureInfo.InvariantCulture),
         "/",
         action);

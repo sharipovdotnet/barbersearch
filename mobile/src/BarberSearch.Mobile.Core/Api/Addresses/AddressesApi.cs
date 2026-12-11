@@ -102,6 +102,6 @@ public sealed class AddressesApi : IAddressesApi
             "limit=",
             AddressSuggestionsLimit.ToString(CultureInfo.InvariantCulture)));
 
-        return string.Concat("api/addresses/suggest?", string.Join('&', parameters));
+        return string.Concat(ApiRoutes.Path("addresses/suggest?"), string.Join('&', parameters));
     }
 }

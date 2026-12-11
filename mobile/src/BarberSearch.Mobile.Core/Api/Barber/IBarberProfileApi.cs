@@ -17,7 +17,7 @@ namespace BarberSearch.Mobile.Core.Api.Barber;
 /// профиля сервер берёт из токена, <c>X-CSRF-TOKEN</c> не нужен.
 /// </para>
 /// <para>
-/// <c>GET api/barber-profiles/{id}</c> — не публичная карточка: она отдаёт профиль любого
+/// <c>GET api/v1/barber-profiles/{id}</c> — не публичная карточка: она отдаёт профиль любого
 /// статуса и услуги вместе с выключенными, потому что кабинет заполняют до подтверждения.
 /// Поэтому интерфейс отдельный от <see cref="IBarberSearchApi"/>.
 /// </para>

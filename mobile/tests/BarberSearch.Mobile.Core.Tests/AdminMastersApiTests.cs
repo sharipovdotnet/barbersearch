@@ -32,7 +32,7 @@ public sealed class AdminMastersApiTests
         var uri = handler.LastRequestUri!;
 
         Assert.Equal(HttpMethod.Get, handler.LastMethod);
-        Assert.Equal("/api/admin/barbers", uri.AbsolutePath);
+        Assert.Equal("/api/v1/admin/barbers", uri.AbsolutePath);
 
         // Отсутствие курсора — это первая страница; пустая строка была бы невалидным курсором.
         Assert.Equal("?status=pending&pageSize=20", uri.Query);
@@ -126,7 +126,7 @@ public sealed class AdminMastersApiTests
         var detail = await api.GetMasterAsync(MasterId);
 
         Assert.Equal(HttpMethod.Get, handler.LastMethod);
-        Assert.Equal($"/api/admin/barbers/{MasterId:D}", handler.LastRequestUri!.AbsolutePath);
+        Assert.Equal($"/api/v1/admin/barbers/{MasterId:D}", handler.LastRequestUri!.AbsolutePath);
 
         Assert.Equal(MasterId, detail.Id);
         Assert.Equal(UserId, detail.UserId);
@@ -181,7 +181,7 @@ public sealed class AdminMastersApiTests
         await api.VerifyMasterAsync(MasterId);
 
         Assert.Equal(HttpMethod.Post, handler.LastMethod);
-        Assert.Equal($"/api/barber-profiles/{MasterId:D}/verification", handler.LastRequestUri!.AbsolutePath);
+        Assert.Equal($"/api/v1/barber-profiles/{MasterId:D}/verification", handler.LastRequestUri!.AbsolutePath);
 
         // 204 без тела — успех: клиент не читает содержимое и не отправляет своё.
         Assert.True(string.IsNullOrEmpty(handler.LastBody));
@@ -197,7 +197,7 @@ public sealed class AdminMastersApiTests
         await api.UnverifyMasterAsync(MasterId);
 
         Assert.Equal(HttpMethod.Delete, handler.LastMethod);
-        Assert.Equal($"/api/barber-profiles/{MasterId:D}/verification", handler.LastRequestUri!.AbsolutePath);
+        Assert.Equal($"/api/v1/barber-profiles/{MasterId:D}/verification", handler.LastRequestUri!.AbsolutePath);
         Assert.True(string.IsNullOrEmpty(handler.LastBody));
     }
 

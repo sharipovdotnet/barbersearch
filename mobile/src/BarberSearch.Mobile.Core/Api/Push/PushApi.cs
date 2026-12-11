@@ -16,8 +16,8 @@ namespace BarberSearch.Mobile.Core.Api.Push;
 /// </remarks>
 public sealed class PushApi : IPushApi
 {
-    private const string DevicesPath = "api/push/devices";
-    private const string UnregisterPath = "api/push/devices/unregister";
+    private static readonly string DevicesPath = ApiRoutes.Path("push/devices");
+    private static readonly string UnregisterPath = ApiRoutes.Path("push/devices/unregister");
 
     private readonly HttpClient _httpClient;
 

@@ -45,7 +45,7 @@ public sealed class ReviewsApiTests
 
         Assert.Equal(ReviewId, id);
         Assert.Equal(HttpMethod.Post, handler.LastMethod);
-        Assert.Equal("/api/reviews", handler.LastRequestUri!.AbsolutePath);
+        Assert.Equal("/api/v1/reviews", handler.LastRequestUri!.AbsolutePath);
 
         using var document = JsonDocument.Parse(handler.LastBody!);
         var root = document.RootElement;
@@ -172,7 +172,7 @@ public sealed class ReviewsApiTests
         var uri = handler.LastRequestUri!;
 
         Assert.Equal(HttpMethod.Get, handler.LastMethod);
-        Assert.Equal("/api/reviews/mine", uri.AbsolutePath);
+        Assert.Equal("/api/v1/reviews/mine", uri.AbsolutePath);
 
         // Отсутствие курсора — это первая страница; пустая строка была бы невалидным курсором.
         Assert.Equal("?pageSize=10", uri.Query);
@@ -265,7 +265,7 @@ public sealed class ReviewsApiTests
         var updated = await api.UpdateReviewAsync(ReviewId, 4, null);
 
         Assert.Equal(HttpMethod.Put, handler.LastMethod);
-        Assert.Equal($"/api/reviews/{ReviewId:D}", handler.LastRequestUri!.AbsolutePath);
+        Assert.Equal($"/api/v1/reviews/{ReviewId:D}", handler.LastRequestUri!.AbsolutePath);
 
         using var document = JsonDocument.Parse(handler.LastBody!);
         var root = document.RootElement;
@@ -296,7 +296,7 @@ public sealed class ReviewsApiTests
         await api.DeleteReviewAsync(ReviewId);
 
         Assert.Equal(HttpMethod.Delete, handler.LastMethod);
-        Assert.Equal($"/api/reviews/{ReviewId:D}", handler.LastRequestUri!.AbsolutePath);
+        Assert.Equal($"/api/v1/reviews/{ReviewId:D}", handler.LastRequestUri!.AbsolutePath);
         Assert.True(string.IsNullOrEmpty(handler.LastBody));
     }
 

@@ -18,7 +18,7 @@ namespace BarberSearch.Mobile.Core.Api.Barber;
 /// </remarks>
 public sealed class BarberNotificationsApi : IBarberNotificationsApi
 {
-    private const string NotificationsPath = "api/barber/notifications";
+    private static readonly string NotificationsPath = ApiRoutes.Path("barber/notifications");
 
     private readonly HttpClient _httpClient;
 
@@ -107,7 +107,7 @@ public sealed class BarberNotificationsApi : IBarberNotificationsApi
         CancellationToken cancellationToken = default)
     {
         using var response = await _httpClient
-            .GetAsync("api/barber/notification-settings", cancellationToken)
+            .GetAsync(ApiRoutes.Path("barber/notification-settings"), cancellationToken)
             .ConfigureAwait(false);
 
         return await ReadSettingsAsync(response, cancellationToken).ConfigureAwait(false);
@@ -122,7 +122,7 @@ public sealed class BarberNotificationsApi : IBarberNotificationsApi
 
         using var httpRequest = new HttpRequestMessage(
             HttpMethod.Put,
-            "api/barber/notification-settings")
+            ApiRoutes.Path("barber/notification-settings"))
         {
             Content = JsonContent.Create(request, options: ApiJson.Options),
         };

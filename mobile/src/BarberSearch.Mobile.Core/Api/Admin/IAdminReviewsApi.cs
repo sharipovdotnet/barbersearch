@@ -29,9 +29,9 @@ public enum AdminReviewStatusFilter
 /// </summary>
 /// <remarks>
 /// <para>
-/// Список и карточка идут под политикой <c>AdminOnly</c> (<c>GET api/admin/reviews</c>),
+/// Список и карточка идут под политикой <c>AdminOnly</c> (<c>GET api/v1/admin/reviews</c>),
 /// а публикация и скрытие — существующие ручки записи отзыва
-/// (<c>POST</c>/<c>DELETE api/reviews/{id}/publication</c>): администратор проходит по ним
+/// (<c>POST</c>/<c>DELETE api/v1/reviews/{id}/publication</c>): администратор проходит по ним
 /// той же политикой, и отдельного админского действия «скрыть» сервер не заводит.
 /// </para>
 /// <para>

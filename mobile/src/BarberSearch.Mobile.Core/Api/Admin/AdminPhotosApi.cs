@@ -16,9 +16,9 @@ namespace BarberSearch.Mobile.Core.Api.Admin;
 /// </remarks>
 public sealed class AdminPhotosApi : IAdminPhotosApi
 {
-    private const string AvatarsPath = "api/admin/photos/avatars";
+    private static readonly string AvatarsPath = ApiRoutes.Path("admin/photos/avatars");
 
-    private const string PortfolioPath = "api/admin/photos/portfolio";
+    private static readonly string PortfolioPath = ApiRoutes.Path("admin/photos/portfolio");
 
     private readonly HttpClient _httpClient;
 
@@ -174,7 +174,7 @@ public sealed class AdminPhotosApi : IAdminPhotosApi
     /// <param name="action">Действие: <c>approval</c> или <c>rejection</c>.</param>
     /// <returns>Относительный адрес запроса.</returns>
     private static string BuildAvatarDecisionPath(Guid userId, string action) => string.Concat(
-        "api/admin/users/",
+        ApiRoutes.Path("admin/users/"),
         userId.ToString("D", CultureInfo.InvariantCulture),
         "/avatar/",
         action);
@@ -190,7 +190,7 @@ public sealed class AdminPhotosApi : IAdminPhotosApi
         Guid barberProfileId,
         Guid photoId,
         string action) => string.Concat(
-            "api/barber-profiles/",
+            ApiRoutes.Path("barber-profiles/"),
             barberProfileId.ToString("D", CultureInfo.InvariantCulture),
             "/photos/",
             photoId.ToString("D", CultureInfo.InvariantCulture),

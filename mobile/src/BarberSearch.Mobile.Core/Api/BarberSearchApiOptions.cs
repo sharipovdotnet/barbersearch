@@ -16,7 +16,7 @@ public sealed record BarberSearchApiOptions(Uri BaseAddress)
     /// </summary>
     /// <remarks>
     /// Слэш обязателен: без него <see cref="Uri"/> считает последний сегмент адреса файлом
-    /// и отбрасывает его при склейке с относительным путём (<c>/api/barbers</c> съел бы порт).
+    /// и отбрасывает его при склейке с относительным путём (<c>/api/v1/barbers</c> съел бы порт).
     /// </remarks>
     /// <param name="baseAddress">Базовый адрес, например <c>http://10.0.2.2:5243</c>.</param>
     /// <exception cref="ArgumentException">Адрес пуст или не является абсолютным URI.</exception>

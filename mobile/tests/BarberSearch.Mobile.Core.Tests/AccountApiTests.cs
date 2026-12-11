@@ -63,7 +63,7 @@ public sealed class AccountApiTests
         Assert.Equal("Customer", me.Role);
         Assert.Null(me.BarberProfileId);
         Assert.True(me.IsEmailVerified);
-        Assert.Equal("/api/auth/me", handler.LastRequestUri!.AbsolutePath);
+        Assert.Equal("/api/v1/auth/me", handler.LastRequestUri!.AbsolutePath);
     }
 
     [Fact]
@@ -112,7 +112,7 @@ public sealed class AccountApiTests
         Assert.False(profile.IsAvatarBlocked);
         Assert.Equal(PhotoModerationStatus.Approved, profile.AvatarModerationStatus);
         Assert.Null(profile.AvatarRejectionReason);
-        Assert.Equal("/api/users/me", handler.LastRequestUri!.AbsolutePath);
+        Assert.Equal("/api/v1/users/me", handler.LastRequestUri!.AbsolutePath);
     }
 
     [Fact]
@@ -126,7 +126,7 @@ public sealed class AccountApiTests
 
         // «Ещё не было» рисуется только по null: 1970-01-01 вместо него показал бы ложную дату.
         Assert.Null(profile.LastLoginAt);
-        Assert.Equal("/api/users/me", handler.LastRequestUri!.AbsolutePath);
+        Assert.Equal("/api/v1/users/me", handler.LastRequestUri!.AbsolutePath);
     }
 
     [Fact]
@@ -140,7 +140,7 @@ public sealed class AccountApiTests
 
         // Идентификатор в адресе — из профиля: клиент не сохраняет «свой» профиль догадкой.
         Assert.Equal(HttpMethod.Put, handler.LastMethod);
-        Assert.Equal($"/api/users/{UserId}/profile", handler.LastRequestUri!.AbsolutePath);
+        Assert.Equal($"/api/v1/users/{UserId}/profile", handler.LastRequestUri!.AbsolutePath);
 
         using var document = JsonDocument.Parse(handler.LastBody!);
         var root = document.RootElement;
@@ -214,7 +214,7 @@ public sealed class AccountApiTests
         await api.ChangePasswordAsync("old-password", "new-password-1!");
 
         Assert.Equal(HttpMethod.Post, handler.LastMethod);
-        Assert.Equal("/api/auth/change-password", handler.LastRequestUri!.AbsolutePath);
+        Assert.Equal("/api/v1/auth/change-password", handler.LastRequestUri!.AbsolutePath);
 
         // Пользователь берётся из токена: в теле только пара паролей, без id и email.
         using var document = JsonDocument.Parse(handler.LastBody!);
@@ -266,7 +266,7 @@ public sealed class AccountApiTests
         await api.RequestEmailChangeAsync("new@barbersearch.test", "current-password");
 
         Assert.Equal(HttpMethod.Post, handler.LastMethod);
-        Assert.Equal("/api/auth/email-change", handler.LastRequestUri!.AbsolutePath);
+        Assert.Equal("/api/v1/auth/email-change", handler.LastRequestUri!.AbsolutePath);
 
         using var document = JsonDocument.Parse(handler.LastBody!);
         var root = document.RootElement;
@@ -309,7 +309,7 @@ public sealed class AccountApiTests
         await api.RequestEmailVerificationAsync();
 
         Assert.Equal(HttpMethod.Post, handler.LastMethod);
-        Assert.Equal("/api/auth/email-verification", handler.LastRequestUri!.AbsolutePath);
+        Assert.Equal("/api/v1/auth/email-verification", handler.LastRequestUri!.AbsolutePath);
 
         // Адрес сервер берёт из токена: тело запроса не нужно и не должно отправляться.
         Assert.True(string.IsNullOrEmpty(handler.LastBody));
@@ -359,7 +359,7 @@ public sealed class AccountApiTests
             new PortfolioImage(bytes, "avatar.jpg", "image/jpeg"));
 
         Assert.Equal(HttpMethod.Post, handler.LastMethod);
-        Assert.Equal("/api/users/me/avatar", handler.LastRequestUri!.AbsolutePath);
+        Assert.Equal("/api/v1/users/me/avatar", handler.LastRequestUri!.AbsolutePath);
 
         // Сервер ждёт единственную часть file: имя части, имя файла и байты лежат в теле.
         Assert.Contains("name=file", handler.LastBody, StringComparison.Ordinal);
@@ -385,7 +385,7 @@ public sealed class AccountApiTests
 
         // Идемпотентное удаление: пользователь берётся из токена, тело не отправляется.
         Assert.Equal(HttpMethod.Delete, handler.LastMethod);
-        Assert.Equal("/api/users/me/avatar", handler.LastRequestUri!.AbsolutePath);
+        Assert.Equal("/api/v1/users/me/avatar", handler.LastRequestUri!.AbsolutePath);
         Assert.True(string.IsNullOrEmpty(handler.LastBody));
     }
 

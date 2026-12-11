@@ -83,7 +83,7 @@ public sealed class BarberRequestsApiTests
         Assert.Equal("+79991234567", mine.Request.PhoneNumber);
 
         Assert.Equal(HttpMethod.Get, handler.LastMethod);
-        Assert.Equal("/api/barber-requests/mine", handler.LastRequestUri!.AbsolutePath);
+        Assert.Equal("/api/v1/barber-requests/mine", handler.LastRequestUri!.AbsolutePath);
     }
 
     /// <summary>
@@ -100,7 +100,7 @@ public sealed class BarberRequestsApiTests
 
         Assert.Null(mine.Request);
         Assert.Equal(HttpMethod.Get, handler.LastMethod);
-        Assert.Equal("/api/barber-requests/mine", handler.LastRequestUri!.AbsolutePath);
+        Assert.Equal("/api/v1/barber-requests/mine", handler.LastRequestUri!.AbsolutePath);
     }
 
     /// <summary>
@@ -150,7 +150,7 @@ public sealed class BarberRequestsApiTests
         await api.CreateAsync(request);
 
         Assert.Equal(HttpMethod.Post, handler.LastMethod);
-        Assert.Equal("/api/barber-requests", handler.LastRequestUri!.AbsolutePath);
+        Assert.Equal("/api/v1/barber-requests", handler.LastRequestUri!.AbsolutePath);
 
         using var document = JsonDocument.Parse(handler.LastBody!);
         var root = document.RootElement;
