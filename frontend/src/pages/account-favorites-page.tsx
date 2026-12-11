@@ -17,7 +17,7 @@ export function AccountFavoritesPage() {
   const { locale, t } = useI18n()
 
   useEffect(() => {
-    document.title = t('Избранное — Hairo')
+    document.title = t('Избранное — Klipp')
   }, [locale, t])
 
   return (

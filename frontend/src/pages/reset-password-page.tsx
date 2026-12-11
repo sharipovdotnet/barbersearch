@@ -89,7 +89,7 @@ export function ResetPasswordPage() {
   const inFlightRef = useRef(false)
 
   useEffect(() => {
-    document.title = t('Новый пароль — Hairo')
+    document.title = t('Новый пароль — Klipp')
   }, [locale, t])
 
   // Токен не должен оставаться в адресной строке ни на форме, ни после ошибки.

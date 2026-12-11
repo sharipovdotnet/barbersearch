@@ -90,7 +90,7 @@ internal static class BarberCabinetFixtures
     /// <returns>Салон из карточки.</returns>
     public static BarberProfileSalonResponse Salon(
         Guid? salonId = null,
-        string name = "Hairo",
+        string name = "Klipp",
         string timeZoneId = Moscow,
         bool isPrimary = true) =>
         new(
@@ -183,7 +183,7 @@ internal static class BarberCabinetFixtures
             cancellationReason,
             new BarberBookingCustomerResponse(customerName, phoneNumber, null),
             new BarberBookingServiceResponse("Стрижка"),
-            new BarberBookingSalonResponse("Hairo", "Ленина, 1", "Москва", timeZoneId));
+            new BarberBookingSalonResponse("Klipp", "Ленина, 1", "Москва", timeZoneId));
     }
 
     /// <summary>

@@ -294,7 +294,7 @@ function LoginDialog({
       )}
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>{t('Вход в Hairo')}</DialogTitle>
+          <DialogTitle>{t('Вход в Klipp')}</DialogTitle>
           <DialogDescription>
             {t(
               'Войдите, чтобы записываться к мастерам и управлять бронированиями.'

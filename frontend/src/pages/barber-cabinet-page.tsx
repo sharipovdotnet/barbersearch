@@ -64,7 +64,7 @@ export function BarberCabinetPage() {
   const { t, locale } = useI18n()
 
   useEffect(() => {
-    document.title = t('Кабинет мастера — Hairo')
+    document.title = t('Кабинет мастера — Klipp')
   }, [t, locale])
 
   return (

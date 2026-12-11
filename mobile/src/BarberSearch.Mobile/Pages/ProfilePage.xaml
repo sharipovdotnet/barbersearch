@@ -68,7 +68,7 @@
                     <Label
                         FontFamily="GeistSemiBold"
                         FontSize="22"
-                        Text="{loc:Translate Key='Вход в Hairo'}"
+                        Text="{loc:Translate Key='Вход в Klipp'}"
                         VerticalOptions="Center" />
                 </HorizontalStackLayout>
 

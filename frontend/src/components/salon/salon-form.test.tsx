@@ -550,7 +550,7 @@ describe('SalonDialogForm: сайт', () => {
 
     await fillMinimalSalonForm(user, dialog)
     fireEvent.change(within(dialog).getByLabelText('Сайт'), {
-      target: { value: 'hairo' },
+      target: { value: 'klipp' },
     })
     await user.click(
       within(dialog).getByRole('button', { name: 'Отправить на проверку' })

@@ -66,7 +66,7 @@ export function BarberNotificationsPage() {
   const { t, locale } = useI18n()
 
   useEffect(() => {
-    document.title = t('Уведомления — Hairo')
+    document.title = t('Уведомления — Klipp')
   }, [t, locale])
 
   return (

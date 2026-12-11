@@ -161,7 +161,7 @@ describe('BarberStatisticsPage: готовый экран', () => {
     expect(await screen.findByText('47 визитов')).toBeInTheDocument()
 
     await waitFor(() => {
-      expect(document.title).toBe('Статистика — Hairo')
+      expect(document.title).toBe('Статистика — Klipp')
     })
   })
 })

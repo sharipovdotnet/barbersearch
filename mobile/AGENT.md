@@ -2082,9 +2082,9 @@ The port is done: this is the state to keep, not a plan.
   duplicates were deleted. `Platforms/Android/Resources/values/colors.xml` carries the same
   `--primary` / `--background` values for the platform chrome, and the icon and splash colours in
   the `.csproj` use `#171717` for the same reason.
-- **The launcher icon and splash are the Hairo wordmark, not the template's `.NET` marks.** The
+- **The launcher icon and splash are the Klipp wordmark, not the template's `.NET` marks.** The
   purple `#512BD4` square with the `.NET` logotype the MAUI template ships is gone: `appicon.svg`
-  is a `#171717` square, and `appiconfg.svg` carries «Hairo» set in Geist SemiBold and converted to
+  is a `#171717` square, and `appiconfg.svg` carries «Klipp» set in Geist SemiBold and converted to
   outlines, so rasterizing needs no font and no machine can shift the letterforms. The wordmark
   spans 54% of the icon's square — inside the 66% circle Android's adaptive masks cannot clip, and
   small enough that the `monochrome` layer the resizetizer derives from the same file still reads.
@@ -2093,20 +2093,20 @@ The port is done: this is the state to keep, not a plan.
   same path scaled from its 24 canvas to 45% of the wordmark's width, and the two share one
   centred lockup with equal margins, because the name alone left the black screen looking like a
   placeholder. On Android 12+ the splash is the same lockup as an `AnimatedVectorDrawable`:
-  `Platforms/Android/Resources/drawable/hairo_splash_lockup.xml` repeats both outlines from
+  `Platforms/Android/Resources/drawable/klipp_splash_lockup.xml` repeats both outlines from
   `splash.svg` at two-thirds of its 432 dp canvas, which the system draws at 288 dp, so the mark
-  keeps the raster's 192 dp instead of jumping in size, and `hairo_splash_animated.xml` snips: the
+  keeps the raster's 192 dp instead of jumping in size, and `klipp_splash_animated.xml` snips: the
   two rigid blades (`blade_upper` / `blade_lower`, split at the crossing) turn in opposite
   directions, opening 14° and closing again in a 700 ms loop for as long as the system splash is
   up, so the launch reads as a haircut rather than a rocking logo. The animated copy closes the
   4-unit lucide gap in the lower blade, because a half with a floating dash cannot be a rigid
   blade; the static splash and the in-app `ScissorsMark` keep the gap. The system splash plays an
-  AVD but never a raster. `MainActivity` takes `Theme.Hairo.Splash` over `Maui.SplashTheme`; the
+  AVD but never a raster. `MainActivity` takes `Theme.Klipp.Splash` over `Maui.SplashTheme`; the
   `values-v31/styles.xml` override points the animated icon at that AVD and gives Android 12 the
   duration, while iOS and older Android keep the static `splash.svg`. The icon keeps the name alone
   — the adaptive mask has no room under the text. The name is the product's mark, not just a
-  picture: `ApplicationTitle` and the Shell title are `Hairo`, and the sign-in heading reads
-  «Вход в Hairo». Identifiers are not text and keep their names: the namespaces, the project files,
+  picture: `ApplicationTitle` and the Shell title are `Klipp`, and the sign-in heading reads
+  «Вход в Klipp». Identifiers are not text and keep their names: the namespaces, the project files,
   `ru.barbersearch.mobile` and the URLs still say `BarberSearch`.
 - **The in-app mark is the web header's scissors, and it is geometry rather than a picture.** The
   app wears the lucide `scissors` of `site-header.tsx` — the same five figures on a 24 canvas with
@@ -2117,7 +2117,7 @@ The port is done: this is the state to keep, not a plan.
   `GeometryGroup` of `EllipseGeometry`/`LineGeometry`: that reads better but on Android (MAUI
   10.0.110, API 36) renders a stray line and ring instead of the scissors — the string is a fix,
   not a preference. In the app it appears in four places. A masthead above the search form gives
-  the app's empty top the web header's lockup at phone scale — a 48 pt `Primary` tile, «Hairo» in
+  the app's empty top the web header's lockup at phone scale — a 48 pt `Primary` tile, «Klipp» in
   Geist SemiBold 24 and the landing headline (`home-hero.tsx`) as the tagline, taken from the
   catalog in both languages. The empty-results block ports the web's empty-state card from
   `barber-results.tsx` — dashed `Border`, `Muted` circle, centred title in `GeistMedium` and muted
@@ -2127,7 +2127,7 @@ The port is done: this is the state to keep, not a plan.
   `Controls/BrandTitleView` in `Shell.TitleView`, so the bar reads like the web header; Shell has
   no shared title view, so every root page sets its own, and the text repeats the catalog key of
   the page's `Title`. On the signed-out «Профиль» the sign-in block opens with a lockup — a 40 pt
-  `Primary` tile with the mark and «Вход в Hairo» — so the form does not start on a bare line of
+  `Primary` tile with the mark and «Вход в Klipp» — so the form does not start on a bare line of
   text. The empty-state icon is the deliberate divergence from the web, recorded here rather than
   left silent.
 - **A password field carries its own show/hide eye.** `Controls/PasswordEntry` wraps the global

@@ -5,5 +5,5 @@
         iOS и Android до 12 остаются штатными; Android 12+ подменяет иконку на анимированную
         в values-v31/styles.xml.
     -->
-    <style name="Theme.Hairo.Splash" parent="Maui.SplashTheme" />
+    <style name="Theme.Klipp.Splash" parent="Maui.SplashTheme" />
 </resources>

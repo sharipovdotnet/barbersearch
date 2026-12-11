@@ -75,10 +75,10 @@ public sealed class BarberSalonHoursViewModelTests
         harness.ViewModel.Initialize(harness.Salon);
 
         Assert.Equal(SalonId, harness.ViewModel.SalonId);
-        Assert.Equal("Hairo", harness.ViewModel.SalonName);
+        Assert.Equal("Klipp", harness.ViewModel.SalonName);
         Assert.Equal(BarberCabinetFixtures.Moscow, harness.ViewModel.TimeZoneId);
         Assert.Equal(
-            "Салон «Hairo»: задайте часы, в которые работают мастера. Время — в поясе салона Europe/Moscow.",
+            "Салон «Klipp»: задайте часы, в которые работают мастера. Время — в поясе салона Europe/Moscow.",
             harness.ViewModel.Description);
     }
 

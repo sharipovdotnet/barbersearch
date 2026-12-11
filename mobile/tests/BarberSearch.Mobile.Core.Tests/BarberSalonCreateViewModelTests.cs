@@ -664,7 +664,7 @@ public sealed class BarberSalonCreateViewModelTests
         Assert.NotNull(harness.ViewModel.NameError);
         Assert.NotNull(harness.ViewModel.CityError);
 
-        harness.ViewModel.Name = "Hairo";
+        harness.ViewModel.Name = "Klipp";
 
         Assert.Null(harness.ViewModel.NameError);
         Assert.NotNull(harness.ViewModel.CityError);
@@ -692,7 +692,7 @@ public sealed class BarberSalonCreateViewModelTests
         var harness = new Harness();
 
         harness.FillValid();
-        harness.ViewModel.Name = "  Hairo  ";
+        harness.ViewModel.Name = "  Klipp  ";
         harness.ViewModel.City = "  Москва  ";
         harness.ViewModel.Address = "  Ленина, 1  ";
         harness.ViewModel.Country = "  Россия  ";
@@ -704,7 +704,7 @@ public sealed class BarberSalonCreateViewModelTests
 
         var request = Assert.Single(harness.Salons.Requests);
 
-        Assert.Equal("Hairo", request.Name);
+        Assert.Equal("Klipp", request.Name);
         Assert.Equal("Москва", request.City);
         Assert.Equal("Ленина, 1", request.Address);
         Assert.Equal("Россия", request.Country);
@@ -1373,7 +1373,7 @@ public sealed class BarberSalonCreateViewModelTests
         /// </summary>
         public void FillValid()
         {
-            ViewModel.Name = "Hairo";
+            ViewModel.Name = "Klipp";
             ViewModel.City = "Москва";
             ViewModel.Address = "Ленина, 1";
             ViewModel.Country = "Россия";

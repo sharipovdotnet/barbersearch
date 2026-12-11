@@ -217,13 +217,13 @@
   "Подтверждены": "Confirmed",
   "Закрыто визитов:": "Visits closed:",
   "{closed} из {due}": "{closed} of {due}",
-  "Сводка — администрирование Hairo": "Summary — Hairo administration",
-  "Статистика — администрирование Hairo": "Statistics — Hairo administration",
-  "Отзывы — администрирование Hairo": "Reviews — Hairo administration",
-  "Мастера — администрирование Hairo": "Barbers — Hairo administration",
-  "Каталог — администрирование Hairo": "Catalogue — Hairo administration",
-  "Пользователи — администрирование Hairo": "Users — Hairo administration",
-  "Заявки — администрирование Hairo": "Requests — Hairo administration",
-  "Брони — администрирование Hairo": "Bookings — Hairo administration",
-  "Журнал — администрирование Hairo": "Audit log — Hairo administration"
+  "Сводка — администрирование Klipp": "Summary — Klipp administration",
+  "Статистика — администрирование Klipp": "Statistics — Klipp administration",
+  "Отзывы — администрирование Klipp": "Reviews — Klipp administration",
+  "Мастера — администрирование Klipp": "Barbers — Klipp administration",
+  "Каталог — администрирование Klipp": "Catalogue — Klipp administration",
+  "Пользователи — администрирование Klipp": "Users — Klipp administration",
+  "Заявки — администрирование Klipp": "Requests — Klipp administration",
+  "Брони — администрирование Klipp": "Bookings — Klipp administration",
+  "Журнал — администрирование Klipp": "Audit log — Klipp administration"
 }

@@ -314,7 +314,7 @@
   "Изменение текста вернёт отзыв на проверку: до одобрения он не покажется на карточке мастера.": "Changing the text sends the review back for moderation: it stays off the barber's card until it is approved.",
   "Оценку можно изменить сразу: повторная проверка нужна только для текста.": "You can change the rating right away: only a text change needs moderation.",
   "Отзыв на проверке: изменения появятся на карточке после одобрения.": "The review is awaiting moderation: changes appear on the card after approval.",
-  "Вход в Hairo": "Sign in to Hairo",
+  "Вход в Klipp": "Sign in to Klipp",
   "Пароль": "Password",
   "Показать пароль": "Show password",
   "Скрыть пароль": "Hide password",

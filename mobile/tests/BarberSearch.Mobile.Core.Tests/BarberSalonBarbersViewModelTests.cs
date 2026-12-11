@@ -1016,7 +1016,7 @@ public sealed class BarberSalonBarbersViewModelTests
     /// <returns>Строка раздела.</returns>
     private static BarberSalonItem CreateSalon(
         Guid? ownerUserId = null,
-        string name = "Hairo") =>
+        string name = "Klipp") =>
         new(BarberCabinetData.SalonSummary(name: name) with { OwnerUserId = ownerUserId });
 
     /// <summary>

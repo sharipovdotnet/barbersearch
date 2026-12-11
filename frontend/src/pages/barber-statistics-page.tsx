@@ -27,7 +27,7 @@ export function BarberStatisticsPage() {
   const { t, locale } = useI18n()
 
   useEffect(() => {
-    document.title = t('Статистика — Hairo')
+    document.title = t('Статистика — Klipp')
   }, [t, locale])
 
   return (

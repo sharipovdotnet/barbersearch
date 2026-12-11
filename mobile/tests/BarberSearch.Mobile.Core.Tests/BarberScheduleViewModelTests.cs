@@ -78,7 +78,7 @@ public sealed class BarberScheduleViewModelTests
         Assert.False(viewModel.AllDaysOff);
         Assert.Single(viewModel.Salons);
         Assert.False(viewModel.HasMultipleSalons);
-        Assert.Equal("Hairo · Москва", viewModel.SingleSalonText);
+        Assert.Equal("Klipp · Москва", viewModel.SingleSalonText);
 
         // Даты раздела считаются от сегодняшнего дня в поясе салона: в Москве уже 15 ноября.
         Assert.Equal(new DateTime(2026, 11, 15), viewModel.ExceptionMinDate);
@@ -752,7 +752,7 @@ public sealed class BarberScheduleViewModelTests
             [
                 new BarberScheduleSalonResponse(
                     BarberCabinetFixtures.SalonId,
-                    "Hairo",
+                    "Klipp",
                     "Москва",
                     BarberCabinetFixtures.Moscow,
                     true,

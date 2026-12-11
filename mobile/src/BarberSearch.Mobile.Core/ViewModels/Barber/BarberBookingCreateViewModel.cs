@@ -602,7 +602,7 @@ public sealed partial class BarberBookingCreateViewModel : ObservableObject
     public string OnlySalonName => Salons.Count == 1 ? Salons[0].Name : string.Empty;
 
     /// <summary>
-    /// Подсказка о поясе выбранного салона: «Время — местное для салона «Hairo».».
+    /// Подсказка о поясе выбранного салона: «Время — местное для салона «Klipp».».
     /// </summary>
     public string SalonTimeZoneText => SelectedSalon is { } salon
         ? Loc.T("Время — местное для салона «{0}».", salon.Name)
@@ -678,7 +678,7 @@ public sealed partial class BarberBookingCreateViewModel : ObservableObject
         : string.Empty;
 
     /// <summary>
-    /// Услуга, салон и цена выбранного слота: «Стрижка · Hairo · 2 400 ₽».
+    /// Услуга, салон и цена выбранного слота: «Стрижка · Klipp · 2 400 ₽».
     /// </summary>
     public string SelectedSlotSubtitle => SelectedSlot is not null
         && SelectedService is { } service

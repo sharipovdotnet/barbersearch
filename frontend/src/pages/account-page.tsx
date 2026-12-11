@@ -41,7 +41,7 @@ export function AccountPage() {
   const { locale, t } = useI18n()
 
   useEffect(() => {
-    document.title = t('Мои записи — Hairo')
+    document.title = t('Мои записи — Klipp')
   }, [locale, t])
 
   return (
