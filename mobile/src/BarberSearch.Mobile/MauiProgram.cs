@@ -54,10 +54,13 @@ public static class MauiProgram
     /// Хост локального бэкенда, заданный при сборке, или <c>null</c>, если он не задан.
     /// </summary>
     /// <remarks>
-    /// Пример: <c>dotnet build -f net10.0-android -p:DevApiHost=192.168.1.10</c> — телефон в той же
-    /// сети, без проброса портов. Значение читается только в отладочной сборке: в релизе такого
-    /// параметра нет, а рефлексия в урезанной сборке — лишний риск. Без параметра хост выбирается
-    /// по устройству, см. <see cref="DevelopmentEndpoints"/>.
+    /// Пример: <c>dotnet build -f net10.0-android -p:LocalBackend=true -p:DevApiHost=192.168.1.10</c>
+    /// — телефон в той же сети, без проброса портов. Параметр имеет смысл только вместе с
+    /// <c>-p:LocalBackend=true</c>: без этого флага приложение ходит на production-стенд
+    /// (<see cref="ProductionEndpoints"/>), и локальный хост ему не нужен. Значение читается
+    /// только в отладочной сборке: в релизе такого параметра нет, а рефлексия в урезанной
+    /// сборке — лишний риск. Без параметра хост выбирается по устройству, см.
+    /// <see cref="DevelopmentEndpoints"/>.
     /// </remarks>
     private static string? ConfiguredDevelopmentHost
     {
@@ -101,11 +104,19 @@ public static class MauiProgram
             handlers.AddHandler<AppShell, TabHintShellRenderer>());
 #endif
 
-        // Адрес бэкенда и сайта — по устройству и сборке: эмулятор видит машину по 10.0.2.2,
-        // реальный телефон — по localhost через `adb reverse`, а -p:DevApiHost задаёт хост явно.
+        // Адрес бэкенда и сайта. По умолчанию — production-стенд: там один origin, и SPA
+        // с /api отдаёт Caddy, поэтому база у клиента и у сайта одна. Локальный бэкенд
+        // возвращается флагом сборки -p:LocalBackend=true — тогда вступают правила
+        // DevelopmentEndpoints: эмулятор ходит на 10.0.2.2, телефон — на localhost через
+        // `adb reverse`, а -p:DevApiHost задаёт хост явно.
+#if LOCAL_BACKEND
         var developmentHost = ResolveDevelopmentHost();
         var apiBaseAddress = DevelopmentEndpoints.ApiBaseAddress(developmentHost);
         var siteBaseAddress = DevelopmentEndpoints.SiteBaseAddress(developmentHost);
+#else
+        var apiBaseAddress = ProductionEndpoints.BaseAddress;
+        var siteBaseAddress = ProductionEndpoints.BaseAddress;
+#endif
 
         builder.Services.AddSingleton(BarberSearchApiOptions.FromBaseAddress(apiBaseAddress));
         builder.Services.AddSingleton(LegalOptions.FromBaseAddress(siteBaseAddress));

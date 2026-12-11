@@ -2,8 +2,10 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 	<!--
 		usesCleartextTraffic открыт ради локального бэкенда: эмулятор ходит на http://10.0.2.2:5243,
-		телефон — на http://localhost:5243 через `adb reverse`.
-		Убрать, когда появится стенд по HTTPS: Play помечает приложение с открытым трафиком.
+		телефон — на http://localhost:5243 через `adb reverse`. По умолчанию приложение ходит на
+		production-стенд по https и открытого трафика не требует: флаг нужен только сборке с
+		-p:LocalBackend=true. Убрать (или сузить до localhost правилом network security config),
+		когда локальный бэкенд перестанет запускаться: Play помечает приложение с открытым трафиком.
 	-->
 	<!--
 		allowBackup остаётся true, но зашифрованные shared preferences SecureStorage из копии

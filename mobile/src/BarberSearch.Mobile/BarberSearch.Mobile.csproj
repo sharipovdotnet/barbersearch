@@ -70,9 +70,21 @@
 	</ItemGroup>
 
 	<!--
+		Адрес бэкенда: по умолчанию production-стенд (ProductionEndpoints в Core), локальный —
+		флагом -p:LocalBackend=true. Флаг задаёт константу компиляции, а не метаданные сборки:
+		метаданные читаются рефлексией и могут не пережить тримминг в Release, а константу
+		видит компилятор. Константа нужна в обеих конфигурациях: отладочная сборка на телефоне
+		без флага тоже ходит на стенд, а не на машину разработчика.
+	-->
+	<PropertyGroup Condition="'$(LocalBackend)' == 'true'">
+		<DefineConstants>$(DefineConstants);LOCAL_BACKEND</DefineConstants>
+	</PropertyGroup>
+
+	<!--
 		Хост локального бэкенда для отладочной сборки на реальном телефоне по локальной сети.
-		Пустое значение — правило по устройству: эмулятор видит машину как 10.0.2.2, телефон —
-		как localhost через `adb reverse`. Пример: -p:DevApiHost=192.168.1.10 (см. README).
+		Действует только вместе с -p:LocalBackend=true. Пустое значение — правило по устройству:
+		эмулятор видит машину как 10.0.2.2, телефон — как localhost через `adb reverse`.
+		Пример: -p:LocalBackend=true -p:DevApiHost=192.168.1.10 (см. README).
 	-->
 	<ItemGroup Condition="'$(DevApiHost)' != ''">
 		<AssemblyMetadata Include="BarberSearch.DevApiHost" Value="$(DevApiHost)" />
