@@ -1,3 +1,4 @@
+using Asp.Versioning;
 using BarberSearch.Application.Abstractions;
 using BarberSearch.Application.Notifications.CreateTelegramLink;
 using BarberSearch.Application.Notifications.GetBarberNotifications;
@@ -10,6 +11,7 @@ using BarberSearch.Contracts.Notifications;
 using BarberSearch.Contracts.Notifications.CreateTelegramLink;
 using BarberSearch.Web.Auth;
 using BarberSearch.Web.Common;
+using BarberSearch.Web.Versioning;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -35,7 +37,8 @@ namespace BarberSearch.Web.Controllers;
 /// </para>
 /// </remarks>
 [ApiController]
-[Route("api/barber/notifications")]
+[Route("api/v{version:apiVersion}/barber/notifications")]
+[ApiVersion(ApiVersions.V1)]
 [Authorize(Policy = AuthorizationPolicies.BarberOnly)]
 public sealed class BarberNotificationsController : ApiController
 {

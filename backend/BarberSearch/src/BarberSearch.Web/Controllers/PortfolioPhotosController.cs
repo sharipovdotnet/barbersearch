@@ -1,3 +1,4 @@
+using Asp.Versioning;
 using BarberSearch.Application.Abstractions;
 using BarberSearch.Application.PortfolioPhotos.ApprovePortfolioPhoto;
 using BarberSearch.Application.PortfolioPhotos.BlockPortfolioPhoto;
@@ -10,6 +11,7 @@ using BarberSearch.Contracts.Photos;
 using BarberSearch.Contracts.PortfolioPhotos.UpdatePortfolioPhotoDescription;
 using BarberSearch.Web.Auth;
 using BarberSearch.Web.Common;
+using BarberSearch.Web.Versioning;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -26,7 +28,8 @@ namespace BarberSearch.Web.Controllers;
 /// <c>PUT api/barber-profiles/{barberProfileId}/photos/{photoId}/sort-order</c> (R-44).
 /// </remarks>
 [ApiController]
-[Route("api/barber-profiles/{barberProfileId:guid}/photos")]
+[Route("api/v{version:apiVersion}/barber-profiles/{barberProfileId:guid}/photos")]
+[ApiVersion(ApiVersions.V1)]
 public class PortfolioPhotosController : ApiController
 {
     /// <summary>

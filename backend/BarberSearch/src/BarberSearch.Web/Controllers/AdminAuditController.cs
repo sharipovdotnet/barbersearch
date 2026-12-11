@@ -1,9 +1,11 @@
+using Asp.Versioning;
 using BarberSearch.Application.Abstractions;
 using BarberSearch.Application.Audit.Admin.GetAdminAuditLog;
 using BarberSearch.Contracts.Audit.Admin;
 using BarberSearch.Contracts.Common;
 using BarberSearch.Web.Auth;
 using BarberSearch.Web.Common;
+using BarberSearch.Web.Versioning;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -38,7 +40,8 @@ namespace BarberSearch.Web.Controllers;
 /// </remarks>
 [ApiController]
 [Authorize(Policy = AuthorizationPolicies.AdminOnly)]
-[Route("api/admin/audit")]
+[Route("api/v{version:apiVersion}/admin/audit")]
+[ApiVersion(ApiVersions.V1)]
 public class AdminAuditController : ApiController
 {
     /// <summary>

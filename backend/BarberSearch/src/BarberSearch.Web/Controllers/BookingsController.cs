@@ -1,3 +1,4 @@
+using Asp.Versioning;
 using BarberSearch.Application.Abstractions;
 using BarberSearch.Application.Bookings.AddBookingBarberNote;
 using BarberSearch.Application.Bookings.CancelBooking;
@@ -18,6 +19,7 @@ using BarberSearch.Contracts.Bookings.GetBookings;
 using BarberSearch.Contracts.Bookings.RescheduleBooking;
 using BarberSearch.Contracts.Common;
 using BarberSearch.Web.Common;
+using BarberSearch.Web.Versioning;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.ModelBinding;
 
@@ -31,7 +33,8 @@ namespace BarberSearch.Web.Controllers;
 /// уже созданную бронь, а не вторую (см. AGENT.md §15.5).
 /// </remarks>
 [ApiController]
-[Route("api/bookings")]
+[Route("api/v{version:apiVersion}/bookings")]
+[ApiVersion(ApiVersions.V1)]
 public class BookingsController : ApiController
 {
     /// <summary>

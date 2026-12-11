@@ -1,3 +1,4 @@
+using Asp.Versioning;
 using BarberSearch.Application.Abstractions;
 using BarberSearch.Application.BarberProfiles.GetBarberSchedule;
 using BarberSearch.Application.BarberProfiles.ScheduleConflicts;
@@ -9,6 +10,7 @@ using BarberSearch.Contracts.BarberSalons.ReplaceWorkingSchedules;
 using BarberSearch.Contracts.BarberSalons.SetScheduleException;
 using BarberSearch.Domain.WorkingSchedules;
 using BarberSearch.Web.Common;
+using BarberSearch.Web.Versioning;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -24,7 +26,8 @@ namespace BarberSearch.Web.Controllers;
 /// </remarks>
 [ApiController]
 [Authorize]
-[Route("api/barber-profiles/{barberProfileId:guid}")]
+[Route("api/v{version:apiVersion}/barber-profiles/{barberProfileId:guid}")]
+[ApiVersion(ApiVersions.V1)]
 public class BarberScheduleController : ApiController
 {
     /// <summary>

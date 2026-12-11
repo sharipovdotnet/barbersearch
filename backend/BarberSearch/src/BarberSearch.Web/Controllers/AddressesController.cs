@@ -1,3 +1,4 @@
+using Asp.Versioning;
 using BarberSearch.Application.Abstractions;
 using BarberSearch.Application.Addresses.SuggestAddresses;
 using BarberSearch.Application.Addresses.SuggestCities;
@@ -5,6 +6,7 @@ using BarberSearch.Contracts.Addresses.SuggestAddresses;
 using BarberSearch.Contracts.Addresses.SuggestCities;
 using BarberSearch.Web.Common;
 using BarberSearch.Web.Deployment;
+using BarberSearch.Web.Versioning;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
@@ -51,7 +53,8 @@ namespace BarberSearch.Web.Controllers;
 [ApiController]
 [Authorize]
 [EnableRateLimiting(RateLimitSettings.AddressesPolicyName)]
-[Route("api/addresses")]
+[Route("api/v{version:apiVersion}/addresses")]
+[ApiVersion(ApiVersions.V1)]
 public sealed class AddressesController : ApiController
 {
     /// <summary>

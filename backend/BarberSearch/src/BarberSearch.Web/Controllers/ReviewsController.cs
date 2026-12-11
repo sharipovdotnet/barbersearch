@@ -1,3 +1,4 @@
+using Asp.Versioning;
 using BarberSearch.Application.Abstractions;
 using BarberSearch.Application.Reviews.CreateReview;
 using BarberSearch.Application.Reviews.DeleteReview;
@@ -15,6 +16,7 @@ using BarberSearch.Contracts.Reviews.UpdateReview;
 using BarberSearch.Web.Auth;
 using BarberSearch.Web.Common;
 using BarberSearch.Web.Deployment;
+using BarberSearch.Web.Versioning;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.ModelBinding;
@@ -50,7 +52,8 @@ namespace BarberSearch.Web.Controllers;
 /// </para>
 /// </remarks>
 [ApiController]
-[Route("api/reviews")]
+[Route("api/v{version:apiVersion}/reviews")]
+[ApiVersion(ApiVersions.V1)]
 public class ReviewsController : ApiController
 {
     /// <summary>

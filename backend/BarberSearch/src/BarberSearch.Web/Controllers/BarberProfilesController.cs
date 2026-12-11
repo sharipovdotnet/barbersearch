@@ -1,3 +1,4 @@
+using Asp.Versioning;
 using BarberSearch.Application.Abstractions;
 using BarberSearch.Application.BarberProfiles.ActivateBarberProfile;
 using BarberSearch.Application.BarberProfiles.AddBarberProfilePhoto;
@@ -45,6 +46,7 @@ using BarberSearch.Domain;
 using BarberSearch.Web.Auth;
 using BarberSearch.Web.Common;
 using BarberSearch.Web.Controllers.PortfolioPhotos;
+using BarberSearch.Web.Versioning;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Shared;
@@ -60,7 +62,8 @@ namespace BarberSearch.Web.Controllers;
 /// они правятся только через агрегат-корень, и маршрут это отражает.
 /// </remarks>
 [ApiController]
-[Route("api/barber-profiles")]
+[Route("api/v{version:apiVersion}/barber-profiles")]
+[ApiVersion(ApiVersions.V1)]
 public class BarberProfilesController : ApiController
 {
     /// <summary>

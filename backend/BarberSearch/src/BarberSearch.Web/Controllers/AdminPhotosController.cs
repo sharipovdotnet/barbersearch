@@ -1,3 +1,4 @@
+using Asp.Versioning;
 using BarberSearch.Application.Abstractions;
 using BarberSearch.Application.Photos.Admin.GetAdminAvatarPhotos;
 using BarberSearch.Application.Photos.Admin.GetAdminPortfolioPhotos;
@@ -5,6 +6,7 @@ using BarberSearch.Contracts.Admin;
 using BarberSearch.Contracts.Common;
 using BarberSearch.Web.Auth;
 using BarberSearch.Web.Common;
+using BarberSearch.Web.Versioning;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -28,7 +30,8 @@ namespace BarberSearch.Web.Controllers;
 /// </remarks>
 [ApiController]
 [Authorize(Policy = AuthorizationPolicies.AdminOnly)]
-[Route("api/admin/photos")]
+[Route("api/v{version:apiVersion}/admin/photos")]
+[ApiVersion(ApiVersions.V1)]
 public class AdminPhotosController : ApiController
 {
     /// <summary>

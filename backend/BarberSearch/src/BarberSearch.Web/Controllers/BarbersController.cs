@@ -1,3 +1,4 @@
+using Asp.Versioning;
 using BarberSearch.Application.Abstractions;
 using BarberSearch.Application.BarberProfiles.GetAdditionalServices;
 using BarberSearch.Application.BarberProfiles.GetBarberProfile;
@@ -9,6 +10,7 @@ using BarberSearch.Contracts.BarberProfiles.SearchBarbers;
 using BarberSearch.Contracts.Common;
 using BarberSearch.Web.Common;
 using BarberSearch.Web.Deployment;
+using BarberSearch.Web.Versioning;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
@@ -29,7 +31,8 @@ namespace BarberSearch.Web.Controllers;
 /// (email/телефон) в response-контрактах нет.
 /// </remarks>
 [ApiController]
-[Route("api/barbers")]
+[Route("api/v{version:apiVersion}/barbers")]
+[ApiVersion(ApiVersions.V1)]
 public class BarbersController : ApiController
 {
     /// <summary>

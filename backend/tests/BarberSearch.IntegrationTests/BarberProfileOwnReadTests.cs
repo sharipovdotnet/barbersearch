@@ -112,6 +112,11 @@ public sealed class BarberProfileOwnReadTests
     /// R-42 пересмотрен: у созданного профиля есть читаемый self-URI, поэтому
     /// <c>POST api/barber-profiles</c> отвечает <c>201</c> с заголовком <c>Location</c>.
     /// </summary>
+    /// <remarks>
+    /// С R-55 ссылка строится уже в версионированном виде: <c>/api/v1/barber-profiles/{id}</c>.
+    /// Легаси-путь без версии работает через переписывание, но в ответах сервер отдаёт
+    /// канонический URL с версией.
+    /// </remarks>
     [Fact(Timeout = 180_000)]
     public async Task Created_profile_answers_201_with_a_readable_location()
     {
@@ -148,7 +153,10 @@ public sealed class BarberProfileOwnReadTests
         var location = create.Headers.Location;
         Assert.NotNull(location);
         var locationPath = location.IsAbsoluteUri ? location.AbsolutePath : location.OriginalString;
-        Assert.Equal($"/api/barber-profiles/{created.Id}", locationPath);
+
+        // Версия в ссылке — та, по которой пришёл запрос (легаси-путь переписан на /api/v1),
+        // поэтому клиент получает самодостаточный URL, а не голый путь без версии.
+        Assert.Equal($"/api/v1/barber-profiles/{created.Id}", locationPath);
 
         using var read = await app.Client.GetAsync(location);
         Assert.Equal(HttpStatusCode.OK, read.StatusCode);

@@ -1,3 +1,4 @@
+using Asp.Versioning;
 using BarberSearch.Application.Abstractions;
 using BarberSearch.Application.Users.ActivateUser;
 using BarberSearch.Application.Users.AddUserFavorite;
@@ -26,6 +27,7 @@ using BarberSearch.Domain.Users;
 using BarberSearch.Web.Auth;
 using BarberSearch.Web.Common;
 using BarberSearch.Web.Controllers.Users;
+using BarberSearch.Web.Versioning;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
@@ -42,7 +44,8 @@ namespace BarberSearch.Web.Controllers;
 /// поэтому открытый пароль дальше контроллера не уходит.
 /// </remarks>
 [ApiController]
-[Route("api/users")]
+[Route("api/v{version:apiVersion}/users")]
+[ApiVersion(ApiVersions.V1)]
 public class UsersController : ApiController
 {
     /// <summary>

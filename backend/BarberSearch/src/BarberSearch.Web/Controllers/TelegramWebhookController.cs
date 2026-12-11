@@ -1,3 +1,4 @@
+using Asp.Versioning;
 using System.Security.Cryptography;
 using System.Text;
 using BarberSearch.Application.Abstractions;
@@ -36,6 +37,7 @@ namespace BarberSearch.Web.Controllers;
 /// </remarks>
 [ApiController]
 [Route("api/telegram/webhook")]
+[ApiVersionNeutral]
 [AllowAnonymous]
 public sealed class TelegramWebhookController : ControllerBase
 {

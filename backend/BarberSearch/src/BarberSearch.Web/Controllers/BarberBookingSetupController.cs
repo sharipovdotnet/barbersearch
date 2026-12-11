@@ -1,3 +1,4 @@
+using Asp.Versioning;
 using BarberSearch.Application.Abstractions;
 using BarberSearch.Application.BarberClients;
 using BarberSearch.Application.BarberProfiles.GetBarberBookingOptions;
@@ -7,6 +8,7 @@ using BarberSearch.Contracts.BarberProfiles.GetBarberBookingOptions;
 using BarberSearch.Contracts.BarberProfiles.GetBarberSlots;
 using BarberSearch.Web.Auth;
 using BarberSearch.Web.Common;
+using BarberSearch.Web.Versioning;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -23,7 +25,8 @@ namespace BarberSearch.Web.Controllers;
 /// создание самой брони живёт в <c>POST api/barber/bookings</c>.
 /// </remarks>
 [ApiController]
-[Route("api/barber")]
+[Route("api/v{version:apiVersion}/barber")]
+[ApiVersion(ApiVersions.V1)]
 [Authorize(Policy = AuthorizationPolicies.BarberOnly)]
 public class BarberBookingSetupController : ApiController
 {

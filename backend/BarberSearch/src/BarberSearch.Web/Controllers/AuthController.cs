@@ -1,3 +1,4 @@
+using Asp.Versioning;
 using System.Net;
 using System.Security.Claims;
 using BarberSearch.Application.Abstractions;
@@ -31,6 +32,7 @@ using BarberSearch.Domain.Users;
 using BarberSearch.Web.Auth;
 using BarberSearch.Web.Common;
 using BarberSearch.Web.Deployment;
+using BarberSearch.Web.Versioning;
 using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
@@ -55,7 +57,8 @@ namespace BarberSearch.Web.Controllers;
 /// внешний клиент получает его в теле ответа.
 /// </remarks>
 [ApiController]
-[Route("api/auth")]
+[Route("api/v{version:apiVersion}/auth")]
+[ApiVersion(ApiVersions.V1)]
 public class AuthController : ApiController
 {
     /// <summary>

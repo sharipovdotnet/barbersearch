@@ -1,3 +1,4 @@
+using Asp.Versioning;
 using System.Text.RegularExpressions;
 using BarberSearch.Application.Abstractions;
 using BarberSearch.Application.BarberProfiles;
@@ -45,6 +46,7 @@ namespace BarberSearch.Web.Controllers;
 /// </remarks>
 [ApiController]
 [Route("api/media/portfolio")]
+[ApiVersionNeutral]
 public sealed partial class PortfolioMediaController : ControllerBase
 {
     /// <summary>

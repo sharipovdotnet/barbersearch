@@ -1,9 +1,11 @@
+using Asp.Versioning;
 using BarberSearch.Application.Abstractions;
 using BarberSearch.Application.BarberSalons.AddBarberSalonDayOff;
 using BarberSearch.Application.BarberSalons.AddBarberSalonWorkingSchedule;
 using BarberSearch.Application.BarberSalons.RemoveBarberSalonWorkingSchedule;
 using BarberSearch.Contracts.BarberSalons.AddBarberSalonWorkingSchedule;
 using BarberSearch.Web.Common;
+using BarberSearch.Web.Versioning;
 using Microsoft.AspNetCore.Mvc;
 
 namespace BarberSearch.Web.Controllers;
@@ -16,7 +18,8 @@ namespace BarberSearch.Web.Controllers;
 /// и салон. Правка существующей записи — в <see cref="WorkingSchedulesController"/>.
 /// </remarks>
 [ApiController]
-[Route("api/barber-profiles/{barberProfileId:guid}/salons/{salonId:guid}")]
+[Route("api/v{version:apiVersion}/barber-profiles/{barberProfileId:guid}/salons/{salonId:guid}")]
+[ApiVersion(ApiVersions.V1)]
 public class BarberSalonsController : ApiController
 {
     /// <summary>

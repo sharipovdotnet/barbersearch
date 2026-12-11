@@ -25,7 +25,8 @@
 [§17. Auth: cookie + JWT](#17-auth-cookie--jwt-added-2026-10-19) ·
 [§18. Logging: Serilog](#18-logging-serilog-file-sink-added-2026-11-05) ·
 [§19. Email outbox](#19-email-outbox-added-2026-11-09) ·
-[§20. Push notifications: reminders and booking events](#20-push-notifications-reminders-and-booking-events-added-2026-11-15)
+[§20. Push notifications: reminders and booking events](#20-push-notifications-reminders-and-booking-events-added-2026-11-15) ·
+[§21. Версионирование API](#21-версионирование-api-added-2026-12-11-r-55)
 
 ---
 
@@ -2658,6 +2659,11 @@ the aggregate that owns the child entity:
 | `AdminBarberRequestsController` | `api/admin/barber-requests` | 4 (list + by id + approve + reject, admin only) |
 | `PushDevicesController` | `api/push/devices` | 2 (register + unregister an FCM device; any authenticated role, `204`, §20.4) |
 | `AddressesController` | `api/addresses` | 2 (city suggestions anonymous, address suggestions any authenticated role, `addresses` limiter, §12) |
+
+Since 2026-12-11 (R-55) every client-facing prefix in the table is served under the version segment
+— `api/v1/users` for `api/users` — except the three neutral ones, which keep their path (§21):
+`api/media/avatars`, `api/media/portfolio` and `api/telegram/webhook`. The table keeps the
+version-free suffix because that is the stable part of the route.
 
 The push device routes are the customer half of §20; both answer `204` and take the owner from the
 session, never from the body:
@@ -5995,4 +6001,88 @@ valid». Такой ответ —
 вкладку. Тексты собираются на сервере (`PushMessages.For`) и проверяются на точное совпадение;
 напоминание, оба события создания и прежние три события статуса остались байт в байт прежними.
 Тексты и тесты — §20.7 и §20.10, схема — §20.3.
+
+---
+
+## 21. Версионирование API (added 2026-12-11, R-55)
+
+> Контракт HTTP API версионируется сегментом URL: `GET /api/v1/bookings`. Сборка мобильного
+> клиента, установленная из стора, не обновляется вместе с сервером, поэтому границей
+> совместимости становится путь. Прежний контракт объявлен версией `1.0`, вызов без сегмента
+> версии продолжает работать и получает `Deprecation: true`; новая версия появляется только
+> при ломающем изменении.
+
+### 21.1 Зачем версия в пути
+
+Приложение в сторе живёт по своему графику: пользователь может не обновлять его месяцами, а
+сервер выкатывается несколько раз в неделю. Пока контракт один, изменение ответа ломает часть
+установленных сборок, и узнаётся об этом из жалоб. Версия в пути разрывает эту связь: старый
+клиент остаётся на своём URL, новый уходит на соседний, и обе версии живут одновременно.
+Сегмент URL, а не заголовок: версия видна в журнале, кэше прокси и `curl`.
+
+### 21.2 Маршруты, `1.0` и легаси-путь
+
+Шаблон маршрута — `api/v{version:apiVersion}/...` (констрейнт `apiVersion`), по одному на
+действие. `[ApiVersion(ApiVersions.V1)]` стоит на каждом клиентском контроллере: константа
+`ApiVersions.V1 = "1.0"` (`BarberSearch.Web/Versioning/ApiVersions.cs`) — имя прежнего
+контракта, а не новая функциональность; таблица маршрутов §16 перечисляет суффиксы после
+версии, то есть `api/users` в ней — это `GET /api/v1/users`.
+
+Запрос без сегмента версии (`GET /api/bookings`) не отвергается: middleware
+(`Web/Versioning/LegacyApiRouteMiddleware.cs`) переписывает путь в путь текущей версии
+(`/api/v1/bookings`), поэтому установленные сборки мобильного клиента работают без обновления.
+Ответ на переписанный путь несёт `Deprecation: true` (RFC 9745) — машинночитаемый признак
+легаси-формы URL. Middleware стоит **после** журнала запросов (§18), поэтому в журнал попадает
+URL, который клиент вызвал: легаси-трафик считается по путям `/api/` без `/v1/`, и решение о
+выключении принимается по этим числам. Путь с уже названной версией он не трогает — иначе
+`/api/v2/bookings` молча уехал бы в v1.
+
+### 21.3 Что остаётся без версии
+
+`[ApiVersionNeutral]` помечены две группы. Медиа — `/api/media/avatars/...` и
+`/api/media/portfolio/...`: их URL хранятся в базе (`users.avatar_url`,
+`portfolio_photos.url`) и являются идентификаторами контента, а не частью контракта API;
+сегмент версии означал бы миграцию данных и инвалидацию сохранённых ссылок и `srcset` (§17.15).
+Вебхук Telegram — `/api/telegram/webhook`: адрес зарегистрирован в Bot API, внешняя система
+вызывает его по фиксированному URL и переехать не может. Вне версии и инфраструктурные
+эндпоинты: `/health/live`, `/health/ready` (§15.8), `/openapi/*`, Swagger UI.
+
+### 21.4 OpenAPI, заголовки и неизвестная версия
+
+Документация — по документу на версию: `/openapi/v1.json` (а не `/openapi.json`), Swagger UI
+перечисляет документы, и новая версия появляется в нём без правок `Program.cs`. Токен
+`{version:apiVersion}` подставляется в сгенерированные пути, поэтому в документе виден ровно
+тот URL, который клиент должен вызывать. Каждый версионируемый ответ несёт
+`api-supported-versions`, а если версия объявлена устаревшей — и `api-deprecated-versions`
+(`ReportApiVersions`). Неизвестная версия в URL (`GET /api/v2/bookings`) отвергается **`400`**:
+значения по умолчанию у версии нет, поэтому несуществующая версия — ошибка, а не повод отдать v1.
+Проверка стоит отдельным middleware (`Web/Versioning/UnsupportedApiVersionMiddleware.cs`) до
+маршрутизации и до авторизации: библиотека отвечает 400 только когда маршрутизация нашла
+кандидатов, а в этом приложении fallback-политика иначе ответила бы `401` — как на любой
+неизвестный путь, — и клиент не отличил бы опечатку в версии от отсутствия токена. Ответ несёт
+`errorCodes: ["api.version.unsupported"]` и заголовок `api-supported-versions` со списком
+реализованных версий.
+
+### 21.5 Аддитивное, ломающее, порядок версий
+
+Аддитивное изменение версии не требует: новый эндпоинт, новое поле в ответе, новый
+необязательный параметр запроса, новый код ошибки рядом с существующим — старый клиент читает
+известные ему поля и не передаёт новый параметр. Ломающее требует новой версии: переименование
+или удаление поля, смена типа, ужесточение валидации, смена значений по умолчанию, смена смысла
+значения enum, смена кода состояния для того же исхода, смена семантики курсора пагинации.
+Такой клиент ломается молча, поэтому v1 остаётся как есть, а изменение уходит в v2.
+
+Порядок для v2: добавить `ApiVersions.V2` в `ApiVersions.cs`; объявить
+`[ApiVersion(ApiVersions.V2)]` на новых действиях, а изменённое поведение продублировать — у v2
+свой контракт, а не флаг в v1; оставить v1 работающим (обе версии в `api-supported-versions` и
+в Swagger UI); объявить v1 устаревшей только вместе с планом миграции клиентов.
+
+Снятие v1 — по цифрам, а не по календарю: когда `api-supported-versions` и журнал доступа
+показывают, что живых вызывающих не осталось. Легаси-путь без сегмента (21.2) снимается позже
+и отдельно — он последний потребитель v1.
+
+### 21.6 Клиенты
+
+`frontend/` и `mobile/` пока вызывают легаси-пути и получают `Deprecation: true`; перевод их на
+`/api/v1` — отдельный последующий срез, а не часть этого изменения.
 

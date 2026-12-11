@@ -1,3 +1,4 @@
+using Asp.Versioning;
 using BarberSearch.Application.Abstractions;
 using BarberSearch.Application.Salons.ActivateSalon;
 using BarberSearch.Application.Salons.AddSalonBarber;
@@ -27,6 +28,7 @@ using BarberSearch.Domain.WorkingSchedules;
 using BarberSearch.Web.Auth;
 using BarberSearch.Web.Common;
 using BarberSearch.Web.Deployment;
+using BarberSearch.Web.Versioning;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
@@ -53,7 +55,8 @@ namespace BarberSearch.Web.Controllers;
 /// </para>
 /// </remarks>
 [ApiController]
-[Route("api/salons")]
+[Route("api/v{version:apiVersion}/salons")]
+[ApiVersion(ApiVersions.V1)]
 public class SalonsController : ApiController
 {
     /// <summary>
