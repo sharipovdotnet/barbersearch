@@ -61,6 +61,7 @@ translate the same source differently, or (`--strict`) when Russian UI text bypa
 | `/account/security` | security: password change, sign out, email verification (status, resend with a 60-second cooldown, `?verification=sent` landing) and the «Забыли пароль?» link |
 | `/account/reviews` | author's own reviews: both statuses, edit and delete |
 | `/barber` | barber cabinet: the «Сегодня» day feed by default (visits of the day, the free windows between them and a one-click booking into a window), then «Ближайшие» / «История» lists with confirm / complete / no-show / cancel with a required reason / note, and «Записать клиента» for a registered user of any role or a walk-in without an account |
+| `/barber/statistics` | «Статистика»: the master's period report — presets 7/30/90/365 days, two dates and comparison with the previous period in the URL; overview tiles, visits chart, clients, services, weekdays, reviews and salons |
 | `/barber/onboarding` | creates the barber profile of a `Barber` who has none: every field of the create request, Russian validation, session refresh after `201` |
 | `/barber/schedule` | barber schedule: weekly template, date exceptions (day off or custom hours) and time offs |
 | `/barber/salons` | «Мои салоны»: linked places with their kind and moderation status (approved / pending / rejected + reason, «Не в каталоге» for an unlisted place), «Создать салон» for a barber with a profile (a listed place goes to admin review, an unlisted one is active at once), owner address/contacts edits, picker for an existing salon |
@@ -732,10 +733,10 @@ because the API does not expose one, and the screen does not invent it.
 ## Barber cabinet
 
 `/barber` is a separate lazy screen for a signed-in `Barber` with a linked profile. The cabinet
-has four sections — записи (`/barber`), расписание (`/barber/schedule`), salons
-(`/barber/salons`) and profile (`/barber/profile`) — linked by `BarberCabinetNav` and sharing
-the same gates. The bookings screen has three tabs and **opens on «Сегодня»**: the day feed,
-then «Ближайшие» and «История».
+has five sections — записи (`/barber`), статистика (`/barber/statistics`), расписание
+(`/barber/schedule`), salons (`/barber/salons`) and profile (`/barber/profile`) — linked by
+`BarberCabinetNav` and sharing the same gates. The bookings screen has three tabs and **opens on
+«Сегодня»**: the day feed, then «Ближайшие» and «История».
 
 The day feed answers «кто придёт сегодня и что у меня в ближайший час». It is assembled from the
 **first pages** of the two existing server lists (`scope=upcoming` and `scope=past`), filtered by
@@ -933,10 +934,10 @@ direction disappears. The UI announces every write («Услуга добавл�
 обновлена.», «Услуга скрыта.», «Услуга снова в прайсе.») and re-reads the card quietly instead of
 patching it.
 
-On a phone the four cabinet links would not fit in one row, so `BarberCabinetNav` is a 2×2
-grid of 44 px cells below `sm`; the notification bell stays a utility in the heading, not a
-fifth section. Inputs, navigation, «Сохранить», «Добавить услугу» and the public-card link are
-44 px on narrow screens, the page has no horizontal scroll at 320, and axe covers it at 1280
+On a phone the five cabinet links would not fit in one row, so `BarberCabinetNav` is a 3-column
+grid (3 + 2) of 44 px cells below `sm`; the notification bell stays a utility in the heading, not
+a navigation section. Inputs, navigation, «Сохранить», «Добавить услугу» and the public-card link
+are 44 px on narrow screens, the page has no horizontal scroll at 320, and axe covers it at 1280
 and 320.
 
 - `src/pages/barber-profile-page.tsx` — gates, header, announcements, the two sections.
@@ -1790,8 +1791,8 @@ are not in the contract — only names; the full context stays in `GET /api/admi
 `/admin/statistics` is the «Статистика» screen and the second rail item, right after «Сводка».
 It answers «what happens over a period» from one typed aggregate read,
 `GET /api/admin/statistics?from=&to=&compare=true|false`, and is `noindex` and `AdminOnly` like
-the rest of the admin. There is no public «in numbers» page and no statistics in the barber
-cabinet.
+the rest of the admin. There is no public «in numbers» page; the barber cabinet has its own,
+smaller screen at `/barber/statistics` (see «Barber statistics»).
 
 - `src/lib/admin-statistics.ts` — `AdminStatistics` and the section types,
   `fetchAdminStatistics` (the required `from`/`to` and `compare=true` only when enabled),
@@ -1832,6 +1833,30 @@ Performance: measured on a 1.2M-booking load database, the request takes about 3
 281–297 ms); this is above the 300–500 ms budget, so **no migration or rollup was added** —
 `backend/AGENT.md` §15.2 records the numbers and proposes a daily rollup as a separate decision.
 No new dependency, no `ui/**` change, no schema change.
+
+## Barber statistics
+
+`/barber/statistics` is the fifth cabinet section («Статистика»): the master's own «how the period
+went» screen. It reads one typed aggregate, `GET /api/barber/statistics?from=&to=&compare=true|false`,
+behind the same cabinet gates (anonymous → `SignInGate`, non-barber → `BarberRoleGate`, no linked
+profile → `BarberProfileMissingGate`); a `401` on the read shows the sign-in gate, not an error.
+
+The period is inclusive salon-local days, at most 366, and lives in the URL — presets 7/30/90/365,
+two native date inputs for a custom range, and **compare with the previous period on by default**
+(only `0`/`false` turns it off). Sections: four overview tiles (visits, turnover — «по завершённым
+визитам», not revenue — average check, no-shows), «Записи и визиты» with a hand-made SVG chart and
+a `<details>` table duplicate, clients, services, «Когда вы работаете», reviews/quality, and salons
+only for a master with more than one. Small samples stay honest: a no-show denominator below 10
+shows absolute numbers, «—» means unknown rather than zero, and bookings without completed visits
+say so; empty and first-run are separate states.
+
+The screen lives in `src/components/barber/statistics/` (the shared `stat-section`/`metric-strip`
+moved to `src/components/statistics/`), built on `src/lib/barber-statistics.ts`,
+`src/lib/statistics-period.ts` and `src/hooks/use-barber-statistics.ts`: one read per period, a
+quiet «Обновить» and no auto-refresh.
+
+**The backend slice does not exist in `main` yet**, so the screen is contracted and verified only
+by unit/MSW tests; real smoke and E2E wait for it. No new dependency, no `ui/**` change.
 
 ## Admin audit
 

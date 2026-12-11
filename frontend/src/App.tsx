@@ -21,6 +21,7 @@ import {
   isBarberProfilePath,
   isBarberSalonsPath,
   isBarberSchedulePath,
+  isBarberStatisticsPath,
 } from '@/lib/barber-cabinet-path'
 import { matchBarberPath } from '@/lib/barber-path'
 import { isConfirmEmailChangePath } from '@/lib/email-change-path'
@@ -100,6 +101,12 @@ const BarberSalonsPage = lazy(() =>
 const BarberProfilePage = lazy(() =>
   import('@/pages/barber-profile-page').then((module) => ({
     default: module.BarberProfilePage,
+  })),
+)
+
+const BarberStatisticsPage = lazy(() =>
+  import('@/pages/barber-statistics-page').then((module) => ({
+    default: module.BarberStatisticsPage,
   })),
 )
 
@@ -199,6 +206,7 @@ function App() {
   const isBarberOnboarding = isBarberOnboardingPath(pathname)
   const isBarberImport = isBarberImportPath(pathname)
   const isBarberNotifications = isBarberNotificationsPath(pathname)
+  const isBarberStatistics = isBarberStatisticsPath(pathname)
   const pageKey = isRegister
     ? 'register'
     : isPrivacy
@@ -219,29 +227,31 @@ function App() {
                     ? 'barber-import'
                     : isBarberNotifications
                       ? 'barber-notifications'
-                      : isBarberSchedule
-                        ? 'barber-schedule'
-                        : isBarberSalons
-                          ? 'barber-salons'
-                          : isBarberProfile
-                            ? 'barber-profile'
-                            : isBarberCabinet
-                              ? 'barber-cabinet'
-                              : isVerifyEmail
-                                ? 'verify-email'
-                                : isForgotPassword
-                                  ? 'forgot-password'
-                                  : isResetPassword
-                                    ? 'reset-password'
-                                    : isConfirmEmailChange
-                                      ? 'confirm-email-change'
-                                      : isAccountFavorites
-                                        ? 'account-favorites'
-                                        : pathname === '/account'
-                                          ? 'account'
-                                          : barberId !== null
-                                            ? `barber:${barberId}`
-                                            : 'home'
+                      : isBarberStatistics
+                        ? 'barber-statistics'
+                        : isBarberSchedule
+                          ? 'barber-schedule'
+                          : isBarberSalons
+                            ? 'barber-salons'
+                            : isBarberProfile
+                              ? 'barber-profile'
+                              : isBarberCabinet
+                                ? 'barber-cabinet'
+                                : isVerifyEmail
+                                  ? 'verify-email'
+                                  : isForgotPassword
+                                    ? 'forgot-password'
+                                    : isResetPassword
+                                      ? 'reset-password'
+                                      : isConfirmEmailChange
+                                        ? 'confirm-email-change'
+                                        : isAccountFavorites
+                                          ? 'account-favorites'
+                                          : pathname === '/account'
+                                            ? 'account'
+                                            : barberId !== null
+                                              ? `barber:${barberId}`
+                                              : 'home'
 
   useEffect(() => {
     // Смена верхнеуровневой страницы начинается сверху; выбор отзыва в админке
@@ -300,6 +310,8 @@ function App() {
               <BarberImportPage />
             ) : isBarberNotifications ? (
               <BarberNotificationsPage />
+            ) : isBarberStatistics ? (
+              <BarberStatisticsPage />
             ) : isBarberSchedule ? (
               <BarberSchedulePage />
             ) : isBarberSalons ? (

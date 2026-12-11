@@ -1,8 +1,8 @@
 import { useMediaQuery } from '@/hooks/use-media-query'
 import { useI18n } from '@/i18n'
 import type { AdminStatisticsSeries } from '@/lib/admin-statistics'
-import { formatStatisticsDay } from '@/lib/admin-statistics'
 import { formatCount } from '@/lib/format'
+import { formatStatisticsDay } from '@/lib/statistics-period'
 
 /**
  * Линейный график «Записи и визиты»: две линии, три линии сетки и 3–4 подписи

@@ -1,6 +1,8 @@
 import { http, HttpResponse } from 'msw'
 
 import type { BarberProfile } from '@/lib/catalog'
+import { STATISTICS_MAX_DAYS, statisticsDays } from '@/lib/statistics-period'
+import { barberStatisticsFixture } from '@/test/barber-statistics'
 
 /**
  * Базовые обработчики: состояние «анонимного посетителя».
@@ -231,6 +233,26 @@ export const handlers = [
   http.get('/api/v1/barber/notification-settings', () =>
     HttpResponse.json(notificationSettings)
   ),
+  // Статистика мастера: экран всегда передаёт `from`/`to`/`compare` явно, поэтому
+  // обработчик отдаёт фикстуру ровно за запрошенный период (кривой или слишком
+  // длинный период — дефолт в 30 дней). Ошибки, `401` и пустые периоды собираются
+  // в тестах через `server.use`.
+  http.get('/api/v1/barber/statistics', ({ request }) => {
+    const params = new URL(request.url).searchParams
+    const from = params.get('from') ?? ''
+    const to = params.get('to') ?? ''
+    const compare =
+      params.get('compare') === 'true' || params.get('compare') === '1'
+    const days = statisticsDays(from, to)
+
+    if (days === null || days > STATISTICS_MAX_DAYS) {
+      return HttpResponse.json(
+        barberStatisticsFixture('2026-10-10', '2026-11-08', compare)
+      )
+    }
+
+    return HttpResponse.json(barberStatisticsFixture(from, to, compare))
+  }),
   // Свой профиль барбера и его прайс: чтение отдаёт и скрытые услуги, мутации
   // отвечают `204`. Сценарии отказа собираются в тестах через `server.use`.
   http.get('/api/v1/barber-profiles/:id', () =>

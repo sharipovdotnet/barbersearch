@@ -23,6 +23,7 @@ import {
   isBarberProfile,
   isBarberSalonSummary,
   isBarberSearchItem,
+  isBarberStatistics,
   isBooking,
   isCitySuggestion,
   isCitySuggestionList,
@@ -37,6 +38,7 @@ import {
   isTelegramLink,
   isUnreadNotificationsPayload,
 } from '@/lib/response-guards'
+import { barberStatisticsFixture } from '@/test/barber-statistics'
 import { testBarberProfile } from '@/test/msw/handlers'
 
 /**
@@ -1572,3 +1574,373 @@ describe('isCitySuggestionList / isAddressSuggestionList', () => {
     )
   })
 })
+
+/**
+ * Guard статистики мастера (§3, §5.3): строгий в том, что читает экран.
+ *
+ * Проверяются обещания контракта, на которые опирается экран: обязательные секции,
+ * календарно валидные дни, неотрицательные целые счётчики, конечные деньги `>= 0`,
+ * доли `0..1` (или `null`), плотный дневной ряд длиной в период и ровно семь
+ * уникальных дней недели. Лишние поля сервера допустимы: расширение контракта не
+ * ломает экран, а битое тело — ошибка экрана, а не частичный рендер.
+ */
+describe('isBarberStatistics', () => {
+  const fixture = () => barberStatisticsFixture()
+
+  it('принимает валидную фикстуру без прошлого периода и с ним', () => {
+    expect(isBarberStatistics(fixture())).toBe(true)
+    expect(
+      isBarberStatistics(
+        barberStatisticsFixture('2026-10-10', '2026-11-08', true)
+      )
+    ).toBe(true)
+  })
+
+  it('принимает недельный ряд для периода длиннее 92 дней', () => {
+    const body = barberStatisticsFixture('2026-01-01', '2026-06-30')
+
+    expect(body.period.days).toBe(181)
+    expect(body.series.granularity).toBe('week')
+    expect(isBarberStatistics(body)).toBe(true)
+  })
+
+  it('требует каждую обязательную секцию контракта', () => {
+    const sections = [
+      'period',
+      'overview',
+      'series',
+      'weekdays',
+      'clients',
+      'services',
+      'salons',
+      'quality',
+      'attention',
+    ] as const
+
+    for (const section of sections) {
+      const body: Record<string, unknown> = { ...fixture() }
+
+      delete body[section]
+
+      expect(isBarberStatistics(body), section).toBe(false)
+    }
+  })
+
+  it('отвергает отрицательные и дробные счётчики', () => {
+    const body = fixture()
+
+    expect(
+      isBarberStatistics({ ...body, overview: { ...body.overview, visits: -1 } })
+    ).toBe(false)
+    expect(
+      isBarberStatistics({
+        ...body,
+        overview: { ...body.overview, bookingsCreated: 1.5 },
+      })
+    ).toBe(false)
+    expect(
+      isBarberStatistics({
+        ...body,
+        overview: { ...body.overview, cancellations: -2 },
+      })
+    ).toBe(false)
+    expect(
+      isBarberStatistics({
+        ...body,
+        overview: { ...body.overview, turnover: -100 },
+      })
+    ).toBe(false)
+    expect(
+      isBarberStatistics({
+        ...body,
+        overview: {
+          ...body.overview,
+          noShow: { ...body.overview.noShow, count: -1 },
+        },
+      })
+    ).toBe(false)
+    expect(
+      isBarberStatistics({
+        ...body,
+        weekdays: [
+          { ...body.weekdays[0], visits: -1 },
+          ...body.weekdays.slice(1),
+        ],
+      })
+    ).toBe(false)
+  })
+
+  it('отвергает доли вне 0..1 и принимает null', () => {
+    const body = fixture()
+
+    expect(
+      isBarberStatistics({
+        ...body,
+        clients: { ...body.clients, returnRate: 1.5 },
+      })
+    ).toBe(false)
+    expect(
+      isBarberStatistics({
+        ...body,
+        clients: { ...body.clients, returnRate: -0.1 },
+      })
+    ).toBe(false)
+    expect(
+      isBarberStatistics({
+        ...body,
+        overview: {
+          ...body.overview,
+          noShow: { ...body.overview.noShow, rate: 1.1 },
+        },
+      })
+    ).toBe(false)
+    expect(
+      isBarberStatistics({
+        ...body,
+        overview: {
+          ...body.overview,
+          averageCheck: null,
+          noShow: { ...body.overview.noShow, rate: null },
+        },
+        clients: { ...body.clients, returnRate: null },
+        quality: { ...body.quality, rating: null },
+      })
+    ).toBe(true)
+  })
+
+  it('требует ровно семь уникальных дней недели от 1 до 7', () => {
+    const body = fixture()
+
+    expect(
+      isBarberStatistics({ ...body, weekdays: body.weekdays.slice(0, 6) })
+    ).toBe(false)
+    expect(
+      isBarberStatistics({
+        ...body,
+        weekdays: [...body.weekdays, body.weekdays[0]],
+      })
+    ).toBe(false)
+    expect(
+      isBarberStatistics({
+        ...body,
+        weekdays: [...body.weekdays.slice(0, 6), body.weekdays[0]],
+      })
+    ).toBe(false)
+    expect(
+      isBarberStatistics({
+        ...body,
+        weekdays: [
+          { ...body.weekdays[0], weekday: 0 },
+          ...body.weekdays.slice(1),
+        ],
+      })
+    ).toBe(false)
+    expect(
+      isBarberStatistics({
+        ...body,
+        weekdays: [
+          { ...body.weekdays[0], weekday: 8 },
+          ...body.weekdays.slice(1),
+        ],
+      })
+    ).toBe(false)
+  })
+
+  it('допускает нулевые occurrences только в коротком периоде', () => {
+    const short = barberStatisticsFixture('2026-11-02', '2026-11-04')
+
+    expect(short.period.days).toBe(3)
+    expect(short.weekdays.filter((row) => row.occurrences === 0)).toHaveLength(4)
+    expect(isBarberStatistics(short)).toBe(true)
+
+    const week = barberStatisticsFixture('2026-11-02', '2026-11-08')
+
+    expect(week.period.days).toBe(7)
+    expect(
+      isBarberStatistics({
+        ...week,
+        weekdays: [
+          { ...week.weekdays[0], visits: 0, occurrences: 0, average: null },
+          ...week.weekdays.slice(1),
+        ],
+      })
+    ).toBe(false)
+
+    expect(
+      isBarberStatistics({
+        ...short,
+        weekdays: [
+          ...short.weekdays.slice(0, 3),
+          { ...short.weekdays[3], visits: 0, occurrences: 0, average: 2 },
+          ...short.weekdays.slice(4),
+        ],
+      })
+    ).toBe(false)
+  })
+
+  it('проверяет гранулярность и точки ряда', () => {
+    const body = fixture()
+
+    expect(
+      isBarberStatistics({
+        ...body,
+        series: {
+          ...body.series,
+          points: body.series.points.slice(0, -1),
+        },
+      })
+    ).toBe(false)
+    expect(
+      isBarberStatistics({
+        ...body,
+        series: { ...body.series, granularity: 'month' },
+      })
+    ).toBe(false)
+    expect(
+      isBarberStatistics({
+        ...body,
+        series: {
+          ...body.series,
+          points: [
+            { ...body.series.points[0], created: -1 },
+            ...body.series.points.slice(1),
+          ],
+        },
+      })
+    ).toBe(false)
+    expect(
+      isBarberStatistics({
+        ...body,
+        series: {
+          ...body.series,
+          points: [
+            { ...body.series.points[0], date: '2026-02-30' },
+            ...body.series.points.slice(1),
+          ],
+        },
+      })
+    ).toBe(false)
+  })
+
+  it('проверяет длину периода, дни и прошлый период', () => {
+    const body = fixture()
+
+    expect(
+      isBarberStatistics({ ...body, period: { ...body.period, days: 0 } })
+    ).toBe(false)
+    expect(
+      isBarberStatistics({
+        ...body,
+        period: { ...body.period, from: '2026-02-30' },
+      })
+    ).toBe(false)
+    expect(
+      isBarberStatistics({
+        ...body,
+        period: { ...body.period, timeZone: '' },
+      })
+    ).toBe(false)
+    expect(
+      isBarberStatistics({
+        ...body,
+        period: { ...body.period, previous: { from: '2026-09-01' } },
+      })
+    ).toBe(false)
+  })
+
+  it('требует момент генерации и валюту', () => {
+    const body = fixture()
+
+    expect(isBarberStatistics({ ...body, generatedAt: 42 })).toBe(false)
+    expect(isBarberStatistics({ ...body, currency: '' })).toBe(false)
+    expect(isBarberStatistics({ ...body, currency: 643 })).toBe(false)
+  })
+
+  it('проверяет услуги, салоны и блок внимания', () => {
+    const body = fixture()
+
+    expect(
+      isBarberStatistics({
+        ...body,
+        services: { ...body.services, other: { visits: -1, turnover: 0 } },
+      })
+    ).toBe(false)
+    expect(
+      isBarberStatistics({
+        ...body,
+        services: { ...body.services, other: { visits: 1 } },
+      })
+    ).toBe(false)
+    expect(
+      isBarberStatistics({
+        ...body,
+        services: {
+          ...body.services,
+          rows: [{ ...body.services.rows[0], visits: 1.5 }],
+        },
+      })
+    ).toBe(false)
+    expect(
+      isBarberStatistics({
+        ...body,
+        salons: [{ ...body.salons[0], salonId: '' }],
+      })
+    ).toBe(false)
+    expect(
+      isBarberStatistics({
+        ...body,
+        attention: { ...body.attention, oldestStartAt: 42 },
+      })
+    ).toBe(false)
+    expect(
+      isBarberStatistics({
+        ...body,
+        services: { ...body.services, other: null },
+        attention: { ...body.attention, oldestStartAt: null },
+      })
+    ).toBe(true)
+  })
+
+  it('игнорирует лишние поля на корне и в секциях', () => {
+    const body = fixture()
+    const other = body.services.other ?? { visits: 0, turnover: 0 }
+
+    expect(
+      isBarberStatistics({
+        ...body,
+        extra: 'ok',
+        period: { ...body.period, extra: 'ok' },
+        overview: {
+          ...body.overview,
+          extra: 'ok',
+          noShow: { ...body.overview.noShow, extra: 'ok' },
+        },
+        series: {
+          ...body.series,
+          extra: 'ok',
+          points: body.series.points.map((point) => ({
+            ...point,
+            extra: 'ok',
+          })),
+        },
+        weekdays: body.weekdays.map((row) => ({ ...row, extra: 'ok' })),
+        clients: { ...body.clients, extra: 'ok' },
+        services: {
+          ...body.services,
+          extra: 'ok',
+          other: { ...other, extra: 'ok' },
+        },
+        salons: body.salons.map((row) => ({ ...row, extra: 'ok' })),
+        quality: { ...body.quality, extra: 'ok' },
+        attention: { ...body.attention, extra: 'ok' },
+      })
+    ).toBe(true)
+  })
+
+  it('отвергает не-объекты', () => {
+    for (const value of [null, [], 'x', 42, undefined]) {
+      expect(isBarberStatistics(value)).toBe(false)
+    }
+  })
+})
+
