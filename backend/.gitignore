@@ -1,6 +1,10 @@
 # Local Data Protection key ring (Development default; never commit keys).
 .data-protection-keys/
 
+# Unused local SSH material left over from provisioning attempts (sandbox could not delete
+# it; never commit private keys).
+.deploy-keys/
+
 # Local docker compose environment (contains POSTGRES_PASSWORD; never commit it).
 .env
 
