@@ -42,7 +42,7 @@ public sealed class AdminPhotosApiTests
         await api.GetAvatarsAsync(cursor: null, pageSize: 20);
 
         Assert.Equal(HttpMethod.Get, handler.LastMethod);
-        Assert.Equal("/api/admin/photos/avatars", handler.LastRequestUri!.AbsolutePath);
+        Assert.Equal("/api/v1/admin/photos/avatars", handler.LastRequestUri!.AbsolutePath);
 
         // Пустой курсор не передаётся: сервер трактует отсутствие параметра как первую
         // страницу, а пустая строка была бы невалидным курсором.
@@ -122,7 +122,7 @@ public sealed class AdminPhotosApiTests
 
         await api.GetPortfolioAsync(cursor: "next-page", pageSize: 20);
 
-        Assert.Equal("/api/admin/photos/portfolio", handler.LastRequestUri!.AbsolutePath);
+        Assert.Equal("/api/v1/admin/photos/portfolio", handler.LastRequestUri!.AbsolutePath);
         Assert.Equal("?pageSize=20&cursor=next-page", handler.LastRequestUri.Query);
     }
 
@@ -137,7 +137,7 @@ public sealed class AdminPhotosApiTests
 
         Assert.Equal(HttpMethod.Post, handler.LastMethod);
         Assert.Equal(
-            $"/api/admin/users/{UserId:D}/avatar/approval",
+            $"/api/v1/admin/users/{UserId:D}/avatar/approval",
             handler.LastRequestUri!.AbsolutePath);
         Assert.True(string.IsNullOrEmpty(handler.LastBody));
     }
@@ -153,7 +153,7 @@ public sealed class AdminPhotosApiTests
 
         Assert.Equal(HttpMethod.Post, handler.LastMethod);
         Assert.Equal(
-            $"/api/admin/users/{UserId:D}/avatar/rejection",
+            $"/api/v1/admin/users/{UserId:D}/avatar/rejection",
             handler.LastRequestUri!.AbsolutePath);
 
         using var document = JsonDocument.Parse(handler.LastBody!);
@@ -177,7 +177,7 @@ public sealed class AdminPhotosApiTests
 
         Assert.Equal(HttpMethod.Post, handler.LastMethod);
         Assert.Equal(
-            $"/api/barber-profiles/{BarberProfileId:D}/photos/{PhotoId:D}/approval",
+            $"/api/v1/barber-profiles/{BarberProfileId:D}/photos/{PhotoId:D}/approval",
             handler.LastRequestUri!.AbsolutePath);
         Assert.True(string.IsNullOrEmpty(handler.LastBody));
     }
@@ -193,7 +193,7 @@ public sealed class AdminPhotosApiTests
 
         Assert.Equal(HttpMethod.Post, handler.LastMethod);
         Assert.Equal(
-            $"/api/barber-profiles/{BarberProfileId:D}/photos/{PhotoId:D}/rejection",
+            $"/api/v1/barber-profiles/{BarberProfileId:D}/photos/{PhotoId:D}/rejection",
             handler.LastRequestUri!.AbsolutePath);
 
         using var document = JsonDocument.Parse(handler.LastBody!);

@@ -52,7 +52,7 @@ test.describe('админка: каталог, действия', () => {
       await adminCatalogueMutation(
         playwright,
         'POST',
-        `/api/hair-services/${fixtures.activeHairServiceId}/activation`
+        `/api/v1/hair-services/${fixtures.activeHairServiceId}/activation`
       )
     }
   })
@@ -64,7 +64,7 @@ test.describe('админка: каталог, действия', () => {
     const catalogue = new AdminCataloguePage(page)
     const originalName = fixtures.catalogueLabels.fadeSpecialization
     const renamed = 'E2E Фейд (после правки)'
-    const path = `/api/specializations/${fixtures.hiddenSpecializationIds.fade}`
+    const path = `/api/v1/specializations/${fixtures.hiddenSpecializationIds.fade}`
     // Категория уходит **именем**, а не числом: API читает перечисления строками
     // (`JsonStringEnumConverter(allowIntegerValues: false)`), числовой `1` — это 400
     // до обработчика. В базе у `E2E Фейд` при этом лежит `category = 1` («Стрижка»).
@@ -123,7 +123,7 @@ test.describe('админка: каталог, действия', () => {
   }) => {
     const catalogue = new AdminCataloguePage(page)
     const label = fixtures.catalogueLabels.hiddenHairService
-    const path = `/api/hair-services/${fixtures.hiddenHairServiceId}`
+    const path = `/api/v1/hair-services/${fixtures.hiddenHairServiceId}`
     // Тело правки без изменений: `category` у услуги больше нет, вместо неё
     // обязательный `specializationId`, а категория приходит из специализации.
     const payload = {
@@ -178,7 +178,7 @@ test.describe('админка: каталог, действия', () => {
     page.on('request', (request) => {
       const url = new URL(request.url())
 
-      if (url.pathname.startsWith(`/api/salons/${fixtures.hiddenSalonId}`)) {
+      if (url.pathname.startsWith(`/api/v1/salons/${fixtures.hiddenSalonId}`)) {
         requests.push(`${request.method()} ${url.pathname}`)
       }
     })
@@ -199,16 +199,16 @@ test.describe('админка: каталог, действия', () => {
 
       // Правка салона — два независимых запроса: адрес и контакты.
       expect(requests).toContain(
-        `PUT /api/salons/${fixtures.hiddenSalonId}/location`
+        `PUT /api/v1/salons/${fixtures.hiddenSalonId}/location`
       )
       expect(requests).toContain(
-        `PUT /api/salons/${fixtures.hiddenSalonId}/contact-info`
+        `PUT /api/v1/salons/${fixtures.hiddenSalonId}/contact-info`
       )
     } finally {
       await adminCatalogueMutation(
         playwright,
         'PUT',
-        `/api/salons/${fixtures.hiddenSalonId}/contact-info`,
+        `/api/v1/salons/${fixtures.hiddenSalonId}/contact-info`,
         { phoneNumber: '+79991234571', websiteUrl: null }
       )
     }
@@ -225,7 +225,7 @@ test.describe('админка: каталог, действия', () => {
   }) => {
     const catalogue = new AdminCataloguePage(page)
     const label = fixtures.catalogueLabels.hiddenSalon
-    const salonPath = `/api/salons/${fixtures.hiddenSalonId}/location`
+    const salonPath = `/api/v1/salons/${fixtures.hiddenSalonId}/location`
     const original = {
       address: 'ул. Северная, 2',
       city: 'Санкт-Петербург',

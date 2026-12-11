@@ -40,7 +40,7 @@ public sealed class ReviewsApi : IReviewsApi
         var request = new CreateReviewRequest(bookingId, rating, text);
 
         using var response = await _httpClient
-            .PostAsJsonAsync("api/reviews", request, ApiJson.Options, cancellationToken)
+            .PostAsJsonAsync(ApiRoutes.Path("reviews"), request, ApiJson.Options, cancellationToken)
             .ConfigureAwait(false);
 
         if (!response.IsSuccessStatusCode)
@@ -137,7 +137,7 @@ public sealed class ReviewsApi : IReviewsApi
     private static string BuildMyReviewsPath(string? cursor, int pageSize)
     {
         var path = string.Concat(
-            "api/reviews/mine?pageSize=",
+            ApiRoutes.Path("reviews/mine?pageSize="),
             pageSize.ToString(CultureInfo.InvariantCulture));
 
         return string.IsNullOrWhiteSpace(cursor)
@@ -149,6 +149,6 @@ public sealed class ReviewsApi : IReviewsApi
     /// Собирает адрес одного отзыва.
     /// </summary>
     private static string BuildReviewPath(Guid reviewId) => string.Concat(
-        "api/reviews/",
+        ApiRoutes.Path("reviews/"),
         reviewId.ToString("D", CultureInfo.InvariantCulture));
 }

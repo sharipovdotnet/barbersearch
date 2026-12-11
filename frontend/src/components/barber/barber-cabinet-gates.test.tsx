@@ -9,7 +9,7 @@ import { server } from '@/test/msw/server'
 describe('BarberUnreadBell', () => {
   it('показывает бейдж и имя со счётчиком непрочитанных', async () => {
     server.use(
-      http.get('/api/barber/notifications/unread-count', () =>
+      http.get('/api/v1/barber/notifications/unread-count', () =>
         HttpResponse.json({ count: 3 })
       )
     )
@@ -32,7 +32,7 @@ describe('BarberUnreadBell', () => {
 
   it('ограничивает бейдж значением 99+, а имя оставляет точным', async () => {
     server.use(
-      http.get('/api/barber/notifications/unread-count', () =>
+      http.get('/api/v1/barber/notifications/unread-count', () =>
         HttpResponse.json({ count: 150 })
       )
     )
@@ -60,7 +60,7 @@ describe('BarberUnreadBell', () => {
     let calls = 0
 
     server.use(
-      http.get('/api/barber/notifications/unread-count', () => {
+      http.get('/api/v1/barber/notifications/unread-count', () => {
         calls += 1
 
         return HttpResponse.json(problemDetails(500), { status: 500 })

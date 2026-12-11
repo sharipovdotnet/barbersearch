@@ -183,7 +183,7 @@ describe('BarberDetail: решения по фотографиям', () => {
 
     server.use(
       http.post(
-        '/api/barber-profiles/:barberProfileId/photos/:photoId/approval',
+        '/api/v1/barber-profiles/:barberProfileId/photos/:photoId/approval',
         ({ request }) => {
           path = new URL(request.url).pathname
           method = request.method
@@ -203,7 +203,7 @@ describe('BarberDetail: решения по фотографиям', () => {
       'Фото одобрено.'
     )
     expect(path).toBe(
-      `/api/barber-profiles/${BARBER_ID}/photos/${PHOTO_ID}/approval`
+      `/api/v1/barber-profiles/${BARBER_ID}/photos/${PHOTO_ID}/approval`
     )
     expect(method).toBe('POST')
     expect(screen.getByText('Опубликовано')).toBeInTheDocument()
@@ -219,7 +219,7 @@ describe('BarberDetail: решения по фотографиям', () => {
 
     server.use(
       http.post(
-        '/api/barber-profiles/:barberProfileId/photos/:photoId/rejection',
+        '/api/v1/barber-profiles/:barberProfileId/photos/:photoId/rejection',
         async ({ request }) => {
           body = await request.json()
 
@@ -286,7 +286,7 @@ describe('BarberDetail: решения по фотографиям', () => {
 
     server.use(
       http.post(
-        '/api/barber-profiles/:barberProfileId/photos/:photoId/approval',
+        '/api/v1/barber-profiles/:barberProfileId/photos/:photoId/approval',
         () =>
           HttpResponse.json(
             problemDetails(409, {

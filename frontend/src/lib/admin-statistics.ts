@@ -4,7 +4,7 @@ import { describeApiFailure } from '@/lib/errors'
 import { isAdminStatistics } from '@/lib/response-guards'
 
 /**
- * Админская статистика сервиса (`GET api/admin/statistics`).
+ * Админская статистика сервиса (`GET api/v1/admin/statistics`).
  *
  * Контракт типизирован по секциям: экран не собирает KPI из массива. Доли приходят
  * числами `0..1` или `null`, когда знаменатель нулевой; деньги — числом и валютой

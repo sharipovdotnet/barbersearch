@@ -18,7 +18,7 @@ import { server } from '@/test/msw/server'
  * барбера и администратора уводят в их рабочие зоны.
  */
 
-const MINE_URL = '/api/barber-requests/mine'
+const MINE_URL = '/api/v1/barber-requests/mine'
 
 const PENDING: BarberRequest = {
   id: '9ea00000-0000-4000-8000-000000000001',
@@ -167,7 +167,7 @@ describe('BecomeABarberPage', () => {
 
     mockMine({ request: null })
     server.use(
-      http.post('/api/barber-requests', () =>
+      http.post('/api/v1/barber-requests', () =>
         HttpResponse.json(PENDING, { status: 201 })
       )
     )

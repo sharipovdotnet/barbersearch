@@ -38,7 +38,7 @@ export type MyBarberRequestResponse = {
   request: BarberRequest | null
 }
 
-/** Тело `POST /api/barber-requests`: роль в нём не передаётся. */
+/** Тело `POST /api/v1/barber-requests`: роль в нём не передаётся. */
 export type BarberRequestInput = {
   displayName: string
   /** Рабочий телефон в каноническом виде `+7XXXXXXXXXX`. */
@@ -106,7 +106,7 @@ export type BarberRequestCreateFailure = {
 }
 
 /**
- * Ошибки `POST /api/barber-requests`.
+ * Ошибки `POST /api/v1/barber-requests`.
  *
  * `detail` не показываем никогда: он диагностический и английский. Неизвестный
  * `400` (стандартная валидация) получает общий текст с повтором — клиент уже

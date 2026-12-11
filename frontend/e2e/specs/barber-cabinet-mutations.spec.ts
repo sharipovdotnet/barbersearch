@@ -175,7 +175,7 @@ test.describe('кабинет барбера: лента дня', () => {
 
       const requests: string[] = []
       page.on('request', (request) => {
-        if (new URL(request.url()).pathname === '/api/barber/bookings') {
+        if (new URL(request.url()).pathname === '/api/v1/barber/bookings') {
           requests.push(request.url())
         }
       })
@@ -389,10 +389,10 @@ test.describe('кабинет барбера: цена визита', () => {
 
       // Сервер отдаёт ту же сумму: строка не «покрасивела» локально.
       const list = await page.request.get(
-        '/api/barber/bookings?scope=upcoming&pageSize=100'
+        '/api/v1/barber/bookings?scope=upcoming&pageSize=100'
       )
 
-      expect(list.status(), 'GET /api/barber/bookings').toBe(200)
+      expect(list.status(), 'GET /api/v1/barber/bookings').toBe(200)
 
       const body = (await list.json()) as {
         items: { id: string; price: number }[]

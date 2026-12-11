@@ -114,7 +114,7 @@ describe('AvatarModeration: решения администратора', () => 
 
     server.use(
       http.post(
-        '/api/admin/users/:userId/avatar/approval',
+        '/api/v1/admin/users/:userId/avatar/approval',
         ({ request }) => {
           path = new URL(request.url).pathname
           method = request.method
@@ -131,7 +131,7 @@ describe('AvatarModeration: решения администратора', () => 
     expect(await screen.findByRole('status')).toHaveTextContent(
       'Фото одобрено.'
     )
-    expect(path).toBe(`/api/admin/users/${USER_ID}/avatar/approval`)
+    expect(path).toBe(`/api/v1/admin/users/${USER_ID}/avatar/approval`)
     expect(method).toBe('POST')
     expect(
       screen.getByRole('button', { name: 'Скрыть фото' })
@@ -146,7 +146,7 @@ describe('AvatarModeration: решения администратора', () => 
 
     server.use(
       http.post(
-        '/api/admin/users/:userId/avatar/rejection',
+        '/api/v1/admin/users/:userId/avatar/rejection',
         async ({ request }) => {
           path = new URL(request.url).pathname
           body = await request.json()
@@ -179,7 +179,7 @@ describe('AvatarModeration: решения администратора', () => 
     expect(await screen.findByRole('status')).toHaveTextContent(
       'Фото отклонено.'
     )
-    expect(path).toBe(`/api/admin/users/${USER_ID}/avatar/rejection`)
+    expect(path).toBe(`/api/v1/admin/users/${USER_ID}/avatar/rejection`)
     expect(body).toStrictEqual({ reason: 'Кадр размыт.' })
     expect(screen.getByText('Отклонено')).toBeInTheDocument()
     expect(screen.getByText('Причина: Кадр размыт.')).toBeInTheDocument()
@@ -209,7 +209,7 @@ describe('AvatarModeration: решения администратора', () => 
     const user = userEvent.setup()
 
     server.use(
-      http.post('/api/admin/users/:userId/avatar/approval', () =>
+      http.post('/api/v1/admin/users/:userId/avatar/approval', () =>
         HttpResponse.json(
           problemDetails(409, {
             errorCodes: ['user.avatarModeration.invalidStatus'],
@@ -236,7 +236,7 @@ describe('AvatarModeration: решения администратора', () => 
     const user = userEvent.setup()
 
     server.use(
-      http.post('/api/admin/users/:userId/avatar/rejection', () =>
+      http.post('/api/v1/admin/users/:userId/avatar/rejection', () =>
         HttpResponse.json(
           problemDetails(400, {
             errorCodes: ['user.avatarModeration.reasonRequired'],

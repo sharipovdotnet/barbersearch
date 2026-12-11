@@ -199,7 +199,7 @@ export class AdminPhotosPage {
         const url = new URL(response.url())
 
         return (
-          url.pathname.startsWith('/api/admin/photos/')
+          url.pathname.startsWith('/api/v1/admin/photos/')
           && url.searchParams.get('search') === text
         )
       }),
@@ -231,6 +231,6 @@ export class AdminPhotosPage {
 
   /** Чтение вкладки: по нему `goto`/`selectTab` понимают, что список пришёл. */
   private listPath(tab: PhotosTab): string {
-    return `/api/admin/photos/${tab}`
+    return `/api/v1/admin/photos/${tab}`
   }
 }

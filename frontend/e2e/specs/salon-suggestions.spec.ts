@@ -397,10 +397,10 @@ test.describe('подсказки салона на 1280', () => {
       release = resolve
     })
 
-    await page.route('**/api/addresses/suggest*', (route) =>
+    await page.route('**/api/v1/addresses/suggest*', (route) =>
       route.fulfill({ json: SUGGESTION_ADDRESSES })
     )
-    await page.route('**/api/addresses/cities*', async (route) => {
+    await page.route('**/api/v1/addresses/cities*', async (route) => {
       const query = new URL(route.request().url()).searchParams.get('query')
 
       if (query === 'Хан') {

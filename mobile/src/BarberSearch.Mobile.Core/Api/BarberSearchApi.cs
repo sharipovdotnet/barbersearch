@@ -69,13 +69,13 @@ public sealed class BarberSearchApi : IBarberSearchApi
     /// <inheritdoc />
     public async Task<IReadOnlyList<SpecializationResponse>> GetSpecializationsAsync(
         CancellationToken cancellationToken = default) =>
-        await GetCatalogAsync<SpecializationResponse>("api/specializations", cancellationToken)
+        await GetCatalogAsync<SpecializationResponse>(ApiRoutes.Path("specializations"), cancellationToken)
             .ConfigureAwait(false);
 
     /// <inheritdoc />
     public async Task<IReadOnlyList<HairServiceResponse>> GetHairServicesAsync(
         CancellationToken cancellationToken = default) =>
-        await GetCatalogAsync<HairServiceResponse>("api/hair-services", cancellationToken)
+        await GetCatalogAsync<HairServiceResponse>(ApiRoutes.Path("hair-services"), cancellationToken)
             .ConfigureAwait(false);
 
     /// <inheritdoc />
@@ -97,7 +97,7 @@ public sealed class BarberSearchApi : IBarberSearchApi
         CancellationToken cancellationToken = default)
     {
         using var response = await _httpClient
-            .GetAsync(string.Concat("api/barbers/", id.ToString("D", CultureInfo.InvariantCulture)), cancellationToken)
+            .GetAsync(string.Concat(ApiRoutes.Path("barbers/"), id.ToString("D", CultureInfo.InvariantCulture)), cancellationToken)
             .ConfigureAwait(false);
 
         if (!response.IsSuccessStatusCode)
@@ -217,8 +217,8 @@ public sealed class BarberSearchApi : IBarberSearchApi
         }
 
         return parameters.Count == 0
-            ? "api/salons"
-            : string.Concat("api/salons?", string.Join('&', parameters));
+            ? ApiRoutes.Path("salons")
+            : string.Concat(ApiRoutes.Path("salons?"), string.Join('&', parameters));
     }
 
     /// <summary>
@@ -311,8 +311,8 @@ public sealed class BarberSearchApi : IBarberSearchApi
         }
 
         return parameters.Count == 0
-            ? "api/barbers"
-            : string.Concat("api/barbers?", string.Join('&', parameters));
+            ? ApiRoutes.Path("barbers")
+            : string.Concat(ApiRoutes.Path("barbers?"), string.Join('&', parameters));
     }
 
     /// <summary>
@@ -358,7 +358,7 @@ public sealed class BarberSearchApi : IBarberSearchApi
     /// </remarks>
     private static string BuildCitySuggestionsPath(string query) =>
         string.Concat(
-            "api/addresses/cities?query=",
+            ApiRoutes.Path("addresses/cities?query="),
             Uri.EscapeDataString(query.Trim()),
             "&limit=",
             CitySuggestionsLimit.ToString(CultureInfo.InvariantCulture));
@@ -393,7 +393,7 @@ public sealed class BarberSearchApi : IBarberSearchApi
         }
 
         return string.Concat(
-            "api/barbers/",
+            ApiRoutes.Path("barbers/"),
             barberProfileId.ToString("D"),
             "/slots?",
             string.Join('&', parameters));
@@ -427,6 +427,6 @@ public sealed class BarberSearchApi : IBarberSearchApi
             parameters.Add(string.Concat("cursor=", Uri.EscapeDataString(cursor)));
         }
 
-        return string.Concat("api/reviews?", string.Join('&', parameters));
+        return string.Concat(ApiRoutes.Path("reviews?"), string.Join('&', parameters));
     }
 }

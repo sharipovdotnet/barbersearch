@@ -40,7 +40,7 @@ public sealed class BarberScheduleApiTests
             new DateOnly(2026, 11, 30));
 
         Assert.Equal(
-            string.Concat("/api/barber-profiles/", BarberProfileId.ToString("D"), "/schedule"),
+            string.Concat("/api/v1/barber-profiles/", BarberProfileId.ToString("D"), "/schedule"),
             handler.LastRequestUri!.AbsolutePath);
 
         var query = QueryParameters(handler.LastRequestUri);
@@ -120,7 +120,7 @@ public sealed class BarberScheduleApiTests
         Assert.Equal(HttpMethod.Put, handler.LastMethod);
         Assert.Equal(
             string.Concat(
-                "/api/barber-profiles/",
+                "/api/v1/barber-profiles/",
                 BarberProfileId.ToString("D"),
                 "/salons/",
                 SalonId.ToString("D"),
@@ -172,7 +172,7 @@ public sealed class BarberScheduleApiTests
         Assert.Equal(HttpMethod.Put, handler.LastMethod);
         Assert.Equal(
             string.Concat(
-                "/api/barber-profiles/",
+                "/api/v1/barber-profiles/",
                 BarberProfileId.ToString("D"),
                 "/salons/",
                 SalonId.ToString("D"),
@@ -214,7 +214,7 @@ public sealed class BarberScheduleApiTests
         Assert.Equal(HttpMethod.Delete, handler.LastMethod);
         Assert.Equal(
             string.Concat(
-                "/api/barber-profiles/",
+                "/api/v1/barber-profiles/",
                 BarberProfileId.ToString("D"),
                 "/salons/",
                 SalonId.ToString("D"),
@@ -240,7 +240,7 @@ public sealed class BarberScheduleApiTests
         Assert.Equal(HttpMethod.Post, handler.LastMethod);
         Assert.Equal(
             string.Concat(
-                "/api/barber-profiles/",
+                "/api/v1/barber-profiles/",
                 BarberProfileId.ToString("D"),
                 "/time-offs"),
             handler.LastRequestUri!.AbsolutePath);
@@ -285,7 +285,7 @@ public sealed class BarberScheduleApiTests
         Assert.Equal(HttpMethod.Delete, handler.LastMethod);
         Assert.Equal(
             string.Concat(
-                "/api/barber-profiles/",
+                "/api/v1/barber-profiles/",
                 BarberProfileId.ToString("D"),
                 "/time-offs/",
                 TimeOffId.ToString("D")),

@@ -14,12 +14,12 @@ const FALLBACK = 'Не удалось сохранить пароль. Попр�
 
 describe('password-reset: транспорт', () => {
   it('запрос ссылки отправляет email без CSRF-запроса и заголовка', async () => {
-    const csrfCalls = countRequests('/api/auth/csrf')
+    const csrfCalls = countRequests('/api/v1/auth/csrf')
     let header: string | null = 'unset'
     let payload: unknown = null
 
     server.use(
-      http.post('/api/auth/password-reset', async ({ request }) => {
+      http.post('/api/v1/auth/password-reset', async ({ request }) => {
         header = request.headers.get('x-csrf-token')
         payload = await request.json()
 
@@ -35,12 +35,12 @@ describe('password-reset: транспорт', () => {
   })
 
   it('подтверждение отправляет токен и пароль без CSRF-запроса и заголовка', async () => {
-    const csrfCalls = countRequests('/api/auth/csrf')
+    const csrfCalls = countRequests('/api/v1/auth/csrf')
     let header: string | null = 'unset'
     let payload: unknown = null
 
     server.use(
-      http.post('/api/auth/password-reset/confirm', async ({ request }) => {
+      http.post('/api/v1/auth/password-reset/confirm', async ({ request }) => {
         header = request.headers.get('x-csrf-token')
         payload = await request.json()
 

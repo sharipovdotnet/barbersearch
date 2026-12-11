@@ -9,8 +9,8 @@ namespace BarberSearch.Mobile.Core.Api.Favorites;
 /// </summary>
 /// <remarks>
 /// <para>
-/// Адреса повторяют контроллер пользователей: чтение — <c>api/users/me/favorites</c> без
-/// параметров, записи — <c>api/users/{userId}/favorites/{barberProfileId}</c>. Тело записей
+/// Адреса повторяют контроллер пользователей: чтение — <c>api/v1/users/me/favorites</c> без
+/// параметров, записи — <c>api/v1/users/{userId}/favorites/{barberProfileId}</c>. Тело записей
 /// не собирается: сервер берёт всё из маршрута и токена.
 /// </para>
 /// <para>
@@ -38,7 +38,7 @@ public sealed class FavoritesApi : IFavoritesApi
     public async Task<MyFavoritesResponse> GetFavoritesAsync(CancellationToken cancellationToken = default)
     {
         using var response = await _httpClient
-            .GetAsync("api/users/me/favorites", cancellationToken)
+            .GetAsync(ApiRoutes.Path("users/me/favorites"), cancellationToken)
             .ConfigureAwait(false);
 
         await ThrowIfFailedAsync(response, cancellationToken).ConfigureAwait(false);
@@ -100,7 +100,7 @@ public sealed class FavoritesApi : IFavoritesApi
         }
 
         return string.Concat(
-            "api/users/",
+            ApiRoutes.Path("users/"),
             userId.ToString("D", CultureInfo.InvariantCulture),
             "/favorites/",
             barberProfileId.ToString("D", CultureInfo.InvariantCulture));

@@ -18,7 +18,7 @@ import { server } from '@/test/msw/server'
 const SALON_ID = '22222222-2222-4222-8222-222222222222'
 const BARBER_ID = '33333333-3333-4333-8333-333333333333'
 const USER_ID = '44444444-4444-4444-8444-444444444444'
-const LIST_URL = `/api/salons/${SALON_ID}/barbers`
+const LIST_URL = `/api/v1/salons/${SALON_ID}/barbers`
 
 const BARBER = {
   barberProfileId: BARBER_ID,
@@ -63,7 +63,7 @@ describe('searchSalonBarberCandidates', () => {
     let search: string | null = null
 
     server.use(
-      http.get(`/api/salons/${SALON_ID}/barber-candidates`, ({ request }) => {
+      http.get(`/api/v1/salons/${SALON_ID}/barber-candidates`, ({ request }) => {
         search = new URL(request.url).searchParams.get('search')
 
         return HttpResponse.json([BARBER])
@@ -79,7 +79,7 @@ describe('searchSalonBarberCandidates', () => {
 
 describe('attachSalonBarber and detachSalonBarber', () => {
   it('прикрепляет профиль через POST с CSRF и телом barberProfileId', async () => {
-    const csrfCalls = countRequests('/api/auth/csrf')
+    const csrfCalls = countRequests('/api/v1/auth/csrf')
     let body: unknown = null
     let csrfToken: string | null = null
 
@@ -100,7 +100,7 @@ describe('attachSalonBarber and detachSalonBarber', () => {
   })
 
   it('открепляет профиль через DELETE от имени салона', async () => {
-    const csrfCalls = countRequests('/api/auth/csrf')
+    const csrfCalls = countRequests('/api/v1/auth/csrf')
     let method: string | null = null
 
     server.use(
@@ -120,13 +120,13 @@ describe('attachSalonBarber and detachSalonBarber', () => {
 
 describe('attachSalonBarberByEmail', () => {
   it('прикрепляет мастера по email через POST с CSRF и телом email', async () => {
-    const csrfCalls = countRequests('/api/auth/csrf')
+    const csrfCalls = countRequests('/api/v1/auth/csrf')
     let body: unknown = null
     let csrfToken: string | null = null
 
     server.use(
       http.post(
-        `/api/salons/${SALON_ID}/barbers/by-email`,
+        `/api/v1/salons/${SALON_ID}/barbers/by-email`,
         async ({ request }) => {
           body = await request.json()
           csrfToken = request.headers.get('X-CSRF-TOKEN')

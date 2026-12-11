@@ -17,7 +17,7 @@ test.describe('мои отзывы: список', () => {
     const requests: string[] = []
 
     page.on('request', (request) => {
-      if (new URL(request.url()).pathname === '/api/reviews/mine') {
+      if (new URL(request.url()).pathname === '/api/v1/reviews/mine') {
         requests.push(request.url())
       }
     })
@@ -49,7 +49,7 @@ test.describe('мои отзывы: список', () => {
     await myReviews.waitForFirstPage()
 
     await page.route(
-      (url) => url.pathname === '/api/reviews/mine' && url.searchParams.has('cursor'),
+      (url) => url.pathname === '/api/v1/reviews/mine' && url.searchParams.has('cursor'),
       (route) => route.abort()
     )
 
@@ -64,7 +64,7 @@ test.describe('мои отзывы: список', () => {
     const myReviews = new MyReviewsPage(page)
 
     await page.route(
-      (url) => url.pathname === '/api/reviews/mine',
+      (url) => url.pathname === '/api/v1/reviews/mine',
       (route) =>
         route.fulfill({
           status: 401,
@@ -81,7 +81,7 @@ test.describe('мои отзывы: список', () => {
 
     // Прозрачный refresh тоже отказывает: иначе он вернёт сессию и повторит запрос.
     await page.route(
-      (url) => url.pathname === '/api/auth/refresh',
+      (url) => url.pathname === '/api/v1/auth/refresh',
       (route) =>
         route.fulfill({
           status: 401,

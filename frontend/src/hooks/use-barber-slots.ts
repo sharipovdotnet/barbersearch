@@ -68,7 +68,7 @@ function initialState(key: string): SlotsState {
  * не даёт позднему ответу перезаписать новый, а StrictMode остаётся с одним
  * живым запросом.
  *
- * Режим брони (`bookingId`) читает `GET api/bookings/{id}/reschedule-slots`:
+ * Режим брони (`bookingId`) читает `GET api/v1/bookings/{id}/reschedule-slots`:
  * сервер берёт длительность из самой брони, поэтому в запросе только дата. Тексты
  * `404`/`400` и `409 booking.reschedule.status` другие: это не «салон исчез», а
  * «перенести уже нельзя».

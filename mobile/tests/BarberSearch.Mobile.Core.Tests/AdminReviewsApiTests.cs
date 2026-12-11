@@ -40,7 +40,7 @@ public sealed class AdminReviewsApiTests
         var uri = handler.LastRequestUri!;
 
         Assert.Equal(HttpMethod.Get, handler.LastMethod);
-        Assert.Equal("/api/admin/reviews", uri.AbsolutePath);
+        Assert.Equal("/api/v1/admin/reviews", uri.AbsolutePath);
 
         // Отсутствие курсора — это первая страница; пустая строка была бы невалидным курсором.
         Assert.Equal("?status=pending&pageSize=20", uri.Query);
@@ -148,7 +148,7 @@ public sealed class AdminReviewsApiTests
         var review = await api.GetReviewAsync(ReviewId);
 
         Assert.Equal(HttpMethod.Get, handler.LastMethod);
-        Assert.Equal($"/api/admin/reviews/{ReviewId:D}", handler.LastRequestUri!.AbsolutePath);
+        Assert.Equal($"/api/v1/admin/reviews/{ReviewId:D}", handler.LastRequestUri!.AbsolutePath);
         Assert.Equal(ReviewId, review.Id);
         Assert.Equal("Иван Мастер", review.Barber.DisplayName);
         Assert.Equal("Дмитрий Крылов", review.Customer.FullName);
@@ -188,7 +188,7 @@ public sealed class AdminReviewsApiTests
         await api.PublishReviewAsync(ReviewId);
 
         Assert.Equal(HttpMethod.Post, handler.LastMethod);
-        Assert.Equal($"/api/reviews/{ReviewId:D}/publication", handler.LastRequestUri!.AbsolutePath);
+        Assert.Equal($"/api/v1/reviews/{ReviewId:D}/publication", handler.LastRequestUri!.AbsolutePath);
 
         // 204 без тела — успех: читать нечего, публикация выражается статусом.
         Assert.Null(handler.LastBody);
@@ -204,7 +204,7 @@ public sealed class AdminReviewsApiTests
         await api.HideReviewAsync(ReviewId);
 
         Assert.Equal(HttpMethod.Delete, handler.LastMethod);
-        Assert.Equal($"/api/reviews/{ReviewId:D}/publication", handler.LastRequestUri!.AbsolutePath);
+        Assert.Equal($"/api/v1/reviews/{ReviewId:D}/publication", handler.LastRequestUri!.AbsolutePath);
         Assert.Null(handler.LastBody);
     }
 

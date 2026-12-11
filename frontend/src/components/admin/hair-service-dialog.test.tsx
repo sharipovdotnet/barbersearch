@@ -61,7 +61,7 @@ describe('HairServiceDialog: специализация', () => {
     const user = userEvent.setup()
 
     server.use(
-      http.post('/api/hair-services', async ({ request }) => {
+      http.post('/api/v1/hair-services', async ({ request }) => {
         bodies.push(await request.json())
 
         return HttpResponse.json({ id: 'created-id' }, { status: 201 })
@@ -103,7 +103,7 @@ describe('HairServiceDialog: специализация', () => {
     const user = userEvent.setup()
 
     server.use(
-      http.put('/api/hair-services/:id', async ({ request }) => {
+      http.put('/api/v1/hair-services/:id', async ({ request }) => {
         bodies.push(await request.json())
 
         return new HttpResponse(null, { status: 204 })
@@ -143,7 +143,7 @@ describe('HairServiceDialog: специализация', () => {
     const posts = vi.fn()
 
     server.use(
-      http.post('/api/hair-services', () => {
+      http.post('/api/v1/hair-services', () => {
         posts()
 
         return HttpResponse.json({ id: 'created-id' }, { status: 201 })
@@ -200,7 +200,7 @@ describe('HairServiceDialog: специализация', () => {
     const user = userEvent.setup()
 
     server.use(
-      http.post('/api/hair-services', () =>
+      http.post('/api/v1/hair-services', () =>
         HttpResponse.json(
           problemDetails(400, { errorCodes: ['hairService.specializationId'] }),
           { status: 400 }
@@ -251,7 +251,7 @@ describe('HairServiceDialog: пределы длины', () => {
     const user = userEvent.setup()
 
     server.use(
-      http.post('/api/hair-services', async ({ request }) => {
+      http.post('/api/v1/hair-services', async ({ request }) => {
         bodies.push(await request.json())
 
         return HttpResponse.json({ id: 'created-id' }, { status: 201 })
@@ -286,7 +286,7 @@ describe('HairServiceDialog: пределы длины', () => {
       const user = userEvent.setup()
 
       server.use(
-        http.post('/api/hair-services', () => {
+        http.post('/api/v1/hair-services', () => {
           posts()
 
           return HttpResponse.json({ id: 'created-id' }, { status: 201 })

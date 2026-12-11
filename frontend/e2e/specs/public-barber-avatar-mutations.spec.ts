@@ -16,7 +16,7 @@ import { LandingPage } from '../pages/landing-page'
 import { ProfilePage } from '../pages/profile-page'
 
 /**
- * Публичный аватар барбера (#85, #89): кабинет → премодерация → `GET /api/barbers/{id}`
+ * Публичный аватар барбера (#85, #89): кабинет → премодерация → `GET /api/v1/barbers/{id}`
  * → герой и карточка поиска.
  *
  * Изолированный `profileBarber` подтверждён и активен, поэтому его карточка
@@ -26,7 +26,7 @@ import { ProfilePage } from '../pages/profile-page'
  * с инициалов.
  *
  * Премодерация (#89): после загрузки кадр ждёт проверки, поэтому публичные
- * контракты (`GET /api/barbers/{id}`, `GET /api/barbers?…`) отдают
+ * контракты (`GET /api/v1/barbers/{id}`, `GET /api/v1/barbers?…`) отдают
  * `avatarUrl: null`, а герой и карточка поиска — инициалы. Публичным кадр
  * становится только после «Одобрить» в `/admin/photos?tab=avatars`. Сцены #87
  * (hide/unhide) и удаление идут после одобрения: блокировать имеет смысл только
@@ -103,10 +103,10 @@ test.describe('публичный аватар барбера: мутации', 
   /** `avatarUrl` того же контракта поиска, что читает карточка. */
   async function searchMarkerAvatarUrl(page: Page): Promise<string | null> {
     const response = await page.request.get(
-      `/api/barbers?additionalService=${encodeURIComponent(SEARCH_MARKER)}`
+      `/api/v1/barbers?additionalService=${encodeURIComponent(SEARCH_MARKER)}`
     )
 
-    expect(response.status(), 'GET /api/barbers?additionalService').toBe(200)
+    expect(response.status(), 'GET /api/v1/barbers?additionalService').toBe(200)
 
     const body = (await response.json()) as {
       items: { displayName: string; avatarUrl: string | null }[]
@@ -169,9 +169,9 @@ test.describe('публичный аватар барбера: мутации', 
     await expect(publicProfile.heroAvatarImage).toHaveCount(0)
     await expect(publicProfile.heroInitials).toContainText(HERO_INITIALS)
 
-    const response = await page.request.get(`/api/barbers/${PROFILE_ID}`)
+    const response = await page.request.get(`/api/v1/barbers/${PROFILE_ID}`)
 
-    expect(response.status(), 'GET /api/barbers/{id}').toBe(200)
+    expect(response.status(), 'GET /api/v1/barbers/{id}').toBe(200)
 
     const body = (await response.json()) as { avatarUrl: string | null }
 
@@ -218,9 +218,9 @@ test.describe('публичный аватар барбера: мутации', 
     }
 
     // Одобрение — единственное, что делает кадр публичным: контракты отдают URL.
-    const profileResponse = await page.request.get(`/api/barbers/${PROFILE_ID}`)
+    const profileResponse = await page.request.get(`/api/v1/barbers/${PROFILE_ID}`)
 
-    expect(profileResponse.status(), 'GET /api/barbers/{id}').toBe(200)
+    expect(profileResponse.status(), 'GET /api/v1/barbers/{id}').toBe(200)
 
     const profileBody = (await profileResponse.json()) as {
       avatarUrl: string | null
@@ -341,9 +341,9 @@ test.describe('публичный аватар барбера: мутации', 
       await expect(publicProfile.heroAvatarImage).toHaveCount(0)
       await expect(publicProfile.heroInitials).toContainText(HERO_INITIALS)
 
-      const profileResponse = await page.request.get(`/api/barbers/${PROFILE_ID}`)
+      const profileResponse = await page.request.get(`/api/v1/barbers/${PROFILE_ID}`)
 
-      expect(profileResponse.status(), 'GET /api/barbers/{id}').toBe(200)
+      expect(profileResponse.status(), 'GET /api/v1/barbers/{id}').toBe(200)
 
       const profileBody = (await profileResponse.json()) as {
         avatarUrl: string | null
@@ -450,9 +450,9 @@ test.describe('публичный аватар барбера: мутации', 
         )
         .toBeGreaterThan(0)
 
-      const profileResponse = await page.request.get(`/api/barbers/${PROFILE_ID}`)
+      const profileResponse = await page.request.get(`/api/v1/barbers/${PROFILE_ID}`)
 
-      expect(profileResponse.status(), 'GET /api/barbers/{id}').toBe(200)
+      expect(profileResponse.status(), 'GET /api/v1/barbers/{id}').toBe(200)
 
       const profileBody = (await profileResponse.json()) as {
         avatarUrl: string | null
@@ -484,9 +484,9 @@ test.describe('публичный аватар барбера: мутации', 
     ).toBeVisible()
     await expect(account.avatarFallback).toContainText(ACCOUNT_INITIALS)
 
-    const response = await page.request.get(`/api/barbers/${PROFILE_ID}`)
+    const response = await page.request.get(`/api/v1/barbers/${PROFILE_ID}`)
 
-    expect(response.status(), 'GET /api/barbers/{id}').toBe(200)
+    expect(response.status(), 'GET /api/v1/barbers/{id}').toBe(200)
 
     const body = (await response.json()) as { avatarUrl: string | null }
 
@@ -526,7 +526,7 @@ function openAdminContext(browser: Browser): Promise<BrowserContext> {
 
 /** CSRF-токен контекста: cookie-мутация без него получает `400`. */
 async function adminCsrfToken(page: Page): Promise<string | null> {
-  const response = await page.request.get('/api/auth/csrf')
+  const response = await page.request.get('/api/v1/auth/csrf')
 
   if (response.status() !== 200) {
     return null
@@ -559,13 +559,13 @@ async function unblockAvatarAsAdmin(
     }
 
     const response = await page.request.delete(
-      `/api/admin/users/${userId}/avatar/block`,
+      `/api/v1/admin/users/${userId}/avatar/block`,
       { headers: { 'X-CSRF-TOKEN': token } }
     )
 
     expect(
       [204, 404],
-      `DELETE api/admin/users/${userId}/avatar/block: ${response.status()}`
+      `DELETE api/v1/admin/users/${userId}/avatar/block: ${response.status()}`
     ).toContain(response.status())
   } finally {
     await context.close()

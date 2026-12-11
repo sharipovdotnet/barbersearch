@@ -10,7 +10,7 @@ import { server } from '@/test/msw/server'
 
 const PROFILE_ID = '11111111-1111-4111-8111-111111111111'
 const SALON_ID = '22222222-2222-4222-8222-222222222222'
-const ENDPOINT = `/api/barber-profiles/${PROFILE_ID}/salons/${SALON_ID}/schedule-exceptions/2026-11-20`
+const ENDPOINT = `/api/v1/barber-profiles/${PROFILE_ID}/salons/${SALON_ID}/schedule-exceptions/2026-11-20`
 
 const SALON: BarberScheduleSalon = {
   salonId: SALON_ID,
@@ -106,7 +106,7 @@ describe('BarberScheduleExceptions, конфликт сохранения', () =
 
     server.use(
       http.delete(
-        `/api/barber-profiles/${PROFILE_ID}/salons/${SALON_ID}/schedule-exceptions/2026-11-15`,
+        `/api/v1/barber-profiles/${PROFILE_ID}/salons/${SALON_ID}/schedule-exceptions/2026-11-15`,
         ({ request }) => {
           method = request.method
 

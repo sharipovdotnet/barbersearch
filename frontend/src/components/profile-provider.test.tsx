@@ -228,7 +228,7 @@ function deferred(): { promise: Promise<void>; resolve: () => void } {
 
 describe('ProfileProvider', () => {
   it('аноним не делает ни одного GET users/me', async () => {
-    const gets = countRequests('/api/users/me')
+    const gets = countRequests('/api/v1/users/me')
 
     renderHarness({ initialStatus: 'anonymous', initialUser: null })
 
@@ -238,7 +238,7 @@ describe('ProfileProvider', () => {
   })
 
   it('в unavailable не делает запрос и держит профиль пустым', async () => {
-    const gets = countRequests('/api/users/me')
+    const gets = countRequests('/api/v1/users/me')
 
     renderHarness({ initialStatus: 'unavailable', initialUser: null })
 
@@ -249,9 +249,9 @@ describe('ProfileProvider', () => {
   })
 
   it('авторизованному делает ровно один GET users/me', async () => {
-    const gets = countRequests('/api/users/me')
+    const gets = countRequests('/api/v1/users/me')
 
-    server.use(http.get('/api/users/me', () => HttpResponse.json(profile(USER.id))))
+    server.use(http.get('/api/v1/users/me', () => HttpResponse.json(profile(USER.id))))
 
     renderHarness()
 
@@ -262,9 +262,9 @@ describe('ProfileProvider', () => {
   })
 
   it('под StrictMode делает ровно один GET users/me', async () => {
-    const gets = countRequests('/api/users/me')
+    const gets = countRequests('/api/v1/users/me')
 
-    server.use(http.get('/api/users/me', () => HttpResponse.json(profile(USER.id))))
+    server.use(http.get('/api/v1/users/me', () => HttpResponse.json(profile(USER.id))))
 
     renderStrictHarness()
 
@@ -275,9 +275,9 @@ describe('ProfileProvider', () => {
 
   it('повторный рендер провайдера не делает второй GET users/me', async () => {
     const user = userEvent.setup()
-    const gets = countRequests('/api/users/me')
+    const gets = countRequests('/api/v1/users/me')
 
-    server.use(http.get('/api/users/me', () => HttpResponse.json(profile(USER.id))))
+    server.use(http.get('/api/v1/users/me', () => HttpResponse.json(profile(USER.id))))
 
     renderHarness()
 
@@ -290,9 +290,9 @@ describe('ProfileProvider', () => {
 
   it('setAvatar меняет аватар у всех подписчиков без второго GET', async () => {
     const user = userEvent.setup()
-    const gets = countRequests('/api/users/me')
+    const gets = countRequests('/api/v1/users/me')
 
-    server.use(http.get('/api/users/me', () => HttpResponse.json(profile(USER.id))))
+    server.use(http.get('/api/v1/users/me', () => HttpResponse.json(profile(USER.id))))
 
     renderHarness()
 
@@ -333,7 +333,7 @@ describe('ProfileProvider', () => {
     const user = userEvent.setup()
 
     server.use(
-      http.get('/api/users/me', () =>
+      http.get('/api/v1/users/me', () =>
         HttpResponse.json(
           profile(USER.id, 'Марк', {
             avatarUrl: AVATAR_URL,
@@ -361,7 +361,7 @@ describe('ProfileProvider', () => {
     let body: Record<string, unknown> | null = null
 
     server.use(
-      http.get('/api/users/me', () =>
+      http.get('/api/v1/users/me', () =>
         HttpResponse.json(
           profile(USER.id, 'Марк', {
             avatarUrl: AVATAR_URL,
@@ -370,7 +370,7 @@ describe('ProfileProvider', () => {
           })
         )
       ),
-      http.put(`/api/users/${USER.id}/profile`, async ({ request }) => {
+      http.put(`/api/v1/users/${USER.id}/profile`, async ({ request }) => {
         body = (await request.json()) as Record<string, unknown>
 
         return noContent()
@@ -411,7 +411,7 @@ describe('ProfileProvider', () => {
     let body: Record<string, unknown> | null = null
 
     server.use(
-      http.get('/api/users/me', () =>
+      http.get('/api/v1/users/me', () =>
         HttpResponse.json(
           profile(USER.id, 'Марк', {
             avatarUrl: AVATAR_URL,
@@ -419,7 +419,7 @@ describe('ProfileProvider', () => {
           })
         )
       ),
-      http.put(`/api/users/${USER.id}/profile`, async ({ request }) => {
+      http.put(`/api/v1/users/${USER.id}/profile`, async ({ request }) => {
         body = (await request.json()) as Record<string, unknown>
 
         return noContent()
@@ -444,12 +444,12 @@ describe('ProfileProvider', () => {
 
   it('save обновляет профиль и не делает второй GET users/me', async () => {
     const user = userEvent.setup()
-    const gets = countRequests('/api/users/me')
+    const gets = countRequests('/api/v1/users/me')
     let body: Record<string, unknown> | null = null
 
     server.use(
-      http.get('/api/users/me', () => HttpResponse.json(profile(USER.id))),
-      http.put(`/api/users/${USER.id}/profile`, async ({ request }) => {
+      http.get('/api/v1/users/me', () => HttpResponse.json(profile(USER.id))),
+      http.put(`/api/v1/users/${USER.id}/profile`, async ({ request }) => {
         body = (await request.json()) as Record<string, unknown>
 
         return noContent()
@@ -475,9 +475,9 @@ describe('ProfileProvider', () => {
 
   it('выход очищает профиль и не делает запрос', async () => {
     const user = userEvent.setup()
-    const gets = countRequests('/api/users/me')
+    const gets = countRequests('/api/v1/users/me')
 
-    server.use(http.get('/api/users/me', () => HttpResponse.json(profile(USER.id))))
+    server.use(http.get('/api/v1/users/me', () => HttpResponse.json(profile(USER.id))))
 
     renderHarness()
 
@@ -491,10 +491,10 @@ describe('ProfileProvider', () => {
 
   it('смена user.id перезапрашивает профиль', async () => {
     const user = userEvent.setup()
-    const gets = countRequests('/api/users/me')
+    const gets = countRequests('/api/v1/users/me')
 
     server.use(
-      http.get('/api/users/me', () =>
+      http.get('/api/v1/users/me', () =>
         HttpResponse.json(
           gets() === 1
             ? profile(USER.id)
@@ -520,7 +520,7 @@ describe('ProfileProvider', () => {
     let calls = 0
 
     server.use(
-      http.get('/api/users/me', async () => {
+      http.get('/api/v1/users/me', async () => {
         calls += 1
 
         if (calls === 1) {
@@ -555,7 +555,7 @@ describe('ProfileProvider', () => {
     const user = userEvent.setup()
 
     server.use(
-      http.get('/api/users/me', () =>
+      http.get('/api/v1/users/me', () =>
         HttpResponse.json(
           problemDetails(401, { errorCodes: ['auth.required'] }),
           { status: 401 }
@@ -581,7 +581,7 @@ describe('ProfileProvider', () => {
 
   it('прочие ошибки отдаёт текстом из describeApiFailure', async () => {
     server.use(
-      http.get('/api/users/me', () =>
+      http.get('/api/v1/users/me', () =>
         HttpResponse.json(problemDetails(500), { status: 500 })
       )
     )

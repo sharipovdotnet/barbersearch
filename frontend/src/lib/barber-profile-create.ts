@@ -11,7 +11,7 @@ import { isCreatedId } from '@/lib/response-guards'
 /**
  * Создание профиля барбера.
  *
- * Контракт `POST /api/barber-profiles` закрыт политикой `BarberOnly`, профиль всегда
+ * Контракт `POST /api/v1/barber-profiles` закрыт политикой `BarberOnly`, профиль всегда
  * принадлежит текущему пользователю: `userId`, рейтинг и подтверждение в теле
  * не передаются — их назначает сервер. Грейд барбер выбирает сам при создании;
  * администратор может изменить его позже. Владелец профиля появляется в claim только
@@ -162,7 +162,7 @@ export function describeBarberProfileFailure(
   }
 }
 
-/** Отказ `POST /api/barber-profiles`; тексты онбординга не меняются. */
+/** Отказ `POST /api/v1/barber-profiles`; тексты онбординга не меняются. */
 export function describeBarberProfileCreateError(
   error: unknown
 ): BarberProfileCreateFailure {

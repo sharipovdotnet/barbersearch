@@ -87,7 +87,7 @@ test.describe('витрина и вход', () => {
     page.on('request', (request) => {
       const url = new URL(request.url())
 
-      if (url.pathname === '/api/barbers') {
+      if (url.pathname === '/api/v1/barbers') {
         searchRequests.push(request.url())
       }
     })
@@ -119,7 +119,7 @@ test.describe('витрина и вход', () => {
     expect(searchRequests).toStrictEqual([])
 
     const request = page.waitForRequest(
-      (candidate) => new URL(candidate.url()).pathname === '/api/barbers'
+      (candidate) => new URL(candidate.url()).pathname === '/api/v1/barbers'
     )
 
     await landing.submit.click()

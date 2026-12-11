@@ -11,7 +11,7 @@ import { AccountFavoritesPage } from '@/pages/account-favorites-page'
 import { countRequests } from '@/test/msw/requests'
 import { server } from '@/test/msw/server'
 
-const FAVORITES_URL = '/api/users/me/favorites'
+const FAVORITES_URL = '/api/v1/users/me/favorites'
 
 const profile: MyProfile = {
   id: '11111111-1111-4111-8111-111111111111',
@@ -74,7 +74,7 @@ beforeEach(() => {
 describe('AccountFavoritesPage', () => {
   it('ставит заголовок вкладки и показывает раздел избранного', async () => {
     server.use(
-      http.get('/api/users/me', () => HttpResponse.json(profile)),
+      http.get('/api/v1/users/me', () => HttpResponse.json(profile)),
       http.get(FAVORITES_URL, () => HttpResponse.json({ items: [] }))
     )
 

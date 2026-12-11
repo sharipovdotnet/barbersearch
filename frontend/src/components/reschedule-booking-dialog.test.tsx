@@ -28,7 +28,7 @@ const TARGET: RescheduleTarget = {
   serviceName: 'Стрижка',
 }
 
-const PATH = '/api/bookings/booking-1/reschedule-slots'
+const PATH = '/api/v1/bookings/booking-1/reschedule-slots'
 
 function slots(
   date: string,

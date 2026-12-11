@@ -15,7 +15,7 @@ import { isBarberProfile } from '@/lib/response-guards'
  *
  * Отдельный модуль, а не `catalog.ts`: своё чтение отдаёт и скрытые услуги, и
  * неподтверждённый профиль, поэтому в публичный кэш карточки оно не пишется.
- * `GET /api/barber-profiles/{id}` — единственный источник данных для правки;
+ * `GET /api/v1/barber-profiles/{id}` — единственный источник данных для правки;
  * `DELETE .../services/{hairServiceId}` скрывает услугу (деактивация), а не стирает
  * строку, поэтому в UI это «Скрыть», а не «Удалить».
  */
@@ -27,7 +27,7 @@ export type BarberServiceInput = {
 }
 
 /**
- * Тело `PUT /api/barber-profiles/{id}`.
+ * Тело `PUT /api/v1/barber-profiles/{id}`.
  *
  * Грейда здесь нет: его назначает только администратор. `latePolicy` — строка
  * (пустая, а не `null`): контракт `BarberProfileUpdateRequest` объявляет `string`.

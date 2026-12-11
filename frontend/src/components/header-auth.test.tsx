@@ -47,7 +47,7 @@ const PROFILE: MyProfile = {
 }
 
 beforeEach(() => {
-  server.use(http.get('/api/users/me', () => HttpResponse.json(PROFILE)))
+  server.use(http.get('/api/v1/users/me', () => HttpResponse.json(PROFILE)))
 })
 
 function renderHeader({
@@ -211,7 +211,7 @@ describe('HeaderAuth: аватар', () => {
   it('показывает изображение профиля в единственной кнопке меню', async () => {
     stubImageLoading()
     server.use(
-      http.get('/api/users/me', () =>
+      http.get('/api/v1/users/me', () =>
         HttpResponse.json({ ...PROFILE, avatarUrl })
       )
     )
@@ -244,7 +244,7 @@ describe('HeaderAuth: аватар', () => {
   it('скрытое администратором фото не рендерит, показывая инициалы', async () => {
     stubImageLoading()
     server.use(
-      http.get('/api/users/me', () =>
+      http.get('/api/v1/users/me', () =>
         HttpResponse.json({
           ...PROFILE,
           avatarUrl,
@@ -280,7 +280,7 @@ describe('HeaderAuth: аватар', () => {
   it('кадр «На проверке» показывается владельцу в шапке', async () => {
     stubImageLoading()
     server.use(
-      http.get('/api/users/me', () =>
+      http.get('/api/v1/users/me', () =>
         HttpResponse.json({
           ...PROFILE,
           avatarUrl,
@@ -301,7 +301,7 @@ describe('HeaderAuth: аватар', () => {
   it('отклонённый кадр в шапке заменяется инициалами', async () => {
     stubImageLoading()
     server.use(
-      http.get('/api/users/me', () =>
+      http.get('/api/v1/users/me', () =>
         HttpResponse.json({
           ...PROFILE,
           avatarUrl,
@@ -324,7 +324,7 @@ describe('HeaderAuth: аватар', () => {
   it('до загрузки профиля показывает первую букву email', async () => {
     // Ответ не приходит до конца теста: важен первый кадр, а не профиль.
     server.use(
-      http.get('/api/users/me', () => new Promise<Response>(() => {}))
+      http.get('/api/v1/users/me', () => new Promise<Response>(() => {}))
     )
 
     renderHeader({ status: 'authenticated', user: sessionUser })
@@ -340,7 +340,7 @@ describe('HeaderAuth: аватар', () => {
   it('с аватаром состав меню и email не меняются', async () => {
     stubImageLoading()
     server.use(
-      http.get('/api/users/me', () =>
+      http.get('/api/v1/users/me', () =>
         HttpResponse.json({ ...PROFILE, avatarUrl })
       )
     )

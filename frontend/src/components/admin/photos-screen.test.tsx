@@ -79,7 +79,7 @@ function mockAvatars(
   const requests: URLSearchParams[] = []
 
   server.use(
-    http.get('/api/admin/photos/avatars', ({ request }) => {
+    http.get('/api/v1/admin/photos/avatars', ({ request }) => {
       requests.push(new URL(request.url).searchParams)
 
       return HttpResponse.json({ items, nextCursor })
@@ -97,7 +97,7 @@ function mockPortfolio(
   const requests: URLSearchParams[] = []
 
   server.use(
-    http.get('/api/admin/photos/portfolio', ({ request }) => {
+    http.get('/api/v1/admin/photos/portfolio', ({ request }) => {
       requests.push(new URL(request.url).searchParams)
 
       return HttpResponse.json({ items, nextCursor })
@@ -264,7 +264,7 @@ describe('PhotosScreen', () => {
     let listCalls = 0
 
     server.use(
-      http.get('/api/admin/photos/avatars', () => {
+      http.get('/api/v1/admin/photos/avatars', () => {
         listCalls += 1
 
         return HttpResponse.json({
@@ -272,7 +272,7 @@ describe('PhotosScreen', () => {
           nextCursor: null,
         })
       }),
-      http.post('/api/admin/users/:userId/avatar/approval', ({ params }) => {
+      http.post('/api/v1/admin/users/:userId/avatar/approval', ({ params }) => {
         approved.push(String(params.userId))
 
         return noContent()
@@ -307,7 +307,7 @@ describe('PhotosScreen', () => {
     let listCalls = 0
 
     server.use(
-      http.get('/api/admin/photos/avatars', () => {
+      http.get('/api/v1/admin/photos/avatars', () => {
         listCalls += 1
 
         return HttpResponse.json({
@@ -316,7 +316,7 @@ describe('PhotosScreen', () => {
         })
       }),
       http.post(
-        '/api/admin/users/:userId/avatar/rejection',
+        '/api/v1/admin/users/:userId/avatar/rejection',
         async ({ request }) => {
           reasons.push(await request.json())
 
@@ -395,7 +395,7 @@ describe('PhotosScreen', () => {
     let listCalls = 0
 
     server.use(
-      http.get('/api/admin/photos/avatars', ({ request }) => {
+      http.get('/api/v1/admin/photos/avatars', ({ request }) => {
         requests.push(new URL(request.url).searchParams)
         listCalls += 1
 
@@ -404,7 +404,7 @@ describe('PhotosScreen', () => {
           nextCursor: null,
         })
       }),
-      http.post('/api/admin/users/:userId/avatar/approval', () =>
+      http.post('/api/v1/admin/users/:userId/avatar/approval', () =>
         HttpResponse.json(
           problemDetails(409, {
             errorCodes: ['user.avatarModeration.invalidStatus'],
@@ -481,7 +481,7 @@ describe('PhotosScreen', () => {
     let listCalls = 0
 
     server.use(
-      http.get('/api/admin/photos/portfolio', () => {
+      http.get('/api/v1/admin/photos/portfolio', () => {
         listCalls += 1
 
         return HttpResponse.json({
@@ -490,7 +490,7 @@ describe('PhotosScreen', () => {
         })
       }),
       http.post(
-        '/api/barber-profiles/:barberProfileId/photos/:photoId/approval',
+        '/api/v1/barber-profiles/:barberProfileId/photos/:photoId/approval',
         ({ params }) => {
           decisions.push(`${params.barberProfileId}/${params.photoId}`)
 
@@ -535,7 +535,7 @@ describe('PhotosScreen', () => {
   })
 
   it('401 показывает гейт входа и не рисует очередь', async () => {
-    server.use(http.get('/api/admin/photos/avatars', () => unauthorized()))
+    server.use(http.get('/api/v1/admin/photos/avatars', () => unauthorized()))
 
     render(<PhotosRoute />)
 
@@ -549,7 +549,7 @@ describe('PhotosScreen', () => {
 
   it('403 показывает текст про роль, а не английский detail', async () => {
     server.use(
-      http.get('/api/admin/photos/avatars', () =>
+      http.get('/api/v1/admin/photos/avatars', () =>
         HttpResponse.json(
           problemDetails(403, {
             detail: 'Forbidden.',
@@ -576,7 +576,7 @@ describe('PhotosScreen', () => {
     let calls = 0
 
     server.use(
-      http.get('/api/admin/photos/avatars', () => {
+      http.get('/api/v1/admin/photos/avatars', () => {
         calls += 1
 
         return calls === 1
@@ -601,7 +601,7 @@ describe('PhotosScreen', () => {
     const user = userEvent.setup()
 
     server.use(
-      http.get('/api/admin/photos/avatars', ({ request }) => {
+      http.get('/api/v1/admin/photos/avatars', ({ request }) => {
         const cursor = new URL(request.url).searchParams.get('cursor')
 
         if (cursor === null) {
@@ -646,7 +646,7 @@ describe('PhotosScreen', () => {
     const cursors: (string | null)[] = []
 
     server.use(
-      http.get('/api/admin/photos/avatars', ({ request }) => {
+      http.get('/api/v1/admin/photos/avatars', ({ request }) => {
         const cursor = new URL(request.url).searchParams.get('cursor')
 
         cursors.push(cursor)

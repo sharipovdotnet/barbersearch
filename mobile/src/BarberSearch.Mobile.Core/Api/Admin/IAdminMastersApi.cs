@@ -8,7 +8,7 @@ namespace BarberSearch.Mobile.Core.Api.Admin;
 /// </summary>
 /// <remarks>
 /// Значения повторяют <c>AdminBarberStatusFilter</c> веба и строки, которые понимает
-/// <c>GET api/admin/barbers?status=…</c>. Очередь проверки — значение по умолчанию:
+/// <c>GET api/v1/admin/barbers?status=…</c>. Очередь проверки — значение по умолчанию:
 /// именно её число показывает бейдж хаба.
 /// </remarks>
 public enum AdminMasterFilter

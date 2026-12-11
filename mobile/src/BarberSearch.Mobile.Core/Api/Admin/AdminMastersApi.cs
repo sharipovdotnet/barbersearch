@@ -30,8 +30,8 @@ public sealed class AdminMastersApi : IAdminMastersApi
     /// </summary>
     public const int DefaultPageSize = 20;
 
-    private const string MastersPath = "api/admin/barbers";
-    private const string ProfilesPath = "api/barber-profiles";
+    private static readonly string MastersPath = ApiRoutes.Path("admin/barbers");
+    private static readonly string ProfilesPath = ApiRoutes.Path("barber-profiles");
 
     private readonly HttpClient _httpClient;
 

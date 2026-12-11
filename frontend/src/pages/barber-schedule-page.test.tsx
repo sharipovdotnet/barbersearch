@@ -11,7 +11,7 @@ import { server } from '@/test/msw/server'
 
 const PROFILE_ID = '11111111-1111-4111-8111-111111111111'
 const SALON_ID = '22222222-2222-4222-8222-222222222222'
-const SCHEDULE_URL = `/api/barber-profiles/${PROFILE_ID}/schedule`
+const SCHEDULE_URL = `/api/v1/barber-profiles/${PROFILE_ID}/schedule`
 
 const BARBER = {
   id: '33333333-3333-4333-8333-333333333333',
@@ -156,7 +156,7 @@ describe('BarberSchedulePage', () => {
 
     server.use(
       http.put(
-        `/api/barber-profiles/${PROFILE_ID}/salons/${SALON_ID}/working-schedules`,
+        `/api/v1/barber-profiles/${PROFILE_ID}/salons/${SALON_ID}/working-schedules`,
         async ({ request }) => {
           body = await request.json()
 
@@ -198,7 +198,7 @@ describe('BarberSchedulePage', () => {
 
     server.use(
       http.put(
-        `/api/barber-profiles/${PROFILE_ID}/salons/${SALON_ID}/schedule-exceptions/2026-11-20`,
+        `/api/v1/barber-profiles/${PROFILE_ID}/salons/${SALON_ID}/schedule-exceptions/2026-11-20`,
         async ({ request }) => {
           url = request.url
           body = await request.json()
@@ -223,7 +223,7 @@ describe('BarberSchedulePage', () => {
     })
 
     expect(new URL(url).pathname).toBe(
-      `/api/barber-profiles/${PROFILE_ID}/salons/${SALON_ID}/schedule-exceptions/2026-11-20`
+      `/api/v1/barber-profiles/${PROFILE_ID}/salons/${SALON_ID}/schedule-exceptions/2026-11-20`
     )
     expect(body).toStrictEqual({
       isDayOff: true,
@@ -256,7 +256,7 @@ describe('BarberSchedulePage', () => {
 
     server.use(
       http.put(
-        `/api/barber-profiles/${PROFILE_ID}/salons/${SALON_ID}/working-schedules`,
+        `/api/v1/barber-profiles/${PROFILE_ID}/salons/${SALON_ID}/working-schedules`,
         () =>
           HttpResponse.json(
             problemDetails(400, {
@@ -311,7 +311,7 @@ describe('BarberSchedulePage', () => {
 
     server.use(
       http.post(
-        `/api/barber-profiles/${PROFILE_ID}/time-offs`,
+        `/api/v1/barber-profiles/${PROFILE_ID}/time-offs`,
         async ({ request }) => {
           body = await request.json()
 

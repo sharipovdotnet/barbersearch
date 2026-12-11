@@ -18,7 +18,7 @@ describe('email-verification: транспорт', () => {
     let body = 'unset'
 
     server.use(
-      http.post('/api/auth/email-verification', async ({ request }) => {
+      http.post('/api/v1/auth/email-verification', async ({ request }) => {
         header = request.headers.get('x-csrf-token')
         body = await request.text()
 
@@ -33,12 +33,12 @@ describe('email-verification: транспорт', () => {
   })
 
   it('подтверждение отправляет токен без CSRF-запроса и заголовка', async () => {
-    const csrfCalls = countRequests('/api/auth/csrf')
+    const csrfCalls = countRequests('/api/v1/auth/csrf')
     let header: string | null = 'unset'
     let payload: unknown = null
 
     server.use(
-      http.post('/api/auth/email-verification/confirm', async ({ request }) => {
+      http.post('/api/v1/auth/email-verification/confirm', async ({ request }) => {
         header = request.headers.get('x-csrf-token')
         payload = await request.json()
 

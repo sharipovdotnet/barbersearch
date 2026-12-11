@@ -8,7 +8,7 @@ import { problemDetails } from '@/test/msw/handlers'
 import { countRequests } from '@/test/msw/requests'
 import { server } from '@/test/msw/server'
 
-const REQUEST_URL = '/api/auth/password-reset'
+const REQUEST_URL = '/api/v1/auth/password-reset'
 
 beforeEach(() => {
   window.history.replaceState(null, '', '/forgot-password')

@@ -36,7 +36,7 @@ export type AvatarUploadResponse = {
 }
 
 /**
- * Загрузка одного файла: `POST /api/users/me/avatar`.
+ * Загрузка одного файла: `POST /api/v1/users/me/avatar`.
  *
  * `file` уже подготовлен `prepareAvatarImage`; транспорт не перепроверяет размер.
  * Возвращает относительный URL и статус премодерации: до одобрения кадр виден

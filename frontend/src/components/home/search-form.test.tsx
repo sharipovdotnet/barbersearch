@@ -96,9 +96,9 @@ function todayLocal(): string {
 
 function useCatalogs() {
   server.use(
-    http.get('/api/specializations', () => HttpResponse.json([SPECIALIZATION])),
-    http.get('/api/hair-services', () => HttpResponse.json([HAIR_SERVICE])),
-    http.get('/api/barbers/additional-services', () =>
+    http.get('/api/v1/specializations', () => HttpResponse.json([SPECIALIZATION])),
+    http.get('/api/v1/hair-services', () => HttpResponse.json([HAIR_SERVICE])),
+    http.get('/api/v1/barbers/additional-services', () =>
       HttpResponse.json(ADDITIONAL_SERVICES)
     )
   )
@@ -107,10 +107,10 @@ function useCatalogs() {
 /** Справочники для проверки групп: две специализации и услуга без пары. */
 function useGroupedCatalogs() {
   server.use(
-    http.get('/api/specializations', () =>
+    http.get('/api/v1/specializations', () =>
       HttpResponse.json([SPECIALIZATION, BEARD_SPECIALIZATION])
     ),
-    http.get('/api/hair-services', () =>
+    http.get('/api/v1/hair-services', () =>
       HttpResponse.json([
         HAIR_SERVICE_FADE,
         HAIR_SERVICE,
@@ -118,7 +118,7 @@ function useGroupedCatalogs() {
         HAIR_SERVICE_WITHOUT_SPECIALIZATION,
       ])
     ),
-    http.get('/api/barbers/additional-services', () =>
+    http.get('/api/v1/barbers/additional-services', () =>
       HttpResponse.json(ADDITIONAL_SERVICES)
     )
   )
@@ -130,7 +130,7 @@ function useGroupedCatalogs() {
  */
 function useGroupedSpecializationCatalogs() {
   server.use(
-    http.get('/api/specializations', () =>
+    http.get('/api/v1/specializations', () =>
       HttpResponse.json([
         OTHER_SPECIALIZATION,
         BEARD_SPECIALIZATION,
@@ -138,8 +138,8 @@ function useGroupedSpecializationCatalogs() {
         STYLING_SPECIALIZATION,
       ])
     ),
-    http.get('/api/hair-services', () => HttpResponse.json([HAIR_SERVICE])),
-    http.get('/api/barbers/additional-services', () =>
+    http.get('/api/v1/hair-services', () => HttpResponse.json([HAIR_SERVICE])),
+    http.get('/api/v1/barbers/additional-services', () =>
       HttpResponse.json(ADDITIONAL_SERVICES)
     )
   )
@@ -188,7 +188,7 @@ describe('SearchForm, дополнительная услуга', () => {
   it('сбой подсказок не блокирует свободное поле', async () => {
     useCatalogs()
     server.use(
-      http.get('/api/barbers/additional-services', () => HttpResponse.error())
+      http.get('/api/v1/barbers/additional-services', () => HttpResponse.error())
     )
 
     const onSearch = vi.fn()
@@ -344,7 +344,7 @@ const CITY_SUGGESTIONS: CitySuggestion[] = [
 ]
 
 function serveCities(items: readonly CitySuggestion[] = CITY_SUGGESTIONS): void {
-  server.use(http.get('/api/addresses/cities', () => HttpResponse.json(items)))
+  server.use(http.get('/api/v1/addresses/cities', () => HttpResponse.json(items)))
 }
 
 /**
@@ -421,7 +421,7 @@ describe('SearchForm, подсказки города', () => {
   it('401 анониму тихий: подсказок нет, свободный ввод и поиск работают', async () => {
     useCatalogs()
     server.use(
-      http.get('/api/addresses/cities', () =>
+      http.get('/api/v1/addresses/cities', () =>
         HttpResponse.json(
           problemDetails(401, { errorCodes: ['auth.required'] }),
           { status: 401 }
@@ -440,7 +440,7 @@ describe('SearchForm, подсказки города', () => {
 
     // Ждём сам запрос и ответ: только тогда видно, что 401 не открыл ни списка, ни ошибки.
     await waitFor(() => {
-      expect(requests).toContain('/api/addresses/cities')
+      expect(requests).toContain('/api/v1/addresses/cities')
     })
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 400))
@@ -535,17 +535,17 @@ describe('SearchForm, группировка услуг', () => {
 
   it('услуга без специализации попадает в хвостовую группу «Прочие услуги»', async () => {
     server.use(
-      http.get('/api/specializations', () =>
+      http.get('/api/v1/specializations', () =>
         HttpResponse.json([SPECIALIZATION])
       ),
       // Незнакомая услуга идёт первой: группа «Прочие услуги» всё равно последняя.
-      http.get('/api/hair-services', () =>
+      http.get('/api/v1/hair-services', () =>
         HttpResponse.json([
           HAIR_SERVICE_WITHOUT_SPECIALIZATION,
           HAIR_SERVICE,
         ])
       ),
-      http.get('/api/barbers/additional-services', () =>
+      http.get('/api/v1/barbers/additional-services', () =>
         HttpResponse.json(ADDITIONAL_SERVICES)
       )
     )

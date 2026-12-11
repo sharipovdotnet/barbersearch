@@ -33,7 +33,7 @@ import { BarberProfilePage } from '../pages/barber-profile-page'
  * multipart-загрузку, клиентскую подготовку и раздачу `/api/media/portfolio/...`.
  *
  * Премодерация (#89): загруженный кадр создаётся `Pending`, поэтому публичная
- * галерея и контракт `GET /api/barbers/{id}` пусты, а кабинет показывает бейдж
+ * галерея и контракт `GET /api/v1/barbers/{id}` пусты, а кабинет показывает бейдж
  * «На проверке». Публичным кадр делает «Одобрить» в `/admin/photos?tab=portfolio`;
  * «Отклонить» на втором кадре оставляет его непубличным и показывает владельцу
  * причину. Блокировка/разблокировка и удаление идут после одобрения.
@@ -231,10 +231,10 @@ test.describe('фотографии портфолио: мутации', () => {
 
     // Владелец видит свой кадр в контракте собственной карточки — со статусом.
     const ownResponse = await page.request.get(
-      `/api/barber-profiles/${PROFILE_ID}`
+      `/api/v1/barber-profiles/${PROFILE_ID}`
     )
 
-    expect(ownResponse.status(), 'GET /api/barber-profiles/{id}').toBe(200)
+    expect(ownResponse.status(), 'GET /api/v1/barber-profiles/{id}').toBe(200)
 
     const own = (await ownResponse.json()) as OwnCard
 
@@ -594,10 +594,10 @@ test.describe('фотографии портфолио: мутации', () => {
 
     // Собственный контракт отдаёт реальный статус и причину второго кадра.
     const ownResponse = await page.request.get(
-      `/api/barber-profiles/${PROFILE_ID}`
+      `/api/v1/barber-profiles/${PROFILE_ID}`
     )
 
-    expect(ownResponse.status(), 'GET /api/barber-profiles/{id}').toBe(200)
+    expect(ownResponse.status(), 'GET /api/v1/barber-profiles/{id}').toBe(200)
 
     const own = (await ownResponse.json()) as OwnCard
 
@@ -908,9 +908,9 @@ async function expectPublicPortfolio(
 
 /** Публичный ответ API: только видимые фото, без `isBlocked`. */
 async function fetchPublicPhotos(context: BrowserContext): Promise<PublicCard['photos']> {
-  const response = await context.request.get(`/api/barbers/${PROFILE_ID}`)
+  const response = await context.request.get(`/api/v1/barbers/${PROFILE_ID}`)
 
-  expect(response.status(), 'GET /api/barbers/{id}').toBe(200)
+  expect(response.status(), 'GET /api/v1/barbers/{id}').toBe(200)
 
   const body = (await response.json()) as PublicCard
 
@@ -924,11 +924,11 @@ async function deletePortfolioPhotos(
 ): Promise<void> {
   const strict = options.strict ?? true
 
-  const own = await request.get(`/api/barber-profiles/${PROFILE_ID}`)
+  const own = await request.get(`/api/v1/barber-profiles/${PROFILE_ID}`)
 
   if (own.status() !== 200) {
     if (strict) {
-      expect(own.status(), 'GET /api/barber-profiles/{id}').toBe(200)
+      expect(own.status(), 'GET /api/v1/barber-profiles/{id}').toBe(200)
     }
 
     return
@@ -940,11 +940,11 @@ async function deletePortfolioPhotos(
     return
   }
 
-  const csrf = await request.get('/api/auth/csrf')
+  const csrf = await request.get('/api/v1/auth/csrf')
 
   if (csrf.status() !== 200) {
     if (strict) {
-      expect(csrf.status(), 'GET /api/auth/csrf').toBe(200)
+      expect(csrf.status(), 'GET /api/v1/auth/csrf').toBe(200)
     }
 
     return
@@ -954,7 +954,7 @@ async function deletePortfolioPhotos(
 
   for (const photo of photos) {
     const response = await request.delete(
-      `/api/barber-profiles/${PROFILE_ID}/photos/${photo.id}`,
+      `/api/v1/barber-profiles/${PROFILE_ID}/photos/${photo.id}`,
       { headers: { 'X-CSRF-TOKEN': token } }
     )
 

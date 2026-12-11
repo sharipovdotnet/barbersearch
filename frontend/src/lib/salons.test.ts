@@ -43,7 +43,7 @@ describe('fetchSalonDirectory', () => {
     const urls: string[] = []
 
     server.use(
-      http.get('/api/salons', ({ request }) => {
+      http.get('/api/v1/salons', ({ request }) => {
         urls.push(request.url)
 
         return HttpResponse.json([{ ...SALON, extra: 'ignored' }])
@@ -67,7 +67,7 @@ describe('fetchSalonDirectory', () => {
 
   it('отвергает битое тело строгим guard-ом', async () => {
     server.use(
-      http.get('/api/salons', () =>
+      http.get('/api/v1/salons', () =>
         HttpResponse.json([{ id: SALON.id, name: SALON.name }])
       )
     )
@@ -79,7 +79,7 @@ describe('fetchSalonDirectory', () => {
 
   it('неизвестный kind — ApiError с русским текстом, а не пустая строка', async () => {
     server.use(
-      http.get('/api/salons', () =>
+      http.get('/api/v1/salons', () =>
         HttpResponse.json([{ ...SALON, kind: 'Penthouse' }])
       )
     )
@@ -96,7 +96,7 @@ describe('fetchSalonDirectory', () => {
     expect(salonType).toBe('Barbershop')
 
     server.use(
-      http.get('/api/salons', () => HttpResponse.json([withoutType]))
+      http.get('/api/v1/salons', () => HttpResponse.json([withoutType]))
     )
 
     await expect(fetchSalonDirectory()).rejects.toBeInstanceOf(ApiError)
@@ -104,7 +104,7 @@ describe('fetchSalonDirectory', () => {
 
   it('неизвестный type не пускает строку в каталог', async () => {
     server.use(
-      http.get('/api/salons', () =>
+      http.get('/api/v1/salons', () =>
         HttpResponse.json([{ ...SALON, type: 'Penthouse' }])
       )
     )

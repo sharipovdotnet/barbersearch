@@ -10,7 +10,7 @@ namespace BarberSearch.Mobile.Core.Api.Account;
 /// <para>
 /// Ходит через клиент с <c>AuthenticatedHttpHandler</c>: заголовок и продление пары —
 /// его работа, а не этого интерфейса. Поэтому здесь же живут смена пароля и заявка на
-/// смену email: на сервере они лежат в <c>api/auth</c>, но идут с Bearer, а клиент
+/// смену email: на сервере они лежат в <c>api/v1/auth</c>, но идут с Bearer, а клиент
 /// <see cref="Auth.IAuthApi"/> намеренно без обработчика — иначе refresh, получивший
 /// <c>401</c>, вызывал бы сам себя.
 /// </para>

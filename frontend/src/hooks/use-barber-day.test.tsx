@@ -61,7 +61,7 @@ function serveLists(lists: Lists): string[] {
   const calls: string[] = []
 
   server.use(
-    http.get('/api/barber/bookings', ({ request }) => {
+    http.get('/api/v1/barber/bookings', ({ request }) => {
       const url = new URL(request.url)
       const scope = url.searchParams.get('scope') === 'past' ? 'past' : 'upcoming'
 
@@ -136,7 +136,7 @@ describe('useBarberDay: день из двух списков', () => {
       past: [],
     })
     server.use(
-      http.post('/api/bookings/pending/confirmation', () => {
+      http.post('/api/v1/bookings/pending/confirmation', () => {
         confirmations += 1
         return new HttpResponse(null, { status: 204 })
       })
@@ -164,7 +164,7 @@ describe('useBarberDay: день из двух списков', () => {
     }
     const calls = serveLists(lists)
     server.use(
-      http.post('/api/bookings/row/completion', () => {
+      http.post('/api/v1/bookings/row/completion', () => {
         completions += 1
         // Визит переехал в «Историю»: после перечитывания он не должен вернуться в ленту.
         lists.upcoming = []
@@ -202,7 +202,7 @@ describe('useBarberDay: день из двух списков', () => {
     let posts = 0
 
     server.use(
-      http.post('/api/bookings/row/reschedule', () => {
+      http.post('/api/v1/bookings/row/reschedule', () => {
         posts += 1
 
         return new HttpResponse(null, { status: 204 })
@@ -342,7 +342,7 @@ describe('useBarberDay: день из двух списков', () => {
 
   it('401 любого из двух списков — гейт входа', async () => {
     server.use(
-      http.get('/api/barber/bookings', ({ request }) => {
+      http.get('/api/v1/barber/bookings', ({ request }) => {
         const scope = new URL(request.url).searchParams.get('scope')
 
         if (scope === 'past') {
@@ -365,7 +365,7 @@ describe('useBarberDay: день из двух списков', () => {
 
   it('ошибка «Истории» при готовых «Ближайших» оставляет ленту и даёт частичную ошибку', async () => {
     server.use(
-      http.get('/api/barber/bookings', ({ request }) => {
+      http.get('/api/v1/barber/bookings', ({ request }) => {
         const scope = new URL(request.url).searchParams.get('scope')
 
         if (scope === 'past') {
@@ -392,7 +392,7 @@ describe('useBarberDay: день из двух списков', () => {
 
   it('оба списка упали — ошибка дня без строк', async () => {
     server.use(
-      http.get('/api/barber/bookings', () =>
+      http.get('/api/v1/barber/bookings', () =>
         HttpResponse.json(problemDetails(500), { status: 500 })
       )
     )

@@ -25,7 +25,7 @@ public sealed class AddressesApiTests
         await api.GetAddressSuggestionsAsync("  Ленина 1  ", "  Москва  ", cityProviderId: null);
 
         var expected = string.Concat(
-            "/api/addresses/suggest?query=",
+            "/api/v1/addresses/suggest?query=",
             Uri.EscapeDataString("Ленина 1"),
             "&city=",
             Uri.EscapeDataString("Москва"),
@@ -44,7 +44,7 @@ public sealed class AddressesApiTests
         await api.GetAddressSuggestionsAsync("Ленина", "Москва", "fias-msk");
 
         var expected = string.Concat(
-            "/api/addresses/suggest?query=",
+            "/api/v1/addresses/suggest?query=",
             Uri.EscapeDataString("Ленина"),
             "&cityProviderId=fias-msk",
             "&limit=8");
@@ -63,7 +63,7 @@ public sealed class AddressesApiTests
         await api.GetAddressSuggestionsAsync("Ленина", "  ", "  ");
 
         var expected = string.Concat(
-            "/api/addresses/suggest?query=",
+            "/api/v1/addresses/suggest?query=",
             Uri.EscapeDataString("Ленина"),
             "&limit=8");
 

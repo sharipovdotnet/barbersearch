@@ -14,9 +14,9 @@ import {
 import { countRequests, recordRequests } from '@/test/msw/requests'
 import { server } from '@/test/msw/server'
 
-const CREATE_URL = '/api/barber-profiles'
+const CREATE_URL = '/api/v1/barber-profiles'
 const CREATED_ID = '77777777-7777-4777-8777-777777777777'
-const PROFILE_URL = `/api/barber-profiles/${testBarberProfile.id}`
+const PROFILE_URL = `/api/v1/barber-profiles/${testBarberProfile.id}`
 
 /** Тело создания профиля целиком: экран не вправе придумывать лишние поля. */
 const EXPECTED_BODY = {
@@ -101,7 +101,7 @@ describe('BarberProfileForm', () => {
     expect(screen.getByText('Укажите опыт работы в годах.')).toBeInTheDocument()
     expect(screen.getByText('Выберите грейд.')).toBeInTheDocument()
     expect(screen.getByText('Выберите хотя бы один язык.')).toBeInTheDocument()
-    expect(requests.filter((path) => path.startsWith('/api/barber'))).toEqual([])
+    expect(requests.filter((path) => path.startsWith('/api/v1/barber'))).toEqual([])
   })
 
   it('невалидный рабочий телефон: ошибка у поля, запросов нет', async () => {

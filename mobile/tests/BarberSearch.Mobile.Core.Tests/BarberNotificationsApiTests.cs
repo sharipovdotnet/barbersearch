@@ -31,7 +31,7 @@ public sealed class BarberNotificationsApiTests
         var page = await api.GetAsync("next-page", pageSize: 10);
 
         Assert.Equal(HttpMethod.Get, handler.LastMethod);
-        Assert.Equal("/api/barber/notifications", handler.LastRequestUri!.AbsolutePath);
+        Assert.Equal("/api/v1/barber/notifications", handler.LastRequestUri!.AbsolutePath);
 
         var query = QueryParameters(handler.LastRequestUri);
 
@@ -87,7 +87,7 @@ public sealed class BarberNotificationsApiTests
 
         Assert.Equal(HttpMethod.Post, handler.LastMethod);
         Assert.Equal(
-            string.Concat("/api/barber/notifications/", NotificationId.ToString("D"), "/read"),
+            string.Concat("/api/v1/barber/notifications/", NotificationId.ToString("D"), "/read"),
             handler.LastRequestUri!.AbsolutePath);
     }
 
@@ -124,7 +124,7 @@ public sealed class BarberNotificationsApiTests
         await api.MarkAllReadAsync();
 
         Assert.Equal(HttpMethod.Post, handler.LastMethod);
-        Assert.Equal("/api/barber/notifications/read-all", handler.LastRequestUri!.AbsolutePath);
+        Assert.Equal("/api/v1/barber/notifications/read-all", handler.LastRequestUri!.AbsolutePath);
     }
 
     [Fact]
@@ -137,7 +137,7 @@ public sealed class BarberNotificationsApiTests
         var count = await api.GetUnreadCountAsync();
 
         Assert.Equal(7, count);
-        Assert.Equal("/api/barber/notifications/unread-count", handler.LastRequestUri!.AbsolutePath);
+        Assert.Equal("/api/v1/barber/notifications/unread-count", handler.LastRequestUri!.AbsolutePath);
     }
 
     [Fact]
@@ -159,7 +159,7 @@ public sealed class BarberNotificationsApiTests
 
         var settings = await api.GetSettingsAsync();
 
-        Assert.Equal("/api/barber/notification-settings", handler.LastRequestUri!.AbsolutePath);
+        Assert.Equal("/api/v1/barber/notification-settings", handler.LastRequestUri!.AbsolutePath);
         Assert.True(settings.IsEnabled);
         Assert.True(settings.DigestEnabled);
 
@@ -187,7 +187,7 @@ public sealed class BarberNotificationsApiTests
         var settings = await api.UpdateSettingsAsync(request);
 
         Assert.Equal(HttpMethod.Put, handler.LastMethod);
-        Assert.Equal("/api/barber/notification-settings", handler.LastRequestUri!.AbsolutePath);
+        Assert.Equal("/api/v1/barber/notification-settings", handler.LastRequestUri!.AbsolutePath);
 
         var parsed = JsonSerializer.Deserialize<UpdateNotificationSettingsRequest>(
             handler.LastBody!,
@@ -243,7 +243,7 @@ public sealed class BarberNotificationsApiTests
         var link = await api.CreateTelegramLinkAsync();
 
         Assert.Equal(HttpMethod.Post, handler.LastMethod);
-        Assert.Equal("/api/barber/notifications/telegram/link", handler.LastRequestUri!.AbsolutePath);
+        Assert.Equal("/api/v1/barber/notifications/telegram/link", handler.LastRequestUri!.AbsolutePath);
         Assert.Equal("ABC123", link.Code);
         Assert.Equal("https://t.me/barbersearch_bot?start=ABC123", link.DeepLink);
         Assert.Equal(
@@ -287,7 +287,7 @@ public sealed class BarberNotificationsApiTests
         await api.UnlinkTelegramAsync();
 
         Assert.Equal(HttpMethod.Post, handler.LastMethod);
-        Assert.Equal("/api/barber/notifications/telegram/unlink", handler.LastRequestUri!.AbsolutePath);
+        Assert.Equal("/api/v1/barber/notifications/telegram/unlink", handler.LastRequestUri!.AbsolutePath);
     }
 
     [Fact]

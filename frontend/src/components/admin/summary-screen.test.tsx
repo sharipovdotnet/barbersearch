@@ -21,7 +21,7 @@ import { server } from '@/test/msw/server'
  * так же, как на странице администрирования, где тот же снимок рисует рейл.
  */
 
-const URL = '/api/admin/summary'
+const URL = '/api/v1/admin/summary'
 
 const OLDEST = {
   id: '9e800000-0000-4000-8000-000000000001',

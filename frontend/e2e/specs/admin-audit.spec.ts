@@ -48,7 +48,7 @@ test.describe('админка: журнал', () => {
     const requests: string[] = []
 
     page.on('request', (request) => {
-      if (new URL(request.url()).pathname === '/api/admin/audit') {
+      if (new URL(request.url()).pathname === '/api/v1/admin/audit') {
         requests.push(request.url())
       }
     })
@@ -189,7 +189,7 @@ test.describe('админка: журнал', () => {
         const url = new URL(response.url())
 
         return (
-          url.pathname === '/api/admin/audit' &&
+          url.pathname === '/api/v1/admin/audit' &&
           url.searchParams.get('entityType') === 'portfolio_photo' &&
           response.status() === 200
         )
@@ -284,7 +284,7 @@ test.describe('админка: журнал', () => {
 
     // Внедрение сбоя: доказательство ветки `401` внутри экрана (разрешённый приём).
     await page.route(
-      (url) => url.pathname === '/api/admin/audit',
+      (url) => url.pathname === '/api/v1/admin/audit',
       (route) =>
         route.fulfill({
           status: 401,
@@ -303,7 +303,7 @@ test.describe('админка: журнал', () => {
     // поэтому повтор всё равно получает 401 от внедрённого сбоя. Так проверяется
     // именно гейт экрана, а не гейт страницы после анонимной сессии.
     await page.route(
-      (url) => url.pathname === '/api/auth/refresh',
+      (url) => url.pathname === '/api/v1/auth/refresh',
       (route) => route.fulfill({ status: 204 })
     )
 

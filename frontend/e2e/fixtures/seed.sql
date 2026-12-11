@@ -6,7 +6,7 @@
 -- Чужие данные (barbersearch, barbersearch_load) не трогаются: гвард ниже.
 --
 -- Пароль всех аккаунтов — `e2e-password` (тестовый, не секрет). Хеш IdentityV3
--- получен один раз через `POST /api/auth/register` и скопирован из `users.password_hash`;
+-- получен один раз через `POST /api/v1/auth/register` и скопирован из `users.password_hash`;
 -- соль встроена в строку, поэтому один хеш годится для всех фикстур.
 --
 -- Запуск (из `frontend/`):
@@ -70,7 +70,7 @@ WHERE user_id IN (SELECT id FROM users WHERE email LIKE '%@barbersearch.test');
 DELETE FROM bookings
 WHERE user_id IN (SELECT id FROM users WHERE email LIKE '%@barbersearch.test');
 
--- Гостевые записи мутирующих спеков (`POST /api/barber/bookings`): у них нет
+-- Гостевые записи мутирующих спеков (`POST /api/v1/barber/bookings`): у них нет
 -- `user_id`, поэтому сброс по пользователям фикстур их не ловит. Без этой строки
 -- второй прогон за тот же день видит в ленте дня чужие визиты прошлого прогона и
 -- не находит окно между ними (`barber-cabinet-mutations.spec.ts`).
@@ -89,7 +89,7 @@ WHERE user_id IN (SELECT id FROM users WHERE email LIKE '%@barbersearch.test');
 DELETE FROM refresh_tokens
 WHERE user_id IN (SELECT id FROM users WHERE email LIKE '%@barbersearch.test');
 
--- 1.1 Салоны, созданные барбером в сценарии #48 (`POST /api/salons/own`).
+-- 1.1 Салоны, созданные барбером в сценарии #48 (`POST /api/v1/salons/own`).
 -- Удаления салона в API нет, поэтому без этой чистки одобренный салон остался бы
 -- в публичном каталоге и в «Моих салонах» к следующему прогону.
 -- Владелец — пользователь фикстур, у админских салонов `owner_user_id IS NULL`,
@@ -163,7 +163,7 @@ FROM (
     VALUES
         -- Телефоны — валидные российские мобильные (+7 9XX …): PhoneNumber отклоняет
         -- служебные записи вида «+7 000…», и такой пользователь не смог бы сохранить
-        -- профиль (PUT api/users/{id}/profile валидирует телефон из формы).
+        -- профиль (PUT api/v1/users/{id}/profile валидирует телефон из формы).
         ('9e000000-0000-4000-8000-000000000001', 'e2e-admin@barbersearch.test',
          'Арина', 'Админова', '+79000000001', true, true, 'Admin', true,
          '2026-09-01 10:00+00'),
@@ -821,7 +821,7 @@ WHERE id = '9e000000-0000-4000-8000-000000000115';
 --
 -- Неделя 09:00–18:00, как у витрины: визит в 10:00 попадает в старые часы и выходит
 -- за новые 12:00–18:00. Услуга использует тот же справочник `E2E Стрижка`, что и
--- остальные, потому что `POST /api/barber/bookings` требует активную услугу профиля.
+-- остальные, потому что `POST /api/v1/barber/bookings` требует активную услугу профиля.
 --
 -- Идемпотентность: неделя, исключения, отпуска и брони удаляются в секции 1.2;
 -- профиль, связь и услуга — upsert по фиксированным id; аккаунт — upsert, ссылка

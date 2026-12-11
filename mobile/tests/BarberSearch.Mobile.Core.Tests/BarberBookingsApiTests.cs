@@ -43,7 +43,7 @@ public sealed class BarberBookingsApiTests
         var page = await api.GetAsync("upcoming");
 
         Assert.Equal(HttpMethod.Get, handler.LastMethod);
-        Assert.Equal("/api/barber/bookings", handler.LastRequestUri!.AbsolutePath);
+        Assert.Equal("/api/v1/barber/bookings", handler.LastRequestUri!.AbsolutePath);
 
         var query = QueryParameters(handler.LastRequestUri);
 
@@ -76,7 +76,7 @@ public sealed class BarberBookingsApiTests
         var page = await api.GetAsync(pageSize: null);
 
         Assert.Empty(page.Items);
-        Assert.Equal("/api/barber/bookings", handler.LastRequestUri!.AbsolutePath);
+        Assert.Equal("/api/v1/barber/bookings", handler.LastRequestUri!.AbsolutePath);
 
         // Отсутствие параметров — это первая страница и серверный скоуп по умолчанию;
         // пустые scope=/cursor= были бы невалидными значениями, а не «не задано».
@@ -159,7 +159,7 @@ public sealed class BarberBookingsApiTests
 
         Assert.Equal(CreatedId, id);
         Assert.Equal(HttpMethod.Post, handler.LastMethod);
-        Assert.Equal("/api/barber/bookings", handler.LastRequestUri!.AbsolutePath);
+        Assert.Equal("/api/v1/barber/bookings", handler.LastRequestUri!.AbsolutePath);
 
         var parsed = JsonSerializer.Deserialize<CreateBarberBookingRequest>(
             handler.LastBody!,
@@ -202,7 +202,7 @@ public sealed class BarberBookingsApiTests
 
         Assert.Equal(HttpMethod.Post, handler.LastMethod);
         Assert.Equal(
-            string.Concat("/api/bookings/", BookingId.ToString("D"), "/confirmation"),
+            string.Concat("/api/v1/bookings/", BookingId.ToString("D"), "/confirmation"),
             handler.LastRequestUri!.AbsolutePath);
         Assert.True(string.IsNullOrEmpty(handler.LastBody));
 
@@ -222,7 +222,7 @@ public sealed class BarberBookingsApiTests
 
         Assert.Equal(HttpMethod.Post, handler.LastMethod);
         Assert.Equal(
-            string.Concat("/api/bookings/", BookingId.ToString("D"), "/completion"),
+            string.Concat("/api/v1/bookings/", BookingId.ToString("D"), "/completion"),
             handler.LastRequestUri!.AbsolutePath);
     }
 
@@ -237,7 +237,7 @@ public sealed class BarberBookingsApiTests
 
         Assert.Equal(HttpMethod.Post, handler.LastMethod);
         Assert.Equal(
-            string.Concat("/api/bookings/", BookingId.ToString("D"), "/cancellation"),
+            string.Concat("/api/v1/bookings/", BookingId.ToString("D"), "/cancellation"),
             handler.LastRequestUri!.AbsolutePath);
 
         // Причина уходит как есть: обрезку по краям и проверку делает сервер.
@@ -301,7 +301,7 @@ public sealed class BarberBookingsApiTests
 
         Assert.Equal(HttpMethod.Post, handler.LastMethod);
         Assert.Equal(
-            string.Concat("/api/bookings/", BookingId.ToString("D"), "/no-show"),
+            string.Concat("/api/v1/bookings/", BookingId.ToString("D"), "/no-show"),
             handler.LastRequestUri!.AbsolutePath);
     }
 
@@ -316,7 +316,7 @@ public sealed class BarberBookingsApiTests
 
         Assert.Equal(HttpMethod.Put, handler.LastMethod);
         Assert.Equal(
-            string.Concat("/api/bookings/", BookingId.ToString("D"), "/barber-note"),
+            string.Concat("/api/v1/bookings/", BookingId.ToString("D"), "/barber-note"),
             handler.LastRequestUri!.AbsolutePath);
 
         var parsed = JsonSerializer.Deserialize<AddBookingBarberNoteRequest>(
@@ -338,7 +338,7 @@ public sealed class BarberBookingsApiTests
 
         Assert.Equal(HttpMethod.Put, handler.LastMethod);
         Assert.Equal(
-            string.Concat("/api/bookings/", BookingId.ToString("D"), "/price"),
+            string.Concat("/api/v1/bookings/", BookingId.ToString("D"), "/price"),
             handler.LastRequestUri!.AbsolutePath);
 
         var parsed = JsonSerializer.Deserialize<ChangeBookingPriceRequest>(
@@ -359,7 +359,7 @@ public sealed class BarberBookingsApiTests
         var slots = await api.GetRescheduleSlotsAsync(BookingId, new DateOnly(2026, 11, 15));
 
         Assert.Equal(
-            string.Concat("/api/bookings/", BookingId.ToString("D"), "/reschedule-slots"),
+            string.Concat("/api/v1/bookings/", BookingId.ToString("D"), "/reschedule-slots"),
             handler.LastRequestUri!.AbsolutePath);
 
         // Дата — календарная строка салона в инвариантной культуре, без пересчёта в UTC.
@@ -386,7 +386,7 @@ public sealed class BarberBookingsApiTests
 
         Assert.Equal(HttpMethod.Post, handler.LastMethod);
         Assert.Equal(
-            string.Concat("/api/bookings/", BookingId.ToString("D"), "/reschedule"),
+            string.Concat("/api/v1/bookings/", BookingId.ToString("D"), "/reschedule"),
             handler.LastRequestUri!.AbsolutePath);
 
         var parsed = JsonSerializer.Deserialize<RescheduleBookingRequest>(

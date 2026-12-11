@@ -21,7 +21,7 @@ import { server } from '@/test/msw/server'
  * перечитывается. Русская копия сравнивается целиком: она может меняться.
  */
 
-const LIST_URL = '/api/admin/barber-requests'
+const LIST_URL = '/api/v1/admin/barber-requests'
 
 const PENDING: AdminBarberRequest = {
   id: '9ea00000-0000-4000-8000-000000000001',

@@ -16,7 +16,7 @@ import { server } from '@/test/msw/server'
  * пункт не теряет счётчик, `href` не меняется, а подсказка объясняет смысл числа.
  */
 
-const SUMMARY_URL = '/api/admin/summary'
+const SUMMARY_URL = '/api/v1/admin/summary'
 
 /** Семь пунктов со счётчиками: 12 / 5 / 4 / 8 / 3 / 2 / 99+. */
 const COUNTS = {

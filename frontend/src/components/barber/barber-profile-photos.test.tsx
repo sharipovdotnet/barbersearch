@@ -20,7 +20,7 @@ vi.mock('@/lib/image-prep', async (importOriginal) => {
 })
 
 const PROFILE_ID = '9e100000-0000-4000-8000-000000000015'
-const BASE = `/api/barber-profiles/${PROFILE_ID}/photos`
+const BASE = `/api/v1/barber-profiles/${PROFILE_ID}/photos`
 
 const createObjectURL = vi.fn(() => 'blob:preview')
 const revokeObjectURL = vi.fn()

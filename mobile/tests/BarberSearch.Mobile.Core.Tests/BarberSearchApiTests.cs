@@ -204,7 +204,7 @@ public sealed class BarberSearchApiTests
         // «Любой тип» — это отсутствие фильтра: пустой salonType сервер отверг бы кодом
         // barberSearch.salonType.invalid, поэтому параметр не передаётся вовсе.
         Assert.DoesNotContain("salonType", handler.LastRequestUri!.Query, StringComparison.OrdinalIgnoreCase);
-        Assert.Equal("/api/barbers", handler.LastRequestUri.AbsolutePath);
+        Assert.Equal("/api/v1/barbers", handler.LastRequestUri.AbsolutePath);
     }
 
     [Fact]
@@ -330,7 +330,7 @@ public sealed class BarberSearchApiTests
         var page = await api.SearchBarbersAsync(new BarberSearchFilters { City = "   " });
 
         Assert.Empty(page.Items);
-        Assert.Equal("/api/barbers", handler.LastRequestUri!.AbsolutePath);
+        Assert.Equal("/api/v1/barbers", handler.LastRequestUri!.AbsolutePath);
         Assert.Equal(string.Empty, handler.LastRequestUri.Query);
     }
 
@@ -361,7 +361,7 @@ public sealed class BarberSearchApiTests
         Assert.Equal("Europe/Moscow", salon.TimeZoneId);
         Assert.True(salon.IsPrimary);
 
-        Assert.Equal(string.Concat("/api/barbers/", BarberProfileId.ToString("D")), handler.LastRequestUri!.AbsolutePath);
+        Assert.Equal(string.Concat("/api/v1/barbers/", BarberProfileId.ToString("D")), handler.LastRequestUri!.AbsolutePath);
     }
 
     [Fact]
@@ -403,7 +403,7 @@ public sealed class BarberSearchApiTests
         var query = Uri.UnescapeDataString(handler.LastRequestUri!.Query);
 
         Assert.Equal(
-            string.Concat("/api/barbers/", BarberProfileId.ToString("D"), "/slots"),
+            string.Concat("/api/v1/barbers/", BarberProfileId.ToString("D"), "/slots"),
             handler.LastRequestUri.AbsolutePath);
         Assert.Contains("date=2026-11-15", query, StringComparison.Ordinal);
         Assert.Contains(string.Concat("hairServiceId=", HairServiceId.ToString("D")), query, StringComparison.Ordinal);
@@ -456,7 +456,7 @@ public sealed class BarberSearchApiTests
 
         await api.GetReviewsAsync(BarberProfileId, cursor, pageSize: 10);
 
-        Assert.Equal("/api/reviews", handler.LastRequestUri!.AbsolutePath);
+        Assert.Equal("/api/v1/reviews", handler.LastRequestUri!.AbsolutePath);
 
         var query = Uri.UnescapeDataString(handler.LastRequestUri.Query);
 
@@ -487,7 +487,7 @@ public sealed class BarberSearchApiTests
         // Пустой курсор — это первая страница: параметр не передаётся вовсе, иначе сервер
         // ответил бы кодом review.cursor.invalid.
         Assert.DoesNotContain("cursor=", handler.LastRequestUri!.Query, StringComparison.OrdinalIgnoreCase);
-        Assert.Equal("/api/reviews", handler.LastRequestUri.AbsolutePath);
+        Assert.Equal("/api/v1/reviews", handler.LastRequestUri.AbsolutePath);
     }
 
     [Fact]
@@ -582,7 +582,7 @@ public sealed class BarberSearchApiTests
         Assert.Equal(SpecializationId, specialization.Id);
         Assert.Equal("Классика", specialization.Name);
         Assert.Null(specialization.Description);
-        Assert.Equal("/api/specializations", handler.LastRequestUri!.AbsolutePath);
+        Assert.Equal("/api/v1/specializations", handler.LastRequestUri!.AbsolutePath);
         Assert.Equal(string.Empty, handler.LastRequestUri.Query);
     }
 
@@ -611,7 +611,7 @@ public sealed class BarberSearchApiTests
         Assert.Equal(HairServiceId, service.Id);
         Assert.Equal(ServiceCategory.Haircut, service.Category);
         Assert.Equal(40, service.DefaultDurationMinutes);
-        Assert.Equal("/api/hair-services", handler.LastRequestUri!.AbsolutePath);
+        Assert.Equal("/api/v1/hair-services", handler.LastRequestUri!.AbsolutePath);
     }
 
     [Fact]
@@ -683,7 +683,7 @@ public sealed class BarberSearchApiTests
         Assert.Equal(55.7558, city.Latitude);
         Assert.Equal(37.6173, city.Longitude);
 
-        Assert.Equal("/api/addresses/cities", handler.LastRequestUri!.AbsolutePath);
+        Assert.Equal("/api/v1/addresses/cities", handler.LastRequestUri!.AbsolutePath);
 
         // Пробелы вокруг запроса срезаны, а сам запрос уходит экранированным: иначе пробел
         // разорвал бы query-параметр, а кириллица зависела бы от кодировки HttpClient.
@@ -746,7 +746,7 @@ public sealed class BarberSearchApiTests
         var salons = await api.SearchSalonsAsync("  Москва  ", "Ленина 1");
 
         Assert.Equal(HttpMethod.Get, handler.LastMethod);
-        Assert.Equal("/api/salons", handler.LastRequestUri!.AbsolutePath);
+        Assert.Equal("/api/v1/salons", handler.LastRequestUri!.AbsolutePath);
 
         var rawQuery = handler.LastRequestUri.Query;
 
@@ -781,7 +781,7 @@ public sealed class BarberSearchApiTests
         var salons = await api.SearchSalonsAsync(null, "   ");
 
         Assert.Empty(salons);
-        Assert.Equal("/api/salons", handler.LastRequestUri!.AbsolutePath);
+        Assert.Equal("/api/v1/salons", handler.LastRequestUri!.AbsolutePath);
 
         // Пустой фильтр — это «без фильтра»: параметр не передаётся вовсе, иначе сервер
         // получил бы city= и search= как значения, а не как отсутствие условия.

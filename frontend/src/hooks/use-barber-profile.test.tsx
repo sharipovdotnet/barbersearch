@@ -6,7 +6,7 @@ import { useOwnBarberProfile } from '@/hooks/use-barber-profile'
 import { problemDetails, testBarberProfile } from '@/test/msw/handlers'
 import { server } from '@/test/msw/server'
 
-const PROFILE_URL = `/api/barber-profiles/${testBarberProfile.id}`
+const PROFILE_URL = `/api/v1/barber-profiles/${testBarberProfile.id}`
 
 describe('useOwnBarberProfile', () => {
   it('читает профиль и перечитывает его по reload()', async () => {

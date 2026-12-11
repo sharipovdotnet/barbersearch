@@ -30,7 +30,7 @@ describe('apiRequest', () => {
 
   it('возвращает тело 200 как есть', async () => {
     server.use(
-      http.get('/api/thing', () =>
+      http.get('/api/v1/thing', () =>
         HttpResponse.json({ id: '1', nested: { ok: true } })
       )
     )
@@ -43,14 +43,14 @@ describe('apiRequest', () => {
   })
 
   it('на 204 без тела отдаёт null', async () => {
-    server.use(http.delete('/api/thing', () => noContent()))
+    server.use(http.delete('/api/v1/thing', () => noContent()))
 
     await expect(apiRequest('/thing', { method: 'DELETE' })).resolves.toBeNull()
   })
 
   it('на 200 с невалидным JSON отдаёт null — документированное поведение readJson', async () => {
     server.use(
-      http.get('/api/broken', () =>
+      http.get('/api/v1/broken', () =>
         new HttpResponse('<html>not json</html>', {
           status: 200,
           headers: { 'Content-Type': 'text/html' },
@@ -100,7 +100,7 @@ describe('apiRequest', () => {
     })
 
     server.use(
-      http.post('/api/bookings', () => HttpResponse.json(problem, { status: 409 }))
+      http.post('/api/v1/bookings', () => HttpResponse.json(problem, { status: 409 }))
     )
 
     const error = await apiErrorOf(
@@ -117,7 +117,7 @@ describe('apiRequest', () => {
 
   it('без detail отдаёт нейтральный русский текст', async () => {
     server.use(
-      http.get('/api/thing', () =>
+      http.get('/api/v1/thing', () =>
         HttpResponse.json(problemDetails(500), { status: 500 })
       )
     )
@@ -130,7 +130,7 @@ describe('apiRequest', () => {
 
   it('на HTML вместо ProblemDetails не доверяет телу: problem null, codes пусты', async () => {
     server.use(
-      http.get('/api/thing', () =>
+      http.get('/api/v1/thing', () =>
         new HttpResponse('<html>500</html>', {
           status: 500,
           headers: { 'Content-Type': 'text/html' },
@@ -147,7 +147,7 @@ describe('apiRequest', () => {
 
   it('на JSON-массив в теле ошибки не доверяет телу: problem null', async () => {
     server.use(
-      http.get('/api/thing', () =>
+      http.get('/api/v1/thing', () =>
         HttpResponse.json([{ errorCodes: ['fake.code'] }], { status: 400 })
       )
     )
@@ -175,7 +175,7 @@ describe('apiRequest', () => {
     }
 
     server.use(
-      http.put('/api/schedule', () =>
+      http.put('/api/v1/schedule', () =>
         HttpResponse.json(problem, { status: 409 })
       )
     )
@@ -201,7 +201,7 @@ describe('apiRequest', () => {
 
     for (const broken of brokenBodies) {
       server.use(
-        http.put('/api/schedule', () =>
+        http.put('/api/v1/schedule', () =>
           HttpResponse.json(
             {
               ...problemDetails(409, {
@@ -225,7 +225,7 @@ describe('apiRequest', () => {
   })
 
   it('на недоступной сети отдаёт статус 0 и текст про связь', async () => {
-    server.use(http.get('/api/thing', () => HttpResponse.error()))
+    server.use(http.get('/api/v1/thing', () => HttpResponse.error()))
 
     const error = await apiErrorOf(apiRequest('/thing'))
 
@@ -236,7 +236,7 @@ describe('apiRequest', () => {
 
   it('на непрошедшее validate тело отдаёт ApiError с фактическим статусом', async () => {
     server.use(
-      http.post('/api/thing', () =>
+      http.post('/api/v1/thing', () =>
         HttpResponse.json({ id: 1 }, { status: 201 })
       )
     )
@@ -252,9 +252,9 @@ describe('apiRequest', () => {
   })
 
   it('на 401 без зарегистрированного обработчика бросает ошибку без повтора', async () => {
-    const requests = countRequests('/api/bookings')
+    const requests = countRequests('/api/v1/bookings')
 
-    server.use(http.get('/api/bookings', () => unauthorized()))
+    server.use(http.get('/api/v1/bookings', () => unauthorized()))
     setUnauthorizedHandler(null)
 
     const error = await apiErrorOf(apiRequest('/bookings'))
@@ -268,7 +268,7 @@ describe('apiRequest', () => {
     let attempts = 0
 
     server.use(
-      http.get('/api/bookings', () => {
+      http.get('/api/v1/bookings', () => {
         attempts += 1
 
         return attempts === 1
@@ -285,10 +285,10 @@ describe('apiRequest', () => {
   })
 
   it('после 401 с решением retry false сразу отдаёт исходную ошибку', async () => {
-    const requests = countRequests('/api/bookings')
+    const requests = countRequests('/api/v1/bookings')
 
     server.use(
-      http.get('/api/bookings', () =>
+      http.get('/api/v1/bookings', () =>
         HttpResponse.json(
           problemDetails(401, {
             detail: 'Session expired.',
@@ -308,10 +308,10 @@ describe('apiRequest', () => {
   })
 
   it('не продлевает сессию на 401 от /auth/*', async () => {
-    const requests = countRequests('/api/auth/me')
+    const requests = countRequests('/api/v1/auth/me')
     let handlerCalls = 0
 
-    server.use(http.get('/api/auth/me', () => unauthorized()))
+    server.use(http.get('/api/v1/auth/me', () => unauthorized()))
     setUnauthorizedHandler(async () => {
       handlerCalls += 1
       return { retry: true }
@@ -325,10 +325,10 @@ describe('apiRequest', () => {
   })
 
   it('не продлевает сессию при retryOnUnauthorized: false', async () => {
-    const requests = countRequests('/api/bookings')
+    const requests = countRequests('/api/v1/bookings')
     let handlerCalls = 0
 
-    server.use(http.get('/api/bookings', () => unauthorized()))
+    server.use(http.get('/api/v1/bookings', () => unauthorized()))
     setUnauthorizedHandler(async () => {
       handlerCalls += 1
       return { retry: true }
@@ -350,7 +350,7 @@ describe('apiRequest, заголовки тела', () => {
     let accept: string | null = null
 
     server.use(
-      http.post('/api/upload', ({ request }) => {
+      http.post('/api/v1/upload', ({ request }) => {
         contentType = request.headers.get('content-type')
         accept = request.headers.get('accept')
 
@@ -375,7 +375,7 @@ describe('apiRequest, заголовки тела', () => {
     let accept: string | null = null
 
     server.use(
-      http.post('/api/thing', ({ request }) => {
+      http.post('/api/v1/thing', ({ request }) => {
         contentType = request.headers.get('content-type')
         accept = request.headers.get('accept')
 
@@ -387,5 +387,31 @@ describe('apiRequest, заголовки тела', () => {
 
     expect(contentType).toBe('application/json')
     expect(accept).toBe('application/json')
+  })
+})
+
+describe('apiRequest, версия API', () => {
+  it('шлёт запрос на /api/v1: версия входит в URL, а не только в путь вызова', async () => {
+    const urls: string[] = []
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: string) => {
+        urls.push(input)
+
+        return {
+          ok: true,
+          status: 200,
+          text: () => Promise.resolve('{"ok":true}'),
+        }
+      })
+    )
+
+    await expect(apiRequest('/thing')).resolves.toStrictEqual({ ok: true })
+
+    // Без сегмента версии запрос ушёл бы на устаревший префикс без `/v1`, за который
+    // backend отвечает `Deprecation: true`, поэтому проверяется сам URL, переданный в fetch.
+    expect(urls).toHaveLength(1)
+    expect(urls[0]).toMatch(/^\/api\/v1\//)
   })
 })

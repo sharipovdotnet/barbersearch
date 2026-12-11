@@ -19,7 +19,7 @@ import { server } from '@/test/msw/server'
  * потребитель снимка, поэтому наблюдаем через него.
  */
 
-const URL = '/api/admin/summary'
+const URL = '/api/v1/admin/summary'
 
 const COUNTS = {
   reviews: { pendingCount: 12, oldest: null },

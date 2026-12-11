@@ -19,7 +19,7 @@ function trackReviewRequests(page: Page): string[] {
   page.on('request', (request) => {
     const url = request.url()
 
-    if (new URL(url).pathname === '/api/reviews') {
+    if (new URL(url).pathname === '/api/v1/reviews') {
       urls.push(url)
     }
   })
@@ -56,7 +56,7 @@ test.describe('публичные отзывы: пагинация', () => {
     await expect(profile.reviewCards).toHaveCount(2)
 
     const newRequests = requests.slice(before)
-    expect(newRequests, 'один новый GET /api/reviews на «Дальше»').toHaveLength(1)
+    expect(newRequests, 'один новый GET /api/v1/reviews на «Дальше»').toHaveLength(1)
     expect(newRequests[0]).toContain('cursor=')
 
     // Фокус уходит на список, а заголовок секции остаётся в зоне видимости.
@@ -94,7 +94,7 @@ test.describe('публичные отзывы: пагинация', () => {
 
     // Инъекция ошибки в сеть: успешные ответы не мокаем (§5).
     await page.route(
-      (url) => url.pathname === '/api/reviews' && url.searchParams.has('cursor'),
+      (url) => url.pathname === '/api/v1/reviews' && url.searchParams.has('cursor'),
       (route) => route.abort()
     )
 

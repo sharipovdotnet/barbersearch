@@ -322,7 +322,7 @@ export function isAvatarUploadResponse(
   )
 }
 
-/** `{ token }` из `GET api/auth/csrf`. */
+/** `{ token }` из `GET api/v1/auth/csrf`. */
 export function isCsrfToken(value: unknown): value is { token: string } {
   return isRecord(value) && isString(value.token)
 }
@@ -416,7 +416,7 @@ export function isMyReview(value: unknown): value is MyReview {
 export const isMyReviewPage = isPageOf(isMyReview)
 
 /**
- * Ответ `PUT /api/reviews/{id}`: новый статус публикации и время правки.
+ * Ответ `PUT /api/v1/reviews/{id}`: новый статус публикации и время правки.
  *
  * Сервер решает, вернулся ли отзыв в очередь (правка текста опубликованного отзыва),
  * поэтому клиент обязан взять статус из ответа, а не вывести его сам.
@@ -512,7 +512,7 @@ export function isBarberSearchItem(value: unknown): value is BarberSearchItem {
 export const isBarberSearchPage = isPageOf(isBarberSearchItem)
 
 /**
- * Строка избранного барбера (`GET /api/users/me/favorites`).
+ * Строка избранного барбера (`GET /api/v1/users/me/favorites`).
  *
  * Это снимок карточки для компактного списка: имени, рейтинга и места хватает,
  * чтобы открыть профиль. `avatarUrl` уже замаскирован сервером (скрытый или
@@ -668,7 +668,7 @@ export function isBarberSalonSummary(
 
 export const isBarberSalonSummaryList = isArrayOf(isBarberSalonSummary)
 
-/** Строка `affected` ответа `PUT api/salons/{id}/working-hours`. */
+/** Строка `affected` ответа `PUT api/v1/salons/{id}/working-hours`. */
 function isSalonHoursAffected(value: unknown): value is SalonHoursAffected {
   return (
     isRecord(value) &&
@@ -680,7 +680,7 @@ function isSalonHoursAffected(value: unknown): value is SalonHoursAffected {
 }
 
 /**
- * Ответ `PUT api/salons/{id}/working-hours`.
+ * Ответ `PUT api/v1/salons/{id}/working-hours`.
  *
  * `affected` — мастера, чей график вышел за новую рамку. Пустой список — норма:
  * тогда экран объявляет только «Сохранено». Строки проверяются строго: из них
@@ -917,7 +917,7 @@ function isScheduleTimeOff(
   )
 }
 
-/** Ответ `GET api/barber-profiles/{id}/schedule`. */
+/** Ответ `GET api/v1/barber-profiles/{id}/schedule`. */
 export function isBarberSchedule(value: unknown): value is BarberSchedule {
   return (
     isRecord(value) &&
@@ -1725,7 +1725,7 @@ export function isBarberRequest(value: unknown): value is BarberRequest {
   return isRecord(value) && hasBarberRequestFields(value)
 }
 
-/** `GET api/barber-requests/mine`: заявка или `null`, когда её ещё нет. */
+/** `GET api/v1/barber-requests/mine`: заявка или `null`, когда её ещё нет. */
 export function isMyBarberRequest(
   value: unknown
 ): value is MyBarberRequestResponse {
@@ -1809,7 +1809,7 @@ export function isBarberNotification(
 
 export const isBarberNotificationPage = isPageOf(isBarberNotification)
 
-/** `GET api/barber/notifications/unread-count`: целое не меньше нуля. */
+/** `GET api/v1/barber/notifications/unread-count`: целое не меньше нуля. */
 export function isUnreadNotificationsPayload(
   value: unknown
 ): value is { count: number } {
@@ -1839,7 +1839,7 @@ export function isNotificationSettings(
   )
 }
 
-/** Ответ `POST api/barber/notifications/telegram/link`. */
+/** Ответ `POST api/v1/barber/notifications/telegram/link`. */
 export function isTelegramLink(value: unknown): value is TelegramLink {
   return (
     isRecord(value) &&

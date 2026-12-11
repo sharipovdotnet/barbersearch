@@ -6,7 +6,7 @@ import { ApiError } from '@/lib/api'
  *
  * Аватар — поле `users`, а не отдельная сущность, поэтому обе админские карточки
  * (пользователь и барбер) ходят в один и тот же эндпоинт
- * `POST|DELETE api/admin/users/{userId}/avatar/block` и делят тексты ошибок.
+ * `POST|DELETE api/v1/admin/users/{userId}/avatar/block` и делят тексты ошибок.
  * Держать их в двух `describe…ActionError` нельзя: карточки разошлись бы по
  * формулировкам одного и того же отказа.
  */

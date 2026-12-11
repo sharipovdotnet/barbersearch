@@ -6,7 +6,7 @@ import { fixtures, storageStatePath } from '../fixtures/accounts'
  * `/barber/salons` — «Мои салоны» (§4.4).
  *
  * Читающий спек: у витринного барбера один основной салон `E2E Studio`, он и должен
- * прийти из `GET /api/barber-profiles/{id}/salons`. Привязка нового салона меняет
+ * прийти из `GET /api/v1/barber-profiles/{id}/salons`. Привязка нового салона меняет
  * `barber_salons` и живёт в отдельном мутирующем спеке.
  */
 test.use({ storageState: storageStatePath('barber') })

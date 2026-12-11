@@ -88,7 +88,7 @@ function mockAdminReviews(): URLSearchParams[] {
   const requests: URLSearchParams[] = []
 
   server.use(
-    http.get('/api/admin/reviews', ({ request }) => {
+    http.get('/api/v1/admin/reviews', ({ request }) => {
       const params = new URL(request.url).searchParams
       requests.push(params)
 
@@ -98,7 +98,7 @@ function mockAdminReviews(): URLSearchParams[] {
         nextCursor: null,
       })
     }),
-    http.get('/api/admin/reviews/:id', ({ params }) => {
+    http.get('/api/v1/admin/reviews/:id', ({ params }) => {
       const review = REVIEWS.find((item) => item.id === params.id)
 
       return review

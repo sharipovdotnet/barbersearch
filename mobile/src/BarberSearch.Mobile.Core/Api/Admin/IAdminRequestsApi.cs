@@ -7,7 +7,7 @@ namespace BarberSearch.Mobile.Core.Api.Admin;
 /// Фильтр списка заявок «Стать мастером»: очередь или все заявки.
 /// </summary>
 /// <remarks>
-/// Значения — те же, что принимает <c>GET api/admin/barber-requests?status=</c>:
+/// Значения — те же, что принимает <c>GET api/v1/admin/barber-requests?status=</c>:
 /// <c>pending</c> и <c>all</c>. Общего числа сервер не отдаёт, поэтому счётчиков у фильтра
 /// нет: сузить выдачу можно только очередью или всеми заявками сразу.
 /// </remarks>
@@ -30,7 +30,7 @@ public enum AdminRequestListFilter
 /// <remarks>
 /// <para>
 /// Ходит через клиент с <c>AuthenticatedHttpHandler</c>: роль администратора сервер берёт
-/// из токена, и без неё ответ <c>403</c>. Это не «мои заявки» (<c>api/barber-requests/mine</c>):
+/// из токена, и без неё ответ <c>403</c>. Это не «мои заявки» (<c>api/v1/barber-requests/mine</c>):
 /// здесь сервер добавляет заявителя (имя и email) и автора решения, поэтому контракт другой.
 /// </para>
 /// <para>

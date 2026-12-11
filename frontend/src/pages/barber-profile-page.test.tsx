@@ -31,7 +31,7 @@ vi.mock('@/lib/image-prep', async (importOriginal) => {
   }
 })
 
-const PROFILE_URL = `/api/barber-profiles/${testBarberProfile.id}`
+const PROFILE_URL = `/api/v1/barber-profiles/${testBarberProfile.id}`
 const PHOTOS_URL = `${PROFILE_URL}/photos`
 
 const BARBER = {
@@ -310,7 +310,7 @@ describe('BarberProfilePage: гейты', () => {
     renderPage('loading', null)
 
     expect(screen.getByRole('status')).toHaveTextContent('Загружаем профиль…')
-    expect(requests.filter((path) => path.startsWith('/api/barber-profiles')))
+    expect(requests.filter((path) => path.startsWith('/api/v1/barber-profiles')))
       .toEqual([])
   })
 
@@ -377,8 +377,8 @@ describe('BarberProfilePage: чтение', () => {
     ).not.toBeInTheDocument()
 
     // Справочники не тянутся вместе со страницей.
-    expect(requests).not.toContain('/api/hair-services')
-    expect(requests).not.toContain('/api/specializations')
+    expect(requests).not.toContain('/api/v1/hair-services')
+    expect(requests).not.toContain('/api/v1/specializations')
   })
 })
 
@@ -778,10 +778,10 @@ describe('BarberProfilePage: группировка услуг', () => {
   it('раскладывает справочник по <optgroup> специализаций', async () => {
     mockOwnProfile()
     server.use(
-      http.get('/api/specializations', () =>
+      http.get('/api/v1/specializations', () =>
         HttpResponse.json([beardSpecialization, barberingSpecialization])
       ),
-      http.get('/api/hair-services', () =>
+      http.get('/api/v1/hair-services', () =>
         HttpResponse.json([
           beardHairService,
           headShaveHairService,
@@ -840,7 +840,7 @@ describe('BarberProfilePage: отказы', () => {
 
     mockOwnProfile()
     server.use(
-      http.get('/api/hair-services', () => {
+      http.get('/api/v1/hair-services', () => {
         if (fail) {
           return HttpResponse.json(problemDetails(500), { status: 500 })
         }
@@ -875,7 +875,7 @@ describe('BarberProfilePage: отказы', () => {
 
     mockOwnProfile()
     server.use(
-      http.get('/api/specializations', () => {
+      http.get('/api/v1/specializations', () => {
         if (fail) {
           return HttpResponse.json(problemDetails(500), { status: 500 })
         }

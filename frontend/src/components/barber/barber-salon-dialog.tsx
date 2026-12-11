@@ -2,7 +2,7 @@ import { SalonDialogForm } from '@/components/salon/salon-form'
 import type { BarberSalonSummary } from '@/lib/barber-salons'
 
 /**
- * Диалог салона барбера: создание (`POST /api/salons/own`) и правка.
+ * Диалог салона барбера: создание (`POST /api/v1/salons/own`) и правка.
  *
  * Форма та же, что у админского каталога; отличается только путь создания и
  * подсказки. После правки отправляются два независимых `PUT` — адрес и контакты.

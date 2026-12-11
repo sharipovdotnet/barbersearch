@@ -26,7 +26,7 @@ import { server } from '@/test/msw/server'
 
 const PROFILE_ID = '11111111-1111-4111-8111-111111111111'
 const SALON_ID = '22222222-2222-4222-8222-222222222222'
-const SCHEDULE_URL = `/api/barber-profiles/${PROFILE_ID}/schedule`
+const SCHEDULE_URL = `/api/v1/barber-profiles/${PROFILE_ID}/schedule`
 
 const WEEK = [
   ['Monday', false, '10:00:00', '20:00:00'],
@@ -241,7 +241,7 @@ describe('мутации расписания', () => {
 
     server.use(
       http.put(
-        `/api/barber-profiles/${PROFILE_ID}/salons/${SALON_ID}/working-schedules`,
+        `/api/v1/barber-profiles/${PROFILE_ID}/salons/${SALON_ID}/working-schedules`,
         async ({ request }) => {
           method = request.method
           header = request.headers.get('X-CSRF-TOKEN')
@@ -281,7 +281,7 @@ describe('мутации расписания', () => {
 
     server.use(
       http.put(
-        `/api/barber-profiles/${PROFILE_ID}/salons/${SALON_ID}/schedule-exceptions/2026-11-15`,
+        `/api/v1/barber-profiles/${PROFILE_ID}/salons/${SALON_ID}/schedule-exceptions/2026-11-15`,
         async ({ request }) => {
           url = request.url
           body = await request.json()
@@ -299,7 +299,7 @@ describe('мутации расписания', () => {
     })
 
     expect(new URL(url).pathname).toBe(
-      `/api/barber-profiles/${PROFILE_ID}/salons/${SALON_ID}/schedule-exceptions/2026-11-15`
+      `/api/v1/barber-profiles/${PROFILE_ID}/salons/${SALON_ID}/schedule-exceptions/2026-11-15`
     )
     expect(body).toStrictEqual({
       isDayOff: true,
@@ -314,7 +314,7 @@ describe('мутации расписания', () => {
 
     server.use(
       http.delete(
-        `/api/barber-profiles/${PROFILE_ID}/salons/${SALON_ID}/schedule-exceptions/2026-11-15`,
+        `/api/v1/barber-profiles/${PROFILE_ID}/salons/${SALON_ID}/schedule-exceptions/2026-11-15`,
         ({ request }) => {
           calls.push(request.method)
 
@@ -322,7 +322,7 @@ describe('мутации расписания', () => {
         }
       ),
       http.delete(
-        `/api/barber-profiles/${PROFILE_ID}/time-offs/33333333-3333-4333-8333-333333333333`,
+        `/api/v1/barber-profiles/${PROFILE_ID}/time-offs/33333333-3333-4333-8333-333333333333`,
         ({ request }) => {
           calls.push(request.method)
 
@@ -342,7 +342,7 @@ describe('мутации расписания', () => {
 
     server.use(
       http.post(
-        `/api/barber-profiles/${PROFILE_ID}/time-offs`,
+        `/api/v1/barber-profiles/${PROFILE_ID}/time-offs`,
         async ({ request }) => {
           body = await request.json()
 
@@ -562,7 +562,7 @@ describe('force в мутациях расписания', () => {
 
     server.use(
       http.put(
-        `/api/barber-profiles/${PROFILE_ID}/salons/${SALON_ID}/working-schedules`,
+        `/api/v1/barber-profiles/${PROFILE_ID}/salons/${SALON_ID}/working-schedules`,
         ({ request }) => {
           search = new URL(request.url).search
 
@@ -590,7 +590,7 @@ describe('force в мутациях расписания', () => {
 
     server.use(
       http.put(
-        `/api/barber-profiles/${PROFILE_ID}/salons/${SALON_ID}/working-schedules`,
+        `/api/v1/barber-profiles/${PROFILE_ID}/salons/${SALON_ID}/working-schedules`,
         ({ request }) => {
           searches.push(new URL(request.url).search)
 
@@ -598,7 +598,7 @@ describe('force в мутациях расписания', () => {
         }
       ),
       http.put(
-        `/api/barber-profiles/${PROFILE_ID}/salons/${SALON_ID}/schedule-exceptions/2026-11-15`,
+        `/api/v1/barber-profiles/${PROFILE_ID}/salons/${SALON_ID}/schedule-exceptions/2026-11-15`,
         ({ request }) => {
           searches.push(new URL(request.url).search)
 
@@ -606,7 +606,7 @@ describe('force в мутациях расписания', () => {
         }
       ),
       http.post(
-        `/api/barber-profiles/${PROFILE_ID}/time-offs`,
+        `/api/v1/barber-profiles/${PROFILE_ID}/time-offs`,
         ({ request }) => {
           searches.push(new URL(request.url).search)
 

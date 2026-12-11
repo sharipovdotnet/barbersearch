@@ -34,7 +34,7 @@ describe('admin-statistics', () => {
     const requests: string[] = []
 
     server.use(
-      http.get('/api/admin/statistics', ({ request }) => {
+      http.get('/api/v1/admin/statistics', ({ request }) => {
         requests.push(request.url)
 
         return HttpResponse.json(statisticsFixture())
@@ -57,7 +57,7 @@ describe('admin-statistics', () => {
     let requested = ''
 
     server.use(
-      http.get('/api/admin/statistics', ({ request }) => {
+      http.get('/api/v1/admin/statistics', ({ request }) => {
         requested = request.url
 
         return HttpResponse.json(statisticsFixture())
@@ -109,7 +109,7 @@ describe('admin-statistics', () => {
     ).toBe(false)
 
     server.use(
-      http.get('/api/admin/statistics', () =>
+      http.get('/api/v1/admin/statistics', () =>
         HttpResponse.json({ ...body, period: { from: '2026-10-10' } })
       )
     )

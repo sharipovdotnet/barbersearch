@@ -114,7 +114,7 @@ describe('searchBarbers, дополнительная услуга', () => {
     let requestUrl = ''
 
     server.use(
-      http.get('/api/barbers', ({ request }) => {
+      http.get('/api/v1/barbers', ({ request }) => {
         requestUrl = request.url
 
         return HttpResponse.json({ items: [ITEM], nextCursor: null })
@@ -148,7 +148,7 @@ describe('searchBarbers, дополнительная услуга', () => {
     let requestUrl = ''
 
     server.use(
-      http.get('/api/barbers', ({ request }) => {
+      http.get('/api/v1/barbers', ({ request }) => {
         requestUrl = request.url
 
         return HttpResponse.json({ items: [], nextCursor: null })
@@ -168,7 +168,7 @@ describe('searchBarbers, время', () => {
     let requestUrl = ''
 
     server.use(
-      http.get('/api/barbers', ({ request }) => {
+      http.get('/api/v1/barbers', ({ request }) => {
         requestUrl = request.url
 
         return HttpResponse.json({ items: [ITEM], nextCursor: null })
@@ -191,7 +191,7 @@ describe('searchBarbers, время', () => {
     let requestUrl = ''
 
     server.use(
-      http.get('/api/barbers', ({ request }) => {
+      http.get('/api/v1/barbers', ({ request }) => {
         requestUrl = request.url
 
         return HttpResponse.json({ items: [], nextCursor: null })
@@ -216,7 +216,7 @@ describe('searchBarbers, тип заведения', () => {
     let requestUrl = ''
 
     server.use(
-      http.get('/api/barbers', ({ request }) => {
+      http.get('/api/v1/barbers', ({ request }) => {
         requestUrl = request.url
 
         return HttpResponse.json({ items: [ITEM], nextCursor: null })
@@ -236,7 +236,7 @@ describe('searchBarbers, тип заведения', () => {
     let requestUrl = ''
 
     server.use(
-      http.get('/api/barbers', ({ request }) => {
+      http.get('/api/v1/barbers', ({ request }) => {
         requestUrl = request.url
 
         return HttpResponse.json({ items: [], nextCursor: null })

@@ -52,7 +52,7 @@ public sealed class AuthApiTests
         await api.LoginAsync("mobile-test@barbersearch.test", "Mobile-test-1!");
 
         Assert.Equal(HttpMethod.Post, handler.LastMethod);
-        Assert.Equal("/api/auth/login", handler.LastUri!.AbsolutePath);
+        Assert.Equal("/api/v1/auth/login", handler.LastUri!.AbsolutePath);
 
         using var body = JsonDocument.Parse(handler.LastBody!);
         Assert.Equal(
@@ -74,7 +74,7 @@ public sealed class AuthApiTests
 
         Assert.Equal("access-1", tokens.AccessToken);
         Assert.Equal(HttpMethod.Post, handler.LastMethod);
-        Assert.Equal("/api/auth/refresh", handler.LastUri!.AbsolutePath);
+        Assert.Equal("/api/v1/auth/refresh", handler.LastUri!.AbsolutePath);
 
         using var body = JsonDocument.Parse(handler.LastBody!);
         Assert.Equal("refresh-1", body.RootElement.GetProperty("refreshToken").GetString());
@@ -89,7 +89,7 @@ public sealed class AuthApiTests
 
         await api.LogoutAsync("refresh-1");
 
-        Assert.Equal("/api/auth/logout", handler.LastUri!.AbsolutePath);
+        Assert.Equal("/api/v1/auth/logout", handler.LastUri!.AbsolutePath);
 
         using var body = JsonDocument.Parse(handler.LastBody!);
         Assert.Equal("refresh-1", body.RootElement.GetProperty("refreshToken").GetString());
@@ -158,7 +158,7 @@ public sealed class AuthApiTests
 
         Assert.Equal(Guid.Parse("0192f5a4-0000-7000-8000-000000000001"), id);
         Assert.Equal(HttpMethod.Post, handler.LastMethod);
-        Assert.Equal("/api/auth/register", handler.LastUri!.AbsolutePath);
+        Assert.Equal("/api/v1/auth/register", handler.LastUri!.AbsolutePath);
 
         using var body = JsonDocument.Parse(handler.LastBody!);
         Assert.Equal("mobile-test@barbersearch.test", body.RootElement.GetProperty("email").GetString());
@@ -205,7 +205,7 @@ public sealed class AuthApiTests
         await api.RequestPasswordResetAsync("mobile-test@barbersearch.test");
 
         Assert.Equal(HttpMethod.Post, handler.LastMethod);
-        Assert.Equal("/api/auth/password-reset", handler.LastUri!.AbsolutePath);
+        Assert.Equal("/api/v1/auth/password-reset", handler.LastUri!.AbsolutePath);
 
         using var body = JsonDocument.Parse(handler.LastBody!);
         Assert.Equal(

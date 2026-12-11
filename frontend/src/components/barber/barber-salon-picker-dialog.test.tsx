@@ -10,7 +10,7 @@ import { server } from '@/test/msw/server'
 
 const PROFILE_ID = '11111111-1111-4111-8111-111111111111'
 const SALON_ID = '22222222-2222-4222-8222-222222222222'
-const ATTACH_URL = `/api/barber-profiles/${PROFILE_ID}/salons`
+const ATTACH_URL = `/api/v1/barber-profiles/${PROFILE_ID}/salons`
 
 const SALON = {
   id: SALON_ID,
@@ -47,7 +47,7 @@ function mockCatalog(rows: unknown[] = [SALON]) {
   const urls: string[] = []
 
   server.use(
-    http.get('/api/salons', ({ request }) => {
+    http.get('/api/v1/salons', ({ request }) => {
       urls.push(request.url)
 
       return HttpResponse.json(rows)
@@ -76,7 +76,7 @@ describe('SalonPickerDialog', () => {
 
   it('отменяет запрос при закрытии диалога', async () => {
     const urls = mockCatalog()
-    const requests = countRequests('/api/salons')
+    const requests = countRequests('/api/v1/salons')
     renderDialog()
 
     const search = await openDialog()
@@ -205,7 +205,7 @@ describe('SalonPickerDialog', () => {
 
   it('429 каталога показывает текст лимита и кнопку повтора', async () => {
     server.use(
-      http.get('/api/salons', () =>
+      http.get('/api/v1/salons', () =>
         HttpResponse.json(problemDetails(429), { status: 429 })
       )
     )
@@ -224,7 +224,7 @@ describe('SalonPickerDialog', () => {
   })
 
   it('короткий запрос не ходит в каталог', async () => {
-    const requests = countRequests('/api/salons')
+    const requests = countRequests('/api/v1/salons')
     renderDialog()
 
     const search = await openDialog()

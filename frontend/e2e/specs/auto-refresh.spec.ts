@@ -29,7 +29,7 @@ test.describe('кабинет барбера: автообновление', () 
     page.on('request', (request) => {
       const url = new URL(request.url())
 
-      if (url.pathname === '/api/barber/bookings') {
+      if (url.pathname === '/api/v1/barber/bookings') {
         requests.push(url.search)
       }
     })

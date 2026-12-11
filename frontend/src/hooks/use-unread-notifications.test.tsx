@@ -18,7 +18,7 @@ describe('useUnreadNotifications', () => {
     let calls = 0
 
     server.use(
-      http.get('/api/barber/notifications/unread-count', () => {
+      http.get('/api/v1/barber/notifications/unread-count', () => {
         calls += 1
 
         return HttpResponse.json({ count: 3 })
@@ -40,7 +40,7 @@ describe('useUnreadNotifications', () => {
     let calls = 0
 
     server.use(
-      http.get('/api/barber/notifications/unread-count', () => {
+      http.get('/api/v1/barber/notifications/unread-count', () => {
         calls += 1
 
         return HttpResponse.json({ count: calls })
@@ -66,7 +66,7 @@ describe('useUnreadNotifications', () => {
     let count = 3
 
     server.use(
-      http.get('/api/barber/notifications/unread-count', () =>
+      http.get('/api/v1/barber/notifications/unread-count', () =>
         HttpResponse.json({ count })
       )
     )
@@ -102,7 +102,7 @@ describe('useUnreadNotifications', () => {
     let calls = 0
 
     server.use(
-      http.get('/api/barber/notifications/unread-count', () => {
+      http.get('/api/v1/barber/notifications/unread-count', () => {
         calls += 1
 
         return HttpResponse.json(problemDetails(500), { status: 500 })

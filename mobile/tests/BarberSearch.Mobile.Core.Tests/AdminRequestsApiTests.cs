@@ -35,7 +35,7 @@ public sealed class AdminRequestsApiTests
         var uri = handler.LastRequestUri!;
 
         Assert.Equal(HttpMethod.Get, handler.LastMethod);
-        Assert.Equal("/api/admin/barber-requests", uri.AbsolutePath);
+        Assert.Equal("/api/v1/admin/barber-requests", uri.AbsolutePath);
         Assert.Contains("status=pending", uri.Query, StringComparison.Ordinal);
         Assert.Contains("pageSize=20", uri.Query, StringComparison.Ordinal);
 
@@ -106,7 +106,7 @@ public sealed class AdminRequestsApiTests
         var request = await api.GetRequestAsync(RequestId);
 
         Assert.Equal(HttpMethod.Get, handler.LastMethod);
-        Assert.Equal($"/api/admin/barber-requests/{RequestId:D}", handler.LastRequestUri!.AbsolutePath);
+        Assert.Equal($"/api/v1/admin/barber-requests/{RequestId:D}", handler.LastRequestUri!.AbsolutePath);
         Assert.Equal(BarberRequestStatus.Rejected, request.Status);
         Assert.Equal("Мало опыта", request.RejectionReason);
         Assert.Equal(new DateTimeOffset(2026, 11, 16, 12, 30, 0, TimeSpan.Zero), request.ReviewedAt);
@@ -122,7 +122,7 @@ public sealed class AdminRequestsApiTests
         await api.ApproveRequestAsync(RequestId);
 
         Assert.Equal(HttpMethod.Post, handler.LastMethod);
-        Assert.Equal($"/api/admin/barber-requests/{RequestId:D}/approval", handler.LastRequestUri!.AbsolutePath);
+        Assert.Equal($"/api/v1/admin/barber-requests/{RequestId:D}/approval", handler.LastRequestUri!.AbsolutePath);
         Assert.True(string.IsNullOrEmpty(handler.LastBody));
     }
 
@@ -136,7 +136,7 @@ public sealed class AdminRequestsApiTests
         await api.RejectRequestAsync(RequestId, "Мало опыта");
 
         Assert.Equal(HttpMethod.Post, handler.LastMethod);
-        Assert.Equal($"/api/admin/barber-requests/{RequestId:D}/rejection", handler.LastRequestUri!.AbsolutePath);
+        Assert.Equal($"/api/v1/admin/barber-requests/{RequestId:D}/rejection", handler.LastRequestUri!.AbsolutePath);
 
         using var document = JsonDocument.Parse(handler.LastBody!);
         var root = document.RootElement;

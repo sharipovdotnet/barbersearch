@@ -11,7 +11,7 @@ import { server } from '@/test/msw/server'
 
 const PROFILE_ID = '11111111-1111-4111-8111-111111111111'
 const SALON_ID = '22222222-2222-4222-8222-222222222222'
-const LIST_URL = `/api/barber-profiles/${PROFILE_ID}/salons`
+const LIST_URL = `/api/v1/barber-profiles/${PROFILE_ID}/salons`
 
 const BARBER = {
   id: '33333333-3333-4333-8333-333333333333',
@@ -298,7 +298,7 @@ describe('BarberSalonsPage', () => {
 
         return HttpResponse.json(listCalls === 1 ? [] : [SALON])
       }),
-      http.get('/api/salons', () => HttpResponse.json([CATALOG_ITEM])),
+      http.get('/api/v1/salons', () => HttpResponse.json([CATALOG_ITEM])),
       http.post(LIST_URL, async ({ request }) => {
         body = await request.json()
 
@@ -336,7 +336,7 @@ describe('BarberSalonsPage', () => {
 
         return HttpResponse.json([SALON])
       }),
-      http.get('/api/salons', () => HttpResponse.json([CATALOG_ITEM])),
+      http.get('/api/v1/salons', () => HttpResponse.json([CATALOG_ITEM])),
       http.post(LIST_URL, () =>
         HttpResponse.json(
           problemDetails(409, {
@@ -366,7 +366,7 @@ describe('BarberSalonsPage', () => {
     expect(screen.getByRole('dialog')).toBeInTheDocument()
   })
 
-  it('создание своего салона: POST /api/salons/own и карточка «На проверке»', async () => {
+  it('создание своего салона: POST /api/v1/salons/own и карточка «На проверке»', async () => {
     const user = userEvent.setup({ delay: null })
     let listCalls = 0
     let body: Record<string, unknown> | null = null
@@ -377,7 +377,7 @@ describe('BarberSalonsPage', () => {
 
         return HttpResponse.json(listCalls === 1 ? [] : [PENDING_SALON])
       }),
-      http.post('/api/salons/own', async ({ request }) => {
+      http.post('/api/v1/salons/own', async ({ request }) => {
         body = (await request.json()) as Record<string, unknown>
 
         return HttpResponse.json({ id: PENDING_SALON.salonId }, { status: 201 })
@@ -483,7 +483,7 @@ describe('BarberSalonsPage', () => {
 
     server.use(
       http.get(LIST_URL, () => HttpResponse.json([SALON])),
-      http.get(`/api/salons/${SALON_ID}/barbers`, () => {
+      http.get(`/api/v1/salons/${SALON_ID}/barbers`, () => {
         barbersRequested += 1
 
         return HttpResponse.json([SALON_BARBER])
@@ -523,7 +523,7 @@ describe('BarberSalonsPage', () => {
 
         return HttpResponse.json([SALON])
       }),
-      http.put(`/api/salons/${SALON_ID}/location`, async ({ request }) => {
+      http.put(`/api/v1/salons/${SALON_ID}/location`, async ({ request }) => {
         calls.push({
           method: request.method,
           path: new URL(request.url).pathname,
@@ -532,7 +532,7 @@ describe('BarberSalonsPage', () => {
 
         return new HttpResponse(null, { status: 204 })
       }),
-      http.put(`/api/salons/${SALON_ID}/contact-info`, async ({ request }) => {
+      http.put(`/api/v1/salons/${SALON_ID}/contact-info`, async ({ request }) => {
         calls.push({
           method: request.method,
           path: new URL(request.url).pathname,
@@ -584,7 +584,7 @@ describe('BarberSalonsPage', () => {
     expect(calls).toStrictEqual([
       {
         method: 'PUT',
-        path: `/api/salons/${SALON_ID}/location`,
+        path: `/api/v1/salons/${SALON_ID}/location`,
         body: {
           address: SALON.address,
           city: SALON.city,
@@ -597,7 +597,7 @@ describe('BarberSalonsPage', () => {
       },
       {
         method: 'PUT',
-        path: `/api/salons/${SALON_ID}/contact-info`,
+        path: `/api/v1/salons/${SALON_ID}/contact-info`,
         body: {
           phoneNumber: '+79990000001',
           websiteUrl: SALON.websiteUrl,
@@ -626,7 +626,7 @@ describe('BarberSalonsPage', () => {
         return HttpResponse.json([SALON])
       }),
       http.put(
-        `/api/salons/${SALON_ID}/working-hours`,
+        `/api/v1/salons/${SALON_ID}/working-hours`,
         async ({ request }) => {
           body = await request.json()
 

@@ -74,7 +74,7 @@ describe('AccountShell: неподтверждённый email', () => {
   it('ведёт ссылкой в раздел безопасности, а не кнопкой', async () => {
     const value = profile('88888888-8888-4888-8888-888888888888', false)
 
-    server.use(http.get('/api/users/me', () => HttpResponse.json(value)))
+    server.use(http.get('/api/v1/users/me', () => HttpResponse.json(value)))
 
     renderShell(value)
 
@@ -90,7 +90,7 @@ describe('AccountShell: неподтверждённый email', () => {
   it('подтверждённому адресу строку не показывает', async () => {
     const value = profile('99999999-9999-4999-8999-999999999999', true)
 
-    server.use(http.get('/api/users/me', () => HttpResponse.json(value)))
+    server.use(http.get('/api/v1/users/me', () => HttpResponse.json(value)))
 
     renderShell(value)
 
@@ -110,7 +110,7 @@ describe('AccountShell: неподтверждённый email', () => {
     }
 
     stubImageLoading()
-    server.use(http.get('/api/users/me', () => HttpResponse.json(value)))
+    server.use(http.get('/api/v1/users/me', () => HttpResponse.json(value)))
 
     renderShell(value)
 
@@ -130,7 +130,7 @@ describe('AccountShell: неподтверждённый email', () => {
     )
 
     stubImageLoading()
-    server.use(http.get('/api/users/me', () => HttpResponse.json(value)))
+    server.use(http.get('/api/v1/users/me', () => HttpResponse.json(value)))
 
     renderShell(value)
 
@@ -162,7 +162,7 @@ describe('AccountShell: неподтверждённый email', () => {
     )
 
     stubImageLoading()
-    server.use(http.get('/api/users/me', () => HttpResponse.json(value)))
+    server.use(http.get('/api/v1/users/me', () => HttpResponse.json(value)))
 
     renderShell(value)
 
@@ -189,7 +189,7 @@ describe('AccountShell: неподтверждённый email', () => {
     )
 
     stubImageLoading()
-    server.use(http.get('/api/users/me', () => HttpResponse.json(value)))
+    server.use(http.get('/api/v1/users/me', () => HttpResponse.json(value)))
 
     renderShell(value)
 
@@ -204,7 +204,7 @@ describe('AccountShell: навигация кабинета', () => {
   it('показывает пять разделов по порядку и подсвечивает «Избранное»', async () => {
     const value = profile('88888888-8888-4888-8888-888888888888', true)
 
-    server.use(http.get('/api/users/me', () => HttpResponse.json(value)))
+    server.use(http.get('/api/v1/users/me', () => HttpResponse.json(value)))
 
     renderShell(value, 'favorites')
 

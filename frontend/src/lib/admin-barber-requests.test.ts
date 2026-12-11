@@ -28,7 +28,7 @@ import { server } from '@/test/msw/server'
  * из `ListPager`. Оба решения — cookie-мутации с `X-CSRF-TOKEN`, отказ несёт причину.
  */
 
-const REQUESTS_URL = '/api/admin/barber-requests'
+const REQUESTS_URL = '/api/v1/admin/barber-requests'
 const REQUEST_ID = '9ea00000-0000-4000-8000-000000000001'
 const REQUEST_URL = `${REQUESTS_URL}/${REQUEST_ID}`
 

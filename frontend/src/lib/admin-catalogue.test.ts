@@ -28,7 +28,7 @@ import { server } from '@/test/msw/server'
  * cookie-сессию с antiforgery-токеном, как остальные админские действия.
  */
 
-const HAIR_SERVICES_URL = '/api/admin/catalogue/hair-services'
+const HAIR_SERVICES_URL = '/api/v1/admin/catalogue/hair-services'
 
 /** Перехватывает GET списка и складывает параметры каждого запроса. */
 function captureList(path: string): URLSearchParams[] {
@@ -60,7 +60,7 @@ describe('fetchAdminHairServices', () => {
   })
 
   it('передаёт статус и поиск в одном запросе', async () => {
-    const captured = captureList('/api/admin/catalogue/salons')
+    const captured = captureList('/api/v1/admin/catalogue/salons')
 
     await fetchAdminSalons({ status: 'hidden', search: 'Норд' })
 
@@ -71,7 +71,7 @@ describe('fetchAdminHairServices', () => {
   })
 
   it('очередь проверки салонов уходит как status=pending', async () => {
-    const captured = captureList('/api/admin/catalogue/salons')
+    const captured = captureList('/api/v1/admin/catalogue/salons')
 
     await fetchAdminSalons({ status: 'pending' })
 
@@ -148,7 +148,7 @@ describe('мутации услуг и специализаций', () => {
   }
 
   it('создание услуги отправляет specializationId и не отправляет category', async () => {
-    const bodies = captureBody('/api/hair-services', 201)
+    const bodies = captureBody('/api/v1/hair-services', 201)
 
     await expect(
       createHairService({
@@ -171,7 +171,7 @@ describe('мутации услуг и специализаций', () => {
   })
 
   it('правка услуги передаёт новую специализацию', async () => {
-    const url = '/api/hair-services/55555555-5555-4555-8555-555555555555'
+    const url = '/api/v1/hair-services/55555555-5555-4555-8555-555555555555'
     const bodies = captureBody(url)
 
     await updateHairService('55555555-5555-4555-8555-555555555555', {
@@ -193,7 +193,7 @@ describe('мутации услуг и специализаций', () => {
   })
 
   it('создание специализации отправляет обязательную категорию', async () => {
-    const bodies = captureBody('/api/specializations', 201)
+    const bodies = captureBody('/api/v1/specializations', 201)
 
     await expect(
       createSpecialization({
@@ -210,7 +210,7 @@ describe('мутации услуг и специализаций', () => {
 
   it('правка специализации меняет категорию вместе с названием', async () => {
     const url =
-      '/api/specializations/66666666-6666-4666-8666-666666666666'
+      '/api/v1/specializations/66666666-6666-4666-8666-666666666666'
     const bodies = captureBody(url)
 
     await renameSpecialization('66666666-6666-4666-8666-666666666666', {
@@ -234,7 +234,7 @@ describe('setHairServiceActive', () => {
     const calls: CapturedMutation[] = []
 
     server.use(
-      http.delete(`/api/hair-services/${serviceId}/activation`, ({ request }) => {
+      http.delete(`/api/v1/hair-services/${serviceId}/activation`, ({ request }) => {
         calls.push({
           method: request.method,
           csrfToken: request.headers.get('X-CSRF-TOKEN'),
@@ -248,7 +248,7 @@ describe('setHairServiceActive', () => {
   }
 
   it('выключает услугу DELETE-запросом с CSRF-заголовком', async () => {
-    const csrfCalls = countRequests('/api/auth/csrf')
+    const csrfCalls = countRequests('/api/v1/auth/csrf')
     const calls = captureActivation()
 
     await expect(setHairServiceActive(serviceId, false)).resolves.toBeUndefined()
@@ -261,7 +261,7 @@ describe('setHairServiceActive', () => {
     const calls: CapturedMutation[] = []
 
     server.use(
-      http.post(`/api/hair-services/${serviceId}/activation`, ({ request }) => {
+      http.post(`/api/v1/hair-services/${serviceId}/activation`, ({ request }) => {
         calls.push({ method: request.method, csrfToken: request.headers.get('X-CSRF-TOKEN') })
 
         return new HttpResponse(null, { status: 204 })
@@ -274,17 +274,17 @@ describe('setHairServiceActive', () => {
   })
 
   it('повторяет один раз на auth.csrf.invalid', async () => {
-    const csrfCalls = countRequests('/api/auth/csrf')
+    const csrfCalls = countRequests('/api/v1/auth/csrf')
     let csrfIndex = 0
     let attempts = 0
 
     server.use(
-      http.get('/api/auth/csrf', () => {
+      http.get('/api/v1/auth/csrf', () => {
         csrfIndex += 1
 
         return HttpResponse.json({ token: `csrf-${csrfIndex}` })
       }),
-      http.delete(`/api/hair-services/${serviceId}/activation`, ({ request }) => {
+      http.delete(`/api/v1/hair-services/${serviceId}/activation`, ({ request }) => {
         attempts += 1
 
         if (request.headers.get('X-CSRF-TOKEN') === 'csrf-1') {
@@ -326,7 +326,7 @@ describe('createSalon', () => {
     const bodies: unknown[] = []
 
     server.use(
-      http.post('/api/salons', async ({ request }) => {
+      http.post('/api/v1/salons', async ({ request }) => {
         bodies.push(await request.json())
 
         return HttpResponse.json({ id: 'salon-1' }, { status: 201 })
@@ -368,8 +368,8 @@ describe('модерация салона', () => {
   }
 
   it('одобрение — POST без тела и с CSRF', async () => {
-    const csrfCalls = countRequests('/api/auth/csrf')
-    const calls = capture(`/api/salons/${salonId}/approval`)
+    const csrfCalls = countRequests('/api/v1/auth/csrf')
+    const calls = capture(`/api/v1/salons/${salonId}/approval`)
 
     await expect(approveSalon(salonId)).resolves.toBeUndefined()
 
@@ -377,7 +377,7 @@ describe('модерация салона', () => {
     expect(calls).toStrictEqual([
       {
         method: 'POST',
-        path: `/api/salons/${salonId}/approval`,
+        path: `/api/v1/salons/${salonId}/approval`,
         csrfToken: 'csrf-token',
         body: '',
       },
@@ -385,7 +385,7 @@ describe('модерация салона', () => {
   })
 
   it('отказ отправляет причину в теле', async () => {
-    const calls = capture(`/api/salons/${salonId}/rejection`)
+    const calls = capture(`/api/v1/salons/${salonId}/rejection`)
 
     await expect(
       rejectSalon(salonId, 'Не подтверждён адрес')
@@ -394,7 +394,7 @@ describe('модерация салона', () => {
     expect(calls).toStrictEqual([
       {
         method: 'POST',
-        path: `/api/salons/${salonId}/rejection`,
+        path: `/api/v1/salons/${salonId}/rejection`,
         csrfToken: 'csrf-token',
         body: JSON.stringify({ reason: 'Не подтверждён адрес' }),
       },

@@ -29,8 +29,8 @@ import { server } from '@/test/msw/server'
  * `409` и лечится обновлением списка, а причину отказа пользователь вводит сам.
  */
 
-const AVATARS_URL = '/api/admin/photos/avatars'
-const PORTFOLIO_URL = '/api/admin/photos/portfolio'
+const AVATARS_URL = '/api/v1/admin/photos/avatars'
+const PORTFOLIO_URL = '/api/v1/admin/photos/portfolio'
 
 const USER_ID = '9e000000-0000-4000-8000-000000000003'
 const BARBER_ID = '9e100000-0000-4000-8000-000000000015'
@@ -216,14 +216,14 @@ describe('решения администратора', () => {
   }
 
   it('одобрение аватара — POST без тела', async () => {
-    const calls = captureMutation(`/api/admin/users/${USER_ID}/avatar/approval`)
+    const calls = captureMutation(`/api/v1/admin/users/${USER_ID}/avatar/approval`)
 
     await expect(approveAvatar(USER_ID)).resolves.toBeUndefined()
 
     expect(calls).toStrictEqual([
       {
         method: 'POST',
-        path: `/api/admin/users/${USER_ID}/avatar/approval`,
+        path: `/api/v1/admin/users/${USER_ID}/avatar/approval`,
         csrf: 'csrf-token',
         body: '',
       },
@@ -231,7 +231,7 @@ describe('решения администратора', () => {
   })
 
   it('отклонение аватара — POST с причиной', async () => {
-    const calls = captureMutation(`/api/admin/users/${USER_ID}/avatar/rejection`)
+    const calls = captureMutation(`/api/v1/admin/users/${USER_ID}/avatar/rejection`)
 
     await rejectAvatar(USER_ID, 'Кадр размыт')
 
@@ -240,7 +240,7 @@ describe('решения администратора', () => {
 
   it('одобрение работы портфолио — POST по паре profile/photo', async () => {
     const calls = captureMutation(
-      `/api/barber-profiles/${BARBER_ID}/photos/${PHOTO_ID}/approval`
+      `/api/v1/barber-profiles/${BARBER_ID}/photos/${PHOTO_ID}/approval`
     )
 
     await approvePortfolioPhoto(BARBER_ID, PHOTO_ID)
@@ -248,7 +248,7 @@ describe('решения администратора', () => {
     expect(calls).toStrictEqual([
       {
         method: 'POST',
-        path: `/api/barber-profiles/${BARBER_ID}/photos/${PHOTO_ID}/approval`,
+        path: `/api/v1/barber-profiles/${BARBER_ID}/photos/${PHOTO_ID}/approval`,
         csrf: 'csrf-token',
         body: '',
       },
@@ -257,7 +257,7 @@ describe('решения администратора', () => {
 
   it('отклонение работы портфолио — POST с причиной', async () => {
     const calls = captureMutation(
-      `/api/barber-profiles/${BARBER_ID}/photos/${PHOTO_ID}/rejection`
+      `/api/v1/barber-profiles/${BARBER_ID}/photos/${PHOTO_ID}/rejection`
     )
 
     await rejectPortfolioPhoto(BARBER_ID, PHOTO_ID, 'Не работа барбера')

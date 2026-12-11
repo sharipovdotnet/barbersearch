@@ -43,7 +43,7 @@ public sealed class BarberProfileApiTests
 
         Assert.Equal(HttpMethod.Get, handler.LastMethod);
         Assert.Equal(
-            string.Concat("/api/barber-profiles/", BarberProfileId.ToString("D")),
+            string.Concat("/api/v1/barber-profiles/", BarberProfileId.ToString("D")),
             handler.LastRequestUri!.AbsolutePath);
         Assert.Equal(BarberProfileId, profile.Id);
         Assert.Equal(UserId, profile.UserId);
@@ -92,7 +92,7 @@ public sealed class BarberProfileApiTests
 
         Assert.Equal(CreatedId, id);
         Assert.Equal(HttpMethod.Post, handler.LastMethod);
-        Assert.Equal("/api/barber-profiles", handler.LastRequestUri!.AbsolutePath);
+        Assert.Equal("/api/v1/barber-profiles", handler.LastRequestUri!.AbsolutePath);
 
         var parsed = JsonSerializer.Deserialize<BarberProfileCreateRequest>(
             handler.LastBody!,
@@ -143,7 +143,7 @@ public sealed class BarberProfileApiTests
 
         Assert.Equal(HttpMethod.Put, handler.LastMethod);
         Assert.Equal(
-            string.Concat("/api/barber-profiles/", BarberProfileId.ToString("D")),
+            string.Concat("/api/v1/barber-profiles/", BarberProfileId.ToString("D")),
             handler.LastRequestUri!.AbsolutePath);
 
         var parsed = JsonSerializer.Deserialize<BarberProfileUpdateRequest>(
@@ -167,7 +167,7 @@ public sealed class BarberProfileApiTests
         var salons = await api.GetSalonsAsync(BarberProfileId);
 
         Assert.Equal(
-            string.Concat("/api/barber-profiles/", BarberProfileId.ToString("D"), "/salons"),
+            string.Concat("/api/v1/barber-profiles/", BarberProfileId.ToString("D"), "/salons"),
             handler.LastRequestUri!.AbsolutePath);
 
         var salon = Assert.Single(salons);
@@ -234,7 +234,7 @@ public sealed class BarberProfileApiTests
 
         Assert.Equal(HttpMethod.Post, handler.LastMethod);
         Assert.Equal(
-            string.Concat("/api/barber-profiles/", BarberProfileId.ToString("D"), "/salons"),
+            string.Concat("/api/v1/barber-profiles/", BarberProfileId.ToString("D"), "/salons"),
             handler.LastRequestUri!.AbsolutePath);
 
         var parsed = JsonSerializer.Deserialize<AddBarberProfileSalonRequest>(
@@ -258,7 +258,7 @@ public sealed class BarberProfileApiTests
         Assert.Equal(HttpMethod.Delete, handler.LastMethod);
         Assert.Equal(
             string.Concat(
-                "/api/barber-profiles/",
+                "/api/v1/barber-profiles/",
                 BarberProfileId.ToString("D"),
                 "/salons/",
                 SalonId.ToString("D")),
@@ -277,7 +277,7 @@ public sealed class BarberProfileApiTests
         Assert.Equal(HttpMethod.Put, handler.LastMethod);
         Assert.Equal(
             string.Concat(
-                "/api/barber-profiles/",
+                "/api/v1/barber-profiles/",
                 BarberProfileId.ToString("D"),
                 "/salons/",
                 SalonId.ToString("D"),
@@ -299,7 +299,7 @@ public sealed class BarberProfileApiTests
 
         Assert.Equal(HttpMethod.Post, handler.LastMethod);
         Assert.Equal(
-            string.Concat("/api/barber-profiles/", BarberProfileId.ToString("D"), "/services"),
+            string.Concat("/api/v1/barber-profiles/", BarberProfileId.ToString("D"), "/services"),
             handler.LastRequestUri!.AbsolutePath);
 
         var parsed = JsonSerializer.Deserialize<AddBarberProfileServiceRequest>(
@@ -327,7 +327,7 @@ public sealed class BarberProfileApiTests
         Assert.Equal(HttpMethod.Put, handler.LastMethod);
         Assert.Equal(
             string.Concat(
-                "/api/barber-profiles/",
+                "/api/v1/barber-profiles/",
                 BarberProfileId.ToString("D"),
                 "/services/",
                 HairServiceId.ToString("D")),
@@ -354,7 +354,7 @@ public sealed class BarberProfileApiTests
         Assert.Equal(HttpMethod.Delete, handler.LastMethod);
         Assert.Equal(
             string.Concat(
-                "/api/barber-profiles/",
+                "/api/v1/barber-profiles/",
                 BarberProfileId.ToString("D"),
                 "/services/",
                 HairServiceId.ToString("D")),
@@ -373,7 +373,7 @@ public sealed class BarberProfileApiTests
         Assert.Equal(HttpMethod.Post, handler.LastMethod);
         Assert.Equal(
             string.Concat(
-                "/api/barber-profiles/",
+                "/api/v1/barber-profiles/",
                 BarberProfileId.ToString("D"),
                 "/specializations/",
                 SpecializationId.ToString("D")),
@@ -393,7 +393,7 @@ public sealed class BarberProfileApiTests
         Assert.Equal(HttpMethod.Delete, handler.LastMethod);
         Assert.Equal(
             string.Concat(
-                "/api/barber-profiles/",
+                "/api/v1/barber-profiles/",
                 BarberProfileId.ToString("D"),
                 "/specializations/",
                 SpecializationId.ToString("D")),
@@ -468,7 +468,7 @@ public sealed class BarberProfileApiTests
         Assert.Equal(HttpMethod.Post, handler.LastMethod);
         Assert.Equal(
             string.Concat(
-                "/api/barber-profiles/",
+                "/api/v1/barber-profiles/",
                 BarberProfileId.ToString("D"),
                 "/photos/upload"),
             handler.LastRequestUri!.AbsolutePath);
@@ -522,7 +522,7 @@ public sealed class BarberProfileApiTests
         Assert.Equal(HttpMethod.Delete, handler.LastMethod);
         Assert.Equal(
             string.Concat(
-                "/api/barber-profiles/",
+                "/api/v1/barber-profiles/",
                 BarberProfileId.ToString("D"),
                 "/photos/",
                 SpecializationId.ToString("D")),
@@ -544,7 +544,7 @@ public sealed class BarberProfileApiTests
         Assert.Equal(HttpMethod.Put, handler.LastMethod);
         Assert.Equal(
             string.Concat(
-                "/api/barber-profiles/",
+                "/api/v1/barber-profiles/",
                 BarberProfileId.ToString("D"),
                 "/photos/",
                 SpecializationId.ToString("D"),
@@ -589,7 +589,7 @@ public sealed class BarberProfileApiTests
         Assert.Equal(HttpMethod.Put, handler.LastMethod);
         Assert.Equal(
             string.Concat(
-                "/api/barber-profiles/",
+                "/api/v1/barber-profiles/",
                 BarberProfileId.ToString("D"),
                 "/photos/order"),
             handler.LastRequestUri!.AbsolutePath);
@@ -614,7 +614,7 @@ public sealed class BarberProfileApiTests
         Assert.Equal(HttpMethod.Post, handler.LastMethod);
         Assert.Equal(
             string.Concat(
-                "/api/barber-profiles/",
+                "/api/v1/barber-profiles/",
                 BarberProfileId.ToString("D"),
                 "/photos/",
                 SpecializationId.ToString("D"),
@@ -635,7 +635,7 @@ public sealed class BarberProfileApiTests
         Assert.Equal(HttpMethod.Delete, handler.LastMethod);
         Assert.Equal(
             string.Concat(
-                "/api/barber-profiles/",
+                "/api/v1/barber-profiles/",
                 BarberProfileId.ToString("D"),
                 "/photos/",
                 SpecializationId.ToString("D"),

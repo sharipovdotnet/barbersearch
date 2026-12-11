@@ -15,14 +15,14 @@ namespace BarberSearch.Mobile.Core.Api.Account;
 /// </summary>
 /// <remarks>
 /// <para>
-/// Ответ <c>GET api/auth/me</c> строится сервером из claims, а не из базы: он показывает
+/// Ответ <c>GET api/v1/auth/me</c> строится сервером из claims, а не из базы: он показывает
 /// ровно то, что видит сервер в текущем токене. Роль и подтверждение email ничего не
 /// кэшируют — после смены роли старый токен отдаёт старое значение до истечения срока.
-/// <c>GET api/users/me</c> отвечает из базы и поэтому актуален всегда; экран профиля читает
+/// <c>GET api/v1/users/me</c> отвечает из базы и поэтому актуален всегда; экран профиля читает
 /// именно его.
 /// </para>
 /// <para>
-/// Аватар живёт в агрегате пользователя, а не в профиле барбера: <c>api/users/me/avatar</c>
+/// Аватар живёт в агрегате пользователя, а не в профиле барбера: <c>api/v1/users/me/avatar</c>
 /// загружает и удаляет кадр аккаунта, который у барбера показывается в открытой карточке.
 /// Загрузка — <c>multipart/form-data</c> с одной частью <c>file</c>; сервер принимает её в
 /// премодерацию, поэтому ответ <c>201</c> несёт ещё и статус проверки.
@@ -52,7 +52,7 @@ public sealed class AccountApi : IAccountApi, IAccountAvatarApi
     public async Task<MeResponse> GetMeAsync(CancellationToken cancellationToken = default)
     {
         using var response = await _httpClient
-            .GetAsync("api/auth/me", cancellationToken)
+            .GetAsync(ApiRoutes.Path("auth/me"), cancellationToken)
             .ConfigureAwait(false);
 
         if (!response.IsSuccessStatusCode)
@@ -73,7 +73,7 @@ public sealed class AccountApi : IAccountApi, IAccountAvatarApi
     public async Task<MyProfileResponse> GetMyProfileAsync(CancellationToken cancellationToken = default)
     {
         using var response = await _httpClient
-            .GetAsync("api/users/me", cancellationToken)
+            .GetAsync(ApiRoutes.Path("users/me"), cancellationToken)
             .ConfigureAwait(false);
 
         if (!response.IsSuccessStatusCode)
@@ -125,7 +125,7 @@ public sealed class AccountApi : IAccountApi, IAccountAvatarApi
         form.Add(fileContent, "file", image.FileName);
 
         using var response = await _httpClient
-            .PostAsync("api/users/me/avatar", form, cancellationToken)
+            .PostAsync(ApiRoutes.Path("users/me/avatar"), form, cancellationToken)
             .ConfigureAwait(false);
 
         await ThrowIfFailedAsync(response, cancellationToken).ConfigureAwait(false);
@@ -144,7 +144,7 @@ public sealed class AccountApi : IAccountApi, IAccountAvatarApi
     {
         // Идемпотентно: 204 приходит и когда аватара не было, тело не читается.
         using var response = await _httpClient
-            .DeleteAsync("api/users/me/avatar", cancellationToken)
+            .DeleteAsync(ApiRoutes.Path("users/me/avatar"), cancellationToken)
             .ConfigureAwait(false);
 
         await ThrowIfFailedAsync(response, cancellationToken).ConfigureAwait(false);
@@ -159,7 +159,7 @@ public sealed class AccountApi : IAccountApi, IAccountAvatarApi
         var request = new ChangePasswordRequest(currentPassword, newPassword);
 
         using var response = await _httpClient
-            .PostAsJsonAsync("api/auth/change-password", request, ApiJson.Options, cancellationToken)
+            .PostAsJsonAsync(ApiRoutes.Path("auth/change-password"), request, ApiJson.Options, cancellationToken)
             .ConfigureAwait(false);
 
         await ThrowIfFailedAsync(response, cancellationToken).ConfigureAwait(false);
@@ -174,7 +174,7 @@ public sealed class AccountApi : IAccountApi, IAccountAvatarApi
         var request = new RequestEmailChangeRequest(newEmail, currentPassword);
 
         using var response = await _httpClient
-            .PostAsJsonAsync("api/auth/email-change", request, ApiJson.Options, cancellationToken)
+            .PostAsJsonAsync(ApiRoutes.Path("auth/email-change"), request, ApiJson.Options, cancellationToken)
             .ConfigureAwait(false);
 
         await ThrowIfFailedAsync(response, cancellationToken).ConfigureAwait(false);
@@ -185,7 +185,7 @@ public sealed class AccountApi : IAccountApi, IAccountAvatarApi
     {
         // Тела нет: адрес сервер берёт из токена, клиенту передавать нечего.
         using var response = await _httpClient
-            .PostAsync("api/auth/email-verification", content: null, cancellationToken)
+            .PostAsync(ApiRoutes.Path("auth/email-verification"), content: null, cancellationToken)
             .ConfigureAwait(false);
 
         await ThrowIfFailedAsync(response, cancellationToken).ConfigureAwait(false);
@@ -199,7 +199,7 @@ public sealed class AccountApi : IAccountApi, IAccountAvatarApi
     /// а не собирается вручную, но формат <c>D</c> делает адрес одинаковым на любой культуре.
     /// </remarks>
     private static string BuildProfilePath(Guid userId) => string.Concat(
-        "api/users/",
+        ApiRoutes.Path("users/"),
         userId.ToString("D", CultureInfo.InvariantCulture),
         "/profile");
 

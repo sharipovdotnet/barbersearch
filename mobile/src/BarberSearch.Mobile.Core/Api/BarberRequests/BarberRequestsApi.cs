@@ -33,7 +33,7 @@ public sealed class BarberRequestsApi : IBarberRequestsApi
     public async Task<MyBarberRequestResponse> GetMineAsync(CancellationToken cancellationToken = default)
     {
         using var response = await _httpClient
-            .GetAsync("api/barber-requests/mine", cancellationToken)
+            .GetAsync(ApiRoutes.Path("barber-requests/mine"), cancellationToken)
             .ConfigureAwait(false);
 
         if (!response.IsSuccessStatusCode)
@@ -58,7 +58,7 @@ public sealed class BarberRequestsApi : IBarberRequestsApi
         ArgumentNullException.ThrowIfNull(request);
 
         using var response = await _httpClient
-            .PostAsJsonAsync("api/barber-requests", request, ApiJson.Options, cancellationToken)
+            .PostAsJsonAsync(ApiRoutes.Path("barber-requests"), request, ApiJson.Options, cancellationToken)
             .ConfigureAwait(false);
 
         if (!response.IsSuccessStatusCode)

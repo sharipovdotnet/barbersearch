@@ -19,7 +19,7 @@ import { server } from '@/test/msw/server'
 
 const PROFILE_ID = '9e100000-0000-4000-8000-000000000015'
 const PHOTO_ID = '9e200000-0000-4000-8000-000000000001'
-const BASE = `/api/barber-profiles/${PROFILE_ID}/photos`
+const BASE = `/api/v1/barber-profiles/${PROFILE_ID}/photos`
 
 async function apiErrorOf(request: Promise<unknown>): Promise<ApiError> {
   try {
@@ -80,12 +80,12 @@ describe('uploadPortfolioPhoto', () => {
 
   it('на auth.csrf.invalid повторяет загрузку с тем же FormData и свежим токеном', async () => {
     const append = vi.spyOn(FormData.prototype, 'append')
-    const csrfCalls = countRequests('/api/auth/csrf')
+    const csrfCalls = countRequests('/api/v1/auth/csrf')
     const posts: { csrf: string | null }[] = []
     let csrfIndex = 0
 
     server.use(
-      http.get('/api/auth/csrf', () => {
+      http.get('/api/v1/auth/csrf', () => {
         csrfIndex += 1
 
         return HttpResponse.json({ token: `csrf-${csrfIndex}` })

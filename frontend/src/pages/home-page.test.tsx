@@ -70,13 +70,13 @@ function renderPage(user: SessionUser) {
   }
 
   server.use(
-    http.get('/api/barbers', () =>
+    http.get('/api/v1/barbers', () =>
       HttpResponse.json({
         items: [OTHER_ITEM, OWN_ITEM, LAST_ITEM],
         nextCursor: null,
       })
     ),
-    http.get('/api/barbers/additional-services', () => HttpResponse.json([]))
+    http.get('/api/v1/barbers/additional-services', () => HttpResponse.json([]))
   )
 
   return render(

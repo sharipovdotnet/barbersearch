@@ -10,7 +10,7 @@ import { problemDetails, testUser } from '@/test/msw/handlers'
 import { countRequests } from '@/test/msw/requests'
 import { server } from '@/test/msw/server'
 
-const CONFIRM_URL = '/api/auth/password-reset/confirm'
+const CONFIRM_URL = '/api/v1/auth/password-reset/confirm'
 
 function sessionValue(
   status: SessionContextValue['status'],

@@ -84,7 +84,7 @@ describe('AdminPage: очередь фото', () => {
     const requests: string[] = []
 
     server.use(
-      http.get('/api/admin/photos/portfolio', ({ request }) => {
+      http.get('/api/v1/admin/photos/portfolio', ({ request }) => {
         requests.push(new URL(request.url).pathname)
 
         return HttpResponse.json({ items: [], nextCursor: null })
@@ -98,7 +98,7 @@ describe('AdminPage: очередь фото', () => {
     ).toHaveAttribute('aria-selected', 'true')
 
     await waitFor(() => {
-      expect(requests).toContain('/api/admin/photos/portfolio')
+      expect(requests).toContain('/api/v1/admin/photos/portfolio')
     })
 
     await waitFor(() => {

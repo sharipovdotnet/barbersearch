@@ -20,7 +20,7 @@ import { server } from '@/test/msw/server'
 /**
  * Транспорт своего профиля барбера.
  *
- * `GET /api/barber-profiles/{id}` — единственное чтение, которое отдаёт скрытые
+ * `GET /api/v1/barber-profiles/{id}` — единственное чтение, которое отдаёт скрытые
  * услуги, поэтому контракт проверяется строгим guard'ом: битое тело должно стать
  * `ApiError`, а не молчаливой карточкой без услуг. Все мутации — cookie-запросы
  * с `X-CSRF-TOKEN`, их тело — контракт сервера, а не удобство UI.
@@ -29,7 +29,7 @@ import { server } from '@/test/msw/server'
 const PROFILE_ID = testBarberProfile.id
 const HAIR_SERVICE_ID = testBarberProfile.services[0].hairServiceId
 const SPECIALIZATION_ID = testBarberProfile.specializations[0].specializationId
-const PROFILE_URL = `/api/barber-profiles/${PROFILE_ID}`
+const PROFILE_URL = `/api/v1/barber-profiles/${PROFILE_ID}`
 
 const DRAFT: BarberProfileUpdateDraft = {
   displayName: 'Иван Петров',
@@ -173,7 +173,7 @@ describe('мутации профиля', () => {
       let actualMethod = ''
       let actualToken: string | null = null
       let actualBody: unknown
-      const csrfRequests = countRequests('/api/auth/csrf')
+      const csrfRequests = countRequests('/api/v1/auth/csrf')
 
       server.use(
         http.all(path, async ({ request }) => {

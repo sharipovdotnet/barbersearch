@@ -9,7 +9,7 @@ using BarberSearch.Contracts.Common;
 namespace BarberSearch.Mobile.Core.Api.Bookings;
 
 /// <summary>
-/// HTTP-клиент записей: <c>POST api/bookings</c>, список, отмена и перенос.
+/// HTTP-клиент записей: <c>POST api/v1/bookings</c>, список, отмена и перенос.
 /// </summary>
 /// <remarks>
 /// Тело собирается из контракта бэкенда, а не из локальной копии полей: расхождение с API
@@ -56,7 +56,7 @@ public sealed class BookingsApi : IBookingsApi
     {
         ArgumentNullException.ThrowIfNull(request);
 
-        using var httpRequest = new HttpRequestMessage(HttpMethod.Post, "api/bookings")
+        using var httpRequest = new HttpRequestMessage(HttpMethod.Post, ApiRoutes.Path("bookings"))
         {
             Content = JsonContent.Create(request, options: ApiJson.Options),
         };
@@ -214,7 +214,7 @@ public sealed class BookingsApi : IBookingsApi
             parameters.Add(string.Concat("cursor=", Uri.EscapeDataString(cursor)));
         }
 
-        return string.Concat("api/bookings?", string.Join('&', parameters));
+        return string.Concat(ApiRoutes.Path("bookings?"), string.Join('&', parameters));
     }
 
     /// <summary>
@@ -222,7 +222,7 @@ public sealed class BookingsApi : IBookingsApi
     /// </summary>
     private static string BuildBookingPath(Guid bookingId, string action) =>
         string.Concat(
-            "api/bookings/",
+            ApiRoutes.Path("bookings/"),
             bookingId.ToString("D", CultureInfo.InvariantCulture),
             "/",
             action);

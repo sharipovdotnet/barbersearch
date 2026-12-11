@@ -33,10 +33,10 @@ const booking = (
   createdAt: '2026-11-01T09:00:00Z',
 })
 
-/** Обе вкладки читают `/api/bookings`, но с разным `scope`. */
+/** Обе вкладки читают `/api/v1/bookings`, но с разным `scope`. */
 function serveUpcoming(read: () => Booking[]): void {
   server.use(
-    http.get('/api/bookings', ({ request }) => {
+    http.get('/api/v1/bookings', ({ request }) => {
       const scope = new URL(request.url).searchParams.get('scope')
 
       return HttpResponse.json({
@@ -115,7 +115,7 @@ describe('useCustomerBookings: тихое обновление', () => {
     const requests: URL[] = []
 
     server.use(
-      http.get('/api/bookings', ({ request }) => {
+      http.get('/api/v1/bookings', ({ request }) => {
         requests.push(new URL(request.url))
 
         return HttpResponse.json({ items: [], nextCursor: null })
@@ -145,13 +145,13 @@ describe('useCustomerBookings: перенос', () => {
 
   it('заменяет строку, не удаляет её и не делает повторный GET', async () => {
     const items = [booking('a'), booking('b')]
-    const fetches = countRequests('/api/bookings')
+    const fetches = countRequests('/api/v1/bookings')
     const posts: { id: string; body: string }[] = []
 
     serveUpcoming(() => items)
     server.use(
       http.post(
-        '/api/bookings/:id/reschedule',
+        '/api/v1/bookings/:id/reschedule',
         async ({ params, request }) => {
           posts.push({
             id: String(params.id),
@@ -201,7 +201,7 @@ describe('useCustomerBookings: перенос', () => {
 
     serveUpcoming(() => items)
     server.use(
-      http.post('/api/bookings/:id/reschedule', () =>
+      http.post('/api/v1/bookings/:id/reschedule', () =>
         HttpResponse.json(
           problemDetails(409, { errorCodes: ['booking.reschedule.overlap'] }),
           { status: 409 }

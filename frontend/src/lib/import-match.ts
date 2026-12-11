@@ -137,7 +137,7 @@ export function findPhone(text: string): PhoneHit | null {
   return null
 }
 
-/** Телефон в том виде, в котором его отправит `POST api/barber/bookings`. */
+/** Телефон в том виде, в котором его отправит `POST api/v1/barber/bookings`. */
 export function isImportPhone(value: string): boolean {
   return IMPORT_PHONE.test(value)
 }

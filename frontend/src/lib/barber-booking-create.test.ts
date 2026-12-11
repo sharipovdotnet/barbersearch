@@ -40,7 +40,7 @@ describe('createBarberBooking', () => {
     const requests: { csrf: string | null; body: string }[] = []
 
     server.use(
-      http.post('/api/barber/bookings', async ({ request }) => {
+      http.post('/api/v1/barber/bookings', async ({ request }) => {
         requests.push({
           csrf: request.headers.get('x-csrf-token'),
           body: await request.text(),
@@ -65,7 +65,7 @@ describe('createBarberBooking', () => {
     let body = ''
 
     server.use(
-      http.post('/api/barber/bookings', async ({ request }) => {
+      http.post('/api/v1/barber/bookings', async ({ request }) => {
         body = await request.text()
 
         return HttpResponse.json(
@@ -84,7 +84,7 @@ describe('createBarberBooking', () => {
     let posts = 0
 
     server.use(
-      http.post('/api/barber/bookings', async () => {
+      http.post('/api/v1/barber/bookings', async () => {
         posts += 1
 
         if (posts === 1) {
@@ -112,7 +112,7 @@ describe('createBarberBooking', () => {
     let posts = 0
 
     server.use(
-      http.post('/api/barber/bookings', () => {
+      http.post('/api/v1/barber/bookings', () => {
         posts += 1
 
         return HttpResponse.json(

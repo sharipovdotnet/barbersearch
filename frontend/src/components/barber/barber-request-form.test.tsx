@@ -69,7 +69,7 @@ type CapturedCreate = {
   csrf: string | null
 }
 
-/** Перехватывает `POST /api/barber-requests` и отдаёт подготовленный ответ. */
+/** Перехватывает `POST /api/v1/barber-requests` и отдаёт подготовленный ответ. */
 function mockCreate(
   respond: () => Response = () =>
     HttpResponse.json(CREATED, { status: 201 })
@@ -77,7 +77,7 @@ function mockCreate(
   const captured: CapturedCreate[] = []
 
   server.use(
-    http.post('/api/barber-requests', async ({ request }) => {
+    http.post('/api/v1/barber-requests', async ({ request }) => {
       captured.push({
         body: await request.json(),
         csrf: request.headers.get('X-CSRF-TOKEN'),
@@ -360,7 +360,7 @@ describe('BarberRequestForm', () => {
     let attempts = 0
 
     server.use(
-      http.post('/api/barber-requests', () => {
+      http.post('/api/v1/barber-requests', () => {
         attempts += 1
 
         if (attempts === 1) {
@@ -393,7 +393,7 @@ describe('BarberRequestForm', () => {
     const user = userEvent.setup()
 
     server.use(
-      http.post('/api/barber-requests', () => HttpResponse.error())
+      http.post('/api/v1/barber-requests', () => HttpResponse.error())
     )
 
     renderForm()
@@ -419,11 +419,11 @@ const CITY_SUGGESTIONS: CitySuggestion[] = [
   },
 ]
 
-/** Подсказки города идут с сервера: `GET /api/addresses/cities`. */
+/** Подсказки города идут с сервера: `GET /api/v1/addresses/cities`. */
 function serveCities(
   items: readonly CitySuggestion[] = CITY_SUGGESTIONS
 ): void {
-  server.use(http.get('/api/addresses/cities', () => HttpResponse.json(items)))
+  server.use(http.get('/api/v1/addresses/cities', () => HttpResponse.json(items)))
 }
 
 /**

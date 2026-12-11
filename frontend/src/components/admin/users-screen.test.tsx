@@ -84,12 +84,12 @@ function mockUsers(): RecordedRequests {
   const requests: RecordedRequests = { list: [], detail: [] }
 
   server.use(
-    http.get('/api/admin/users', ({ request }) => {
+    http.get('/api/v1/admin/users', ({ request }) => {
       requests.list.push(request.url)
 
       return HttpResponse.json({ items: [ROW], nextCursor: null })
     }),
-    http.get('/api/admin/users/:id', ({ request }) => {
+    http.get('/api/v1/admin/users/:id', ({ request }) => {
       requests.detail.push(request.url)
 
       return HttpResponse.json(DETAIL)

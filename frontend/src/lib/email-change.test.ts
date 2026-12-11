@@ -14,12 +14,12 @@ const FALLBACK = 'Не удалось изменить email. Попробуйт
 
 describe('email-change: транспорт', () => {
   it('запрос смены идёт через CSRF и отправляет адрес с текущим паролем', async () => {
-    const csrfCalls = countRequests('/api/auth/csrf')
+    const csrfCalls = countRequests('/api/v1/auth/csrf')
     let header: string | null = null
     let payload: unknown = null
 
     server.use(
-      http.post('/api/auth/email-change', async ({ request }) => {
+      http.post('/api/v1/auth/email-change', async ({ request }) => {
         header = request.headers.get('x-csrf-token')
         payload = await request.json()
 
@@ -38,12 +38,12 @@ describe('email-change: транспорт', () => {
   })
 
   it('подтверждение отправляет токен без CSRF-запроса и заголовка', async () => {
-    const csrfCalls = countRequests('/api/auth/csrf')
+    const csrfCalls = countRequests('/api/v1/auth/csrf')
     let header: string | null = 'unset'
     let payload: unknown = null
 
     server.use(
-      http.post('/api/auth/email-change/confirm', async ({ request }) => {
+      http.post('/api/v1/auth/email-change/confirm', async ({ request }) => {
         header = request.headers.get('x-csrf-token')
         payload = await request.json()
 

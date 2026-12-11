@@ -10,8 +10,8 @@ import { problemDetails } from '@/test/msw/handlers'
 import { countRequests } from '@/test/msw/requests'
 import { server } from '@/test/msw/server'
 
-const CREATE_URL = '/api/barber-profiles'
-const MINE_URL = '/api/barber-requests/mine'
+const CREATE_URL = '/api/v1/barber-profiles'
+const MINE_URL = '/api/v1/barber-requests/mine'
 const CREATED_ID = '77777777-7777-4777-8777-777777777777'
 
 /** Одобренная заявка — источник имени, опыта и «О себе» для формы профиля. */
@@ -151,7 +151,7 @@ describe('BarberOnboardingPage', () => {
   it('201: обновляет сессию и показывает шаг «Добавить салон»', async () => {
     const user = userEvent.setup()
     const createCalls = mockCreate()
-    const refreshCalls = countRequests('/api/auth/refresh')
+    const refreshCalls = countRequests('/api/v1/auth/refresh')
     const retrySession = vi.fn()
 
     renderPage('authenticated', BARBER_WITHOUT_PROFILE, retrySession)
@@ -293,7 +293,7 @@ describe('BarberOnboardingPage', () => {
   it('409 «профиль уже есть»: тот же переход без текста ошибки', async () => {
     const user = userEvent.setup()
     const createCalls = countRequests(CREATE_URL)
-    const refreshCalls = countRequests('/api/auth/refresh')
+    const refreshCalls = countRequests('/api/v1/auth/refresh')
     const retrySession = vi.fn()
 
     server.use(
@@ -327,7 +327,7 @@ describe('BarberOnboardingPage', () => {
     const createCalls = mockCreate()
 
     server.use(
-      http.post('/api/auth/refresh', () =>
+      http.post('/api/v1/auth/refresh', () =>
         HttpResponse.json(
           problemDetails(401, { errorCodes: ['auth.refresh.invalid'] }),
           { status: 401 }
@@ -356,7 +356,7 @@ describe('BarberOnboardingPage', () => {
     let refreshAttempts = 0
 
     server.use(
-      http.post('/api/auth/refresh', () => {
+      http.post('/api/v1/auth/refresh', () => {
         refreshAttempts += 1
 
         return refreshAttempts === 1

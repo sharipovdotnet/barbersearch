@@ -111,7 +111,7 @@ describe('fetchBarberSlots: режим брони', () => {
     const requests: string[] = []
 
     server.use(
-      http.get('/api/bookings/:bookingId/reschedule-slots', ({ params, request }) => {
+      http.get('/api/v1/bookings/:bookingId/reschedule-slots', ({ params, request }) => {
         requests.push(String(params.bookingId))
         requests.push(new URL(request.url).search)
 
@@ -130,7 +130,7 @@ describe('fetchBarberSlots: режим брони', () => {
     const searches: string[] = []
 
     server.use(
-      http.get('/api/barbers/:id/slots', ({ request }) => {
+      http.get('/api/v1/barbers/:id/slots', ({ request }) => {
         searches.push(new URL(request.url).search)
 
         return HttpResponse.json(SLOTS)

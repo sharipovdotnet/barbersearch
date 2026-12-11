@@ -38,10 +38,10 @@ beforeEach(() => {
 /** Один GET избранного — сколько бы компонентов ни подписалось. */
 describe('useFavorites: один запрос на сессию', () => {
   it('два подписчика делят один GET и одно состояние', async () => {
-    const fetches = countRequests('/api/users/me/favorites')
+    const fetches = countRequests('/api/v1/users/me/favorites')
 
     server.use(
-      http.get('/api/users/me/favorites', () =>
+      http.get('/api/v1/users/me/favorites', () =>
         HttpResponse.json({ items: [favorite] })
       )
     )
@@ -61,7 +61,7 @@ describe('useFavorites: один запрос на сессию', () => {
   })
 
   it('гостю список не нужен: запроса нет, состояние idle', async () => {
-    const fetches = countRequests('/api/users/me/favorites')
+    const fetches = countRequests('/api/v1/users/me/favorites')
 
     const { result } = renderHook(() => useFavorites(null))
 
@@ -74,7 +74,7 @@ describe('useFavorites: один запрос на сессию', () => {
   })
 
   it('401 — requiresSignIn, а не сообщение об ошибке', async () => {
-    server.use(http.get('/api/users/me/favorites', () => unauthorized()))
+    server.use(http.get('/api/v1/users/me/favorites', () => unauthorized()))
 
     const { result } = renderHook(() => useFavorites(USER_ID))
 
@@ -87,7 +87,7 @@ describe('useFavorites: один запрос на сессию', () => {
 
   it('ошибка чтения отдаёт русский текст и не прячет его за 401', async () => {
     server.use(
-      http.get('/api/users/me/favorites', () =>
+      http.get('/api/v1/users/me/favorites', () =>
         HttpResponse.json(problemDetails(500), { status: 500 })
       )
     )
@@ -109,14 +109,14 @@ describe('useFavorites: toggle', () => {
     writes: { method: string; path: string; csrfToken: string | null }[]
   ): void {
     server.use(
-      http.get('/api/users/me/favorites', () =>
+      http.get('/api/v1/users/me/favorites', () =>
         HttpResponse.json({ items: [] })
       ),
-      http.get('/api/auth/csrf', () =>
+      http.get('/api/v1/auth/csrf', () =>
         HttpResponse.json({ token: 'csrf-token' })
       ),
       http.post(
-        '/api/users/:userId/favorites/:barberProfileId',
+        '/api/v1/users/:userId/favorites/:barberProfileId',
         ({ request }) => {
           writes.push({
             method: request.method,
@@ -128,7 +128,7 @@ describe('useFavorites: toggle', () => {
         }
       ),
       http.delete(
-        '/api/users/:userId/favorites/:barberProfileId',
+        '/api/v1/users/:userId/favorites/:barberProfileId',
         ({ request }) => {
           writes.push({
             method: request.method,
@@ -169,16 +169,16 @@ describe('useFavorites: toggle', () => {
     ])
     expect(writes[0].csrfToken).toBe('csrf-token')
     expect(writes[0].path).toBe(
-      `/api/users/${USER_ID}/favorites/${BARBER_ID}`
+      `/api/v1/users/${USER_ID}/favorites/${BARBER_ID}`
     )
   })
 
   it('409 duplicate считается успехом: барбер уже в избранном', async () => {
     server.use(
-      http.get('/api/users/me/favorites', () =>
+      http.get('/api/v1/users/me/favorites', () =>
         HttpResponse.json({ items: [] })
       ),
-      http.post('/api/users/:userId/favorites/:barberProfileId', () =>
+      http.post('/api/v1/users/:userId/favorites/:barberProfileId', () =>
         HttpResponse.json(
           problemDetails(409, { errorCodes: ['user.addFavorite.duplicate'] }),
           { status: 409 }
@@ -199,7 +199,7 @@ describe('useFavorites: toggle', () => {
   })
 
   it('401 на переключении отдаёт requiresSignIn, не меняя состояние', async () => {
-    server.use(http.post('/api/users/:userId/favorites/:barberProfileId', () => unauthorized()))
+    server.use(http.post('/api/v1/users/:userId/favorites/:barberProfileId', () => unauthorized()))
 
     const { result } = renderHook(() => useFavorites(USER_ID))
 
@@ -221,10 +221,10 @@ describe('useFavorites: toggle', () => {
 /** Смена сессии: чужой кэш не показывается, новый пользователь читается заново. */
 describe('useFavorites: смена пользователя', () => {
   it('сбрасывает список при выходе и читает заново при входе', async () => {
-    const fetches = countRequests('/api/users/me/favorites')
+    const fetches = countRequests('/api/v1/users/me/favorites')
 
     server.use(
-      http.get('/api/users/me/favorites', () =>
+      http.get('/api/v1/users/me/favorites', () =>
         HttpResponse.json({ items: [favorite] })
       )
     )
@@ -259,14 +259,14 @@ describe('useFavorites: смена пользователя', () => {
     let reads = 0
 
     server.use(
-      http.get('/api/users/me/favorites', () => {
+      http.get('/api/v1/users/me/favorites', () => {
         reads += 1
 
         return HttpResponse.json({
           items: reads === 1 ? [] : [favorite],
         })
       }),
-      http.post('/api/users/:userId/favorites/:barberProfileId', () =>
+      http.post('/api/v1/users/:userId/favorites/:barberProfileId', () =>
         new HttpResponse(null, { status: 204 })
       )
     )

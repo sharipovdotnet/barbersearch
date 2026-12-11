@@ -66,7 +66,7 @@ export type NotificationSettings = {
   botConfigured: boolean
 }
 
-/** Тело `PUT /api/barber/notification-settings`: только изменяемые поля. */
+/** Тело `PUT /api/v1/barber/notification-settings`: только изменяемые поля. */
 export type NotificationSettingsInput = Pick<
   NotificationSettings,
   'isEnabled' | 'digestEnabled' | 'digestTime' | 'leadMinutes'
