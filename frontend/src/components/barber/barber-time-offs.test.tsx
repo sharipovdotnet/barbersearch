@@ -8,7 +8,7 @@ import { problemDetails } from '@/test/msw/handlers'
 import { server } from '@/test/msw/server'
 
 const PROFILE_ID = '11111111-1111-4111-8111-111111111111'
-const ENDPOINT = `/api/barber-profiles/${PROFILE_ID}/time-offs`
+const ENDPOINT = `/api/v1/barber-profiles/${PROFILE_ID}/time-offs`
 
 const CONFLICT = {
   id: '9e100000-0000-4000-8000-000000000031',
@@ -86,7 +86,7 @@ describe('BarberTimeOffs, конфликт сохранения', () => {
 
     server.use(
       http.delete(
-        `/api/barber-profiles/${PROFILE_ID}/time-offs/44444444-4444-4444-8444-444444444444`,
+        `/api/v1/barber-profiles/${PROFILE_ID}/time-offs/44444444-4444-4444-8444-444444444444`,
         ({ request }) => {
           method = request.method
 

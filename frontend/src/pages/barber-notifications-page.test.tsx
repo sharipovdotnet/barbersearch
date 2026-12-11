@@ -12,7 +12,7 @@ const PROFILE_ID = '11111111-1111-4111-8111-111111111111'
 const UPCOMING_ID = '22222222-2222-4222-8222-222222222222'
 const BOOKING_ID = '33333333-3333-4333-8333-333333333333'
 const DIGEST_ID = '44444444-4444-4444-8444-444444444444'
-const NOTIFICATIONS_URL = '/api/barber/notifications'
+const NOTIFICATIONS_URL = '/api/v1/barber/notifications'
 
 const BARBER = {
   id: '55555555-5555-4555-8555-555555555555',
@@ -92,7 +92,7 @@ describe('BarberNotificationsPage, гейты', () => {
 
         return HttpResponse.json({ items: [], nextCursor: null })
       }),
-      http.get('/api/barber/notification-settings', () => {
+      http.get('/api/v1/barber/notification-settings', () => {
         requests += 1
 
         return HttpResponse.json(notificationSettings)
@@ -201,7 +201,7 @@ describe('BarberNotificationsPage, список', () => {
           nextCursor: null,
         })
       }),
-      http.post('/api/barber/notifications/read-all', ({ request }) => {
+      http.post('/api/v1/barber/notifications/read-all', ({ request }) => {
         readAll.push(new URL(request.url).pathname)
 
         return new HttpResponse(null, { status: 204 })
@@ -223,7 +223,7 @@ describe('BarberNotificationsPage, список', () => {
       await screen.findByText('Все уведомления прочитаны.')
     ).toBeInTheDocument()
 
-    expect(readAll).toStrictEqual(['/api/barber/notifications/read-all'])
+    expect(readAll).toStrictEqual(['/api/v1/barber/notifications/read-all'])
     expect(listCalls).toBe(2)
     expect(button).toBeDisabled()
     expect(
@@ -239,7 +239,7 @@ describe('BarberNotificationsPage, список', () => {
       http.get(NOTIFICATIONS_URL, () =>
         HttpResponse.json({ items: [upcoming()], nextCursor: null })
       ),
-      http.post('/api/barber/notifications/:id/read', ({ request }) => {
+      http.post('/api/v1/barber/notifications/:id/read', ({ request }) => {
         reads.push(new URL(request.url).pathname)
 
         return new HttpResponse(null, { status: 204 })
@@ -257,7 +257,7 @@ describe('BarberNotificationsPage, список', () => {
     })
 
     expect(reads).toStrictEqual([
-      `/api/barber/notifications/${UPCOMING_ID}/read`,
+      `/api/v1/barber/notifications/${UPCOMING_ID}/read`,
     ])
   })
 })
@@ -297,7 +297,7 @@ describe('BarberNotificationsPage, настройки', () => {
     let body: unknown = null
 
     server.use(
-      http.put('/api/barber/notification-settings', async ({ request }) => {
+      http.put('/api/v1/barber/notification-settings', async ({ request }) => {
         body = await request.json()
 
         return HttpResponse.json({ ...notificationSettings, leadMinutes: 60 })
@@ -325,7 +325,7 @@ describe('BarberNotificationsPage, настройки', () => {
     const user = userEvent.setup()
 
     server.use(
-      http.put('/api/barber/notification-settings', () =>
+      http.put('/api/v1/barber/notification-settings', () =>
         HttpResponse.json(
           problemDetails(400, {
             errorCodes: ['notificationSettings.leadMinutes'],
@@ -347,7 +347,7 @@ describe('BarberNotificationsPage, настройки', () => {
 
   it('при botConfigured: false показывает объяснение и выключенную кнопку', async () => {
     server.use(
-      http.get('/api/barber/notification-settings', () =>
+      http.get('/api/v1/barber/notification-settings', () =>
         HttpResponse.json({ ...notificationSettings, botConfigured: false })
       )
     )
@@ -366,7 +366,7 @@ describe('BarberNotificationsPage, настройки', () => {
 
   it('при telegramLinked: true показывает «Подключён» и «Отключить»', async () => {
     server.use(
-      http.get('/api/barber/notification-settings', () =>
+      http.get('/api/v1/barber/notification-settings', () =>
         HttpResponse.json({
           ...notificationSettings,
           telegramLinked: true,
@@ -388,7 +388,7 @@ describe('BarberNotificationsPage, настройки', () => {
     const deepLink = 'https://t.me/barbersearch_bot?start=ABCDEF'
 
     server.use(
-      http.post('/api/barber/notifications/telegram/link', () =>
+      http.post('/api/v1/barber/notifications/telegram/link', () =>
         HttpResponse.json({
           code: 'ABCDEF',
           deepLink,
@@ -417,7 +417,7 @@ describe('BarberNotificationsPage, настройки', () => {
 
   it('показывает ошибку загрузки настроек отдельно от списка', async () => {
     server.use(
-      http.get('/api/barber/notification-settings', () =>
+      http.get('/api/v1/barber/notification-settings', () =>
         HttpResponse.json(problemDetails(500), { status: 500 })
       )
     )

@@ -91,10 +91,10 @@ export async function mockAddressSuggestions(
     addresses?: readonly AddressSuggestionMock[]
   } = {}
 ): Promise<void> {
-  await page.route('**/api/addresses/cities*', (route) =>
+  await page.route('**/api/v1/addresses/cities*', (route) =>
     route.fulfill({ json: overrides.cities ?? SUGGESTION_CITIES })
   )
-  await page.route('**/api/addresses/suggest*', (route) =>
+  await page.route('**/api/v1/addresses/suggest*', (route) =>
     route.fulfill({ json: overrides.addresses ?? SUGGESTION_ADDRESSES })
   )
 }

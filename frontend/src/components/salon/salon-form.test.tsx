@@ -336,7 +336,7 @@ describe('SalonDialogForm: тип места', () => {
     const bodies: unknown[] = []
 
     server.use(
-      http.post('/api/salons/own', async ({ request }) => {
+      http.post('/api/v1/salons/own', async ({ request }) => {
         bodies.push(await request.json())
 
         return HttpResponse.json(
@@ -368,7 +368,7 @@ describe('SalonDialogForm: тип места', () => {
     const bodies: unknown[] = []
 
     server.use(
-      http.post('/api/salons/own', async ({ request }) => {
+      http.post('/api/v1/salons/own', async ({ request }) => {
         bodies.push(await request.json())
 
         return HttpResponse.json(
@@ -507,7 +507,7 @@ describe('SalonDialogForm: телефон', () => {
 
     server.use(
       http.post(
-        '/api/salons/own',
+        '/api/v1/salons/own',
         () =>
           HttpResponse.json(
             problemDetails(400, { errorCodes: ['salon.phoneNumber'] }),
@@ -557,7 +557,7 @@ describe('SalonDialogForm: сайт', () => {
     )
 
     expect(within(dialog).getByText(INVALID_WEBSITE)).toBeInTheDocument()
-    expect(requests).not.toContain('/api/salons/own')
+    expect(requests).not.toContain('/api/v1/salons/own')
   })
 
   it('отправляет сайт без схемы с дописанным https://', async () => {
@@ -609,10 +609,10 @@ function serveSuggestions(
   addresses: readonly AddressSuggestion[] = [ADDRESS_SUGGESTION]
 ): void {
   server.use(
-    http.get('/api/addresses/cities', () =>
+    http.get('/api/v1/addresses/cities', () =>
       HttpResponse.json([CITY_SUGGESTION])
     ),
-    http.get('/api/addresses/suggest', () => HttpResponse.json(addresses))
+    http.get('/api/v1/addresses/suggest', () => HttpResponse.json(addresses))
   )
 }
 
@@ -639,7 +639,7 @@ function captureCreatedSalon(): unknown[] {
   const bodies: unknown[] = []
 
   server.use(
-    http.post('/api/salons', async ({ request }) => {
+    http.post('/api/v1/salons', async ({ request }) => {
       bodies.push(await request.json())
 
       return HttpResponse.json(
@@ -647,7 +647,7 @@ function captureCreatedSalon(): unknown[] {
         { status: 201 }
       )
     }),
-    http.post('/api/salons/own', async ({ request }) => {
+    http.post('/api/v1/salons/own', async ({ request }) => {
       bodies.push(await request.json())
 
       return HttpResponse.json(
@@ -712,8 +712,8 @@ describe('SalonDialogForm: подсказки адреса', () => {
     const suggestUrls: string[] = []
 
     server.use(
-      http.get('/api/addresses/cities', () => HttpResponse.json([])),
-      http.get('/api/addresses/suggest', ({ request }) => {
+      http.get('/api/v1/addresses/cities', () => HttpResponse.json([])),
+      http.get('/api/v1/addresses/suggest', ({ request }) => {
         suggestUrls.push(request.url)
 
         return HttpResponse.json([])
@@ -918,7 +918,7 @@ describe('SalonDialogForm: подсказки адреса', () => {
     const saved: string[] = []
 
     server.use(
-      http.get('/api/addresses/cities', () =>
+      http.get('/api/v1/addresses/cities', () =>
         HttpResponse.json(
           problemDetails(409, {
             errorCodes: ['addressSuggestions.unavailable'],
@@ -926,7 +926,7 @@ describe('SalonDialogForm: подсказки адреса', () => {
           { status: 409 }
         )
       ),
-      http.get('/api/addresses/suggest', () =>
+      http.get('/api/v1/addresses/suggest', () =>
         HttpResponse.json(
           problemDetails(409, {
             errorCodes: ['addressSuggestions.unavailable'],
@@ -1094,8 +1094,8 @@ describe('SalonDialogForm: пределы длины', () => {
       expect(
         within(dialog).getByText(`Не длиннее ${max} символов.`)
       ).toBeInTheDocument()
-      expect(requests).not.toContain('/api/salons')
-      expect(requests).not.toContain('/api/salons/own')
+      expect(requests).not.toContain('/api/v1/salons')
+      expect(requests).not.toContain('/api/v1/salons/own')
     }
   )
 })

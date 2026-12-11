@@ -135,10 +135,10 @@ beforeEach(() => {
 describe('AvatarCard: загрузка', () => {
   it('загружает файл, объявляет проверку и показывает бейдж «На проверке»', async () => {
     const user = userEvent.setup()
-    const posts = countRequests('/api/users/me/avatar')
+    const posts = countRequests('/api/v1/users/me/avatar')
 
     server.use(
-      http.post('/api/users/me/avatar', () =>
+      http.post('/api/v1/users/me/avatar', () =>
         HttpResponse.json(
           { avatarUrl: AVATAR_URL, moderationStatus: 'Pending' },
           { status: 201 }
@@ -175,7 +175,7 @@ describe('AvatarCard: загрузка', () => {
   it('отказ типа показывается на карточке и не доходит до подготовки и сети', async () => {
     // `accept` — подсказка браузеру, а проверка типа обязана сработать и без неё.
     const user = userEvent.setup({ applyAccept: false })
-    const posts = countRequests('/api/users/me/avatar')
+    const posts = countRequests('/api/v1/users/me/avatar')
 
     render(<Harness />)
 
@@ -195,7 +195,7 @@ describe('AvatarCard: загрузка', () => {
     const user = userEvent.setup()
 
     server.use(
-      http.post('/api/users/me/avatar', () =>
+      http.post('/api/v1/users/me/avatar', () =>
         new HttpResponse('Payload Too Large', { status: 413 })
       )
     )
@@ -213,7 +213,7 @@ describe('AvatarCard: загрузка', () => {
     const user = userEvent.setup()
 
     server.use(
-      http.post('/api/users/me/avatar', () =>
+      http.post('/api/v1/users/me/avatar', () =>
         HttpResponse.json(
           problemDetails(401, {
             detail: 'Authentication is required.',
@@ -238,10 +238,10 @@ describe('AvatarCard: загрузка', () => {
 describe('AvatarCard: удаление', () => {
   it('спрашивает alertdialog, удаляет аватар, возвращает инициалы и фокус', async () => {
     const user = userEvent.setup()
-    const deletes = countRequests('/api/users/me/avatar')
+    const deletes = countRequests('/api/v1/users/me/avatar')
 
     server.use(
-      http.delete('/api/users/me/avatar', () =>
+      http.delete('/api/v1/users/me/avatar', () =>
         new HttpResponse(null, { status: 204 })
       )
     )
@@ -289,7 +289,7 @@ describe('AvatarCard: удаление', () => {
     const user = userEvent.setup()
 
     server.use(
-      http.delete('/api/users/me/avatar', () =>
+      http.delete('/api/v1/users/me/avatar', () =>
         HttpResponse.json(
           problemDetails(500, { errorCodes: ['user.uploadAvatar.storage'] }),
           { status: 500 }
@@ -345,7 +345,7 @@ describe('AvatarCard: фото скрыто администратором', () 
     stubImageLoading()
 
     server.use(
-      http.post('/api/users/me/avatar', () =>
+      http.post('/api/v1/users/me/avatar', () =>
         HttpResponse.json(
           { avatarUrl: AVATAR_URL, moderationStatus: 'Pending' },
           { status: 201 }
@@ -386,7 +386,7 @@ describe('AvatarCard: фото скрыто администратором', () 
     const user = userEvent.setup()
 
     server.use(
-      http.delete('/api/users/me/avatar', () =>
+      http.delete('/api/v1/users/me/avatar', () =>
         new HttpResponse(null, { status: 204 })
       )
     )
@@ -474,7 +474,7 @@ describe('AvatarCard: премодерация', () => {
     const user = userEvent.setup()
 
     server.use(
-      http.delete('/api/users/me/avatar', () =>
+      http.delete('/api/v1/users/me/avatar', () =>
         new HttpResponse(null, { status: 204 })
       )
     )

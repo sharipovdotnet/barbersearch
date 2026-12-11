@@ -79,7 +79,7 @@ function mockAuditPage(entries: Entry[]): URLSearchParams[] {
   const requests: URLSearchParams[] = []
 
   server.use(
-    http.get('/api/admin/audit', ({ request }) => {
+    http.get('/api/v1/admin/audit', ({ request }) => {
       requests.push(new URL(request.url).searchParams)
 
       return HttpResponse.json({ items: entries, nextCursor: 'cursor-2' })
@@ -132,7 +132,7 @@ describe('AuditScreen', () => {
     const requests: URLSearchParams[] = []
 
     server.use(
-      http.get('/api/admin/audit', ({ request }) => {
+      http.get('/api/v1/admin/audit', ({ request }) => {
         const params = new URL(request.url).searchParams
         requests.push(params)
 
@@ -176,7 +176,7 @@ describe('AuditScreen', () => {
     const requests: URLSearchParams[] = []
 
     server.use(
-      http.get('/api/admin/audit', ({ request }) => {
+      http.get('/api/v1/admin/audit', ({ request }) => {
         const params = new URL(request.url).searchParams
         requests.push(params)
 
@@ -220,7 +220,7 @@ describe('AuditScreen', () => {
     const requests: URLSearchParams[] = []
 
     server.use(
-      http.get('/api/admin/audit', ({ request }) => {
+      http.get('/api/v1/admin/audit', ({ request }) => {
         const params = new URL(request.url).searchParams
         requests.push(params)
 
@@ -275,7 +275,7 @@ describe('AuditScreen', () => {
 
   it('403 показывает текст про роль, а не английский detail', async () => {
     server.use(
-      http.get('/api/admin/audit', () =>
+      http.get('/api/v1/admin/audit', () =>
         HttpResponse.json(
           problemDetails(403, {
             detail: 'Forbidden.',

@@ -26,10 +26,10 @@ import {
  * Админский каталог: три справочника, мутации существующих эндпоинтов и модерация
  * салонов.
  *
- * Чтения новые (`GET api/admin/catalogue/*`): они отдают полный справочник, включая
+ * Чтения новые (`GET api/v1/admin/catalogue/*`): они отдают полный справочник, включая
  * выключенные строки и очередь проверки салонов, поэтому администратор может найти
  * строку и вернуть её обратно. Мутации остаются на публичных адресах
- * `api/hair-services`, `api/specializations` и `api/salons`; решения по салону —
+ * `api/v1/hair-services`, `api/v1/specializations` и `api/v1/salons`; решения по салону —
  * отдельные админские `approval`/`rejection` на том же контроллере.
  *
  * Пагинации здесь нет намеренно: справочники маленькие, а созданная строка должна быть
@@ -357,7 +357,7 @@ export async function setSalonActive(
 
 export type SalonModerationAction = 'approve' | 'reject'
 
-/** Одобрение салона: `POST /api/salons/{id}/approval`, тела нет. */
+/** Одобрение салона: `POST /api/v1/salons/{id}/approval`, тела нет. */
 export async function approveSalon(salonId: string): Promise<void> {
   await mutateWithCsrf<void>(`/salons/${salonId}/approval`, {
     method: 'POST',

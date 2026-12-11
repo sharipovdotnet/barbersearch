@@ -19,7 +19,7 @@ import type { SalonModerationStatus } from '@/lib/salon-moderation'
 /**
  * Салоны барбера в кабинете.
  *
- * `GET /api/barber-profiles/{id}/salons` — все привязки профиля, основной салон первым.
+ * `GET /api/v1/barber-profiles/{id}/salons` — все привязки профиля, основной салон первым.
  * Список не фильтруется по активности и модерации: «Мои салоны» — рабочий список,
  * а не витрина, поэтому салон «на проверке» и отклонённый тоже видны владельцу.
  * Строка несёт полные поля салона и `ownerUserId`: по нему UI решает, показывать ли
@@ -100,7 +100,7 @@ export type SalonHoursAffected = {
   days: DayOfWeek[]
 }
 
-/** Ответ `PUT /api/salons/{id}/working-hours`. */
+/** Ответ `PUT /api/v1/salons/{id}/working-hours`. */
 export type SalonHoursUpdate = {
   affected: SalonHoursAffected[]
 }
@@ -127,9 +127,9 @@ export type CreateOwnSalonResult = {
 }
 
 /**
- * Создание собственного салона барбера: `POST /api/salons/own`.
+ * Создание собственного салона барбера: `POST /api/v1/salons/own`.
  *
- * Тело — те же поля, что у админского `POST /api/salons`, поэтому форма общая.
+ * Тело — те же поля, что у админского `POST /api/v1/salons`, поэтому форма общая.
  * Профиль берётся из claim'а, а не из тела: барбер без профиля получит
  * `403 barberProfile.notFound`. Салон создаётся `Pending` и сразу привязывается
  * к профилю, поэтому после `201` достаточно перечитать «Мои салоны».

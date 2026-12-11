@@ -26,7 +26,7 @@ import { server } from '@/test/msw/server'
  * а не в адрес страницы.
  */
 
-const BOOKINGS_URL = '/api/admin/bookings'
+const BOOKINGS_URL = '/api/v1/admin/bookings'
 const BOOKING_URL = `${BOOKINGS_URL}/9e900000-0000-4000-8000-000000000001`
 const BOOKING_ID = '9e900000-0000-4000-8000-000000000001'
 const CUSTOMER_AVATAR_URL =
@@ -268,7 +268,7 @@ describe('мутации брони', () => {
     const requests: { method: string; path: string; csrf: string | null }[] = []
 
     server.use(
-      http.post('/api/bookings/:bookingId/cancellation', ({ request }) => {
+      http.post('/api/v1/bookings/:bookingId/cancellation', ({ request }) => {
         requests.push({
           method: request.method,
           path: new URL(request.url).pathname,
@@ -284,7 +284,7 @@ describe('мутации брони', () => {
     expect(requests).toStrictEqual([
       {
         method: 'POST',
-        path: `/api/bookings/${BOOKING_ID}/cancellation`,
+        path: `/api/v1/bookings/${BOOKING_ID}/cancellation`,
         csrf: 'csrf-token',
       },
     ])
@@ -294,7 +294,7 @@ describe('мутации брони', () => {
     const requests: { method: string; path: string; csrf: string | null }[] = []
 
     server.use(
-      http.post('/api/bookings/:bookingId/no-show', ({ request }) => {
+      http.post('/api/v1/bookings/:bookingId/no-show', ({ request }) => {
         requests.push({
           method: request.method,
           path: new URL(request.url).pathname,
@@ -310,7 +310,7 @@ describe('мутации брони', () => {
     expect(requests).toStrictEqual([
       {
         method: 'POST',
-        path: `/api/bookings/${BOOKING_ID}/no-show`,
+        path: `/api/v1/bookings/${BOOKING_ID}/no-show`,
         csrf: 'csrf-token',
       },
     ])

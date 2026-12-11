@@ -4,7 +4,7 @@ import { ApiError } from '@/lib/api'
 import { describeBarberProfileCreateError } from '@/lib/barber-profile-create'
 
 /**
- * Перевод отказов `POST /api/barber-profiles` в русский текст.
+ * Перевод отказов `POST /api/v1/barber-profiles` в русский текст.
  *
  * Коды — контракт, `detail` — нет: проверяется ветка по коду, а не английское сообщение.
  */

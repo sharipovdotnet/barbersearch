@@ -134,7 +134,7 @@ test.describe('админка: статистика', () => {
     const requests: string[] = []
 
     page.on('request', (request) => {
-      if (new URL(request.url()).pathname === '/api/admin/statistics') {
+      if (new URL(request.url()).pathname === '/api/v1/admin/statistics') {
         requests.push(request.url())
       }
     })

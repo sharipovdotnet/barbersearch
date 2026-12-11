@@ -103,7 +103,7 @@ function mockAdminBarbers(): URLSearchParams[] {
   const requests: URLSearchParams[] = []
 
   server.use(
-    http.get('/api/admin/barbers', ({ request }) => {
+    http.get('/api/v1/admin/barbers', ({ request }) => {
       const params = new URL(request.url).searchParams
       const status = params.get('status')
       const search = (params.get('search') ?? '').toLowerCase()
@@ -127,7 +127,7 @@ function mockAdminBarbers(): URLSearchParams[] {
 
       return HttpResponse.json({ items: matching, nextCursor: null })
     }),
-    http.get('/api/admin/barbers/:id', ({ params }) => {
+    http.get('/api/v1/admin/barbers/:id', ({ params }) => {
       const row = ROWS.find((item) => item.id === params.id)
 
       return row ? HttpResponse.json(toDetail(row)) : new HttpResponse(null, { status: 404 })
@@ -264,7 +264,7 @@ describe('BarbersScreen', () => {
     let blockCalls = 0
 
     server.use(
-      http.get('/api/admin/barbers/:id', ({ params }) => {
+      http.get('/api/v1/admin/barbers/:id', ({ params }) => {
         const row = ROWS.find((item) => item.id === params.id)
 
         return row
@@ -275,7 +275,7 @@ describe('BarbersScreen', () => {
           : new HttpResponse(null, { status: 404 })
       }),
       http.post(
-        `/api/barber-profiles/${VERIFIED.id}/photos/${PHOTO.id}/block`,
+        `/api/v1/barber-profiles/${VERIFIED.id}/photos/${PHOTO.id}/block`,
         () => {
           blockCalls += 1
           isBlocked = true
@@ -330,7 +330,7 @@ describe('BarbersScreen', () => {
     let requestedUserId = ''
 
     server.use(
-      http.get('/api/admin/barbers/:id', ({ params }) => {
+      http.get('/api/v1/admin/barbers/:id', ({ params }) => {
         const row = ROWS.find((item) => item.id === params.id)
 
         return row
@@ -341,7 +341,7 @@ describe('BarbersScreen', () => {
             })
           : new HttpResponse(null, { status: 404 })
       }),
-      http.post('/api/admin/users/:userId/avatar/block', ({ params }) => {
+      http.post('/api/v1/admin/users/:userId/avatar/block', ({ params }) => {
         blockCalls += 1
         requestedUserId = String(params.userId)
         isBlocked = true

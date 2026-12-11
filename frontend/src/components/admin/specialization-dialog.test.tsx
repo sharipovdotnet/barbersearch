@@ -48,7 +48,7 @@ describe('SpecializationDialog: категория', () => {
     const user = userEvent.setup()
 
     server.use(
-      http.post('/api/specializations', async ({ request }) => {
+      http.post('/api/v1/specializations', async ({ request }) => {
         bodies.push(await request.json())
 
         return HttpResponse.json({ id: 'created-id' }, { status: 201 })
@@ -77,7 +77,7 @@ describe('SpecializationDialog: категория', () => {
     const user = userEvent.setup()
 
     server.use(
-      http.put('/api/specializations/:id', async ({ request }) => {
+      http.put('/api/v1/specializations/:id', async ({ request }) => {
         bodies.push(await request.json())
 
         return new HttpResponse(null, { status: 204 })
@@ -111,7 +111,7 @@ describe('SpecializationDialog: категория', () => {
     const user = userEvent.setup()
 
     server.use(
-      http.post('/api/specializations', () =>
+      http.post('/api/v1/specializations', () =>
         HttpResponse.json(
           problemDetails(400, { errorCodes: ['specialization.category'] }),
           { status: 400 }
@@ -137,7 +137,7 @@ describe('SpecializationDialog: категория', () => {
     const user = userEvent.setup()
 
     server.use(
-      http.post('/api/specializations', () => {
+      http.post('/api/v1/specializations', () => {
         posts()
 
         return HttpResponse.json({ id: 'created-id' }, { status: 201 })
@@ -208,7 +208,7 @@ describe('SpecializationDialog: пределы длины', () => {
     const user = userEvent.setup()
 
     server.use(
-      http.post('/api/specializations', async ({ request }) => {
+      http.post('/api/v1/specializations', async ({ request }) => {
         bodies.push(await request.json())
 
         return HttpResponse.json({ id: 'created-id' }, { status: 201 })
@@ -243,7 +243,7 @@ describe('SpecializationDialog: пределы длины', () => {
       const user = userEvent.setup()
 
       server.use(
-        http.post('/api/specializations', () => {
+        http.post('/api/v1/specializations', () => {
           posts()
 
           return HttpResponse.json({ id: 'created-id' }, { status: 201 })

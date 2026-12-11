@@ -9,7 +9,7 @@ import { testUser } from '@/test/msw/handlers'
 import { countRequests } from '@/test/msw/requests'
 import { server } from '@/test/msw/server'
 
-const CONFIRM_URL = '/api/auth/email-verification/confirm'
+const CONFIRM_URL = '/api/v1/auth/email-verification/confirm'
 
 function sessionValue(
   status: SessionContextValue['status'],
@@ -48,7 +48,7 @@ describe('VerifyEmailPage', () => {
   it('подтверждает адрес, обновляет сессию и убирает токен из адреса', async () => {
     const retrySession = vi.fn()
     const confirmCalls = countRequests(CONFIRM_URL)
-    const refreshCalls = countRequests('/api/auth/refresh')
+    const refreshCalls = countRequests('/api/v1/auth/refresh')
 
     renderPage('authenticated', testUser, retrySession)
 

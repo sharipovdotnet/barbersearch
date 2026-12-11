@@ -19,7 +19,7 @@ test.describe('админка: отзывы', () => {
     const requests: string[] = []
 
     page.on('request', (request) => {
-      if (new URL(request.url()).pathname === '/api/admin/reviews') {
+      if (new URL(request.url()).pathname === '/api/v1/admin/reviews') {
         requests.push(request.url())
       }
     })

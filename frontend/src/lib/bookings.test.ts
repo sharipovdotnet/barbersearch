@@ -64,7 +64,7 @@ describe('fetchBookings', () => {
 
   it('передаёт signal отмены в запрос', async () => {
     server.use(
-      http.get('/api/bookings', () => {
+      http.get('/api/v1/bookings', () => {
         return HttpResponse.json({ items: [], nextCursor: null })
       })
     )
@@ -83,7 +83,7 @@ function captureBookingRequests(): string[] {
   const requests: string[] = []
 
   server.use(
-    http.get('/api/bookings', ({ request }) => {
+    http.get('/api/v1/bookings', ({ request }) => {
       requests.push(new URL(request.url).search)
 
       return HttpResponse.json({ items: [], nextCursor: null })
@@ -131,12 +131,12 @@ async function apiErrorOf(request: Promise<unknown>): Promise<ApiError> {
 
 describe('createBooking', () => {
   it('берёт свежий CSRF-токен и шлёт его заголовком с телом брони', async () => {
-    const csrfCalls = countRequests('/api/auth/csrf')
+    const csrfCalls = countRequests('/api/v1/auth/csrf')
     const bookings: CapturedBooking[] = []
 
     server.use(
-      http.get('/api/auth/csrf', () => HttpResponse.json({ token: 'csrf-token' })),
-      http.post('/api/bookings', async ({ request }) => {
+      http.get('/api/v1/auth/csrf', () => HttpResponse.json({ token: 'csrf-token' })),
+      http.post('/api/v1/bookings', async ({ request }) => {
         bookings.push({
           csrfToken: request.headers.get('X-CSRF-TOKEN'),
           body: await request.text(),
@@ -155,17 +155,17 @@ describe('createBooking', () => {
   })
 
   it('повторяет один раз на auth.csrf.invalid со свежим токеном и тем же телом', async () => {
-    const csrfCalls = countRequests('/api/auth/csrf')
+    const csrfCalls = countRequests('/api/v1/auth/csrf')
     const bookings: CapturedBooking[] = []
     let csrfIndex = 0
 
     server.use(
-      http.get('/api/auth/csrf', () => {
+      http.get('/api/v1/auth/csrf', () => {
         csrfIndex += 1
 
         return HttpResponse.json({ token: `csrf-${csrfIndex}` })
       }),
-      http.post('/api/bookings', async ({ request }) => {
+      http.post('/api/v1/bookings', async ({ request }) => {
         bookings.push({
           csrfToken: request.headers.get('X-CSRF-TOKEN'),
           body: await request.text(),
@@ -192,11 +192,11 @@ describe('createBooking', () => {
   })
 
   it('не повторяет конфликт слота и отдаёт ApiError со статусом 409', async () => {
-    const csrfCalls = countRequests('/api/auth/csrf')
+    const csrfCalls = countRequests('/api/v1/auth/csrf')
     let posts = 0
 
     server.use(
-      http.post('/api/bookings', () => {
+      http.post('/api/v1/bookings', () => {
         posts += 1
 
         return HttpResponse.json(
@@ -221,7 +221,7 @@ describe('createBooking', () => {
  */
 describe('rescheduleBooking', () => {
   it('шлёт POST с CSRF-заголовком и телом {startAt}', async () => {
-    const csrfCalls = countRequests('/api/auth/csrf')
+    const csrfCalls = countRequests('/api/v1/auth/csrf')
     const posts: {
       bookingId: string
       csrfToken: string | null
@@ -229,9 +229,9 @@ describe('rescheduleBooking', () => {
     }[] = []
 
     server.use(
-      http.get('/api/auth/csrf', () => HttpResponse.json({ token: 'csrf-token' })),
+      http.get('/api/v1/auth/csrf', () => HttpResponse.json({ token: 'csrf-token' })),
       http.post(
-        '/api/bookings/:bookingId/reschedule',
+        '/api/v1/bookings/:bookingId/reschedule',
         async ({ params, request }) => {
           posts.push({
             bookingId: String(params.bookingId),
@@ -261,7 +261,7 @@ describe('rescheduleBooking', () => {
     let posts = 0
 
     server.use(
-      http.post('/api/bookings/:bookingId/reschedule', () => {
+      http.post('/api/v1/bookings/:bookingId/reschedule', () => {
         posts += 1
 
         return HttpResponse.json(
@@ -289,7 +289,7 @@ describe('rescheduleBooking', () => {
  */
 describe('updateBookingPrice', () => {
   it('шлёт PUT с CSRF-заголовком и телом {price}', async () => {
-    const csrfCalls = countRequests('/api/auth/csrf')
+    const csrfCalls = countRequests('/api/v1/auth/csrf')
     const puts: {
       bookingId: string
       method: string
@@ -298,8 +298,8 @@ describe('updateBookingPrice', () => {
     }[] = []
 
     server.use(
-      http.get('/api/auth/csrf', () => HttpResponse.json({ token: 'csrf-token' })),
-      http.put('/api/bookings/:bookingId/price', async ({ params, request }) => {
+      http.get('/api/v1/auth/csrf', () => HttpResponse.json({ token: 'csrf-token' })),
+      http.put('/api/v1/bookings/:bookingId/price', async ({ params, request }) => {
         puts.push({
           bookingId: String(params.bookingId),
           method: request.method,
@@ -324,7 +324,7 @@ describe('updateBookingPrice', () => {
 
   it('отдаёт ApiError с кодом статуса при 409', async () => {
     server.use(
-      http.put('/api/bookings/:bookingId/price', () => {
+      http.put('/api/v1/bookings/:bookingId/price', () => {
         return HttpResponse.json(
           problemDetails(409, { errorCodes: ['booking.price.status'] }),
           { status: 409 }

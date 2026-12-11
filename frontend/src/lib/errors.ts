@@ -213,7 +213,7 @@ export type BarberBookingCreateFailure = {
 }
 
 /**
- * Ошибки `POST api/barber/bookings`.
+ * Ошибки `POST api/v1/barber/bookings`.
  *
  * Барбер записывает зарегистрированного пользователя или нового человека без
  * аккаунта; `404 booking.create.customerNotFound` означает, что пользователь

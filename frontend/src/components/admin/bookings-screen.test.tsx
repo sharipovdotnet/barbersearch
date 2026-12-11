@@ -60,7 +60,7 @@ function mockList(
   const requests: URLSearchParams[] = []
 
   server.use(
-    http.get('/api/admin/bookings', ({ request }) => {
+    http.get('/api/v1/admin/bookings', ({ request }) => {
       requests.push(new URL(request.url).searchParams)
 
       return HttpResponse.json({ items, nextCursor })
@@ -274,7 +274,7 @@ describe('BookingsScreen', () => {
   it('выбранная строка помечена aria-current, а карточка открывается по id', async () => {
     mockList([BOOKING])
     server.use(
-      http.get('/api/admin/bookings/:bookingId', () =>
+      http.get('/api/v1/admin/bookings/:bookingId', () =>
         HttpResponse.json(BOOKING)
       )
     )
@@ -399,7 +399,7 @@ describe('BookingsScreen', () => {
 
   it('403 показывает текст про роль, а не английский detail', async () => {
     server.use(
-      http.get('/api/admin/bookings', () =>
+      http.get('/api/v1/admin/bookings', () =>
         HttpResponse.json(
           problemDetails(403, {
             detail: 'Forbidden.',
@@ -420,7 +420,7 @@ describe('BookingsScreen', () => {
   })
 
   it('401 внутри экрана показывает гейт входа', async () => {
-    server.use(http.get('/api/admin/bookings', () => unauthorized()))
+    server.use(http.get('/api/v1/admin/bookings', () => unauthorized()))
 
     render(<BookingsScreen bookingId={null} />)
 
@@ -433,7 +433,7 @@ describe('BookingsScreen', () => {
     const user = userEvent.setup()
 
     server.use(
-      http.get('/api/admin/bookings', ({ request }) => {
+      http.get('/api/v1/admin/bookings', ({ request }) => {
         const cursor = new URL(request.url).searchParams.get('cursor')
 
         if (cursor === null) {
@@ -516,7 +516,7 @@ describe('BookingsScreen', () => {
     let detailRequests = 0
 
     server.use(
-      http.get(`/api/admin/bookings/${BOOKING.id}`, () => {
+      http.get(`/api/v1/admin/bookings/${BOOKING.id}`, () => {
         detailRequests += 1
 
         return HttpResponse.json(BOOKING)

@@ -10,13 +10,13 @@ import { isAdminBooking, isAdminBookingPage } from '@/lib/response-guards'
 /**
  * Брони всех клиентов глазами администратора.
  *
- * `GET api/admin/bookings` — единственное чтение проекта, которое отдаёт email
+ * `GET api/v1/admin/bookings` — единственное чтение проекта, которое отдаёт email
  * и телефон клиента: это PII, и она допустима только в админском контракте.
  * Поиск — email клиента или точный id брони, фильтр — статус; и то и другое
  * живёт в состоянии React и в URL не пишется.
  *
  * Мутаций здесь только две исторические — отмена и неявка: это существующие
- * эндпоинты `POST api/bookings/{id}/cancellation` и `.../no-show`. Правка цены
+ * эндпоинты `POST api/v1/bookings/{id}/cancellation` и `.../no-show`. Правка цены
  * визита идёт общей функцией `updateBookingPrice` из `lib/bookings.ts`: отдельного
  * админского эндпоинта нет, и дублировать путь во втором `lib` незачем. Бронь
  * аудируется (создание — нет), поэтому её правка цены пишет `booking.updated`,
@@ -94,7 +94,7 @@ export type AdminBooking = {
   endAt: string
   /**
    * Снимок цены из брони, а не текущая цена услуги. Меняется ручкой
-   * `PUT api/bookings/{id}/price`; каждая реальная правка даёт строку
+   * `PUT api/v1/bookings/{id}/price`; каждая реальная правка даёт строку
    * `booking.updated` с `changes.price`.
    */
   price: number

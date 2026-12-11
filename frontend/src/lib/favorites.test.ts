@@ -50,7 +50,7 @@ async function apiErrorOf(request: Promise<unknown>): Promise<ApiError> {
 describe('fetchFavorites', () => {
   it('читает { items } и отдаёт список как есть', async () => {
     server.use(
-      http.get('/api/users/me/favorites', () =>
+      http.get('/api/v1/users/me/favorites', () =>
         HttpResponse.json({ items: [favorite] })
       )
     )
@@ -63,7 +63,7 @@ describe('fetchFavorites', () => {
   })
 
   it('401 отдаёт ApiError со статусом 401: решает экран, а не guard', async () => {
-    server.use(http.get('/api/users/me/favorites', () => unauthorized()))
+    server.use(http.get('/api/v1/users/me/favorites', () => unauthorized()))
 
     const error = await apiErrorOf(fetchFavorites())
 
@@ -72,7 +72,7 @@ describe('fetchFavorites', () => {
 
   it('битое тело отклоняет guard, текст — русский fallback', async () => {
     server.use(
-      http.get('/api/users/me/favorites', () =>
+      http.get('/api/v1/users/me/favorites', () =>
         HttpResponse.json({
           items: [{ ...favorite, grade: 'UnknownGrade' }],
         })
@@ -107,11 +107,11 @@ function serveWrite(
 ): void {
   if (method === 'POST') {
     server.use(
-      http.get('/api/auth/csrf', () =>
+      http.get('/api/v1/auth/csrf', () =>
         HttpResponse.json({ token: 'csrf-token' })
       ),
       http.post(
-        '/api/users/:userId/favorites/:barberProfileId',
+        '/api/v1/users/:userId/favorites/:barberProfileId',
         ({ params, request }) => {
           captured.push(capture(params, request))
           return respond()
@@ -122,9 +122,9 @@ function serveWrite(
   }
 
   server.use(
-    http.get('/api/auth/csrf', () => HttpResponse.json({ token: 'csrf-token' })),
+    http.get('/api/v1/auth/csrf', () => HttpResponse.json({ token: 'csrf-token' })),
     http.delete(
-      '/api/users/:userId/favorites/:barberProfileId',
+      '/api/v1/users/:userId/favorites/:barberProfileId',
       ({ params, request }) => {
         captured.push(capture(params, request))
         return respond()
@@ -147,7 +147,7 @@ function capture(
 
 describe('addFavorite', () => {
   it('шлёт POST с CSRF-заголовком на пару пользователь/барбер', async () => {
-    const csrfCalls = countRequests('/api/auth/csrf')
+    const csrfCalls = countRequests('/api/v1/auth/csrf')
     const writes: CapturedWrite[] = []
 
     serveWrite('POST', () => new HttpResponse(null, { status: 204 }), writes)
@@ -184,7 +184,7 @@ describe('addFavorite', () => {
 
   it('другой 409 не глотается и отдаётся наверх', async () => {
     server.use(
-      http.post('/api/users/:userId/favorites/:barberProfileId', () =>
+      http.post('/api/v1/users/:userId/favorites/:barberProfileId', () =>
         HttpResponse.json(
           problemDetails(409, { errorCodes: ['user.addFavorite.inactive'] }),
           { status: 409 }
@@ -238,7 +238,7 @@ describe('removeFavorite', () => {
 
   it('404 без ожидаемого кода — ошибка', async () => {
     server.use(
-      http.delete('/api/users/:userId/favorites/:barberProfileId', () =>
+      http.delete('/api/v1/users/:userId/favorites/:barberProfileId', () =>
         HttpResponse.json(problemDetails(404, { errorCodes: ['user.notFound'] }), {
           status: 404,
         })

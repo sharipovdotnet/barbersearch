@@ -78,11 +78,11 @@ const SLOTS = {
 
 function useFormHandlers() {
   server.use(
-    http.get('/api/barber/booking-options', () =>
+    http.get('/api/v1/barber/booking-options', () =>
       HttpResponse.json({ services: [SERVICE], salons: [SALON] })
     ),
-    http.get('/api/barber/clients', () => HttpResponse.json([CLIENT])),
-    http.get('/api/barber/slots', () => HttpResponse.json(SLOTS))
+    http.get('/api/v1/barber/clients', () => HttpResponse.json([CLIENT])),
+    http.get('/api/v1/barber/slots', () => HttpResponse.json(SLOTS))
   )
 }
 
@@ -117,7 +117,7 @@ describe('BarberBookingDialog', () => {
     }
 
     server.use(
-      http.post('/api/barber/bookings', async ({ request }) => {
+      http.post('/api/v1/barber/bookings', async ({ request }) => {
         captured.csrf = request.headers.get('x-csrf-token')
         captured.body = await request.text()
 
@@ -169,7 +169,7 @@ describe('BarberBookingDialog', () => {
     }
 
     server.use(
-      http.post('/api/barber/bookings', async ({ request }) => {
+      http.post('/api/v1/barber/bookings', async ({ request }) => {
         captured.csrf = request.headers.get('x-csrf-token')
         captured.body = await request.text()
 
@@ -276,16 +276,16 @@ describe('BarberBookingDialog', () => {
     let slotsRequests = 0
 
     server.use(
-      http.get('/api/barber/booking-options', () =>
+      http.get('/api/v1/barber/booking-options', () =>
         HttpResponse.json({ services: [SERVICE], salons: [SALON] })
       ),
-      http.get('/api/barber/clients', () => HttpResponse.json([CLIENT])),
-      http.get('/api/barber/slots', () => {
+      http.get('/api/v1/barber/clients', () => HttpResponse.json([CLIENT])),
+      http.get('/api/v1/barber/slots', () => {
         slotsRequests += 1
 
         return HttpResponse.json(SLOTS)
       }),
-      http.post('/api/barber/bookings', () =>
+      http.post('/api/v1/barber/bookings', () =>
         HttpResponse.json(
           problemDetails(409, { errorCodes: ['booking.add.overlap'] }),
           { status: 409 }
@@ -325,11 +325,11 @@ describe('BarberBookingDialog: предвыбор времени из окна �
 
   function useSlotHandlers() {
     server.use(
-      http.get('/api/barber/booking-options', () =>
+      http.get('/api/v1/barber/booking-options', () =>
         HttpResponse.json({ services: [SERVICE], salons: [SALON] })
       ),
-      http.get('/api/barber/clients', () => HttpResponse.json([CLIENT])),
-      http.get('/api/barber/slots', () => HttpResponse.json(DAY_SLOTS))
+      http.get('/api/v1/barber/clients', () => HttpResponse.json([CLIENT])),
+      http.get('/api/v1/barber/slots', () => HttpResponse.json(DAY_SLOTS))
     )
   }
 
@@ -404,11 +404,11 @@ describe('BarberBookingDialog: предвыбор времени из окна �
     }
 
     server.use(
-      http.get('/api/barber/booking-options', () =>
+      http.get('/api/v1/barber/booking-options', () =>
         HttpResponse.json({ services: [SERVICE, SECOND_SERVICE], salons: [SALON] })
       ),
-      http.get('/api/barber/clients', () => HttpResponse.json([CLIENT])),
-      http.get('/api/barber/slots', ({ request }) => {
+      http.get('/api/v1/barber/clients', () => HttpResponse.json([CLIENT])),
+      http.get('/api/v1/barber/slots', ({ request }) => {
         const hairServiceId = new URL(request.url).searchParams.get(
           'hairServiceId'
         )
@@ -454,14 +454,14 @@ describe('BarberBookingDialog: явный выбор при смене услу�
     secondSlots: { startAt: string; endAt: string }[]
   ) {
     server.use(
-      http.get('/api/barber/booking-options', () =>
+      http.get('/api/v1/barber/booking-options', () =>
         HttpResponse.json({
           services: [SERVICE, SECOND_SERVICE],
           salons: [SALON],
         })
       ),
-      http.get('/api/barber/clients', () => HttpResponse.json([CLIENT])),
-      http.get('/api/barber/slots', ({ request }) => {
+      http.get('/api/v1/barber/clients', () => HttpResponse.json([CLIENT])),
+      http.get('/api/v1/barber/slots', ({ request }) => {
         const hairServiceId = new URL(request.url).searchParams.get(
           'hairServiceId'
         )

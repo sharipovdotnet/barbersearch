@@ -41,7 +41,7 @@ describe('useBarberBookings: тихое обновление', () => {
     let items = [booking('a'), booking('b')]
 
     server.use(
-      http.get('/api/barber/bookings', () =>
+      http.get('/api/v1/barber/bookings', () =>
         HttpResponse.json({ items, nextCursor: null })
       )
     )
@@ -72,7 +72,7 @@ describe('useBarberBookings: тихое обновление', () => {
     const items = [booking('a', 'Confirmed')]
 
     server.use(
-      http.get('/api/barber/bookings', () =>
+      http.get('/api/v1/barber/bookings', () =>
         HttpResponse.json({ items, nextCursor: null })
       )
     )
@@ -91,14 +91,14 @@ describe('useBarberBookings: тихое обновление', () => {
   it('перенос обновляет строку на месте, без повторного GET', async () => {
     const startAt = '2026-11-12T14:00:00Z'
     const endAt = '2026-11-12T14:30:00Z'
-    const fetches = countRequests('/api/barber/bookings')
+    const fetches = countRequests('/api/v1/barber/bookings')
     const posts: string[] = []
 
     server.use(
-      http.get('/api/barber/bookings', () =>
+      http.get('/api/v1/barber/bookings', () =>
         HttpResponse.json({ items: [booking('a')], nextCursor: null })
       ),
-      http.post('/api/bookings/:id/reschedule', async ({ request }) => {
+      http.post('/api/v1/bookings/:id/reschedule', async ({ request }) => {
         posts.push(await request.text())
 
         return new HttpResponse(null, { status: 204 })
@@ -127,10 +127,10 @@ describe('useBarberBookings: тихое обновление', () => {
     let posts = 0
 
     server.use(
-      http.get('/api/barber/bookings', () =>
+      http.get('/api/v1/barber/bookings', () =>
         HttpResponse.json({ items: [booking('a')], nextCursor: null })
       ),
-      http.post('/api/bookings/:id/reschedule', () => {
+      http.post('/api/v1/bookings/:id/reschedule', () => {
         posts += 1
 
         return new HttpResponse(null, { status: 204 })
@@ -162,17 +162,17 @@ describe('useBarberBookings: тихое обновление', () => {
 
 describe('useBarberBookings: цена визита', () => {
   it('правит строку локально после 204, без повторного GET', async () => {
-    const fetches = countRequests('/api/barber/bookings')
+    const fetches = countRequests('/api/v1/barber/bookings')
     const puts: string[] = []
 
     server.use(
-      http.get('/api/barber/bookings', () =>
+      http.get('/api/v1/barber/bookings', () =>
         HttpResponse.json({
           items: [booking('a', 'Confirmed')],
           nextCursor: null,
         })
       ),
-      http.put('/api/bookings/:id/price', async ({ request }) => {
+      http.put('/api/v1/bookings/:id/price', async ({ request }) => {
         puts.push(await request.text())
 
         return new HttpResponse(null, { status: 204 })
@@ -201,7 +201,7 @@ describe('useBarberBookings: цена визита', () => {
     let items = [booking('a', 'Confirmed')]
 
     server.use(
-      http.get('/api/barber/bookings', () =>
+      http.get('/api/v1/barber/bookings', () =>
         HttpResponse.json({ items, nextCursor: null })
       )
     )

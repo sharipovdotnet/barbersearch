@@ -3,7 +3,7 @@ import { type Locator, type Page } from '@playwright/test'
 /**
  * `/admin/statistics` — «Статистика сервиса» за период.
  *
- * Период живёт в URL (`?from=&to=&compare=1`), а ответ — `GET /api/admin/statistics`.
+ * Период живёт в URL (`?from=&to=&compare=1`), а ответ — `GET /api/v1/admin/statistics`.
  * Плитки и секции опознаются по видимому тексту: спека не завязывается на суммы
  * общего сида, только на структуру и на сам факт нового запроса после смены периода.
  */
@@ -25,7 +25,7 @@ export class AdminStatisticsPage {
   waitForResponse() {
     return this.page.waitForResponse(
       (response) =>
-        new URL(response.url()).pathname === '/api/admin/statistics'
+        new URL(response.url()).pathname === '/api/v1/admin/statistics'
         && response.status() === 200
     )
   }

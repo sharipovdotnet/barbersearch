@@ -34,7 +34,7 @@ test.describe('мои отзывы: правка и удаление', () => {
 
     const listRequests: string[] = []
     page.on('request', (request) => {
-      if (new URL(request.url()).pathname === '/api/reviews/mine') {
+      if (new URL(request.url()).pathname === '/api/v1/reviews/mine') {
         listRequests.push(request.url())
       }
     })

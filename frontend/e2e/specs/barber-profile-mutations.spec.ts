@@ -29,7 +29,7 @@ import { BarberProfilePage } from '../pages/barber-profile-page'
  * unit-тестами страницы.
  *
  * Журнал (#96): правка цены пишет `barber_service.updated`, поэтому сцена
- * сравнивает UI-журнал и `GET /api/admin/audit` и всегда возвращает цену
+ * сравнивает UI-журнал и `GET /api/v1/admin/audit` и всегда возвращает цену
  * фикстуры — следующие тесты скрывают и возвращают ту же услугу.
  */
 const SERVICE_NAME = 'E2E Стрижка'
@@ -94,7 +94,7 @@ test.describe('профиль барбера: мутации', () => {
     await expect(row).toContainText(/1\s*500/)
     await expect(row.getByRole('button', { name: 'Изменить цену' })).toBeVisible()
 
-    // Публичная карточка читает тот же профиль через `GET /api/barbers/{id}`.
+    // Публичная карточка читает тот же профиль через `GET /api/v1/barbers/{id}`.
     await page.goto(`/barbers/${fixtures.profileBarber.profileId}`)
 
     const publicServices = page.locator(
@@ -186,7 +186,7 @@ test.describe('профиль барбера: мутации', () => {
           const url = new URL(response.url())
 
           return (
-            url.pathname === '/api/admin/audit' &&
+            url.pathname === '/api/v1/admin/audit' &&
             url.searchParams.get('entityType') === 'barber_service' &&
             response.status() === 200
           )
@@ -233,7 +233,7 @@ test.describe('профиль барбера: мутации', () => {
 
       expect(
         updated,
-        'GET /api/admin/audit?entityType=barber_service: строка с ценой 2100'
+        'GET /api/v1/admin/audit?entityType=barber_service: строка с ценой 2100'
       ).toBeDefined()
       expect(updated?.entityType).toBe('barber_service')
       expect(updated?.actor?.email, 'автор строки — профильный барбер').toBe(
@@ -358,15 +358,15 @@ type AuditEntry = {
 /**
  * `entityId` строки журнала — id услуги в прайсе профиля.
  *
- * `GET /api/barber-profiles/{id}` отдаёт и скрытые услуги, поэтому строка
+ * `GET /api/v1/barber-profiles/{id}` отдаёт и скрытые услуги, поэтому строка
  * находится, пока предыдущий тест её не спрятал — здесь она ещё активна.
  */
 async function profileServiceId(request: APIRequestContext): Promise<string> {
   const response = await request.get(
-    `/api/barber-profiles/${fixtures.profileBarber.profileId}`
+    `/api/v1/barber-profiles/${fixtures.profileBarber.profileId}`
   )
 
-  expect(response.status(), 'GET /api/barber-profiles/{id}').toBe(200)
+  expect(response.status(), 'GET /api/v1/barber-profiles/{id}').toBe(200)
 
   const body = (await response.json()) as {
     services: { barberServiceId: string; name: string }[]
@@ -383,12 +383,12 @@ async function fetchBarberServiceEntries(
   request: APIRequestContext
 ): Promise<AuditEntry[]> {
   const response = await request.get(
-    '/api/admin/audit?entityType=barber_service&pageSize=100'
+    '/api/v1/admin/audit?entityType=barber_service&pageSize=100'
   )
 
   expect(
     response.status(),
-    'GET /api/admin/audit?entityType=barber_service'
+    'GET /api/v1/admin/audit?entityType=barber_service'
   ).toBe(200)
 
   const body = (await response.json()) as { items: AuditEntry[] }

@@ -19,7 +19,7 @@ test.describe('мои записи: предстоящие и история', (
     const requests: string[] = []
 
     page.on('request', (request) => {
-      if (new URL(request.url()).pathname === '/api/bookings') {
+      if (new URL(request.url()).pathname === '/api/v1/bookings') {
         requests.push(request.url())
       }
     })
@@ -50,7 +50,7 @@ test.describe('мои записи: предстоящие и история', (
     const requests: string[] = []
 
     page.on('request', (request) => {
-      if (new URL(request.url()).pathname === '/api/bookings') {
+      if (new URL(request.url()).pathname === '/api/v1/bookings') {
         requests.push(request.url())
       }
     })
@@ -89,7 +89,7 @@ test.describe('мои записи: предстоящие и история', (
     page.on('request', (request) => {
       const url = new URL(request.url())
 
-      if (url.pathname === '/api/bookings') {
+      if (url.pathname === '/api/v1/bookings') {
         requests.push(url)
       }
     })

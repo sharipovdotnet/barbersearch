@@ -17,7 +17,7 @@ import { server } from '@/test/msw/server'
 
 const PROFILE_ID = '11111111-1111-4111-8111-111111111111'
 const SALON_ID = '22222222-2222-4222-8222-222222222222'
-const LIST_URL = `/api/barber-profiles/${PROFILE_ID}/salons`
+const LIST_URL = `/api/v1/barber-profiles/${PROFILE_ID}/salons`
 
 const OWNER_ID = '33333333-3333-4333-8333-333333333333'
 
@@ -188,7 +188,7 @@ describe('fetchBarberProfileSalons', () => {
 
 describe('replaceSalonWorkingHours', () => {
   it('отправляет PUT с семью днями и возвращает список вышедших за рамку', async () => {
-    const csrfCalls = countRequests('/api/auth/csrf')
+    const csrfCalls = countRequests('/api/v1/auth/csrf')
     const affected = [
       {
         barberProfileId: PROFILE_ID,
@@ -199,7 +199,7 @@ describe('replaceSalonWorkingHours', () => {
     let body: unknown = null
 
     server.use(
-      http.put(`/api/salons/${SALON_ID}/working-hours`, async ({ request }) => {
+      http.put(`/api/v1/salons/${SALON_ID}/working-hours`, async ({ request }) => {
         body = await request.json()
 
         return HttpResponse.json({ affected })
@@ -216,7 +216,7 @@ describe('replaceSalonWorkingHours', () => {
 
   it('битый affected становится ApiError', async () => {
     server.use(
-      http.put(`/api/salons/${SALON_ID}/working-hours`, () =>
+      http.put(`/api/v1/salons/${SALON_ID}/working-hours`, () =>
         HttpResponse.json({
           affected: [{ barberProfileId: PROFILE_ID, displayName: 'Иван' }],
         })
@@ -246,13 +246,13 @@ describe('createOwnSalon', () => {
     isListed: true,
   }
 
-  it('отправляет POST /api/salons/own с CSRF, cookie и полным телом', async () => {
-    const csrfCalls = countRequests('/api/auth/csrf')
+  it('отправляет POST /api/v1/salons/own с CSRF, cookie и полным телом', async () => {
+    const csrfCalls = countRequests('/api/v1/auth/csrf')
     const fetchSpy = vi.spyOn(globalThis, 'fetch')
     const calls: { body: unknown; csrfToken: string | null }[] = []
 
     server.use(
-      http.post('/api/salons/own', async ({ request }) => {
+      http.post('/api/v1/salons/own', async ({ request }) => {
         calls.push({
           body: await request.json(),
           csrfToken: request.headers.get('X-CSRF-TOKEN'),
@@ -277,7 +277,7 @@ describe('createOwnSalon', () => {
     // Cookie-сессия: запрос уходит с `credentials: 'include'` (MSW нормализует
     // значение в Request, поэтому проверяем инициатора запроса).
     const ownCall = fetchSpy.mock.calls.find(([url]) =>
-      String(url).includes('/api/salons/own')
+      String(url).includes('/api/v1/salons/own')
     )
 
     expect(ownCall?.[1]).toMatchObject({
@@ -288,7 +288,7 @@ describe('createOwnSalon', () => {
 
   it('барбер без профиля получает 403 barberProfile.notFound', async () => {
     server.use(
-      http.post('/api/salons/own', () =>
+      http.post('/api/v1/salons/own', () =>
         HttpResponse.json(
           problemDetails(403, { errorCodes: ['barberProfile.notFound'] }),
           { status: 403 }

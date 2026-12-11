@@ -42,7 +42,7 @@ describe('fetchBarberBookings, аватар клиента', () => {
     const captured: URLSearchParams[] = []
 
     server.use(
-      http.get('/api/barber/bookings', ({ request }) => {
+      http.get('/api/v1/barber/bookings', ({ request }) => {
         captured.push(new URL(request.url).searchParams)
 
         return HttpResponse.json({
@@ -71,7 +71,7 @@ describe('cancelBooking (барбер)', () => {
 
     server.use(
       http.post(
-        '/api/bookings/:bookingId/cancellation',
+        '/api/v1/bookings/:bookingId/cancellation',
         async ({ request }) => {
           requests.push({
             csrf: request.headers.get('x-csrf-token'),

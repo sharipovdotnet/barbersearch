@@ -63,8 +63,8 @@ describe('AccountPage: только свои записи', () => {
     const requests: URL[] = []
 
     server.use(
-      http.get('/api/users/me', () => HttpResponse.json(profile)),
-      http.get('/api/bookings', ({ request }) => {
+      http.get('/api/v1/users/me', () => HttpResponse.json(profile)),
+      http.get('/api/v1/bookings', ({ request }) => {
         requests.push(new URL(request.url))
 
         return HttpResponse.json({ items: [], nextCursor: null })
@@ -105,11 +105,11 @@ describe('AccountPage: без блока избранного', () => {
     const favoriteReads: string[] = []
 
     server.use(
-      http.get('/api/users/me', () => HttpResponse.json(profile)),
-      http.get('/api/bookings', () =>
+      http.get('/api/v1/users/me', () => HttpResponse.json(profile)),
+      http.get('/api/v1/bookings', () =>
         HttpResponse.json({ items: [], nextCursor: null })
       ),
-      http.get('/api/users/me/favorites', ({ request }) => {
+      http.get('/api/v1/users/me/favorites', ({ request }) => {
         favoriteReads.push(request.url)
 
         return HttpResponse.json({ items: [] })

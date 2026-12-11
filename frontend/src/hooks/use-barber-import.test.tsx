@@ -18,9 +18,9 @@ import { server } from '@/test/msw/server'
  * поэтому события 10–13 ноября всегда в будущем и внутри 30-дневного периода.
  */
 
-const OPTIONS_PATH = '/api/barber/booking-options'
-const BOOKINGS_PATH = '/api/barber/bookings'
-const SLOTS_PATH = '/api/barber/slots'
+const OPTIONS_PATH = '/api/v1/barber/booking-options'
+const BOOKINGS_PATH = '/api/v1/barber/bookings'
+const SLOTS_PATH = '/api/v1/barber/slots'
 const DAY_MS = 24 * 60 * 60 * 1000
 
 const CALENDAR_NOW = new Date('2026-11-08T15:00:00Z')

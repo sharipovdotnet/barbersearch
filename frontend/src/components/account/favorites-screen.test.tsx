@@ -10,8 +10,8 @@ import { problemDetails, unauthorized } from '@/test/msw/handlers'
 import { server } from '@/test/msw/server'
 
 const USER_ID = '11111111-1111-4111-8111-111111111111'
-const FAVORITES_URL = '/api/users/me/favorites'
-const FAVORITE_URL = '/api/users/:userId/favorites/:barberProfileId'
+const FAVORITES_URL = '/api/v1/users/me/favorites'
+const FAVORITE_URL = '/api/v1/users/:userId/favorites/:barberProfileId'
 
 const IVAN: FavoriteBarber = {
   barberProfileId: '22222222-2222-4222-8222-222222222222',

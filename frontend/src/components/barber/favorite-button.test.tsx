@@ -52,7 +52,7 @@ function renderButton(
 
 function serveEmptyFavorites(): void {
   server.use(
-    http.get('/api/users/me/favorites', () =>
+    http.get('/api/v1/users/me/favorites', () =>
       HttpResponse.json({ items: [] })
     )
   )
@@ -70,7 +70,7 @@ describe('FavoriteButton: подписанный пользователь', () =
 
     serveEmptyFavorites()
     server.use(
-      http.post('/api/users/:userId/favorites/:barberProfileId', ({ request }) => {
+      http.post('/api/v1/users/:userId/favorites/:barberProfileId', ({ request }) => {
         writes.push({
           method: request.method,
           csrfToken: request.headers.get('X-CSRF-TOKEN'),
@@ -79,7 +79,7 @@ describe('FavoriteButton: подписанный пользователь', () =
         return new HttpResponse(null, { status: 204 })
       }),
       http.delete(
-        '/api/users/:userId/favorites/:barberProfileId',
+        '/api/v1/users/:userId/favorites/:barberProfileId',
         ({ request }) => {
           writes.push({
             method: request.method,
@@ -136,7 +136,7 @@ describe('FavoriteButton: подписанный пользователь', () =
 
     serveEmptyFavorites()
     server.use(
-      http.post('/api/users/:userId/favorites/:barberProfileId', () =>
+      http.post('/api/v1/users/:userId/favorites/:barberProfileId', () =>
         HttpResponse.json(problemDetails(429), { status: 429 })
       )
     )
@@ -163,7 +163,7 @@ describe('FavoriteButton: подписанный пользователь', () =
 
     serveEmptyFavorites()
     server.use(
-      http.post('/api/users/:userId/favorites/:barberProfileId', async () => {
+      http.post('/api/v1/users/:userId/favorites/:barberProfileId', async () => {
         await gate
         return new HttpResponse(null, { status: 204 })
       })
@@ -209,18 +209,18 @@ describe('FavoriteButton: гость', () => {
     let signedIn = false
 
     server.use(
-      http.post('/api/auth/login/cookie', () => {
+      http.post('/api/v1/auth/login/cookie', () => {
         signedIn = true
         return noContent()
       }),
-      http.get('/api/auth/me', () =>
+      http.get('/api/v1/auth/me', () =>
         signedIn ? HttpResponse.json(testUser) : unauthorized()
       ),
-      http.get('/api/users/me/favorites', () =>
+      http.get('/api/v1/users/me/favorites', () =>
         HttpResponse.json({ items: [] })
       ),
       http.post(
-        '/api/users/:userId/favorites/:barberProfileId',
+        '/api/v1/users/:userId/favorites/:barberProfileId',
         ({ params }) => {
           posts.push(String(params.barberProfileId))
           return new HttpResponse(null, { status: 204 })

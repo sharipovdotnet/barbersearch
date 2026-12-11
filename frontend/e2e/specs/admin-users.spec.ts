@@ -12,7 +12,7 @@ test.describe('админка: пользователи', () => {
     const requests: string[] = []
 
     page.on('request', (request) => {
-      if (new URL(request.url()).pathname === '/api/admin/users') {
+      if (new URL(request.url()).pathname === '/api/v1/admin/users') {
         requests.push(request.url())
       }
     })

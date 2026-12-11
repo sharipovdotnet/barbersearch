@@ -34,7 +34,7 @@ test.describe('уведомления барбера: мутации', () => {
     const readAll = page.waitForResponse(
       (response) =>
         new URL(response.url()).pathname ===
-          '/api/barber/notifications/read-all' &&
+          '/api/v1/barber/notifications/read-all' &&
         response.request().method() === 'POST'
     )
 
@@ -46,15 +46,15 @@ test.describe('уведомления барбера: мутации', () => {
     await expect(notifications.markAllButton).toBeDisabled()
 
     // Повторный вызов сервер выполняет идемпотентно: 204, ничего не меняется.
-    const csrf = await page.request.get('/api/auth/csrf')
+    const csrf = await page.request.get('/api/v1/auth/csrf')
 
-    expect(csrf.status(), 'GET /api/auth/csrf').toBe(200)
+    expect(csrf.status(), 'GET /api/v1/auth/csrf').toBe(200)
 
     const { token } = (await csrf.json()) as { token: string }
 
     for (let attempt = 0; attempt < 2; attempt += 1) {
       const repeat = await page.request.post(
-        '/api/barber/notifications/read-all',
+        '/api/v1/barber/notifications/read-all',
         { headers: { 'X-CSRF-TOKEN': token } }
       )
 
@@ -93,7 +93,7 @@ test.describe('уведомления барбера: мутации', () => {
     const save = page.waitForResponse(
       (response) =>
         new URL(response.url()).pathname ===
-          '/api/barber/notification-settings' &&
+          '/api/v1/barber/notification-settings' &&
         response.request().method() === 'PUT'
     )
 
@@ -119,7 +119,7 @@ test.describe('уведомления барбера: мутации', () => {
     const restore = page.waitForResponse(
       (response) =>
         new URL(response.url()).pathname ===
-          '/api/barber/notification-settings' &&
+          '/api/v1/barber/notification-settings' &&
         response.request().method() === 'PUT'
     )
 

@@ -10,7 +10,7 @@ import { AdminCataloguePage } from '../pages/admin-catalogue-page'
  *
  * Салона `E2E Studio South` нет ни у одного профиля в сиде: привязка создаёт строку
  * `barber_salons`, которую `finally` удаляет существующим
- * `DELETE /api/barber-profiles/{id}/salons/{salonId}`. Счётчик
+ * `DELETE /api/v1/barber-profiles/{id}/salons/{salonId}`. Счётчик
  * `barbersUsingActiveCatalogueRows` не меняется: нового usageCount у салона нет,
  * а связь снимается до следующего прогона.
  *
@@ -206,7 +206,7 @@ test.describe('мои салоны: создание и модерация', () 
     await editDialog.getByRole('button', { name: 'Отмена' }).click()
     await expect(editDialog).toBeHidden()
 
-    // Публичный каталог: тот же `GET /api/salons`, что у выбора салона.
+    // Публичный каталог: тот же `GET /api/v1/salons`, что у выбора салона.
     await page.getByRole('button', { name: 'Добавить салон' }).click()
 
     const picker = page.getByRole('dialog')

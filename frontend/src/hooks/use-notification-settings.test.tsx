@@ -28,7 +28,7 @@ describe('useNotificationSettings', () => {
     const bodies: unknown[] = []
 
     server.use(
-      http.put('/api/barber/notification-settings', async ({ request }) => {
+      http.put('/api/v1/barber/notification-settings', async ({ request }) => {
         bodies.push(await request.json())
 
         return HttpResponse.json({
@@ -70,7 +70,7 @@ describe('useNotificationSettings', () => {
 
   it('применяет нормализованный ответ сервера, пока новых правок нет', async () => {
     server.use(
-      http.put('/api/barber/notification-settings', () =>
+      http.put('/api/v1/barber/notification-settings', () =>
         HttpResponse.json({
           ...notificationSettings,
           leadMinutes: 60,
@@ -101,7 +101,7 @@ describe('useNotificationSettings', () => {
 
   it('показывает 400 notificationSettings.leadMinutes у поля', async () => {
     server.use(
-      http.put('/api/barber/notification-settings', () =>
+      http.put('/api/v1/barber/notification-settings', () =>
         HttpResponse.json(
           problemDetails(400, {
             errorCodes: ['notificationSettings.leadMinutes'],
@@ -137,7 +137,7 @@ describe('useNotificationSettings', () => {
 
   it('показывает 400 notificationSettings.digestTime у поля', async () => {
     server.use(
-      http.put('/api/barber/notification-settings', () =>
+      http.put('/api/v1/barber/notification-settings', () =>
         HttpResponse.json(
           problemDetails(400, {
             errorCodes: ['notificationSettings.digestTime'],
@@ -169,7 +169,7 @@ describe('useNotificationSettings', () => {
 
   it('оставляет сетевую ошибку общей строкой сохранения', async () => {
     server.use(
-      http.put('/api/barber/notification-settings', () =>
+      http.put('/api/v1/barber/notification-settings', () =>
         HttpResponse.json(problemDetails(500), { status: 500 })
       )
     )
@@ -196,7 +196,7 @@ describe('useNotificationSettings', () => {
 
   it('не прячет форму при ошибке чтения, но отдаёт текст ошибки', async () => {
     server.use(
-      http.get('/api/barber/notification-settings', () =>
+      http.get('/api/v1/barber/notification-settings', () =>
         HttpResponse.json(problemDetails(500), { status: 500 })
       )
     )

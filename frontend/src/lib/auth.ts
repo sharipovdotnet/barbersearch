@@ -6,12 +6,12 @@ import { isCreatedId, isSessionUser } from '@/lib/response-guards'
 /**
  * Браузерная аутентификация через cookie.
  *
- * Вход идёт в `POST api/auth/login/cookie`: сервер ставит HttpOnly-cookie сессии и refresh-токена
+ * Вход идёт в `POST api/v1/auth/login/cookie`: сервер ставит HttpOnly-cookie сессии и refresh-токена
  * и ничего не возвращает в теле. Токены в JavaScript не попадают, поэтому после входа клиент
- * узнаёт пользователя из `GET api/auth/me`.
+ * узнаёт пользователя из `GET api/v1/auth/me`.
  *
  * Cookie-ветка защищена от CSRF: изменяющие запросы идут через `mutateWithCsrf` — свежий
- * токен из `GET api/auth/csrf` в заголовке `X-CSRF-TOKEN` и один повтор на устаревший.
+ * токен из `GET api/v1/auth/csrf` в заголовке `X-CSRF-TOKEN` и один повтор на устаревший.
  */
 
 export type SessionUser = {

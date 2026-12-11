@@ -37,12 +37,12 @@ const CITIES: CitySuggestion[] = [
 ]
 
 function serveCities(items: readonly CitySuggestion[] = CITIES): void {
-  server.use(http.get('/api/addresses/cities', () => HttpResponse.json(items)))
+  server.use(http.get('/api/v1/addresses/cities', () => HttpResponse.json(items)))
 }
 
 function serveFailure(status: number, code: string): void {
   server.use(
-    http.get('/api/addresses/cities', () =>
+    http.get('/api/v1/addresses/cities', () =>
       HttpResponse.json(problemDetails(status, { errorCodes: [code] }), {
         status,
       })
@@ -91,7 +91,7 @@ async function settle(delay = SUGGESTIONS_DEBOUNCE_MS + 150): Promise<void> {
   })
 }
 
-const CITY_REQUESTS = '/api/addresses/cities'
+const CITY_REQUESTS = '/api/v1/addresses/cities'
 
 describe('SuggestionCombobox: сеть', () => {
   it('один символ не ходит в сеть, двух хватает', async () => {

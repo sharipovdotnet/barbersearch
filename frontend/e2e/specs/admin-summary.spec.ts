@@ -186,7 +186,7 @@ test.describe('админка: сводка', () => {
     const requests: string[] = []
 
     page.on('request', (request) => {
-      if (new URL(request.url()).pathname === '/api/admin/summary') {
+      if (new URL(request.url()).pathname === '/api/v1/admin/summary') {
         requests.push(request.url())
       }
     })
@@ -224,7 +224,7 @@ test.describe('админка: сводка', () => {
 
     // Внедрение сбоя: доказательство ветки `401` внутри экрана (разрешённый приём).
     await page.route(
-      (url) => url.pathname === '/api/admin/summary',
+      (url) => url.pathname === '/api/v1/admin/summary',
       (route) =>
         route.fulfill({
           status: 401,
@@ -242,7 +242,7 @@ test.describe('админка: сводка', () => {
     // Продление сессии не подменяем отказом: оно «удаётся» (204), поэтому повтор
     // всё равно получает 401 от внедрённого сбоя — проверяется гейт экрана.
     await page.route(
-      (url) => url.pathname === '/api/auth/refresh',
+      (url) => url.pathname === '/api/v1/auth/refresh',
       (route) => route.fulfill({ status: 204 })
     )
 

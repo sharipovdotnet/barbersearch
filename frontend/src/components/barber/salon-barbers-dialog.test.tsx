@@ -16,9 +16,9 @@ const OTHER_USER_ID = '77777777-7777-4777-8777-777777777777'
 const CANDIDATE_PROFILE_ID = '88888888-8888-4888-8888-888888888888'
 const CANDIDATE_USER_ID = '99999999-9999-4999-8999-999999999999'
 
-const LIST_URL = `/api/salons/${SALON_ID}/barbers`
-const SEARCH_URL = `/api/salons/${SALON_ID}/barber-candidates`
-const BY_EMAIL_URL = `/api/salons/${SALON_ID}/barbers/by-email`
+const LIST_URL = `/api/v1/salons/${SALON_ID}/barbers`
+const SEARCH_URL = `/api/v1/salons/${SALON_ID}/barber-candidates`
+const BY_EMAIL_URL = `/api/v1/salons/${SALON_ID}/barbers/by-email`
 
 /** Мастер с ролью, но без профиля: поиск его не находит, добавление по email — да. */
 const INVITED_EMAIL = 'invited@barbersearch.test'

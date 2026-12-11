@@ -21,7 +21,7 @@ import { isBarberProfile } from '@/lib/response-guards'
 
 /** Услуга барбера в карточке: цена и длительность конкретного мастера. */
 export type BarberProfileService = {
-  /** Строка `barber_services` — её ждёт `POST /api/bookings` (R-20). */
+  /** Строка `barber_services` — её ждёт `POST /api/v1/bookings` (R-20). */
   barberServiceId: string
   /** Услуга справочника — её ждут поиск и слоты (R-20). */
   hairServiceId: string

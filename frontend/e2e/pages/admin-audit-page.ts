@@ -101,7 +101,7 @@ export class AdminAuditPage {
         const url = new URL(response.url())
 
         return (
-          url.pathname === '/api/admin/audit' &&
+          url.pathname === '/api/v1/admin/audit' &&
           url.searchParams.get('from') === day &&
           url.searchParams.get('to') === day &&
           response.status() === 200

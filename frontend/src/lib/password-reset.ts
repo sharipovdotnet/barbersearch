@@ -7,7 +7,7 @@ import { ApiError, apiRequest } from '@/lib/api'
  * Оба запроса анонимны и идут **без CSRF**: у `request` нет ambient-идентичности
  * (email приходит в теле, а не из cookie), а `confirm` авторизуется одноразовым
  * токеном из письма, которое могут открыть в другом браузере. Поэтому здесь нет
- * `mutateWithCsrf` и запроса `GET /api/auth/csrf` — как у `register` и
+ * `mutateWithCsrf` и запроса `GET /api/v1/auth/csrf` — как у `register` и
  * `email-verification/confirm` (§9.4 `AGENT.md`).
  *
  * `request` отвечает `204` для любого адреса: существование аккаунта по ответу

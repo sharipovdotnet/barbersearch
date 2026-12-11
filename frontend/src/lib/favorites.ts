@@ -53,7 +53,7 @@ export const isFavoritesResponse = isFavoriteBarbersResponse
 export const FAVORITES_LOAD_FALLBACK = 'Не удалось загрузить избранное.'
 export const FAVORITE_TOGGLE_FALLBACK = 'Не удалось обновить избранное.'
 
-/** `GET api/users/me/favorites`; `401` для анонимного посетителя. */
+/** `GET api/v1/users/me/favorites`; `401` для анонимного посетителя. */
 export async function fetchFavorites(
   signal?: AbortSignal
 ): Promise<FavoriteBarber[]> {

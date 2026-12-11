@@ -66,10 +66,10 @@ function wrapperFor(user: SessionUser) {
 
 describe('useMyProfile: аватар', () => {
   it('setAvatar правит общее состояние без второго GET', async () => {
-    const gets = countRequests('/api/users/me')
+    const gets = countRequests('/api/v1/users/me')
 
     server.use(
-      http.get('/api/users/me', () => HttpResponse.json(profile(USER.id)))
+      http.get('/api/v1/users/me', () => HttpResponse.json(profile(USER.id)))
     )
 
     const { result, rerender } = renderHook(() => useMyProfile(), {
@@ -96,7 +96,7 @@ describe('useMyProfile: аватар', () => {
 
   it('setAvatar снимает флаг блокировки', async () => {
     server.use(
-      http.get('/api/users/me', () =>
+      http.get('/api/v1/users/me', () =>
         HttpResponse.json(
           profile(USER.id, {
             avatarUrl: AVATAR_URL,
@@ -124,7 +124,7 @@ describe('useMyProfile: аватар', () => {
     let body: Record<string, unknown> | null = null
 
     server.use(
-      http.get('/api/users/me', () =>
+      http.get('/api/v1/users/me', () =>
         HttpResponse.json(
           profile(USER.id, {
             avatarUrl: AVATAR_URL,
@@ -132,7 +132,7 @@ describe('useMyProfile: аватар', () => {
           })
         )
       ),
-      http.put(`/api/users/${USER.id}/profile`, async ({ request }) => {
+      http.put(`/api/v1/users/${USER.id}/profile`, async ({ request }) => {
         body = (await request.json()) as Record<string, unknown>
 
         return new HttpResponse(null, { status: 204 })
@@ -168,8 +168,8 @@ describe('useMyProfile: аватар', () => {
     let body: Record<string, unknown> | null = null
 
     server.use(
-      http.get('/api/users/me', () => HttpResponse.json(profile(USER.id))),
-      http.put(`/api/users/${USER.id}/profile`, async ({ request }) => {
+      http.get('/api/v1/users/me', () => HttpResponse.json(profile(USER.id))),
+      http.put(`/api/v1/users/${USER.id}/profile`, async ({ request }) => {
         body = (await request.json()) as Record<string, unknown>
 
         return new HttpResponse(null, { status: 204 })

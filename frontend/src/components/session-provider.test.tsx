@@ -103,7 +103,7 @@ function refreshFailure(status: number, errorCodes: string[]) {
 
 describe('SessionProvider', () => {
   it('на 200 от /auth/me переходит в authenticated с email', async () => {
-    server.use(http.get('/api/auth/me', () => HttpResponse.json(testUser)))
+    server.use(http.get('/api/v1/auth/me', () => HttpResponse.json(testUser)))
 
     renderProbe()
     await waitForStatus('authenticated')
@@ -112,7 +112,7 @@ describe('SessionProvider', () => {
   })
 
   it('на 401 без подсказки «Запомнить меня» переходит в anonymous без refresh', async () => {
-    const refreshRequests = countRequests('/api/auth/refresh')
+    const refreshRequests = countRequests('/api/v1/auth/refresh')
 
     renderProbe()
     await waitForStatus('anonymous')
@@ -123,11 +123,11 @@ describe('SessionProvider', () => {
 
   it('на 401 с подсказкой продлевает сессию и повторяет /auth/me', async () => {
     let meCalls = 0
-    const meRequests = countRequests('/api/auth/me')
-    const refreshRequests = countRequests('/api/auth/refresh')
+    const meRequests = countRequests('/api/v1/auth/me')
+    const refreshRequests = countRequests('/api/v1/auth/refresh')
 
     server.use(
-      http.get('/api/auth/me', () => {
+      http.get('/api/v1/auth/me', () => {
         meCalls += 1
 
         return meCalls === 1 ? unauthorized() : HttpResponse.json(testUser)
@@ -145,7 +145,7 @@ describe('SessionProvider', () => {
 
   it('на терминальный refresh (401) переходит в anonymous и снимает подсказку', async () => {
     server.use(
-      http.post('/api/auth/refresh', () =>
+      http.post('/api/v1/auth/refresh', () =>
         refreshFailure(401, ['auth.refresh.expired'])
       )
     )
@@ -159,7 +159,7 @@ describe('SessionProvider', () => {
 
   it('на 5xx при refresh переходит в unavailable и сохраняет подсказку', async () => {
     server.use(
-      http.post('/api/auth/refresh', () =>
+      http.post('/api/v1/auth/refresh', () =>
         HttpResponse.json(problemDetails(503), { status: 503 })
       )
     )
@@ -172,7 +172,7 @@ describe('SessionProvider', () => {
   })
 
   it('на сетевой сбой при refresh переходит в unavailable и сохраняет подсказку', async () => {
-    server.use(http.post('/api/auth/refresh', () => HttpResponse.error()))
+    server.use(http.post('/api/v1/auth/refresh', () => HttpResponse.error()))
 
     setRememberHint()
     renderProbe()
@@ -182,7 +182,7 @@ describe('SessionProvider', () => {
   })
 
   it('на сетевой сбой /auth/me переходит в unavailable, а не в anonymous', async () => {
-    server.use(http.get('/api/auth/me', () => HttpResponse.error()))
+    server.use(http.get('/api/v1/auth/me', () => HttpResponse.error()))
 
     renderProbe()
     await waitForStatus('unavailable')
@@ -192,7 +192,7 @@ describe('SessionProvider', () => {
 
   it('на 5xx от /auth/me переходит в unavailable, а не в anonymous', async () => {
     server.use(
-      http.get('/api/auth/me', () =>
+      http.get('/api/v1/auth/me', () =>
         HttpResponse.json(problemDetails(500), { status: 500 })
       )
     )
@@ -206,7 +206,7 @@ describe('SessionProvider', () => {
     let meCalls = 0
 
     server.use(
-      http.get('/api/auth/me', () => {
+      http.get('/api/v1/auth/me', () => {
         meCalls += 1
 
         return meCalls === 1 ? HttpResponse.error() : HttpResponse.json(testUser)
@@ -227,11 +227,11 @@ describe('SessionProvider', () => {
     let signedIn = false
 
     server.use(
-      http.post('/api/auth/login/cookie', () => {
+      http.post('/api/v1/auth/login/cookie', () => {
         signedIn = true
         return noContent()
       }),
-      http.get('/api/auth/me', () =>
+      http.get('/api/v1/auth/me', () =>
         signedIn ? HttpResponse.json(testUser) : unauthorized()
       )
     )
@@ -253,11 +253,11 @@ describe('SessionProvider', () => {
     let signedIn = false
 
     server.use(
-      http.post('/api/auth/login/cookie', () => {
+      http.post('/api/v1/auth/login/cookie', () => {
         signedIn = true
         return noContent()
       }),
-      http.get('/api/auth/me', () =>
+      http.get('/api/v1/auth/me', () =>
         signedIn ? HttpResponse.json(testUser) : unauthorized()
       )
     )
@@ -278,11 +278,11 @@ describe('SessionProvider', () => {
     let signedIn = false
 
     server.use(
-      http.post('/api/auth/login/cookie', () => {
+      http.post('/api/v1/auth/login/cookie', () => {
         signedIn = true
         return noContent()
       }),
-      http.get('/api/auth/me', () =>
+      http.get('/api/v1/auth/me', () =>
         signedIn ? HttpResponse.json(testUser) : unauthorized()
       )
     )
@@ -304,11 +304,11 @@ describe('SessionProvider', () => {
     let signedIn = false
 
     server.use(
-      http.post('/api/auth/login/cookie', () => {
+      http.post('/api/v1/auth/login/cookie', () => {
         signedIn = true
         return noContent()
       }),
-      http.get('/api/auth/me', () =>
+      http.get('/api/v1/auth/me', () =>
         signedIn ? HttpResponse.json(testUser) : unauthorized()
       )
     )
@@ -327,7 +327,7 @@ describe('SessionProvider', () => {
   })
 
   it('под StrictMode делает ровно один /auth/me на bootstrap', async () => {
-    const meRequests = countRequests('/api/auth/me')
+    const meRequests = countRequests('/api/v1/auth/me')
 
     renderProbe({ strict: true })
     await waitForStatus('anonymous')

@@ -34,12 +34,12 @@ test.describe('регистрация и согласие на обработк�
   }) => {
     const requestPromise = page.waitForRequest(
       (request) =>
-        request.method() === 'POST' && request.url().endsWith('/api/auth/register')
+        request.method() === 'POST' && request.url().endsWith('/api/v1/auth/register')
     )
     const responsePromise = page.waitForResponse(
       (response) =>
         response.request().method() === 'POST' &&
-        response.url().endsWith('/api/auth/register')
+        response.url().endsWith('/api/v1/auth/register')
     )
 
     await page.goto('/register')
@@ -68,7 +68,7 @@ test.describe('регистрация и согласие на обработк�
     page,
   }) => {
     await page.route(
-      (url) => url.pathname === '/api/auth/register',
+      (url) => url.pathname === '/api/v1/auth/register',
       (route) =>
         route.fulfill({
           status: 400,

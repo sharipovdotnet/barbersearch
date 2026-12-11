@@ -168,7 +168,7 @@ test.describe('смена email', () => {
 
       // Старая cookie больше не проходит проверку security stamp (или уже
       // удалена страницей): для клиента это аноним.
-      const me = await page.request.get('/api/auth/me')
+      const me = await page.request.get('/api/v1/auth/me')
 
       expect(me.status()).toBe(401)
     })

@@ -14,12 +14,12 @@ export class AdminSummaryPage {
     this.page = page
   }
 
-  /** Открывает сводку и ждёт реальный ответ `GET api/admin/summary`. */
+  /** Открывает сводку и ждёт реальный ответ `GET api/v1/admin/summary`. */
   async goto(): Promise<void> {
     await Promise.all([
       this.page.waitForResponse(
         (response) =>
-          new URL(response.url()).pathname === '/api/admin/summary'
+          new URL(response.url()).pathname === '/api/v1/admin/summary'
           && response.status() === 200
       ),
       this.page.goto('/admin/summary'),
@@ -104,7 +104,7 @@ export class AdminSummaryPage {
     await Promise.all([
       this.page.waitForResponse(
         (response) =>
-          new URL(response.url()).pathname === '/api/admin/summary'
+          new URL(response.url()).pathname === '/api/v1/admin/summary'
           && response.status() === 200
       ),
       this.refreshButton.click(),

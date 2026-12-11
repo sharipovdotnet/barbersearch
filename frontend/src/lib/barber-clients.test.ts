@@ -18,7 +18,7 @@ describe('searchBarberClients', () => {
     const urls: string[] = []
 
     server.use(
-      http.get('/api/barber/clients', ({ request }) => {
+      http.get('/api/v1/barber/clients', ({ request }) => {
         urls.push(request.url)
 
         return HttpResponse.json([CLIENT])
@@ -36,7 +36,7 @@ describe('searchBarberClients', () => {
 
   it('отвергает битый ответ и не отдаёт его в форму', async () => {
     server.use(
-      http.get('/api/barber/clients', () =>
+      http.get('/api/v1/barber/clients', () =>
         HttpResponse.json([{ ...CLIENT, id: '' }])
       )
     )

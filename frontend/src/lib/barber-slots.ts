@@ -56,7 +56,7 @@ export type BarberSlotsParams =
       hairServiceId: string | null
       salonId: string
       /**
-       * `true` — слоты собственного профиля (`GET api/barber/slots`): кабинет работает
+       * `true` — слоты собственного профиля (`GET api/v1/barber/slots`): кабинет работает
        * и до публикации, поэтому сервер не требует активного и подтверждённого профиля.
        */
       own?: boolean
@@ -64,7 +64,7 @@ export type BarberSlotsParams =
     }
   | {
       date: string
-      /** `GET api/bookings/{id}/reschedule-slots?date=…`. */
+      /** `GET api/v1/bookings/{id}/reschedule-slots?date=…`. */
       bookingId: string
       barberProfileId?: never
       hairServiceId?: never

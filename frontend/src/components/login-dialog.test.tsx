@@ -53,11 +53,11 @@ function mockSignedInUser(signedInUser: SessionUser) {
   let signedIn = false
 
   server.use(
-    http.post('/api/auth/login/cookie', () => {
+    http.post('/api/v1/auth/login/cookie', () => {
       signedIn = true
       return noContent()
     }),
-    http.get('/api/auth/me', () =>
+    http.get('/api/v1/auth/me', () =>
       signedIn ? HttpResponse.json(signedInUser) : unauthorized()
     )
   )
@@ -101,7 +101,7 @@ describe('LoginDialog', () => {
     expect(within(dialog).getByText('Введите email.')).toBeInTheDocument()
     expect(within(dialog).getByText('Введите пароль.')).toBeInTheDocument()
     expect(
-      requests.filter((path) => !path.startsWith('/api/auth/me'))
+      requests.filter((path) => !path.startsWith('/api/v1/auth/me'))
     ).toStrictEqual([])
   })
 
@@ -160,11 +160,11 @@ describe('LoginDialog', () => {
     })
 
     server.use(
-      http.post('/api/auth/login/cookie', async () => {
+      http.post('/api/v1/auth/login/cookie', async () => {
         await gate
         return noContent()
       }),
-      http.get('/api/auth/me', () => HttpResponse.json(testUser))
+      http.get('/api/v1/auth/me', () => HttpResponse.json(testUser))
     )
 
     renderDialog()
@@ -203,12 +203,12 @@ describe('LoginDialog', () => {
     let signedIn = false
 
     server.use(
-      http.post('/api/auth/login/cookie', async ({ request }) => {
+      http.post('/api/v1/auth/login/cookie', async ({ request }) => {
         payloads.push(await request.json())
         signedIn = true
         return noContent()
       }),
-      http.get('/api/auth/me', () =>
+      http.get('/api/v1/auth/me', () =>
         signedIn ? HttpResponse.json(testUser) : unauthorized()
       )
     )
@@ -295,7 +295,7 @@ describe('LoginDialog', () => {
     const user = userEvent.setup()
 
     server.use(
-      http.post('/api/auth/login/cookie', () =>
+      http.post('/api/v1/auth/login/cookie', () =>
         loginFailure(401, ['auth.login.invalidCredentials'])
       )
     )
@@ -319,7 +319,7 @@ describe('LoginDialog', () => {
     const user = userEvent.setup()
 
     server.use(
-      http.post('/api/auth/login/cookie', () =>
+      http.post('/api/v1/auth/login/cookie', () =>
         loginFailure(429, ['auth.login.rateLimited'])
       )
     )
@@ -343,7 +343,7 @@ describe('LoginDialog', () => {
     const user = userEvent.setup()
 
     server.use(
-      http.post('/api/auth/login/cookie', () =>
+      http.post('/api/v1/auth/login/cookie', () =>
         loginFailure(401, ['auth.login.lockedOut'])
       )
     )
@@ -367,7 +367,7 @@ describe('LoginDialog', () => {
     const user = userEvent.setup()
 
     server.use(
-      http.post('/api/auth/login/cookie', () =>
+      http.post('/api/v1/auth/login/cookie', () =>
         loginFailure(400, ['auth.csrf.invalid'])
       )
     )

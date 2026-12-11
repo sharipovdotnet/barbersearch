@@ -42,7 +42,7 @@ describe('uploadAvatarWithStatus', () => {
     let contentType: string | null = null
 
     server.use(
-      http.post('/api/users/me/avatar', ({ request }) => {
+      http.post('/api/v1/users/me/avatar', ({ request }) => {
         method = request.method
         url = new URL(request.url).pathname
         csrf = request.headers.get('X-CSRF-TOKEN')
@@ -61,7 +61,7 @@ describe('uploadAvatarWithStatus', () => {
     })
 
     expect(method).toBe('POST')
-    expect(url).toBe('/api/users/me/avatar')
+    expect(url).toBe('/api/v1/users/me/avatar')
     expect(csrf).toBe('csrf-token')
     // JSON-заголовок сломал бы boundary — его не ставим (§9.1).
     expect(contentType).toMatch(/^multipart\/form-data; boundary=/)
@@ -71,17 +71,17 @@ describe('uploadAvatarWithStatus', () => {
 
   it('на auth.csrf.invalid повторяет загрузку с тем же FormData и свежим токеном', async () => {
     const append = vi.spyOn(FormData.prototype, 'append')
-    const csrfCalls = countRequests('/api/auth/csrf')
+    const csrfCalls = countRequests('/api/v1/auth/csrf')
     const posts: { csrf: string | null }[] = []
     let csrfIndex = 0
 
     server.use(
-      http.get('/api/auth/csrf', () => {
+      http.get('/api/v1/auth/csrf', () => {
         csrfIndex += 1
 
         return HttpResponse.json({ token: `csrf-${csrfIndex}` })
       }),
-      http.post('/api/users/me/avatar', ({ request }) => {
+      http.post('/api/v1/users/me/avatar', ({ request }) => {
         posts.push({ csrf: request.headers.get('X-CSRF-TOKEN') })
 
         if (posts.length === 1) {
@@ -120,7 +120,7 @@ describe('uploadAvatarWithStatus', () => {
       { avatarUrl: AVATAR_URL, moderationStatus: 'Queued' },
     ]) {
       server.use(
-        http.post('/api/users/me/avatar', () =>
+        http.post('/api/v1/users/me/avatar', () =>
           HttpResponse.json(broken, { status: 201 })
         )
       )
@@ -141,7 +141,7 @@ describe('deleteAvatar', () => {
     let body = ''
 
     server.use(
-      http.delete('/api/users/me/avatar', async ({ request }) => {
+      http.delete('/api/v1/users/me/avatar', async ({ request }) => {
         method = request.method
         url = new URL(request.url).pathname
         csrf = request.headers.get('X-CSRF-TOKEN')
@@ -154,7 +154,7 @@ describe('deleteAvatar', () => {
     await expect(deleteAvatar()).resolves.toBeUndefined()
 
     expect(method).toBe('DELETE')
-    expect(url).toBe('/api/users/me/avatar')
+    expect(url).toBe('/api/v1/users/me/avatar')
     expect(csrf).toBe('csrf-token')
     expect(body).toBe('')
   })

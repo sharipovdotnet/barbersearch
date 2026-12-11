@@ -35,7 +35,7 @@ import { AdminSummaryPage } from '../pages/admin-summary-page'
  * (квадрат 512×512), multipart-загрузку и раздачу `/api/media/avatars/...`.
  *
  * Премодерация (#89): после загрузки кадр ждёт проверки — владелец видит превью и
- * бейдж «На проверке», а `GET /api/users/me` отдаёт `Pending`. Публичность
+ * бейдж «На проверке», а `GET /api/v1/users/me` отдаёт `Pending`. Публичность
  * возвращает только решение администратора в `/admin/photos?tab=avatars`:
  * «Одобрить» делает кадр публичным, «Отклонить» оставляет его непубличным и
  * показывает владельцу причину. Прежние сцены hide/unhide работают уже с
@@ -169,9 +169,9 @@ test.describe('аватар кабинета: мутации', () => {
 
     // Контракт: `users/me` — единственное чтение с сырым URL, и он же отдаёт
     // статус проверки. `Pending` здесь обязателен: кадр ещё не публичен.
-    const me = await page.request.get('/api/users/me')
+    const me = await page.request.get('/api/v1/users/me')
 
-    expect(me.status(), 'GET /api/users/me').toBe(200)
+    expect(me.status(), 'GET /api/v1/users/me').toBe(200)
 
     const meBody = (await me.json()) as {
       avatarUrl: string | null
@@ -349,9 +349,9 @@ test.describe('аватар кабинета: мутации', () => {
       await expect(photos.emptySearch).toBeVisible()
 
       // Публичность вернулась: статус `Approved`, тот же URL.
-      const me = await page.request.get('/api/users/me')
+      const me = await page.request.get('/api/v1/users/me')
 
-      expect(me.status(), 'GET /api/users/me после одобрения').toBe(200)
+      expect(me.status(), 'GET /api/v1/users/me после одобрения').toBe(200)
 
       const meBody = (await me.json()) as {
         avatarUrl: string | null
@@ -508,9 +508,9 @@ test.describe('аватар кабинета: мутации', () => {
 
       // `users/me` — единственное чтение с сырым URL: иначе сохранение имени
       // в кабинете стёрло бы фото (регрессия #85).
-      const me = await page.request.get('/api/users/me')
+      const me = await page.request.get('/api/v1/users/me')
 
-      expect(me.status(), 'GET /api/users/me').toBe(200)
+      expect(me.status(), 'GET /api/v1/users/me').toBe(200)
 
       const meBody = (await me.json()) as {
         avatarUrl: string | null
@@ -840,9 +840,9 @@ test.describe('аватар кабинета: мутации', () => {
       ).toHaveCount(0)
 
       // Контракт: статус и причина — часть `users/me`.
-      const me = await page.request.get('/api/users/me')
+      const me = await page.request.get('/api/v1/users/me')
 
-      expect(me.status(), 'GET /api/users/me после отказа').toBe(200)
+      expect(me.status(), 'GET /api/v1/users/me после отказа').toBe(200)
 
       const meBody = (await me.json()) as {
         avatarUrl: string | null
@@ -975,7 +975,7 @@ function openAdminContext(browser: Browser): Promise<BrowserContext> {
 
 /** CSRF-токен контекста: cookie-мутация без него получает `400`. */
 async function adminCsrfToken(page: Page): Promise<string | null> {
-  const response = await page.request.get('/api/auth/csrf')
+  const response = await page.request.get('/api/v1/auth/csrf')
 
   if (response.status() !== 200) {
     return null
@@ -990,7 +990,7 @@ async function adminCsrfToken(page: Page): Promise<string | null> {
  * Уборка после упавшей сцены: снять флаг блокировки может только администратор.
  *
  * Клиента `mutations` для этого недостаточно — у владельца нет прав на
- * `DELETE api/admin/users/{userId}/avatar/block`. Повторный `DELETE` идемпотентен.
+ * `DELETE api/v1/admin/users/{userId}/avatar/block`. Повторный `DELETE` идемпотентен.
  */
 async function unblockAvatarAsAdmin(
   browser: Browser,
@@ -1010,13 +1010,13 @@ async function unblockAvatarAsAdmin(
     }
 
     const response = await page.request.delete(
-      `/api/admin/users/${userId}/avatar/block`,
+      `/api/v1/admin/users/${userId}/avatar/block`,
       { headers: { 'X-CSRF-TOKEN': token } }
     )
 
     expect(
       [204, 404],
-      `DELETE api/admin/users/${userId}/avatar/block: ${response.status()}`
+      `DELETE api/v1/admin/users/${userId}/avatar/block: ${response.status()}`
     ).toContain(response.status())
   } finally {
     await context.close()

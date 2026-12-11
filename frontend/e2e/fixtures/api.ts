@@ -69,8 +69,8 @@ export async function fetchAllMyReviews(request: APIRequestContext): Promise<MyR
       query.set('cursor', cursor)
     }
 
-    const response = await request.get(`/api/reviews/mine?${query.toString()}`)
-    expect(response.status(), 'GET /api/reviews/mine').toBe(200)
+    const response = await request.get(`/api/v1/reviews/mine?${query.toString()}`)
+    expect(response.status(), 'GET /api/v1/reviews/mine').toBe(200)
 
     const body = (await response.json()) as Page
     items.push(...body.items)
@@ -81,8 +81,8 @@ export async function fetchAllMyReviews(request: APIRequestContext): Promise<MyR
 }
 
 async function csrfToken(request: APIRequestContext): Promise<string> {
-  const response = await request.get('/api/auth/csrf')
-  expect(response.status(), 'GET /api/auth/csrf').toBe(200)
+  const response = await request.get('/api/v1/auth/csrf')
+  expect(response.status(), 'GET /api/v1/auth/csrf').toBe(200)
 
   const body = (await response.json()) as { token: string }
 
@@ -152,11 +152,11 @@ export async function fetchAdminAuditRows(
     pageSize: '100',
   })
 
-  const response = await request.get(`/api/admin/audit?${query.toString()}`)
+  const response = await request.get(`/api/v1/admin/audit?${query.toString()}`)
 
   expect(
     response.status(),
-    `GET /api/admin/audit?entityType=${entityType}`
+    `GET /api/v1/admin/audit?entityType=${entityType}`
   ).toBe(200)
 
   const body = (await response.json()) as { items: AdminAuditRow[] }
@@ -177,7 +177,7 @@ function utcToday(): string {
 export async function deleteMyAvatar(
   request: APIRequestContext
 ): Promise<void> {
-  const csrf = await request.get('/api/auth/csrf')
+  const csrf = await request.get('/api/v1/auth/csrf')
 
   if (csrf.status() !== 200) {
     return
@@ -185,13 +185,13 @@ export async function deleteMyAvatar(
 
   const { token } = (await csrf.json()) as { token: string }
 
-  const response = await request.delete('/api/users/me/avatar', {
+  const response = await request.delete('/api/v1/users/me/avatar', {
     headers: { 'X-CSRF-TOKEN': token },
   })
 
   expect(
     [204, 401],
-    `DELETE /api/users/me/avatar: ${response.status()}`
+    `DELETE /api/v1/users/me/avatar: ${response.status()}`
   ).toContain(response.status())
 }
 
@@ -204,12 +204,12 @@ export async function createReview(
 ): Promise<string> {
   const token = await csrfToken(request)
 
-  const response = await request.post('/api/reviews', {
+  const response = await request.post('/api/v1/reviews', {
     headers: { 'X-CSRF-TOKEN': token },
     data: { bookingId, rating, text },
   })
 
-  expect(response.status(), 'POST /api/reviews').toBe(201)
+  expect(response.status(), 'POST /api/v1/reviews').toBe(201)
 
   const body = (await response.json()) as { id: string }
 
@@ -240,13 +240,13 @@ export async function hidePublishedReview(
   const token = await csrfToken(request)
 
   const response = await request.delete(
-    `/api/reviews/${reviewId}/publication`,
+    `/api/v1/reviews/${reviewId}/publication`,
     { headers: { 'X-CSRF-TOKEN': token } }
   )
 
   expect(
     response.status(),
-    'DELETE /api/reviews/{id}/publication'
+    'DELETE /api/v1/reviews/{id}/publication'
   ).toBe(204)
 }
 
@@ -254,7 +254,7 @@ export async function hidePublishedReview(
  * Отвязывает салон от профиля барбера — откат мутирующего спека «Мои салоны».
  *
  * UI среза удаление салона не умеет (оно осталось в API), поэтому `finally` зовёт
- * существующий `DELETE /api/barber-profiles/{id}/salons/{salonId}` от имени барбера.
+ * существующий `DELETE /api/v1/barber-profiles/{id}/salons/{salonId}` от имени барбера.
  * `404` допустим: параллельный прогон уже удалил связь.
  */
 export async function detachBarberSalon(
@@ -270,7 +270,7 @@ export async function detachBarberSalon(
     const token = await csrfToken(context)
 
     const response = await context.delete(
-      `/api/barber-profiles/${ids.barberProfileId}/salons/${ids.salonId}`,
+      `/api/v1/barber-profiles/${ids.barberProfileId}/salons/${ids.salonId}`,
       { headers: { 'X-CSRF-TOKEN': token } }
     )
 
@@ -342,7 +342,7 @@ const SALON_UTC_OFFSET_MINUTES = 3 * 60
 /**
  * Полдень по времени салона через `daysAhead` дней: всегда внутри сетки слотов.
  *
- * `POST /api/barber/bookings` после «pack slots» проверяет расписание и отвечает
+ * `POST /api/v1/barber/bookings` после «pack slots» проверяет расписание и отвечает
  * `409 booking.create.startAt.outsideSchedule` для времени вне 09:00–18:00
  * Europe/Moscow. Поэтому «сейчас + N часов» нельзя брать как есть: вечером
  * такой слот выходит за закрытие, и фикстура падает не из-за проверяемого
@@ -387,7 +387,7 @@ export function fitsSalonSchedule(date: Date, durationMinutes = 30): boolean {
 /**
  * Создаёт гостевые записи через кабинет барбера.
  *
- * `POST /api/barber/bookings` проверяет только окно начала (`BOOKING_START_TOLERANCE_MINUTES`),
+ * `POST /api/v1/barber/bookings` проверяет только окно начала (`BOOKING_START_TOLERANCE_MINUTES`),
  * а не расписание, поэтому время можно выбрать свободно. Пересечение отменяет
  * попытку `409`-ом: время сдвигается на полчаса, но не дальше конца суток.
  */
@@ -444,7 +444,7 @@ async function createGuestBooking(
 
     const end = new Date(start.getTime() + 30 * 60_000)
 
-    const response = await context.post('/api/barber/bookings', {
+    const response = await context.post('/api/v1/barber/bookings', {
       headers: { 'X-CSRF-TOKEN': token },
       data: {
         customerId: null,
@@ -472,7 +472,7 @@ async function createGuestBooking(
 
     expect(
       [400, 409],
-      `POST /api/barber/bookings: ${response.status()}`
+      `POST /api/v1/barber/bookings: ${response.status()}`
     ).toContain(response.status())
   }
 
@@ -503,14 +503,14 @@ export async function cancelGuestBookings(
     const token = await csrfToken(context)
 
     for (const id of ids) {
-      const response = await context.post(`/api/bookings/${id}/cancellation`, {
+      const response = await context.post(`/api/v1/bookings/${id}/cancellation`, {
         headers: { 'X-CSRF-TOKEN': token },
         data: { reason: 'E2E: уборка фикстур ленты дня' },
       })
 
       expect(
         [204, 404, 409],
-        `POST /api/bookings/{id}/cancellation: ${response.status()}`
+        `POST /api/v1/bookings/{id}/cancellation: ${response.status()}`
       ).toContain(response.status())
     }
   } finally {
@@ -533,10 +533,10 @@ export async function cancelBookingsByGuestName(
 ): Promise<void> {
   const token = await csrfToken(request)
   const list = await request.get(
-    '/api/barber/bookings?scope=upcoming&pageSize=20'
+    '/api/v1/barber/bookings?scope=upcoming&pageSize=20'
   )
 
-  expect(list.status(), 'GET /api/barber/bookings').toBe(200)
+  expect(list.status(), 'GET /api/v1/barber/bookings').toBe(200)
 
   const body = (await list.json()) as {
     items: { id: string; customer: { displayName: string } }[]
@@ -548,7 +548,7 @@ export async function cancelBookingsByGuestName(
     }
 
     const response = await request.post(
-      `/api/bookings/${booking.id}/cancellation`,
+      `/api/v1/bookings/${booking.id}/cancellation`,
       {
         headers: { 'X-CSRF-TOKEN': token },
         data: { reason: 'E2E: уборка фикстур переноса записей' },
@@ -557,7 +557,7 @@ export async function cancelBookingsByGuestName(
 
     expect(
       [204, 404, 409],
-      `POST /api/bookings/{id}/cancellation: ${response.status()}`
+      `POST /api/v1/bookings/{id}/cancellation: ${response.status()}`
     ).toContain(response.status())
   }
 }
@@ -593,13 +593,13 @@ export async function putWorkingSchedules(
     const token = await csrfToken(context)
 
     const response = await context.put(
-      `/api/barber-profiles/${target.barberProfileId}/salons/${target.salonId}/working-schedules?force=true`,
+      `/api/v1/barber-profiles/${target.barberProfileId}/salons/${target.salonId}/working-schedules?force=true`,
       { headers: { 'X-CSRF-TOKEN': token }, data: { days } }
     )
 
     expect(
       response.status(),
-      'PUT /api/barber-profiles/{id}/salons/{salonId}/working-schedules'
+      'PUT /api/v1/barber-profiles/{id}/salons/{salonId}/working-schedules'
     ).toBe(204)
   } finally {
     await context.dispose()
@@ -638,7 +638,7 @@ export async function createUpcomingBooking(
 
       const end = new Date(start.getTime() + 30 * 60_000)
 
-      const response = await context.post('/api/bookings', {
+      const response = await context.post('/api/v1/bookings', {
         headers: { 'X-CSRF-TOKEN': token },
         data: {
           barberProfileId: ids.barberProfileId,
@@ -661,7 +661,7 @@ export async function createUpcomingBooking(
       // упавшая фикстура сообщает только «не удалось», и причину ищут по базе.
       lastFailure = `${start.toISOString()}: ${response.status()} ${await response.text()}`
 
-      expect([400, 409], `POST /api/bookings: ${response.status()}`).toContain(
+      expect([400, 409], `POST /api/v1/bookings: ${response.status()}`).toContain(
         response.status()
       )
     }

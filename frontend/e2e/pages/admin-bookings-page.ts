@@ -178,7 +178,7 @@ export class AdminBookingsPage {
       const url = new URL(candidate.url())
 
       return (
-        url.pathname === `/api/admin/bookings/${bookingId}` &&
+        url.pathname === `/api/v1/admin/bookings/${bookingId}` &&
         candidate.status() === 200
       )
     })
@@ -238,7 +238,7 @@ export class AdminBookingsPage {
       const url = new URL(response.url())
 
       return (
-        url.pathname === '/api/admin/bookings' &&
+        url.pathname === '/api/v1/admin/bookings' &&
         url.searchParams.get('status') === status &&
         (url.searchParams.get('search') ?? '') === search &&
         !url.searchParams.has('cursor')

@@ -71,7 +71,7 @@ function photosPath(profileId: string): string {
 }
 
 /**
- * Загрузка одного файла: `POST /api/barber-profiles/{id}/photos/upload`.
+ * Загрузка одного файла: `POST /api/v1/barber-profiles/{id}/photos/upload`.
  *
  * `file` уже подготовлен `preparePortfolioImage` (JPEG, ≤ 1600 px, ≤ 5 МиБ), но
  * транспорт не перепроверяет размер: это дело подготовки и сервера. Подпись

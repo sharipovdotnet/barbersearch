@@ -26,7 +26,7 @@ const PROFILE: MyProfile = {
 }
 
 describe('guard профиля кабинета', () => {
-  it('принимает ответ GET api/users/me', () => {
+  it('принимает ответ GET api/v1/users/me', () => {
     expect(isMyProfile(PROFILE)).toBe(true)
   })
 

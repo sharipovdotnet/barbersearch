@@ -7,9 +7,9 @@ import { isMyProfile } from '@/lib/response-guards'
 /**
  * Профиль текущего пользователя для кабинета.
  *
- * `GET api/users/me` — единственное чтение своих данных: `GET api/auth/me` строится из
+ * `GET api/v1/users/me` — единственное чтение своих данных: `GET api/v1/auth/me` строится из
  * claims и не знает имени, телефона и подтверждений. Ответ приходит из базы, поэтому
- * после `PUT api/users/{id}/profile` кабинет показывает актуальные значения.
+ * после `PUT api/v1/users/{id}/profile` кабинет показывает актуальные значения.
  */
 
 export type MyProfileRole = 'Customer' | 'Barber' | 'Admin'

@@ -15,7 +15,7 @@ import { server } from '@/test/msw/server'
  * «Повторить», а `401` не показывается вовсе — гейт кабинета уже выше.
  */
 
-const MINE_URL = '/api/barber-requests/mine'
+const MINE_URL = '/api/v1/barber-requests/mine'
 
 const PENDING: BarberRequest = {
   id: '9ea00000-0000-4000-8000-000000000001',

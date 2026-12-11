@@ -179,7 +179,7 @@ const SERVICES: BarberProfileService[] = [
 describe('BarberSlots, подпись места в селекте', () => {
   it('показывает «Название · Тип» при нескольких местах', async () => {
     server.use(
-      http.get(`/api/barbers/${PROFILE_ID}/slots`, () =>
+      http.get(`/api/v1/barbers/${PROFILE_ID}/slots`, () =>
         HttpResponse.json(SLOTS)
       )
     )
@@ -208,7 +208,7 @@ describe('BarberSlots, подпись места в селекте', () => {
 describe('BarberSlots, группировка услуг', () => {
   it('раскладывает активные услуги по <optgroup>: группы по алфавиту, строки в порядке API', async () => {
     server.use(
-      http.get(`/api/barbers/${PROFILE_ID}/slots`, () =>
+      http.get(`/api/v1/barbers/${PROFILE_ID}/slots`, () =>
         HttpResponse.json(SLOTS)
       )
     )
@@ -290,7 +290,7 @@ function localSlot(hours: number, minutes = 0, duration = 30): BarberSlot {
  */
 function useSlotsForServices(secondSlots: BarberSlot[]) {
   server.use(
-    http.get(`/api/barbers/${PROFILE_ID}/slots`, ({ request }) => {
+    http.get(`/api/v1/barbers/${PROFILE_ID}/slots`, ({ request }) => {
       const hairServiceId = new URL(request.url).searchParams.get(
         'hairServiceId'
       )
@@ -354,12 +354,12 @@ describe('BarberSlots: смена услуги сохраняет выбранн
     useSlotsForServices([localSlot(14), localSlot(14, 30)])
 
     const slotsRequests = countRequests(
-      `/api/barbers/${PROFILE_ID}/slots`
+      `/api/v1/barbers/${PROFILE_ID}/slots`
     )
     let body: Record<string, unknown> | null = null
 
     server.use(
-      http.post('/api/bookings', async ({ request }) => {
+      http.post('/api/v1/bookings', async ({ request }) => {
         body = (await request.json()) as Record<string, unknown>
 
         return HttpResponse.json(
@@ -465,7 +465,7 @@ function slotOn(date: string, hours: number, minutes = 0): BarberSlot {
  */
 function useSlotsForPrefill(slotsForDate: (date: string) => BarberSlot[]) {
   server.use(
-    http.get(`/api/barbers/${PROFILE_ID}/slots`, ({ request }) => {
+    http.get(`/api/v1/barbers/${PROFILE_ID}/slots`, ({ request }) => {
       const url = new URL(request.url)
       const date = url.searchParams.get('date') ?? PREFILL_DATE
       const hairServiceId = url.searchParams.get('hairServiceId')

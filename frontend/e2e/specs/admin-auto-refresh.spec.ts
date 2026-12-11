@@ -23,7 +23,7 @@ test.describe('админская сводка: автообновление', (
     page.on('request', (request) => {
       const url = new URL(request.url())
 
-      if (url.pathname === '/api/admin/summary') {
+      if (url.pathname === '/api/v1/admin/summary') {
         requests.push(url.search)
       }
     })

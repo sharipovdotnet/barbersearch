@@ -23,7 +23,7 @@ import { statisticsFixture } from '@/test/statistics'
  * с прошлым периодом, малые N абсолютными числами, `401`-гейт и русские ошибки.
  */
 
-const ENDPOINT = '/api/admin/statistics'
+const ENDPOINT = '/api/v1/admin/statistics'
 
 const BASE_QUERY = '?from=2026-10-10&to=2026-11-08'
 

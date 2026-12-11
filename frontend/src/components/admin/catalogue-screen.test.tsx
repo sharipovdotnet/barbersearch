@@ -24,7 +24,7 @@ import { server } from '@/test/msw/server'
  * после решения строка уходит из очереди.
  */
 
-const LIST_URL = '/api/admin/catalogue/salons'
+const LIST_URL = '/api/v1/admin/catalogue/salons'
 const SALON_ID = '9e400000-0000-4000-8000-000000000077'
 const OWNER_EMAIL = 'e2e-barber@barbersearch.test'
 
@@ -163,7 +163,7 @@ describe('CatalogueScreen: салоны на проверке', () => {
     const calls: { method: string; path: string; body: string }[] = []
 
     server.use(
-      http.post(`/api/salons/${SALON_ID}/approval`, async ({ request }) => {
+      http.post(`/api/v1/salons/${SALON_ID}/approval`, async ({ request }) => {
         calls.push({
           method: request.method,
           path: new URL(request.url).pathname,
@@ -204,7 +204,7 @@ describe('CatalogueScreen: салоны на проверке', () => {
       expect(calls).toStrictEqual([
         {
           method: 'POST',
-          path: `/api/salons/${SALON_ID}/approval`,
+          path: `/api/v1/salons/${SALON_ID}/approval`,
           body: '',
         },
       ])
@@ -228,7 +228,7 @@ describe('CatalogueScreen: салоны на проверке', () => {
     const posts: string[] = []
 
     server.use(
-      http.post(`/api/salons/${SALON_ID}/rejection`, () => {
+      http.post(`/api/v1/salons/${SALON_ID}/rejection`, () => {
         posts.push('rejection')
 
         return new HttpResponse(null, { status: 204 })
@@ -265,7 +265,7 @@ describe('CatalogueScreen: салоны на проверке', () => {
     const bodies: unknown[] = []
 
     server.use(
-      http.post(`/api/salons/${SALON_ID}/rejection`, async ({ request }) => {
+      http.post(`/api/v1/salons/${SALON_ID}/rejection`, async ({ request }) => {
         bodies.push(await request.json())
         rows[0] = {
           ...rows[0],
@@ -317,7 +317,7 @@ describe('CatalogueScreen: салоны на проверке', () => {
     const list = mockList([PENDING_SALON])
 
     server.use(
-      http.post(`/api/salons/${SALON_ID}/rejection`, () =>
+      http.post(`/api/v1/salons/${SALON_ID}/rejection`, () =>
         HttpResponse.json(
           problemDetails(400, { errorCodes: ['salon.reject.reasonTooLong'] }),
           { status: 400 }
@@ -355,7 +355,7 @@ describe('CatalogueScreen: салоны на проверке', () => {
     )
 
     server.use(
-      http.post(`/api/salons/${SALON_ID}/approval`, () =>
+      http.post(`/api/v1/salons/${SALON_ID}/approval`, () =>
         HttpResponse.json(
           problemDetails(409, { errorCodes: ['salon.review.invalidStatus'] }),
           { status: 409 }
@@ -388,7 +388,7 @@ describe('CatalogueScreen: салоны на проверке', () => {
     mockList([PENDING_SALON])
 
     server.use(
-      http.post(`/api/salons/${SALON_ID}/approval`, () =>
+      http.post(`/api/v1/salons/${SALON_ID}/approval`, () =>
         HttpResponse.json(problemDetails(403), { status: 403 })
       )
     )
@@ -448,7 +448,7 @@ describe('CatalogueScreen: услуги и специализации', () => {
     const user = userEvent.setup()
 
     server.use(
-      http.get('/api/admin/catalogue/hair-services', ({ request }) => {
+      http.get('/api/v1/admin/catalogue/hair-services', ({ request }) => {
         captured.push(new URL(request.url).searchParams)
 
         return HttpResponse.json([adminCatalogueHairService])
@@ -490,7 +490,7 @@ describe('CatalogueScreen: услуги и специализации', () => {
 
   it('вкладка специализаций: колонка «Категория» показывает категорию строки', async () => {
     server.use(
-      http.get('/api/admin/catalogue/specializations', () =>
+      http.get('/api/v1/admin/catalogue/specializations', () =>
         HttpResponse.json([
           adminCatalogueSpecialization,
           adminDisabledSpecialization,
@@ -515,12 +515,12 @@ describe('CatalogueScreen: услуги и специализации', () => {
 
   it('диалог услуги грузит специализации только при открытии и объясняет пустой справочник', async () => {
     const specializationRequests = countRequests(
-      '/api/admin/catalogue/specializations'
+      '/api/v1/admin/catalogue/specializations'
     )
     const user = userEvent.setup()
 
     server.use(
-      http.get('/api/admin/catalogue/specializations', () =>
+      http.get('/api/v1/admin/catalogue/specializations', () =>
         HttpResponse.json([])
       )
     )

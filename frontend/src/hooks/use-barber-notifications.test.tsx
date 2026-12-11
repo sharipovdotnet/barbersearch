@@ -47,7 +47,7 @@ describe('useBarberNotifications', () => {
     const cursors: (string | null)[] = []
 
     server.use(
-      http.get('/api/barber/notifications', ({ request }) => {
+      http.get('/api/v1/barber/notifications', ({ request }) => {
         const cursor = new URL(request.url).searchParams.get('cursor')
         cursors.push(cursor)
 
@@ -87,10 +87,10 @@ describe('useBarberNotifications', () => {
     const reads: string[] = []
 
     server.use(
-      http.get('/api/barber/notifications', () =>
+      http.get('/api/v1/barber/notifications', () =>
         HttpResponse.json({ items: [upcoming(), digest()], nextCursor: null })
       ),
-      http.post('/api/barber/notifications/:id/read', ({ request }) => {
+      http.post('/api/v1/barber/notifications/:id/read', ({ request }) => {
         reads.push(new URL(request.url).pathname)
 
         return new HttpResponse(null, { status: 204 })
@@ -110,7 +110,7 @@ describe('useBarberNotifications', () => {
     })
 
     expect(reads).toStrictEqual([
-      `/api/barber/notifications/${UPCOMING_ID}/read`,
+      `/api/v1/barber/notifications/${UPCOMING_ID}/read`,
     ])
     expect(result.current.items[0]?.readAt).not.toBeNull()
     expect(result.current.unreadCount).toBe(1)
@@ -128,7 +128,7 @@ describe('useBarberNotifications', () => {
     let listCalls = 0
 
     server.use(
-      http.get('/api/barber/notifications', () => {
+      http.get('/api/v1/barber/notifications', () => {
         listCalls += 1
 
         return HttpResponse.json({
@@ -142,7 +142,7 @@ describe('useBarberNotifications', () => {
           nextCursor: null,
         })
       }),
-      http.post('/api/barber/notifications/read-all', ({ request }) => {
+      http.post('/api/v1/barber/notifications/read-all', ({ request }) => {
         readAll.push(new URL(request.url).pathname)
 
         return new HttpResponse(null, { status: 204 })
@@ -162,7 +162,7 @@ describe('useBarberNotifications', () => {
     })
 
     expect(done).toBe(true)
-    expect(readAll).toStrictEqual(['/api/barber/notifications/read-all'])
+    expect(readAll).toStrictEqual(['/api/v1/barber/notifications/read-all'])
     expect(listCalls).toBe(2)
     expect(result.current.items.every((item) => item.readAt !== null)).toBe(true)
     expect(result.current.unreadCount).toBe(0)
@@ -171,7 +171,7 @@ describe('useBarberNotifications', () => {
 
   it('401 на списке поднимает гейт входа', async () => {
     server.use(
-      http.get('/api/barber/notifications', () => unauthorized())
+      http.get('/api/v1/barber/notifications', () => unauthorized())
     )
 
     const { result } = renderHook(() => useBarberNotifications())

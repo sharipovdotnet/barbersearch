@@ -26,7 +26,7 @@ test.describe('профиль барбера', () => {
       page.getByText('Карточка, которую видят клиенты: услуги и цены.')
     ).toBeVisible()
 
-    // Поля приходят из `GET /api/barber-profiles/{id}`, а не из кэша публичной
+    // Поля приходят из `GET /api/v1/barber-profiles/{id}`, а не из кэша публичной
     // карточки: она отдаёт и скрытые услуги, и неподтверждённый профиль.
     await expect(profile.displayName).toHaveValue('E2E Барбер Кабинета')
     await expect(profile.experience).toHaveValue('7')

@@ -32,7 +32,7 @@ const PROFILE: MyProfile = {
   lastLoginAt: '2026-11-02T14:00:00+00:00',
 }
 
-const CHANGE_URL = '/api/auth/email-change'
+const CHANGE_URL = '/api/v1/auth/email-change'
 
 function renderCard(isEmailVerified = true) {
   render(<EmailCard profile={{ ...PROFILE, isEmailVerified }} />)

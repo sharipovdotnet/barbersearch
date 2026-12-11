@@ -26,7 +26,7 @@ import { server } from '@/test/msw/server'
  * часть адреса страницы.
  */
 
-const AUDIT_URL = '/api/admin/audit'
+const AUDIT_URL = '/api/v1/admin/audit'
 
 /** Перехватывает GET журнала и складывает параметры каждого запроса. */
 function captureAudit(): URLSearchParams[] {

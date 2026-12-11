@@ -14,13 +14,13 @@ import { server } from '@/test/msw/server'
 /**
  * Транспорт, строгий guard и селекторы админской сводки.
  *
- * Контракт `GET /api/admin/summary`: параметров нет вообще — ни `status`, ни
+ * Контракт `GET /api/v1/admin/summary`: параметров нет вообще — ни `status`, ни
  * `pageSize`, ни `cursor`. Сводка — единственное агрегатное чтение админки, и её
  * тело проверяется строго: неотрицательные целые счётчики, семь обязательных
  * блоков и `oldest` либо `null`, либо компактная строка очереди.
  */
 
-const SUMMARY_URL = '/api/admin/summary'
+const SUMMARY_URL = '/api/v1/admin/summary'
 
 const OLDEST = {
   id: '9e800000-0000-4000-8000-000000000001',
@@ -116,7 +116,7 @@ function serveSummary(body: JsonBodyType) {
 }
 
 describe('fetchAdminSummary', () => {
-  it('запрашивает ровно GET /api/admin/summary без параметров', async () => {
+  it('запрашивает ровно GET /api/v1/admin/summary без параметров', async () => {
     const requested: { url: string; method: string }[] = []
 
     server.use(

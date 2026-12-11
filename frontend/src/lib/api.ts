@@ -67,7 +67,7 @@ export type ApiRequestOptions<TResponse> = {
   validate?: (body: unknown) => body is TResponse
 }
 
-const API_PREFIX = '/api'
+const API_PREFIX = '/api/v1'
 
 let unauthorizedHandler: (() => Promise<UnauthorizedResult>) | null = null
 

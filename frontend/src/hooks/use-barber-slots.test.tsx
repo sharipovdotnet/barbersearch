@@ -13,7 +13,7 @@ import { server } from '@/test/msw/server'
  */
 
 const BOOKING_ID = '11111111-1111-4111-8111-111111111111'
-const PATH = `/api/bookings/${BOOKING_ID}/reschedule-slots`
+const PATH = `/api/v1/bookings/${BOOKING_ID}/reschedule-slots`
 
 function slots(date: string): BarberSlots {
   return {

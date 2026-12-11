@@ -25,7 +25,7 @@ test.describe('кабинет барбера: лента дня', () => {
     const requests: string[] = []
 
     page.on('request', (request) => {
-      if (new URL(request.url()).pathname === '/api/barber/bookings') {
+      if (new URL(request.url()).pathname === '/api/v1/barber/bookings') {
         requests.push(request.url())
       }
     })

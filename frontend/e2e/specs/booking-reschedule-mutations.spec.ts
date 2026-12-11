@@ -62,14 +62,14 @@ function dialogOf(page: Page) {
 
 /** Свои брони клиента: без `userId` администратор увидел бы весь список. */
 async function fetchUpcoming(request: APIRequestContext): Promise<BookingDto[]> {
-  const me = await request.get('/api/auth/me')
-  expect(me.status(), 'GET /api/auth/me').toBe(200)
+  const me = await request.get('/api/v1/auth/me')
+  expect(me.status(), 'GET /api/v1/auth/me').toBe(200)
 
   const user = (await me.json()) as { id: string }
   const response = await request.get(
-    `/api/bookings?scope=upcoming&pageSize=20&userId=${user.id}`
+    `/api/v1/bookings?scope=upcoming&pageSize=20&userId=${user.id}`
   )
-  expect(response.status(), 'GET /api/bookings').toBe(200)
+  expect(response.status(), 'GET /api/v1/bookings').toBe(200)
 
   const body = (await response.json()) as BookingPageDto
 
@@ -82,9 +82,9 @@ async function salonTimeZone(
   booking: BookingDto
 ): Promise<string> {
   const response = await request.get(
-    `/api/barbers/${booking.barberProfileId}`
+    `/api/v1/barbers/${booking.barberProfileId}`
   )
-  expect(response.status(), 'GET /api/barbers/{id}').toBe(200)
+  expect(response.status(), 'GET /api/v1/barbers/{id}').toBe(200)
 
   const profile = (await response.json()) as PublicProfileDto
   const salon =
@@ -131,8 +131,8 @@ function addDays(date: string, days: number): string {
 }
 
 async function csrfToken(request: APIRequestContext): Promise<string> {
-  const response = await request.get('/api/auth/csrf')
-  expect(response.status(), 'GET /api/auth/csrf').toBe(200)
+  const response = await request.get('/api/v1/auth/csrf')
+  expect(response.status(), 'GET /api/v1/auth/csrf').toBe(200)
 
   return ((await response.json()) as { token: string }).token
 }
@@ -146,7 +146,7 @@ async function rescheduleViaApi(
   const token = await csrfToken(request)
 
   const response = await request.post(
-    `/api/bookings/${bookingId}/reschedule`,
+    `/api/v1/bookings/${bookingId}/reschedule`,
     {
       headers: { 'X-CSRF-TOKEN': token },
       data: { startAt },

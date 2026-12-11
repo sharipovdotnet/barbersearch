@@ -19,7 +19,7 @@ test.describe('кабинет барбера', () => {
     const requests: string[] = []
 
     page.on('request', (request) => {
-      if (new URL(request.url()).pathname === '/api/barber/bookings') {
+      if (new URL(request.url()).pathname === '/api/v1/barber/bookings') {
         requests.push(request.url())
       }
     })
@@ -85,7 +85,7 @@ test.describe('кабинет барбера', () => {
     const requests: string[] = []
 
     page.on('request', (request) => {
-      if (new URL(request.url()).pathname === '/api/barber/bookings') {
+      if (new URL(request.url()).pathname === '/api/v1/barber/bookings') {
         requests.push(request.url())
       }
     })
@@ -125,7 +125,7 @@ test.describe('кабинет барбера', () => {
 
     await page.route(
       (url) =>
-        url.pathname === '/api/barber/bookings' &&
+        url.pathname === '/api/v1/barber/bookings' &&
         url.searchParams.get('scope') === 'past' &&
         url.searchParams.has('cursor'),
       (route) => route.abort()

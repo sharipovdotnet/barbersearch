@@ -85,7 +85,7 @@ function mockAction(path: 'cancellation' | 'no-show') {
   const calls: string[] = []
 
   server.use(
-    http.post(`/api/bookings/:bookingId/${path}`, ({ request }) => {
+    http.post(`/api/v1/bookings/:bookingId/${path}`, ({ request }) => {
       calls.push(new URL(request.url).pathname)
 
       return new HttpResponse(null, { status: 204 })
@@ -100,7 +100,7 @@ function mockPrice() {
   const calls: { path: string; body: string }[] = []
 
   server.use(
-    http.put('/api/bookings/:bookingId/price', async ({ request }) => {
+    http.put('/api/v1/bookings/:bookingId/price', async ({ request }) => {
       calls.push({
         path: new URL(request.url).pathname,
         body: await request.text(),
@@ -315,7 +315,7 @@ describe('BookingDetail', () => {
 
     expect(await screen.findByRole('status')).toHaveTextContent('Бронь отменена.')
     expect(calls).toStrictEqual([
-      `/api/bookings/${BASE_BOOKING.id}/cancellation`,
+      `/api/v1/bookings/${BASE_BOOKING.id}/cancellation`,
     ])
     expect(onReload).toHaveBeenCalledTimes(1)
 
@@ -352,14 +352,14 @@ describe('BookingDetail', () => {
     expect(await screen.findByRole('status')).toHaveTextContent(
       'Неявка отмечена.'
     )
-    expect(calls).toStrictEqual([`/api/bookings/${BASE_BOOKING.id}/no-show`])
+    expect(calls).toStrictEqual([`/api/v1/bookings/${BASE_BOOKING.id}/no-show`])
     expect(onReload).toHaveBeenCalledTimes(1)
   })
 
   it('«Оставить как есть» закрывает диалог без запроса', async () => {
     const user = userEvent.setup()
     const actionCalls = countRequests(
-      `/api/bookings/${BASE_BOOKING.id}/cancellation`
+      `/api/v1/bookings/${BASE_BOOKING.id}/cancellation`
     )
     const { onReload } = renderDetail(makeBooking({ status: 'Pending' }))
 
@@ -380,7 +380,7 @@ describe('BookingDetail', () => {
 
     server.use(
       http.post(
-        `/api/bookings/:bookingId/cancellation`,
+        `/api/v1/bookings/:bookingId/cancellation`,
         () =>
           HttpResponse.json(
             problemDetails(409, {
@@ -432,7 +432,7 @@ describe('BookingDetail', () => {
     )
     expect(calls).toStrictEqual([
       {
-        path: `/api/bookings/${BASE_BOOKING.id}/price`,
+        path: `/api/v1/bookings/${BASE_BOOKING.id}/price`,
         body: JSON.stringify({ price: 2500 }),
       },
     ])
@@ -444,7 +444,7 @@ describe('BookingDetail', () => {
     const user = userEvent.setup()
 
     server.use(
-      http.put('/api/bookings/:bookingId/price', () =>
+      http.put('/api/v1/bookings/:bookingId/price', () =>
         HttpResponse.json(
           problemDetails(409, {
             detail: 'The price of a booking in status Cancelled cannot be changed.',

@@ -6,7 +6,7 @@ import { isBarberBookingPage } from '@/lib/response-guards'
 /**
  * Записи клиентов глазами барбера.
  *
- * `GET api/barber/bookings` отдаёт записи профиля из claim'а `barber_profile_id`:
+ * `GET api/v1/barber/bookings` отдаёт записи профиля из claim'а `barber_profile_id`:
  * query-параметра с профилем нет, поэтому чужой список запросить нельзя. Профиль
  * салона приходит в поясе `salon.timeZoneId`, а даты остаются ISO-инстантами:
  * форматирует UI, а не транспорт.

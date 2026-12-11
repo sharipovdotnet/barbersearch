@@ -40,7 +40,7 @@ describe('fetchNotifications', () => {
     let url = ''
 
     server.use(
-      http.get('/api/barber/notifications', ({ request }) => {
+      http.get('/api/v1/barber/notifications', ({ request }) => {
         url = request.url
 
         return HttpResponse.json({ items: [UPCOMING], nextCursor: null })
@@ -59,7 +59,7 @@ describe('fetchNotifications', () => {
     let url = ''
 
     server.use(
-      http.get('/api/barber/notifications', ({ request }) => {
+      http.get('/api/v1/barber/notifications', ({ request }) => {
         url = request.url
 
         return HttpResponse.json({ items: [], nextCursor: null })
@@ -73,7 +73,7 @@ describe('fetchNotifications', () => {
 
   it('превращает неизвестный kind в обычную русскую ошибку', async () => {
     server.use(
-      http.get('/api/barber/notifications', () =>
+      http.get('/api/v1/barber/notifications', () =>
         HttpResponse.json({
           items: [{ ...UPCOMING, kind: 'Reminder' }],
           nextCursor: null,
@@ -94,7 +94,7 @@ describe('мутации уведомлений', () => {
 
     server.use(
       http.post(
-        '/api/barber/notifications/:id/read',
+        '/api/v1/barber/notifications/:id/read',
         ({ request }) => {
           requests.push({
             url: request.url,
@@ -110,7 +110,7 @@ describe('мутации уведомлений', () => {
 
     expect(requests).toStrictEqual([
       {
-        url: `http://localhost:5173/api/barber/notifications/${NOTIFICATION_ID}/read`,
+        url: `http://localhost:5173/api/v1/barber/notifications/${NOTIFICATION_ID}/read`,
         csrf: 'csrf-token',
       },
     ])
@@ -121,7 +121,7 @@ describe('мутации уведомлений', () => {
     let csrf: string | null = null
 
     server.use(
-      http.post('/api/barber/notifications/read-all', ({ request }) => {
+      http.post('/api/v1/barber/notifications/read-all', ({ request }) => {
         url = request.url
         csrf = request.headers.get('x-csrf-token')
 
@@ -131,7 +131,7 @@ describe('мутации уведомлений', () => {
 
     await markAllRead()
 
-    expect(new URL(url).pathname).toBe('/api/barber/notifications/read-all')
+    expect(new URL(url).pathname).toBe('/api/v1/barber/notifications/read-all')
     expect(csrf).toBe('csrf-token')
   })
 })
@@ -139,7 +139,7 @@ describe('мутации уведомлений', () => {
 describe('счётчик и настройки', () => {
   it('читает count непрочитанных и отвергает отрицательное значение', async () => {
     server.use(
-      http.get('/api/barber/notifications/unread-count', () =>
+      http.get('/api/v1/barber/notifications/unread-count', () =>
         HttpResponse.json({ count: 3 })
       )
     )
@@ -147,7 +147,7 @@ describe('счётчик и настройки', () => {
     await expect(fetchUnreadCount()).resolves.toStrictEqual({ count: 3 })
 
     server.use(
-      http.get('/api/barber/notifications/unread-count', () =>
+      http.get('/api/v1/barber/notifications/unread-count', () =>
         HttpResponse.json({ count: -1 })
       )
     )
@@ -159,7 +159,7 @@ describe('счётчик и настройки', () => {
     await expect(fetchSettings()).resolves.toStrictEqual(notificationSettings)
 
     server.use(
-      http.get('/api/barber/notification-settings', () =>
+      http.get('/api/v1/barber/notification-settings', () =>
         HttpResponse.json({ ...notificationSettings, digestTime: '08:00:00' })
       )
     )
@@ -176,7 +176,7 @@ describe('счётчик и настройки', () => {
     let csrf: string | null = null
 
     server.use(
-      http.put('/api/barber/notification-settings', async ({ request }) => {
+      http.put('/api/v1/barber/notification-settings', async ({ request }) => {
         method = request.method
         body = await request.json()
         csrf = request.headers.get('x-csrf-token')
@@ -209,7 +209,7 @@ describe('Telegram', () => {
     const paths: string[] = []
 
     server.use(
-      http.post('/api/barber/notifications/telegram/link', ({ request }) => {
+      http.post('/api/v1/barber/notifications/telegram/link', ({ request }) => {
         paths.push(new URL(request.url).pathname)
 
         return HttpResponse.json({
@@ -218,7 +218,7 @@ describe('Telegram', () => {
           expiresAt: '2026-11-07T09:10:00Z',
         })
       }),
-      http.post('/api/barber/notifications/telegram/unlink', ({ request }) => {
+      http.post('/api/v1/barber/notifications/telegram/unlink', ({ request }) => {
         paths.push(new URL(request.url).pathname)
 
         return new HttpResponse(null, { status: 204 })
@@ -233,8 +233,8 @@ describe('Telegram', () => {
     await unlinkTelegram()
 
     expect(paths).toStrictEqual([
-      '/api/barber/notifications/telegram/link',
-      '/api/barber/notifications/telegram/unlink',
+      '/api/v1/barber/notifications/telegram/link',
+      '/api/v1/barber/notifications/telegram/unlink',
     ])
   })
 })

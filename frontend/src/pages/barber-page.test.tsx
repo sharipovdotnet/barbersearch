@@ -20,7 +20,7 @@ import { server } from '@/test/msw/server'
 describe('BarberPage: порядок секций', () => {
   it('ставит «Специализации» между «О мастере» и «Услугами»', async () => {
     server.use(
-      http.get('/api/barbers/:id', () =>
+      http.get('/api/v1/barbers/:id', () =>
         HttpResponse.json({ ...testBarberProfile, reviewsCount: 0 })
       )
     )
@@ -109,8 +109,8 @@ function slotOn(date: string, hours: number, minutes = 0): BarberSlot {
 /** Слоты отдают только для выбранной услуги: без неё сетка пуста. */
 function usePageHandlers() {
   server.use(
-    http.get('/api/barbers/:id', () => HttpResponse.json(PROFILE)),
-    http.get('/api/barbers/:id/slots', ({ request }) => {
+    http.get('/api/v1/barbers/:id', () => HttpResponse.json(PROFILE)),
+    http.get('/api/v1/barbers/:id/slots', ({ request }) => {
       const url = new URL(request.url)
       const date = url.searchParams.get('date')
       const hairServiceId = url.searchParams.get('hairServiceId')

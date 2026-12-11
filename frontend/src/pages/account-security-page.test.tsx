@@ -15,7 +15,7 @@ import {
 import { countRequests } from '@/test/msw/requests'
 import { server } from '@/test/msw/server'
 
-const RESEND_URL = '/api/auth/email-verification'
+const RESEND_URL = '/api/v1/auth/email-verification'
 
 function profile(
   id: string,
@@ -82,7 +82,7 @@ describe('AccountSecurityPage: повторная отправка письма'
     const resendCalls = countRequests(RESEND_URL)
 
     server.use(
-      http.get('/api/users/me', () => HttpResponse.json(current)),
+      http.get('/api/v1/users/me', () => HttpResponse.json(current)),
       http.post(RESEND_URL, () => noContent())
     )
 
@@ -110,7 +110,7 @@ describe('AccountSecurityPage: повторная отправка письма'
     const current = profile('22222222-2222-4222-8222-222222222222', false)
 
     server.use(
-      http.get('/api/users/me', () => HttpResponse.json(current)),
+      http.get('/api/v1/users/me', () => HttpResponse.json(current)),
       http.post(RESEND_URL, () =>
         HttpResponse.json(
           problemDetails(409, {
@@ -141,7 +141,7 @@ describe('AccountSecurityPage: повторная отправка письма'
     const current = profile('33333333-3333-4333-8333-333333333333', false)
 
     server.use(
-      http.get('/api/users/me', () => HttpResponse.json(current)),
+      http.get('/api/v1/users/me', () => HttpResponse.json(current)),
       http.post(RESEND_URL, () =>
         HttpResponse.json(problemDetails(429), { status: 429 })
       )
@@ -163,7 +163,7 @@ describe('AccountSecurityPage: повторная отправка письма'
     const current = profile('44444444-4444-4444-8444-444444444444', false)
 
     server.use(
-      http.get('/api/users/me', () => HttpResponse.json(current)),
+      http.get('/api/v1/users/me', () => HttpResponse.json(current)),
       http.post(RESEND_URL, () =>
         HttpResponse.json(
           problemDetails(409, {
@@ -197,7 +197,7 @@ describe('AccountSecurityPage: статус адреса', () => {
     let profileReads = 0
 
     server.use(
-      http.get('/api/users/me', () => {
+      http.get('/api/v1/users/me', () => {
         profileReads += 1
 
         return HttpResponse.json(profileReads === 1 ? current : verified)
@@ -223,7 +223,7 @@ describe('AccountSecurityPage: статус адреса', () => {
   it('подтверждённый адрес не предлагает повторную отправку', async () => {
     const current = profile('66666666-6666-4666-8666-666666666666', true)
 
-    server.use(http.get('/api/users/me', () => HttpResponse.json(current)))
+    server.use(http.get('/api/v1/users/me', () => HttpResponse.json(current)))
 
     renderPage(current)
 
@@ -239,7 +239,7 @@ describe('AccountSecurityPage: восстановление пароля', () =>
     const user = userEvent.setup()
     const current = profile('88888888-8888-4888-8888-888888888888', true)
 
-    server.use(http.get('/api/users/me', () => HttpResponse.json(current)))
+    server.use(http.get('/api/v1/users/me', () => HttpResponse.json(current)))
 
     renderPage(current)
 
@@ -262,7 +262,7 @@ describe('AccountSecurityPage: приземление после регистр�
       '/account/security?verification=sent'
     )
 
-    server.use(http.get('/api/users/me', () => HttpResponse.json(current)))
+    server.use(http.get('/api/v1/users/me', () => HttpResponse.json(current)))
 
     renderPage(current)
 

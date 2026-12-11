@@ -193,99 +193,99 @@ export const emptyAdminSummary = {
 } as const
 
 export const handlers = [
-  http.get('/api/auth/me', () => unauthorized()),
-  http.get('/api/auth/csrf', () => HttpResponse.json({ token: 'csrf-token' })),
-  http.post('/api/auth/login/cookie', () => noContent()),
-  http.post('/api/auth/logout', () => noContent()),
-  http.post('/api/auth/refresh', () => noContent()),
+  http.get('/api/v1/auth/me', () => unauthorized()),
+  http.get('/api/v1/auth/csrf', () => HttpResponse.json({ token: 'csrf-token' })),
+  http.post('/api/v1/auth/login/cookie', () => noContent()),
+  http.post('/api/v1/auth/logout', () => noContent()),
+  http.post('/api/v1/auth/refresh', () => noContent()),
   // Подтверждение адреса: по умолчанию оба запроса успешны. Сценарии отказа
   // (`400 invalid`, `409 cooldown`, `429`) собираются в тестах через `server.use`.
-  http.post('/api/auth/email-verification', () => noContent()),
-  http.post('/api/auth/email-verification/confirm', () => noContent()),
+  http.post('/api/v1/auth/email-verification', () => noContent()),
+  http.post('/api/v1/auth/email-verification/confirm', () => noContent()),
   // Восстановление забытого пароля: оба анонимных запроса по умолчанию успешны.
   // Сценарии `409 unavailable`, `429`, `400 invalid` и коды политики собираются
   // в тестах через `server.use`.
-  http.post('/api/auth/password-reset', () => noContent()),
-  http.post('/api/auth/password-reset/confirm', () => noContent()),
+  http.post('/api/v1/auth/password-reset', () => noContent()),
+  http.post('/api/v1/auth/password-reset/confirm', () => noContent()),
   // Смена email: запрос письма и подтверждение по умолчанию успешны. Сценарии
   // отказа (`400 sameEmail`, `400 invalidCurrentPassword`, `409 emailTaken`,
   // `409 cooldown`, `409 unavailable`, `400 invalid`, `429`) собираются в тестах.
-  http.post('/api/auth/email-change', () => noContent()),
-  http.post('/api/auth/email-change/confirm', () => noContent()),
+  http.post('/api/v1/auth/email-change', () => noContent()),
+  http.post('/api/v1/auth/email-change/confirm', () => noContent()),
   // Онбординг читает заявку «Стать барбером» перед формой профиля. Без заявки
   // (роль выдана администратором вручную) имя и опыт остаются редактируемыми.
-  http.get('/api/barber-requests/mine', () =>
+  http.get('/api/v1/barber-requests/mine', () =>
     HttpResponse.json({ request: null })
   ),
   // Избранное — личный список на каждую авторизованную загрузку. По умолчанию
   // пусто; строки, ошибки и 401 собираются в тестах через `server.use`.
-  http.get('/api/users/me/favorites', () => HttpResponse.json({ items: [] })),
+  http.get('/api/v1/users/me/favorites', () => HttpResponse.json({ items: [] })),
   // Колокольчик уведомлений живёт в заголовке кабинета, поэтому его счётчик
   // запрашивается на каждой странице кабинета. По умолчанию — непрочитанных нет.
-  http.get('/api/barber/notifications/unread-count', () =>
+  http.get('/api/v1/barber/notifications/unread-count', () =>
     HttpResponse.json({ count: 0 })
   ),
-  http.get('/api/barber/notifications', () =>
+  http.get('/api/v1/barber/notifications', () =>
     HttpResponse.json({ items: [], nextCursor: null })
   ),
-  http.get('/api/barber/notification-settings', () =>
+  http.get('/api/v1/barber/notification-settings', () =>
     HttpResponse.json(notificationSettings)
   ),
   // Свой профиль барбера и его прайс: чтение отдаёт и скрытые услуги, мутации
   // отвечают `204`. Сценарии отказа собираются в тестах через `server.use`.
-  http.get('/api/barber-profiles/:id', () =>
+  http.get('/api/v1/barber-profiles/:id', () =>
     HttpResponse.json(testBarberProfile)
   ),
-  http.put('/api/barber-profiles/:id', () => noContent()),
-  http.post('/api/barber-profiles/:id/services', () => noContent()),
-  http.put('/api/barber-profiles/:id/services/:hairServiceId', () =>
+  http.put('/api/v1/barber-profiles/:id', () => noContent()),
+  http.post('/api/v1/barber-profiles/:id/services', () => noContent()),
+  http.put('/api/v1/barber-profiles/:id/services/:hairServiceId', () =>
     noContent()
   ),
-  http.delete('/api/barber-profiles/:id/services/:hairServiceId', () =>
+  http.delete('/api/v1/barber-profiles/:id/services/:hairServiceId', () =>
     noContent()
   ),
   http.post(
-    '/api/barber-profiles/:id/specializations/:specializationId',
+    '/api/v1/barber-profiles/:id/specializations/:specializationId',
     () => noContent()
   ),
   http.delete(
-    '/api/barber-profiles/:id/specializations/:specializationId',
+    '/api/v1/barber-profiles/:id/specializations/:specializationId',
     () => noContent()
   ),
   // Рейл админки читает сводку на каждой странице `/admin/*`. По умолчанию —
   // нули: бейджей нет. Непустые снимки собираются в тестах через `server.use`.
-  http.get('/api/admin/summary', () => HttpResponse.json(emptyAdminSummary)),
+  http.get('/api/v1/admin/summary', () => HttpResponse.json(emptyAdminSummary)),
   // Очередь премодерации фото: по умолчанию обе вкладки пусты, решения отвечают
   // `204`. Строки, отказы и конфликты собираются в тестах через `server.use`.
-  http.get('/api/admin/photos/avatars', () =>
+  http.get('/api/v1/admin/photos/avatars', () =>
     HttpResponse.json({ items: [], nextCursor: null })
   ),
-  http.get('/api/admin/photos/portfolio', () =>
+  http.get('/api/v1/admin/photos/portfolio', () =>
     HttpResponse.json({ items: [], nextCursor: null })
   ),
-  http.post('/api/admin/users/:userId/avatar/approval', () => noContent()),
-  http.post('/api/admin/users/:userId/avatar/rejection', () => noContent()),
+  http.post('/api/v1/admin/users/:userId/avatar/approval', () => noContent()),
+  http.post('/api/v1/admin/users/:userId/avatar/rejection', () => noContent()),
   http.post(
-    '/api/barber-profiles/:barberProfileId/photos/:photoId/approval',
+    '/api/v1/barber-profiles/:barberProfileId/photos/:photoId/approval',
     () => noContent()
   ),
   http.post(
-    '/api/barber-profiles/:barberProfileId/photos/:photoId/rejection',
+    '/api/v1/barber-profiles/:barberProfileId/photos/:photoId/rejection',
     () => noContent()
   ),
   // Публичные справочники для диалогов профиля: маленькие, без пагинации.
-  http.get('/api/hair-services', () =>
+  http.get('/api/v1/hair-services', () =>
     HttpResponse.json([catalogueHairService])
   ),
-  http.get('/api/specializations', () =>
+  http.get('/api/v1/specializations', () =>
     HttpResponse.json([catalogueSpecialization])
   ),
   // Админский каталог: вкладка услуг и справочник специализаций для диалога.
   // Пустые и ошибочные ответы собираются в тестах через `server.use`.
-  http.get('/api/admin/catalogue/hair-services', () =>
+  http.get('/api/v1/admin/catalogue/hair-services', () =>
     HttpResponse.json([adminCatalogueHairService])
   ),
-  http.get('/api/admin/catalogue/specializations', () =>
+  http.get('/api/v1/admin/catalogue/specializations', () =>
     HttpResponse.json([
       adminCatalogueSpecialization,
       adminDisabledSpecialization,
@@ -294,6 +294,6 @@ export const handlers = [
   // Подсказки города и адреса дергает любая форма салона, как только в поле
   // появляется минимальная строка. По умолчанию провайдер «ничего не нашёл»:
   // сценарии с выдачей, `409` и `429` собираются в тестах через `server.use`.
-  http.get('/api/addresses/cities', () => HttpResponse.json([])),
-  http.get('/api/addresses/suggest', () => HttpResponse.json([])),
+  http.get('/api/v1/addresses/cities', () => HttpResponse.json([])),
+  http.get('/api/v1/addresses/suggest', () => HttpResponse.json([])),
 ]

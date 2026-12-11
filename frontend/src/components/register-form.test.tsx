@@ -51,7 +51,7 @@ beforeEach(() => {
 describe('RegisterForm', () => {
   it('без согласия на обработку данных показывает ошибку и не создаёт аккаунт', async () => {
     const user = userEvent.setup()
-    const registerCalls = countRequests('/api/auth/register')
+    const registerCalls = countRequests('/api/v1/auth/register')
 
     renderForm()
     await fillValidForm(user)
@@ -105,7 +105,7 @@ describe('RegisterForm', () => {
     let requestBody: unknown = null
 
     server.use(
-      http.post('/api/auth/register', async ({ request }) => {
+      http.post('/api/v1/auth/register', async ({ request }) => {
         requestBody = await request.json()
 
         return HttpResponse.json(
@@ -113,7 +113,7 @@ describe('RegisterForm', () => {
           { status: 201 }
         )
       }),
-      http.get('/api/auth/me', () => HttpResponse.json(testUser))
+      http.get('/api/v1/auth/me', () => HttpResponse.json(testUser))
     )
 
     renderForm()
@@ -134,10 +134,10 @@ describe('RegisterForm', () => {
 
   it('устаревшая редакция Политики показывается общей ошибкой и не создаёт аккаунт', async () => {
     const user = userEvent.setup()
-    const registerCalls = countRequests('/api/auth/register')
+    const registerCalls = countRequests('/api/v1/auth/register')
 
     server.use(
-      http.post('/api/auth/register', () =>
+      http.post('/api/v1/auth/register', () =>
         HttpResponse.json(
           {
             title: 'Conflict',
@@ -168,7 +168,7 @@ describe('RegisterForm', () => {
     const user = userEvent.setup()
 
     server.use(
-      http.post('/api/auth/register', () =>
+      http.post('/api/v1/auth/register', () =>
         HttpResponse.json(
           {
             title: 'Bad Request',
@@ -194,13 +194,13 @@ describe('RegisterForm', () => {
     const user = userEvent.setup()
 
     server.use(
-      http.post('/api/auth/register', () =>
+      http.post('/api/v1/auth/register', () =>
         HttpResponse.json(
           { id: '33333333-3333-4333-8333-333333333333' },
           { status: 201 }
         )
       ),
-      http.get('/api/auth/me', () => HttpResponse.json(testUser))
+      http.get('/api/v1/auth/me', () => HttpResponse.json(testUser))
     )
 
     renderForm()
@@ -237,7 +237,7 @@ describe('RegisterForm: пределы длины', () => {
     '%s: 101 символ показывает ошибку у поля и не отправляет запрос',
     async (label, max, errorId) => {
       const user = userEvent.setup()
-      const registerCalls = countRequests('/api/auth/register')
+      const registerCalls = countRequests('/api/v1/auth/register')
 
       renderForm()
       await fillValidForm(user)
@@ -262,7 +262,7 @@ describe('RegisterForm: пределы длины', () => {
       const user = userEvent.setup()
 
       server.use(
-        http.post('/api/auth/register', () =>
+        http.post('/api/v1/auth/register', () =>
           HttpResponse.json(problemDetails(400, { errorCodes: [code] }), {
             status: 400,
           })

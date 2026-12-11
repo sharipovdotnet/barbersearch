@@ -15,7 +15,7 @@ function refreshBodies(): string[] {
   const bodies: string[] = []
 
   server.use(
-    http.post('/api/auth/refresh', async ({ request }) => {
+    http.post('/api/v1/auth/refresh', async ({ request }) => {
       bodies.push(await request.text())
 
       return new HttpResponse(null, { status: 204 })
