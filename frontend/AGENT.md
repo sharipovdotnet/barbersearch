@@ -131,7 +131,7 @@ real cookie-based sign-in / sign-out flow. There is no generic name/email text s
 Technical approach:
 
 - **React 19 SPA, no SSR, no server components.** Vite builds static assets; the API is reached
-  over relative `/api` URLs. In development Vite proxies `/api` to the backend.
+  over relative `/api/v1` URLs. In development Vite proxies `/api` to the backend.
 - **Tailwind CSS v4, CSS-first configuration** (`src/index.css`), no `tailwind.config.*`.
 - **shadcn/ui on Base UI primitives**, `base-nova` style; generated components live in
   `src/components/ui` and are treated as vendored code.
@@ -742,7 +742,7 @@ existing fields, so the E2E locators are unaffected.
 
 `vite.config.ts` proxies `/api` to `VITE_API_PROXY_TARGET`, default `http://localhost:5243`
 (the backend `http` launch profile). The proxy is **development-only**; the built app calls
-same-origin `/api` and expects a reverse proxy (or the API on the same origin) in production.
+same-origin `/api/v1` and expects a reverse proxy (or the API on the same origin) in production.
 
 The target is read with `loadEnv(mode, process.cwd(), '')`, so a local `.env` file is enough —
 no config edits and no shell variable needed. Without any `.env` the default above applies.
@@ -888,7 +888,7 @@ though the refresh cookie may still be alive. A reload after 8 idle hours withou
 ### 6.3 Data flow
 
 ```
-component → hook / context → lib/auth.ts → lib/api.ts → fetch('/api/…')
+component → hook / context → lib/auth.ts → lib/api.ts → fetch('/api/v1/…')
                                                    └── Vite proxy (dev) → ASP.NET Core
 ```
 
@@ -1256,7 +1256,8 @@ The project pattern (see `login-dialog.tsx`):
 
 All HTTP goes through `apiRequest<T>(path, init)` in `src/lib/api.ts`:
 
-- prefixes `/api`;
+- prefixes `/api/v1` (`API_PREFIX`) — the version lives only in that constant and is not
+  configured per environment;
 - sends `Accept: application/json`;
 - sets `Content-Type: application/json` only when a body is present and is not `FormData`
   (the browser adds the multipart boundary itself, §5.1); a `FormData` body is therefore
@@ -1264,6 +1265,11 @@ All HTTP goes through `apiRequest<T>(path, init)` in `src/lib/api.ts`:
 - always sends `credentials: 'include'` (cookie auth);
 - reads the body as text and parses JSON; an empty body becomes `null`;
 - throws `ApiError` for non-2xx responses and for transport failures.
+
+Callers pass only the suffix (`/bookings?page=20`); `apiRequest` prepends `API_PREFIX`, so the
+version never appears in a module function. Media URLs (`/api/media/avatars/...`,
+`/api/media/portfolio/...`) are version-neutral and keep their path. Unit tests and MSW handlers
+assert the full `/api/v1/...` request URL, not the bare `/api/...` one.
 
 `ApiError` carries `status`, `problem: ProblemDetails | null` and `codes: readonly string[]`
 (from the `errorCodes` extension), plus `hasCode(code)`. `status === 0` means the request never
@@ -1311,6 +1317,10 @@ may change. Branch on `status` and `error.hasCode('…')`; map to Russian copy a
 `errors` is keyed by field name and can drive per-field messages later.
 
 ### 9.3 Endpoints used by the frontend
+
+The table names routes in their unversioned `/api` form; the client calls every non-media one
+under `/api/v1` — the request is `API_PREFIX` + the path without `/api`
+(`/api/auth/csrf` → `/api/v1/auth/csrf`). Media rows (`/api/media/...`) are version-neutral.
 
 | Method | Path | Access | Purpose |
 |---|---|---|---|

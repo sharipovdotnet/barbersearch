@@ -39,6 +39,7 @@ why the remainder did not move.
 | Solution | `mobile/BarberSearch.Mobile.sln` |
 | App (MAUI) | `mobile/src/BarberSearch.Mobile` |
 | Core without MAUI (HTTP client, ViewModels) | `mobile/src/BarberSearch.Mobile.Core` |
+| API request paths (the single version constant) | `mobile/src/BarberSearch.Mobile.Core/Api/ApiRoutes.cs` |
 | Interface language, English catalog | `mobile/src/BarberSearch.Mobile.Core/Localization` |
 | App language switch and XAML `Translate` markup | `mobile/src/BarberSearch.Mobile/Localization` |
 | Push contracts, registrar, options, payload (no MAUI) | `mobile/src/BarberSearch.Mobile.Core/Push` |
@@ -1980,6 +1981,13 @@ slice. Both items above are still open.
 - Test names — `Method_Scenario_Expected`; CA1707 is disabled for them.
 - New screens: ViewModel in `BarberSearch.Mobile.Core`, the page in the app, dependencies through
   the constructor, registration in `MauiProgram`.
+- **API paths go through one constant.** `ApiRoutes.V1` in `Core/Api/ApiRoutes.cs` is the only
+  source of the request prefix in `mobile/src`: it is the one string literal that names the
+  version, and every API class builds its request path with `ApiRoutes.Path(...)`, so a method
+  names only the suffix (`"bookings"` → `api/v1/bookings`). XML docs may quote the full path;
+  code never repeats the version. Request suffixes are unchanged, media URLs (`/api/media/...`)
+  stay unversioned, and the version is not configurable per environment. Core tests assert the
+  full `/api/v1/...` `AbsolutePath` as a literal expectation.
 - `dotnet sln add` in `backend/` is forbidden (backend/AGENT.md §5.1); in `mobile/` the solution is
   maintained with a plain `dotnet sln`.
 - **Branch first, then the first edit.** Before a single file in the working tree changes, the work
