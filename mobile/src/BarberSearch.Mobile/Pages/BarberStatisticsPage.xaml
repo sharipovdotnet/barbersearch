@@ -1,0 +1,940 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage
+    x:Class="BarberSearch.Mobile.Pages.BarberStatisticsPage"
+    xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+    xmlns:loc="clr-namespace:BarberSearch.Mobile.Localization"
+    xmlns:vm="clr-namespace:BarberSearch.Mobile.Core.ViewModels.Barber;assembly=BarberSearch.Mobile.Core"
+    x:DataType="vm:BarberStatisticsViewModel"
+    Shell.TabBarIsVisible="False"
+    Title="{loc:Translate Key='Статистика'}">
+
+    <ContentPage.Resources>
+        <!--
+            Кнопки периода: невыбранный пресет — Secondary, выбранный — Primary, как в макете
+            §4.2. Стиль меняет страница в code-behind (тем же приёмом, что
+            SegmentedButtonStyle у сегментов кабинета), а не DataTrigger с Setter на
+            BackgroundColor: локальное значение из такого сеттера переживает возврат условия,
+            и кнопка остаётся залитой после переключения (см. AdminPhotosPage.xaml).
+            Оба стиля красят через AppThemeBinding, поэтому смена темы перекрашивает пресет
+            на месте, без запоминания цвета на момент нажатия.
+        -->
+        <Style x:Key="PresetButton" TargetType="Button">
+            <Setter Property="BackgroundColor" Value="{AppThemeBinding Light={StaticResource Secondary}, Dark={StaticResource SecondaryDark}}" />
+            <Setter Property="TextColor" Value="{AppThemeBinding Light={StaticResource SecondaryForeground}, Dark={StaticResource SecondaryForegroundDark}}" />
+            <Setter Property="FontFamily" Value="GeistMedium" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="BorderWidth" Value="0" />
+            <Setter Property="CornerRadius" Value="6" />
+            <Setter Property="HeightRequest" Value="44" />
+            <Setter Property="MinimumWidthRequest" Value="44" />
+            <Setter Property="Padding" Value="8,0" />
+        </Style>
+
+        <Style
+            x:Key="PresetButtonSelected"
+            TargetType="Button"
+            BasedOn="{StaticResource PresetButton}">
+            <Setter Property="BackgroundColor" Value="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource PrimaryDark}}" />
+            <Setter Property="TextColor" Value="{AppThemeBinding Light={StaticResource PrimaryForeground}, Dark={StaticResource PrimaryForegroundDark}}" />
+        </Style>
+    </ContentPage.Resources>
+
+    <!--
+        Статистика мастера — страница поверх кабинета, а не пятый раздел: кабинет остаётся
+        четырёхсекционным (§4.1 среза). Экран отвечает на три вопроса: сколько я заработал →
+        расту ли я → что мне изменить.
+
+        Содержимое, первое чтение, ошибка, вход и отказ лежат в одной ячейке сетки и
+        показываются взаимоисключающе. Слои выше по порядку перекрывают нижние и имеют
+        непрозрачный фон страницы: пока идёт первое чтение, числа прошлого периода не
+        должны просвечивать под индикатором (§4.3 «Смена периода — новая загрузка»).
+
+        Ни одного литерала цвета здесь нет: только семантические токены Colors.xaml через
+        AppThemeBinding и шрифты, зарегистрированные в MauiProgram. Геометрия ритма —
+        штатный ProgressBar, без графических пакетов и ручной отрисовки (§9 среза).
+    -->
+    <Grid>
+
+        <!--
+            Данные: состояние «прочитано» — единственное условие видимости. Пока его нет,
+            экран показывает одно из состояний ниже. Свайп вниз перечитывает текущий период;
+            ошибка обновления не стирает уже показанные числа.
+        -->
+        <RefreshView
+            Command="{Binding RefreshCommand}"
+            IsRefreshing="{Binding IsRefreshing}"
+            IsVisible="{Binding IsReady}">
+            <ScrollView>
+                <VerticalStackLayout Padding="16,12,16,24" Spacing="16">
+
+                    <!-- Подпись экрана: что вообще показывает статистика. -->
+                    <Label
+                        FontSize="12"
+                        LineBreakMode="WordWrap"
+                        Text="{loc:Translate Key='Как идут дела за период: визиты, деньги, клиенты и услуги.'}"
+                        TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
+
+                    <!--
+                        Период: пресеты 7/30/90/365 и свои даты. Пресеты — сегменты 44 pt:
+                        выбранный залит Primary, остальные — Secondary, состояние читается
+                        по SelectedPresetDays (при своих датах он null, и не выбран ни один).
+                        Сравнение — отдельный тумблер, оно не сбрасывается сменой периода.
+                    -->
+                    <Border
+                        Padding="12"
+                        Stroke="{AppThemeBinding Light={StaticResource Border}, Dark={StaticResource BorderDark}}"
+                        StrokeShape="RoundRectangle 10">
+                        <VerticalStackLayout Spacing="12">
+
+                            <Label
+                                FontFamily="GeistSemiBold"
+                                FontSize="16"
+                                Text="{loc:Translate Key='Период'}" />
+
+                            <!--
+                                Четыре равные доли по 44 pt. Ширина 320 pt минус отступы
+                                страницы и карточки оставляет каждой ~63 pt — подписи
+                                «30 дней» и «Год» влезают, а тап-цель остаётся 44 pt.
+                            -->
+                            <Grid ColumnDefinitions="*,*,*,*" ColumnSpacing="4">
+
+                                <Button
+                                    x:Name="PresetWeekButton"
+                                    Grid.Column="0"
+                                    Clicked="OnPresetClicked"
+                                    CommandParameter="7"
+                                    Style="{StaticResource PresetButton}"
+                                    Text="{loc:Translate Key='7 дней'}" />
+
+                                <Button
+                                    x:Name="PresetMonthButton"
+                                    Grid.Column="1"
+                                    Clicked="OnPresetClicked"
+                                    CommandParameter="30"
+                                    Style="{StaticResource PresetButton}"
+                                    Text="{loc:Translate Key='30 дней'}" />
+
+                                <Button
+                                    x:Name="PresetQuarterButton"
+                                    Grid.Column="2"
+                                    Clicked="OnPresetClicked"
+                                    CommandParameter="90"
+                                    Style="{StaticResource PresetButton}"
+                                    Text="{loc:Translate Key='90 дней'}" />
+
+                                <Button
+                                    x:Name="PresetYearButton"
+                                    Grid.Column="3"
+                                    Clicked="OnPresetClicked"
+                                    CommandParameter="365"
+                                    Style="{StaticResource PresetButton}"
+                                    Text="{loc:Translate Key='Год'}" />
+                            </Grid>
+
+                            <!--
+                                Сравнение с прошлым периодом. Привязка односторонняя: тумблер
+                                показывает состояние ViewModel, а перезагрузку запускает только
+                                жест человека — событие самой привязки страница отбрасывает.
+                            -->
+                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8" MinimumHeightRequest="44">
+                                <Label
+                                    FontSize="14"
+                                    LineBreakMode="WordWrap"
+                                    Text="{loc:Translate Key='Сравнить с прошлым периодом'}"
+                                    VerticalTextAlignment="Center" />
+                                <Switch
+                                    Grid.Column="1"
+                                    IsToggled="{Binding Compare, Mode=OneWay}"
+                                    Toggled="OnCompareToggled"
+                                    VerticalOptions="Center" />
+                            </Grid>
+
+                            <!-- Что именно посчитано: подпись периода и время чтения. -->
+                            <VerticalStackLayout Spacing="2">
+                                <Label
+                                    FontSize="12"
+                                    LineBreakMode="WordWrap"
+                                    Text="{Binding PeriodLabel}"
+                                    TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
+                                <Label
+                                    FontSize="12"
+                                    LineBreakMode="WordWrap"
+                                    Text="{Binding UpdatedAtText}"
+                                    TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
+                            </VerticalStackLayout>
+
+                            <!--
+                                Свои даты: раскрывают панель с двумя DatePicker. Кнопка —
+                                переключатель панели; при открытой панели она подсвечена, как
+                                выбранный пресет, — по той же паре токенов.
+                            -->
+                            <Button
+                                x:Name="CustomDatesButton"
+                                Clicked="OnCustomDatesTapped"
+                                HorizontalOptions="Start"
+                                Style="{StaticResource PresetButton}"
+                                Text="{loc:Translate Key='Свои даты'}" />
+
+                            <!--
+                                Свои даты: даты в поясе салона, обе границы включительно.
+                                Ошибку проверки называет ViewModel, запрос при ней не уходит,
+                                а прежние данные остаются на экране.
+                            -->
+                            <VerticalStackLayout IsVisible="{Binding IsCustomPeriodOpen}" Spacing="8">
+
+                                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8" MinimumHeightRequest="44">
+                                    <Label
+                                        FontSize="12"
+                                        Text="{loc:Translate Key='С даты'}"
+                                        TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}"
+                                        VerticalTextAlignment="Center" />
+                                    <DatePicker
+                                        Grid.Column="1"
+                                        Date="{Binding FromDate, Mode=TwoWay}"
+                                        HorizontalOptions="Fill"
+                                        VerticalOptions="Center" />
+                                </Grid>
+
+                                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8" MinimumHeightRequest="44">
+                                    <Label
+                                        FontSize="12"
+                                        Text="{loc:Translate Key='По дату'}"
+                                        TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}"
+                                        VerticalTextAlignment="Center" />
+                                    <DatePicker
+                                        Grid.Column="1"
+                                        Date="{Binding ToDate, Mode=TwoWay}"
+                                        HorizontalOptions="Fill"
+                                        VerticalOptions="Center" />
+                                </Grid>
+
+                                <Button
+                                    Clicked="OnApplyCustomPeriodClicked"
+                                    HorizontalOptions="Start"
+                                    Text="{loc:Translate Key='Применить'}" />
+
+                                <Label
+                                    FontSize="12"
+                                    LineBreakMode="WordWrap"
+                                    Text="{Binding CustomPeriodError}"
+                                    TextColor="{AppThemeBinding Light={StaticResource Destructive}, Dark={StaticResource DestructiveDark}}">
+                                    <Label.Triggers>
+                                        <DataTrigger
+                                            Binding="{Binding CustomPeriodError}"
+                                            TargetType="Label"
+                                            Value="{x:Null}">
+                                            <Setter Property="IsVisible" Value="False" />
+                                        </DataTrigger>
+                                        <DataTrigger
+                                            Binding="{Binding CustomPeriodError}"
+                                            TargetType="Label"
+                                            Value="">
+                                            <Setter Property="IsVisible" Value="False" />
+                                        </DataTrigger>
+                                    </Label.Triggers>
+                                </Label>
+                            </VerticalStackLayout>
+
+                            <!-- Пояс и границы периода: одна честная оговорка на весь экран. -->
+                            <Label
+                                FontSize="12"
+                                LineBreakMode="WordWrap"
+                                Text="{loc:Translate Key='Даты — по времени салона, границы включают обе даты. Максимум — 366 дней.'}"
+                                TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
+                        </VerticalStackLayout>
+                    </Border>
+
+                    <!--
+                        Ошибка pull-to-refresh: строкой, а не карточкой. Показанные числа
+                        остаются на месте — перечитывание не имеет права их стирать.
+                    -->
+                    <Label
+                        FontSize="12"
+                        LineBreakMode="WordWrap"
+                        Text="{Binding RefreshError}"
+                        TextColor="{AppThemeBinding Light={StaticResource Destructive}, Dark={StaticResource DestructiveDark}}">
+                        <Label.Triggers>
+                            <DataTrigger
+                                Binding="{Binding RefreshError}"
+                                TargetType="Label"
+                                Value="{x:Null}">
+                                <Setter Property="IsVisible" Value="False" />
+                            </DataTrigger>
+                            <DataTrigger
+                                Binding="{Binding RefreshError}"
+                                TargetType="Label"
+                                Value="">
+                                <Setter Property="IsVisible" Value="False" />
+                            </DataTrigger>
+                        </Label.Triggers>
+                    </Label>
+
+                    <!--
+                        Требуют внимания: снимок, не зависящий от периода. Прошедшие и не
+                        закрытые визиты не попадают в статистику, пока мастер их не завершит;
+                        кнопка просит кабинет открыть «Записи» и закрывает страницу.
+                    -->
+                    <Border
+                        Padding="12"
+                        BackgroundColor="{AppThemeBinding Light={StaticResource Muted}, Dark={StaticResource MutedDark}}"
+                        IsVisible="{Binding HasAttention}"
+                        Stroke="{AppThemeBinding Light={StaticResource Border}, Dark={StaticResource BorderDark}}"
+                        StrokeShape="RoundRectangle 10">
+                        <VerticalStackLayout Spacing="8">
+                            <Label
+                                FontFamily="GeistSemiBold"
+                                FontSize="16"
+                                Text="{loc:Translate Key='Требуют внимания'}" />
+                            <Label
+                                LineBreakMode="WordWrap"
+                                Text="{Binding AttentionText}" />
+                            <!-- Самый старый незакрытый визит: момент в поясе салона. -->
+                            <Label
+                                FontSize="12"
+                                LineBreakMode="WordWrap"
+                                Text="{Binding AttentionOldestText}"
+                                TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
+                            <Label
+                                FontSize="12"
+                                LineBreakMode="WordWrap"
+                                Text="{loc:Translate Key='Они не попадут в статистику, пока вы не завершите их.'}"
+                                TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
+                            <Button
+                                BackgroundColor="{AppThemeBinding Light={StaticResource Secondary}, Dark={StaticResource SecondaryDark}}"
+                                Clicked="OnOpenBookingsClicked"
+                                HorizontalOptions="Start"
+                                Text="{loc:Translate Key='Открыть записи'}"
+                                TextColor="{AppThemeBinding Light={StaticResource SecondaryForeground}, Dark={StaticResource SecondaryForegroundDark}}" />
+                        </VerticalStackLayout>
+                    </Border>
+
+                    <!--
+                        Плитки 2×2: визиты, оборот, средний чек, неявки. Значение — 22 pt
+                        GeistSemiBold, подпись и дельта — 12 pt muted; направление дельты
+                        читается знаком в тексте, а не цветом. Минимум 88 pt даёт пальцу
+                        и глазу одинаковую цель в обеих темах.
+                    -->
+                    <VerticalStackLayout IsVisible="{Binding HasData}" Spacing="10">
+                        <Grid
+                            ColumnDefinitions="*,*"
+                            ColumnSpacing="8"
+                            RowDefinitions="Auto,Auto"
+                            RowSpacing="8">
+
+                            <Border
+                                Grid.Row="0"
+                                Grid.Column="0"
+                                MinimumHeightRequest="88"
+                                Padding="12"
+                                Stroke="{AppThemeBinding Light={StaticResource Border}, Dark={StaticResource BorderDark}}"
+                                StrokeShape="RoundRectangle 10">
+                                <VerticalStackLayout Spacing="2">
+                                    <Label
+                                        FontSize="12"
+                                        LineBreakMode="WordWrap"
+                                        Text="{loc:Translate Key='Визиты'}"
+                                        TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
+                                    <Label
+                                        FontFamily="GeistSemiBold"
+                                        FontSize="22"
+                                        LineBreakMode="TailTruncation"
+                                        Text="{Binding VisitsValue}" />
+                                    <Label
+                                        FontSize="12"
+                                        LineBreakMode="WordWrap"
+                                        Text="{Binding VisitsDelta}"
+                                        TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
+                                </VerticalStackLayout>
+                            </Border>
+
+                            <Border
+                                Grid.Row="0"
+                                Grid.Column="1"
+                                MinimumHeightRequest="88"
+                                Padding="12"
+                                Stroke="{AppThemeBinding Light={StaticResource Border}, Dark={StaticResource BorderDark}}"
+                                StrokeShape="RoundRectangle 10">
+                                <VerticalStackLayout Spacing="2">
+                                    <Label
+                                        FontSize="12"
+                                        LineBreakMode="WordWrap"
+                                        Text="{loc:Translate Key='Оборот'}"
+                                        TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
+                                    <Label
+                                        FontFamily="GeistSemiBold"
+                                        FontSize="22"
+                                        LineBreakMode="TailTruncation"
+                                        Text="{Binding TurnoverValue}" />
+                                    <Label
+                                        FontSize="12"
+                                        LineBreakMode="WordWrap"
+                                        Text="{Binding TurnoverDelta}"
+                                        TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
+                                    <!-- Оборот считается по завершённым визитам: это не выручка. -->
+                                    <Label
+                                        FontSize="12"
+                                        LineBreakMode="WordWrap"
+                                        Text="{loc:Translate Key='по завершённым визитам'}"
+                                        TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
+                                </VerticalStackLayout>
+                            </Border>
+
+                            <Border
+                                Grid.Row="1"
+                                Grid.Column="0"
+                                MinimumHeightRequest="88"
+                                Padding="12"
+                                Stroke="{AppThemeBinding Light={StaticResource Border}, Dark={StaticResource BorderDark}}"
+                                StrokeShape="RoundRectangle 10">
+                                <VerticalStackLayout Spacing="2">
+                                    <Label
+                                        FontSize="12"
+                                        LineBreakMode="WordWrap"
+                                        Text="{loc:Translate Key='Средний чек'}"
+                                        TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
+                                    <Label
+                                        FontFamily="GeistSemiBold"
+                                        FontSize="22"
+                                        LineBreakMode="TailTruncation"
+                                        Text="{Binding AverageCheckValue}" />
+                                    <Label
+                                        FontSize="12"
+                                        LineBreakMode="WordWrap"
+                                        Text="{Binding AverageCheckDelta}"
+                                        TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
+                                </VerticalStackLayout>
+                            </Border>
+
+                            <Border
+                                Grid.Row="1"
+                                Grid.Column="1"
+                                MinimumHeightRequest="88"
+                                Padding="12"
+                                Stroke="{AppThemeBinding Light={StaticResource Border}, Dark={StaticResource BorderDark}}"
+                                StrokeShape="RoundRectangle 10">
+                                <VerticalStackLayout Spacing="2">
+                                    <Label
+                                        FontSize="12"
+                                        LineBreakMode="WordWrap"
+                                        Text="{loc:Translate Key='Неявки'}"
+                                        TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
+                                    <Label
+                                        FontFamily="GeistSemiBold"
+                                        FontSize="22"
+                                        LineBreakMode="TailTruncation"
+                                        Text="{Binding NoShowValue}" />
+                                    <Label
+                                        FontSize="12"
+                                        LineBreakMode="WordWrap"
+                                        Text="{Binding NoShowDelta}"
+                                        TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
+                                </VerticalStackLayout>
+                            </Border>
+                        </Grid>
+
+                        <!-- Создано и завершено — разные счётчики: первое включает будущие и отменённые. -->
+                        <Label
+                            FontSize="12"
+                            LineBreakMode="WordWrap"
+                            Text="{Binding SummaryText}"
+                            TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
+                    </VerticalStackLayout>
+
+                    <!--
+                        Визитов нет, а записи есть: подсказка стоит вне плиток, чтобы не
+                        потеряться, если период всё-таки признан пустым. Пустой период
+                        заменяет содержимое карточкой ниже и показывает её же.
+                    -->
+                    <Label
+                        FontSize="12"
+                        IsVisible="{Binding ShowFirstRun}"
+                        LineBreakMode="WordWrap"
+                        Text="{loc:Translate Key='Завершённых визитов пока нет. Статистика появится после первого визита.'}"
+                        TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
+
+                    <!-- Клиенты: с визитом, новые, повторные с долей, без аккаунта. -->
+                    <VerticalStackLayout IsVisible="{Binding HasClients}" Spacing="8">
+                        <Label
+                            FontFamily="GeistSemiBold"
+                            FontSize="16"
+                            Text="{loc:Translate Key='Клиенты'}" />
+
+                        <VerticalStackLayout BindableLayout.ItemsSource="{Binding ClientRows}" Spacing="6">
+                            <BindableLayout.ItemTemplate>
+                                <DataTemplate x:DataType="vm:BarberStatisticsClientRow">
+                                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                                        <Label
+                                            FontSize="14"
+                                            LineBreakMode="WordWrap"
+                                            Text="{Binding Label}" />
+                                        <Label
+                                            Grid.Column="1"
+                                            FontFamily="GeistMedium"
+                                            FontSize="14"
+                                            HorizontalTextAlignment="End"
+                                            Text="{Binding Value}" />
+                                    </Grid>
+                                </DataTemplate>
+                            </BindableLayout.ItemTemplate>
+                        </VerticalStackLayout>
+
+                        <Label
+                            FontSize="12"
+                            LineBreakMode="WordWrap"
+                            Text="{loc:Translate Key='Клиенты без аккаунта считаются по номеру телефона.'}"
+                            TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
+                    </VerticalStackLayout>
+
+                    <!-- Услуги: топ-5 с визитами и оборотом, затем строка «Остальные». -->
+                    <VerticalStackLayout IsVisible="{Binding HasServices}" Spacing="8">
+                        <Label
+                            FontFamily="GeistSemiBold"
+                            FontSize="16"
+                            Text="{loc:Translate Key='Услуги'}" />
+
+                        <VerticalStackLayout BindableLayout.ItemsSource="{Binding ServiceRows}" Spacing="6">
+                            <BindableLayout.ItemTemplate>
+                                <DataTemplate x:DataType="vm:BarberStatisticsServiceRow">
+                                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                                        <Label
+                                            FontSize="14"
+                                            LineBreakMode="WordWrap"
+                                            Text="{Binding Name}" />
+                                        <Label
+                                            Grid.Column="1"
+                                            FontFamily="GeistMedium"
+                                            FontSize="12"
+                                            HorizontalTextAlignment="End"
+                                            Text="{Binding Meta}"
+                                            TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}"
+                                            VerticalTextAlignment="Center" />
+                                    </Grid>
+                                </DataTemplate>
+                            </BindableLayout.ItemTemplate>
+                        </VerticalStackLayout>
+
+                        <Label
+                            FontFamily="GeistMedium"
+                            FontSize="14"
+                            LineBreakMode="WordWrap"
+                            Text="{Binding OtherServicesText}" />
+                    </VerticalStackLayout>
+
+                    <!--
+                        Ритм: семь полос по дням недели. Прогресс 0..1 — доля от лучшего дня,
+                        значение подписано числом; полоса декоративна, число — нет.
+                    -->
+                    <VerticalStackLayout IsVisible="{Binding HasWeekdays}" Spacing="8">
+                        <Label
+                            FontFamily="GeistSemiBold"
+                            FontSize="16"
+                            Text="{loc:Translate Key='Когда вы работаете'}" />
+                        <Label
+                            FontSize="12"
+                            LineBreakMode="WordWrap"
+                            Text="{loc:Translate Key='В среднем за день'}"
+                            TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
+
+                        <VerticalStackLayout BindableLayout.ItemsSource="{Binding WeekdayRows}" Spacing="6">
+                            <BindableLayout.ItemTemplate>
+                                <DataTemplate x:DataType="vm:BarberStatisticsWeekdayRow">
+                                    <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8" MinimumHeightRequest="24">
+                                        <Label
+                                            FontSize="12"
+                                            Text="{Binding Label}"
+                                            TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}"
+                                            VerticalTextAlignment="Center"
+                                            WidthRequest="32" />
+                                        <ProgressBar
+                                            Grid.Column="1"
+                                            Progress="{Binding Progress}"
+                                            ProgressColor="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource PrimaryDark}}"
+                                            VerticalOptions="Center" />
+                                        <Label
+                                            Grid.Column="2"
+                                            FontFamily="GeistMedium"
+                                            FontSize="12"
+                                            HorizontalTextAlignment="End"
+                                            Text="{Binding AverageText}"
+                                            VerticalTextAlignment="Center"
+                                            WidthRequest="40" />
+                                    </Grid>
+                                </DataTemplate>
+                            </BindableLayout.ItemTemplate>
+                        </VerticalStackLayout>
+
+                        <Label
+                            FontSize="12"
+                            LineBreakMode="WordWrap"
+                            Text="{Binding BestWeekdayText}" />
+                    </VerticalStackLayout>
+
+                    <!--
+                        Отзывы: текущий снимок профиля, новые за период и очередь модерации.
+                        Пустой период показывает карточку вместо секций — как в вебе, где
+                        блок качества живёт только в непустой ветке.
+                    -->
+                    <VerticalStackLayout IsVisible="{Binding HasData}" Spacing="8">
+                        <Label
+                            FontFamily="GeistSemiBold"
+                            FontSize="16"
+                            Text="{loc:Translate Key='Отзывы'}" />
+
+                        <VerticalStackLayout IsVisible="{Binding HasReviews}" Spacing="6">
+
+                            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
+                                <Label
+                                    FontSize="14"
+                                    Text="{loc:Translate Key='Рейтинг'}"
+                                    TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}"
+                                    VerticalTextAlignment="Center" />
+                                <Label
+                                    Grid.Column="1"
+                                    FontFamily="GeistSemiBold"
+                                    FontSize="16"
+                                    Text="{Binding RatingText}"
+                                    VerticalTextAlignment="Center" />
+                                <Label
+                                    Grid.Column="2"
+                                    FontSize="12"
+                                    HorizontalTextAlignment="End"
+                                    Text="{Binding ReviewsText}"
+                                    TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}"
+                                    VerticalTextAlignment="Center" />
+                            </Grid>
+
+                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                                <Label
+                                    FontSize="14"
+                                    Text="{loc:Translate Key='Новые за период'}"
+                                    TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}"
+                                    VerticalTextAlignment="Center" />
+                                <Label
+                                    Grid.Column="1"
+                                    FontFamily="GeistMedium"
+                                    FontSize="14"
+                                    HorizontalTextAlignment="End"
+                                    Text="{Binding NewReviewsText}" />
+                            </Grid>
+
+                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                                <Label
+                                    FontSize="14"
+                                    Text="{loc:Translate Key='На модерации'}"
+                                    TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}"
+                                    VerticalTextAlignment="Center" />
+                                <Label
+                                    Grid.Column="1"
+                                    FontFamily="GeistMedium"
+                                    FontSize="14"
+                                    HorizontalTextAlignment="End"
+                                    Text="{Binding PendingReviewsText}" />
+                            </Grid>
+                        </VerticalStackLayout>
+
+                        <!-- Отзывов нет: прочерк вместо «0,0» врёт меньше, чем ноль. -->
+                        <Label
+                            FontSize="14"
+                            LineBreakMode="WordWrap"
+                            Text="{loc:Translate Key='Пока нет отзывов'}"
+                            TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}">
+                            <Label.Triggers>
+                                <DataTrigger
+                                    Binding="{Binding HasReviews}"
+                                    TargetType="Label"
+                                    Value="True">
+                                    <Setter Property="IsVisible" Value="False" />
+                                </DataTrigger>
+                            </Label.Triggers>
+                        </Label>
+                    </VerticalStackLayout>
+
+                    <!-- Салоны: только когда их больше одного, иначе блок не занимает место. -->
+                    <VerticalStackLayout IsVisible="{Binding HasSalons}" Spacing="8">
+                        <Label
+                            FontFamily="GeistSemiBold"
+                            FontSize="16"
+                            Text="{loc:Translate Key='Салоны'}" />
+
+                        <VerticalStackLayout BindableLayout.ItemsSource="{Binding SalonRows}" Spacing="6">
+                            <BindableLayout.ItemTemplate>
+                                <DataTemplate x:DataType="vm:BarberStatisticsSalonRow">
+                                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                                        <Label
+                                            FontSize="14"
+                                            LineBreakMode="WordWrap"
+                                            Text="{Binding Name}" />
+                                        <Label
+                                            Grid.Column="1"
+                                            FontFamily="GeistMedium"
+                                            FontSize="12"
+                                            HorizontalTextAlignment="End"
+                                            Text="{Binding Meta}"
+                                            TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}"
+                                            VerticalTextAlignment="Center" />
+                                    </Grid>
+                                </DataTemplate>
+                            </BindableLayout.ItemTemplate>
+                        </VerticalStackLayout>
+                    </VerticalStackLayout>
+
+                    <!--
+                        Пустой период: данных нет вовсе. Кнопка возвращает к 30 дням —
+                        самому вероятному периоду, в котором что-то есть.
+                    -->
+                    <Border
+                        IsVisible="{Binding ShowEmpty}"
+                        Padding="16"
+                        Stroke="{AppThemeBinding Light={StaticResource Border}, Dark={StaticResource BorderDark}}"
+                        StrokeShape="RoundRectangle 10">
+                        <VerticalStackLayout Spacing="12">
+                            <Label
+                                FontFamily="GeistSemiBold"
+                                FontSize="16"
+                                HorizontalTextAlignment="Center"
+                                LineBreakMode="WordWrap"
+                                Text="{loc:Translate Key='За этот период данных нет. Попробуйте расширить период.'}" />
+                            <Button
+                                Clicked="OnEmptyMonthClicked"
+                                HorizontalOptions="Center"
+                                Text="{loc:Translate Key='30 дней'}" />
+                        </VerticalStackLayout>
+                    </Border>
+
+                    <!--
+                        «Как считаем»: формулы, пояс салона и оговорка «оборот — не выручка».
+                        Заголовок — кнопка 44 pt на всю ширину карточки, шеврон повторяет
+                        жест редактора услуг: вправо закрыто, вниз открыто. Состояние панели
+                        чисто презентационное, поэтому живёт на странице, а не во ViewModel.
+                    -->
+                    <Border
+                        Padding="12"
+                        Stroke="{AppThemeBinding Light={StaticResource Border}, Dark={StaticResource BorderDark}}"
+                        StrokeShape="RoundRectangle 10">
+                        <VerticalStackLayout Spacing="8">
+                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8" MinimumHeightRequest="44">
+                                <Grid.GestureRecognizers>
+                                    <TapGestureRecognizer Tapped="OnHowWeCountTapped" />
+                                </Grid.GestureRecognizers>
+                                <Label
+                                    FontFamily="GeistSemiBold"
+                                    FontSize="16"
+                                    Text="{loc:Translate Key='Как считаем'}"
+                                    VerticalTextAlignment="Center" />
+                                <Label
+                                    x:Name="HowWeCountChevron"
+                                    Grid.Column="1"
+                                    FontSize="18"
+                                    Text="›"
+                                    TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}"
+                                    VerticalTextAlignment="Center" />
+                            </Grid>
+
+                            <VerticalStackLayout
+                                x:Name="HowWeCountPanel"
+                                IsVisible="False"
+                                Spacing="8">
+                                <!--
+                                    Тексты — слово в слово из веба
+                                    (frontend/src/i18n/messages/en/barber-statistics.json),
+                                    чтобы два клиента объясняли формулы одинаково.
+                                -->
+                                <Label
+                                    FontSize="12"
+                                    LineBreakMode="WordWrap"
+                                    Text="{loc:Translate Key='Визит — завершённая бронь, начало которой попало в период. Записи считаются по дате создания, включая будущие и отменённые.'}"
+                                    TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
+                                <Label
+                                    FontSize="12"
+                                    LineBreakMode="WordWrap"
+                                    Text="{loc:Translate Key='Оборот — это сумма цен завершённых визитов, а не выручка: платформа не принимает деньги.'}"
+                                    TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
+                                <Label
+                                    FontSize="12"
+                                    LineBreakMode="WordWrap"
+                                    Text="{loc:Translate Key='Средний чек — оборот, делённый на визиты. Если визитов нет, показываем «—», а не ноль.'}"
+                                    TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
+                                <Label
+                                    FontSize="12"
+                                    LineBreakMode="WordWrap"
+                                    Text="{loc:Translate Key='Неявки — неявки делят на завершённые визиты плюс неявки. При знаменателе меньше 10 показываем абсолютные числа; «—» означает неизвестное, а не ноль.'}"
+                                    TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
+                                <Label
+                                    FontSize="12"
+                                    LineBreakMode="WordWrap"
+                                    Text="{loc:Translate Key='Клиент — аккаунт, а без аккаунта — номер телефона. Новый — первый завершённый визит попал в период; повторный — визит был раньше. Доля повторных — повторные, делённые на клиентов с визитом.'}"
+                                    TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
+                                <Label
+                                    FontSize="12"
+                                    LineBreakMode="WordWrap"
+                                    Text="{loc:Translate Key='День недели — визиты, делённые на число таких дней в периоде. Лучший день — с наибольшим средним; при равенстве побеждает более ранний день недели.'}"
+                                    TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
+                                <Label
+                                    FontSize="12"
+                                    LineBreakMode="WordWrap"
+                                    Text="{loc:Translate Key='Дни — локальные дни салона, обе границы включены.'}"
+                                    TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
+                                <!-- Пояс салона — продолжение строки про дни. -->
+                                <Label
+                                    FontSize="12"
+                                    LineBreakMode="WordWrap"
+                                    Text="{Binding TimeZoneText}"
+                                    TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
+                                <!-- Что именно попадает в «Требуют внимания»: снимок, а не период. -->
+                                <Label
+                                    FontSize="12"
+                                    LineBreakMode="WordWrap"
+                                    Text="{loc:Translate Key='Прошедшие брони со статусом «Ожидает» или «Подтверждена» за последние 90 дней.'}"
+                                    TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
+                            </VerticalStackLayout>
+                        </VerticalStackLayout>
+                    </Border>
+
+                </VerticalStackLayout>
+            </ScrollView>
+        </RefreshView>
+
+        <!--
+            Ошибка первого чтения: причина, строка автоповтора и «Повторить». Повтор идёт
+            только здесь: pull-to-refresh у ошибки первой загрузки недоступен.
+        -->
+        <Grid
+            Padding="16"
+            BackgroundColor="{AppThemeBinding Light={StaticResource Background}, Dark={StaticResource BackgroundDark}}">
+            <Grid.Triggers>
+                <DataTrigger
+                    Binding="{Binding ErrorMessage}"
+                    TargetType="Grid"
+                    Value="{x:Null}">
+                    <Setter Property="IsVisible" Value="False" />
+                </DataTrigger>
+                <DataTrigger
+                    Binding="{Binding ErrorMessage}"
+                    TargetType="Grid"
+                    Value="">
+                    <Setter Property="IsVisible" Value="False" />
+                </DataTrigger>
+                <DataTrigger
+                    Binding="{Binding IsReady}"
+                    TargetType="Grid"
+                    Value="True">
+                    <Setter Property="IsVisible" Value="False" />
+                </DataTrigger>
+                <DataTrigger
+                    Binding="{Binding IsSignInRequired}"
+                    TargetType="Grid"
+                    Value="True">
+                    <Setter Property="IsVisible" Value="False" />
+                </DataTrigger>
+                <DataTrigger
+                    Binding="{Binding IsForbidden}"
+                    TargetType="Grid"
+                    Value="True">
+                    <Setter Property="IsVisible" Value="False" />
+                </DataTrigger>
+            </Grid.Triggers>
+
+            <Border
+                Padding="16"
+                Stroke="{AppThemeBinding Light={StaticResource Border}, Dark={StaticResource BorderDark}}"
+                StrokeShape="RoundRectangle 10"
+                VerticalOptions="Center">
+                <VerticalStackLayout Spacing="8">
+                    <Label
+                        FontFamily="GeistSemiBold"
+                        FontSize="16"
+                        HorizontalTextAlignment="Center"
+                        LineBreakMode="WordWrap"
+                        Text="{loc:Translate Key='Не удалось загрузить статистику.'}" />
+                    <Label
+                        HorizontalTextAlignment="Center"
+                        LineBreakMode="WordWrap"
+                        Text="{Binding ErrorMessage}"
+                        TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
+                    <Label
+                        FontSize="12"
+                        HorizontalTextAlignment="Center"
+                        IsVisible="{Binding IsAutoRetrying}"
+                        Text="{loc:Translate Key='Пробуем снова…'}"
+                        TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
+                    <Button
+                        BackgroundColor="{AppThemeBinding Light={StaticResource Secondary}, Dark={StaticResource SecondaryDark}}"
+                        Command="{Binding RetryCommand}"
+                        HorizontalOptions="Center"
+                        Text="{loc:Translate Key='Повторить'}"
+                        TextColor="{AppThemeBinding Light={StaticResource SecondaryForeground}, Dark={StaticResource SecondaryForegroundDark}}" />
+                </VerticalStackLayout>
+            </Border>
+        </Grid>
+
+        <!--
+            Первое чтение: индикатор и подпись на непрозрачном фоне страницы. Пустой экран
+            не отвечает, идёт ли запрос или уже нет.
+        -->
+        <Grid
+            BackgroundColor="{AppThemeBinding Light={StaticResource Background}, Dark={StaticResource BackgroundDark}}"
+            IsVisible="{Binding IsFirstLoading}">
+            <VerticalStackLayout
+                HorizontalOptions="Center"
+                Spacing="8"
+                VerticalOptions="Center">
+                <ActivityIndicator
+                    HorizontalOptions="Center"
+                    IsRunning="{Binding IsFirstLoading}" />
+                <Label
+                    HorizontalTextAlignment="Center"
+                    Text="{loc:Translate Key='Загружаем статистику…'}"
+                    TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
+            </VerticalStackLayout>
+        </Grid>
+
+        <!-- Сеанс истёк: вход на вкладке «Профиль», автоматического перехода нет. -->
+        <Grid
+            BackgroundColor="{AppThemeBinding Light={StaticResource Background}, Dark={StaticResource BackgroundDark}}"
+            IsVisible="{Binding IsSignInRequired}"
+            Padding="16">
+            <Border
+                Padding="16"
+                Stroke="{AppThemeBinding Light={StaticResource Border}, Dark={StaticResource BorderDark}}"
+                StrokeShape="RoundRectangle 10"
+                VerticalOptions="Center">
+                <VerticalStackLayout Spacing="8">
+                    <Label
+                        FontFamily="GeistSemiBold"
+                        FontSize="16"
+                        HorizontalTextAlignment="Center"
+                        LineBreakMode="WordWrap"
+                        Text="{loc:Translate Key='Сеанс истёк. Войдите заново.'}" />
+                    <Button
+                        Clicked="OnSignInClicked"
+                        HorizontalOptions="Center"
+                        Text="{loc:Translate Key='Войти'}" />
+                </VerticalStackLayout>
+            </Border>
+        </Grid>
+
+        <!-- Роль не мастер: раздел этой учётной записи не принадлежит. -->
+        <Grid
+            BackgroundColor="{AppThemeBinding Light={StaticResource Background}, Dark={StaticResource BackgroundDark}}"
+            IsVisible="{Binding IsForbidden}"
+            Padding="16">
+            <Border
+                Padding="16"
+                Stroke="{AppThemeBinding Light={StaticResource Border}, Dark={StaticResource BorderDark}}"
+                StrokeShape="RoundRectangle 10"
+                VerticalOptions="Center">
+                <VerticalStackLayout Spacing="8">
+                    <Label
+                        FontFamily="GeistSemiBold"
+                        FontSize="16"
+                        HorizontalTextAlignment="Center"
+                        LineBreakMode="WordWrap"
+                        Text="{loc:Translate Key='Раздел доступен только мастеру.'}" />
+                </VerticalStackLayout>
+            </Border>
+        </Grid>
+
+    </Grid>
+
+</ContentPage>

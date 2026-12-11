@@ -27,10 +27,11 @@ profiles awaiting verification and requests to become a professional.
 
 The professional cabinet is on the phone for a barber: one screen with four sections — client
 bookings, the weekly schedule, the places of work and the public card — opened from «Профиль».
-The web keeps the professional surface that is not a phone job: importing old bookings
-and the notification and Telegram settings. The rest of the admin section — statistics, the catalogue, salons,
-users, bookings and the audit log — also stays on the web; §5 records what the phone got and
-why the remainder did not move.
+The barber statistics page is a child page over that cabinet, entered from its header; the admin
+statistics section stays on the web. The web also keeps the professional surface that is not a phone job:
+importing old bookings and the notification and Telegram settings. The rest of the admin section —
+the catalogue, salons, users, bookings and the audit log — also stays on the web; §5 records what
+the phone got and why the remainder did not move.
 
 ## 2. Where things live
 
@@ -1000,8 +1001,8 @@ in Core owns both base addresses.
 - **The phone ports the moderation queues, not the whole section.** Reviews, photo pre-moderation
   (avatars and portfolio), profiles awaiting verification and requests to become a professional are
   the four queues where an administrator's job is a decision on a record, and a decision fits a
-  phone. The rest stays web-only and is a recorded omission, not an oversight: statistics (the
-  section is charts and periods over history the API does not keep, read at a desk), the catalogue
+  phone. The rest stays web-only and is a recorded omission, not an oversight: the admin statistics
+  (the section is charts and periods over history the API does not keep, read at a desk), the catalogue
   (hair services and specializations are data entry), salons (a form with address suggestions and
   working hours), and users, bookings and the audit log (reference data an administrator looks up
   while doing something else, with no decision of its own). The hub therefore lists four sections and
@@ -1053,12 +1054,47 @@ in Core owns both base addresses.
   page constructor, and live until the page ends: switching is `IsVisible`, so the header, the
   bell and the scroll position of the other sections are not rebuilt. Shell routes exist only
   for the screens that open over the cabinet — the create-booking form, reschedule, note,
-  onboarding, notifications, the profile editor and the service editor — because those need
-  their own back-stack entry and route parameters; four section routes would each repeat the
-  header and the segments, and would put a "destination" where the person sees a tab.
+  onboarding, notifications, statistics, the profile editor and the service editor — because
+  those need their own back-stack entry and route parameters; four section routes would each
+  repeat the header and the segments, and would put a "destination" where the person sees a tab.
   `Deactivate` is called before every push: Shell does not raise `OnDisappearing` for a push,
   and a retry loop would otherwise keep polling under the child page; a `Pop` re-reads `/me` and
   reactivates the section, because the child screen may have changed what it shows.
+
+- **The barber statistics page is a child page over the cabinet, entered by a header icon, not a
+  fifth segment.** The 44×44 lucide `chart-no-axes-column` mark (`Controls/ChartMark`, three vertical
+  bars on a 24 canvas at stroke 2) sits in the cabinet header to the left of the bell and is drawn
+  only when `BarberProfileId` is set; it pushes `barber-statistics` over the cabinet with the
+  cabinet page (`owner`) and the profile id (`barberProfileId`) as route objects
+  (`BarberCabinetRoutes.Statistics`, registered in `AppShell` next to notifications;
+  `BarberStatisticsPage`/`BarberStatisticsViewModel` transient, the client on
+  `AuthenticatedHttpHandler`). A fifth segment was the obvious alternative and is wrong on a
+  phone: at 320 pt five equal shares leave neither a readable label nor a 44 pt target, while
+  the four sections are the daily working surface and statistics is a read-only report over it.
+  The page is deliberately not the web's: it reads
+  `GET api/v1/barber/statistics?from=yyyy-MM-dd&to=yyyy-MM-dd&compare=true|false`, a
+  `BarberOnly` read with no profile id in the path, no `salonId`, and no `X-CSRF-TOKEN` or
+  `X-Client-Surface` header, and it has no day/week line chart — `series` is not read by the
+  mobile UI at all. The rhythm is seven weekday bars (`ProgressBar`) showing the average visits
+  per weekday, scaled to the best day, and a «Лучший день — …» line, because a line chart over a
+  month is unreadable at phone width while seven bars answer «когда у меня пусто» at a glance.
+  The period defaults to the last 30 days with comparison on, offers 7/30/90/365-day presets and
+  custom dates checked on the client (`from <= to`, at most 366 days), and is not persisted in
+  `Preferences`: the screen opens on its default every time. Comparison is a separate switch and
+  survives a preset change. The page's read joins the existing auto-retry rule
+  (`AutoRetryLoop` + `PageVisibility`, «Пробуем снова…») while it is visible, pull-to-refresh
+  repeats the current period and does not arm the loop, and there is no timer; `401` clears the
+  token pair and shows the sign-in card, while `403` and `400 barber.statistics.period` are
+  terminal and never retry. The page has no salon filter, card views, favourites, uploads,
+  `Booking.Source`, digest/push/export or link from a review to the public card — the web keeps
+  all of those in this slice. `Core/Formatting/BarberStatisticsText` owns the period label, money,
+  number, percent, delta, no-show, summary, weekday short name, service meta, returning, attention
+  and error mapping; `PluralKey.UnclosedVisits` is new, and the English strings live in `en.json`,
+  the web's "How we count" paragraphs copied verbatim. Tests add 69 cases (2571 total): the API
+  client, the formatters, the ViewModel and the route. The page itself is covered only at the
+  ViewModel layer, per the cabinet testing rule; the recorded Android build
+  (`dotnet build src/BarberSearch.Mobile/BarberSearch.Mobile.csproj -f net10.0-android`) is green
+  with 0 warnings.
 
 - **The gate is `GET api/auth/me`, and three cards answer for it.** No section request is made
   before the gate: a customer would get `403` and an anonymous caller `401` instead of an

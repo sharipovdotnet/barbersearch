@@ -99,6 +99,12 @@ public partial class AppShell : Shell
 		Routing.RegisterRoute(
 			BarberCabinetRoutes.Notifications,
 			new PageRouteFactory<BarberNotificationsPage>(services));
+
+		// Статистика — дочерняя страница кабинета, а не пятый раздел: шапка открывает её
+		// иконкой, и на 320 pt кабинет по-прежнему остаётся экраном с четырьмя разделами.
+		Routing.RegisterRoute(
+			BarberCabinetRoutes.Statistics,
+			new PageRouteFactory<BarberStatisticsPage>(services));
 		Routing.RegisterRoute(
 			BarberCabinetRoutes.EditProfile,
 			new PageRouteFactory<BarberProfileEditPage>(services));

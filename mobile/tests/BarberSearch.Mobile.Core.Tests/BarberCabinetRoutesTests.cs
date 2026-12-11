@@ -34,9 +34,18 @@ public sealed class BarberCabinetRoutesTests
     [InlineData("//profile/barber-cabinet/barber-booking-note")]
     [InlineData("//profile/barber-cabinet/barber-notifications")]
     [InlineData("//profile/barber-cabinet/barber-salon-add")]
+    [InlineData("//profile/barber-cabinet/barber-statistics")]
     public void IsCabinetLocation_ChildPageOverCabinet_ReturnsFalse(string location)
     {
         Assert.False(BarberCabinetRoutes.IsCabinetLocation(location));
+    }
+
+    [Fact]
+    public void Statistics_IsChildRouteOfCabinet()
+    {
+        Assert.Equal("barber-statistics", BarberCabinetRoutes.Statistics);
+        Assert.False(
+            BarberCabinetRoutes.IsCabinetLocation("//profile/barber-cabinet/barber-statistics"));
     }
 
     [Theory]

@@ -266,9 +266,9 @@ public static class MauiProgram
         builder.Services.AddHttpClient<IAdminMediaApi, AdminMediaApi>(ConfigureHttpClient)
             .AddHttpMessageHandler<AuthenticatedHttpHandler>();
 
-        // Кабинет мастера — пять клиентов по разделам: записи и действия над ними, форма
-        // записи клиента, расписание, карточка с прайсом и инбокс. Роль и профиль мастер
-        // сервер берёт из токена, поэтому все пять идут с Bearer и без X-CSRF-TOKEN.
+        // Кабинет мастера — шесть клиентов по разделам: записи и действия над ними, форма
+        // записи клиента, расписание, карточка с прайсом, инбокс и статистика. Роль и профиль
+        // мастер сервер берёт из токена, поэтому все шесть идут с Bearer и без X-CSRF-TOKEN.
         builder.Services.AddHttpClient<IBarberBookingsApi, BarberBookingsApi>(ConfigureHttpClient)
             .AddHttpMessageHandler<AuthenticatedHttpHandler>();
         builder.Services.AddHttpClient<IBarberClientsApi, BarberClientsApi>(ConfigureHttpClient)
@@ -278,6 +278,11 @@ public static class MauiProgram
         builder.Services.AddHttpClient<IBarberProfileApi, BarberProfileApi>(ConfigureHttpClient)
             .AddHttpMessageHandler<AuthenticatedHttpHandler>();
         builder.Services.AddHttpClient<IBarberNotificationsApi, BarberNotificationsApi>(ConfigureHttpClient)
+            .AddHttpMessageHandler<AuthenticatedHttpHandler>();
+
+        // Статистика — чтение с Bearer: профиль мастера сервер берёт из claim, а id в пути
+        // не передаётся, поэтому чужую статистику прочитать нечем.
+        builder.Services.AddHttpClient<IBarberStatisticsApi, BarberStatisticsApi>(ConfigureHttpClient)
             .AddHttpMessageHandler<AuthenticatedHttpHandler>();
 
         // Создание своего салона и подсказки адреса — тоже кабинет с Bearer: профиль барбера
@@ -377,15 +382,16 @@ public static class MauiProgram
         builder.Services.AddTransient<BarberProfileView>();
 
         // Дочерние экраны кабинета живут один визит и открываются поверх его стека:
-        // форма записи клиента, перенос, заметка, онбординг, инбокс, правка карточки,
-        // редактор услуги, создание и добавление салона и экран одного фото портфолио.
-        // Свои чтения каждый из них повторяет сам (AutoRetryLoop регистрируется transient
-        // выше), поэтому второго состояния между заходами нет.
+        // форма записи клиента, перенос, заметка, онбординг, инбокс, статистика, правка
+        // карточки, редактор услуги, создание и добавление салона и экран одного фото
+        // портфолио. Свои чтения каждый из них повторяет сам (AutoRetryLoop регистрируется
+        // transient выше), поэтому второго состояния между заходами нет.
         builder.Services.AddTransient<BarberBookingCreateViewModel>();
         builder.Services.AddTransient<BarberBookingRescheduleViewModel>();
         builder.Services.AddTransient<BarberBookingNoteViewModel>();
         builder.Services.AddTransient<BarberOnboardingViewModel>();
         builder.Services.AddTransient<BarberNotificationsViewModel>();
+        builder.Services.AddTransient<BarberStatisticsViewModel>();
         builder.Services.AddTransient<BarberProfileEditViewModel>();
         builder.Services.AddTransient<BarberServiceEditorViewModel>();
         builder.Services.AddTransient<BarberSalonCreateViewModel>();
@@ -400,6 +406,7 @@ public static class MauiProgram
         builder.Services.AddTransient<BarberBookingNotePage>();
         builder.Services.AddTransient<BarberOnboardingPage>();
         builder.Services.AddTransient<BarberNotificationsPage>();
+        builder.Services.AddTransient<BarberStatisticsPage>();
         builder.Services.AddTransient<BarberProfileEditPage>();
         builder.Services.AddTransient<BarberServiceEditorPage>();
         builder.Services.AddTransient<BarberSalonCreatePage>();
@@ -437,8 +444,9 @@ public static class MauiProgram
 
         // Кабинет мастера открывается строкой из «Профиля» и живёт поверх его стека:
         // возврат оставляет вкладку и загруженный профиль на месте. Его дочерние экраны
-        // (запись, перенос, заметка, онбординг, уведомления, правка профиля, услуга,
-        // создание салона) резолвятся из контейнера фабрикой маршрута и тоже живут один визит.
+        // (запись, перенос, заметка, онбординг, уведомления, статистика, правка профиля,
+        // услуга, создание салона) резолвятся из контейнера фабрикой маршрута и тоже живут
+        // один визит.
         builder.Services.AddTransient<BarberCabinetPage>();
 
         // Вкладки тоже transient: смена языка пересобирает Shell, и каждая страница должна
