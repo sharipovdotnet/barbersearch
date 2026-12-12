@@ -275,7 +275,7 @@ function isCompleteDraft(draft: ImportDraft): boolean {
  * ещё раз: пачка ограничена по времени, а не по порядку в файле.
  */
 function selectDefaultLines(drafts: readonly ImportDraft[]): Set<number> {
-  const ordered = [...drafts].sort((left, right) => {
+  const ordered = drafts.toSorted((left, right) => {
     const leftStart = left.startAt === null ? 0 : Date.parse(left.startAt)
     const rightStart = right.startAt === null ? 0 : Date.parse(right.startAt)
 

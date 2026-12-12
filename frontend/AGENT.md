@@ -1782,6 +1782,11 @@ The compiler is **strict**, with `noUnusedLocals`, `noUnusedParameters`,
 `verbatimModuleSyntax`, `erasableSyntaxOnly`, `noFallthroughCasesInSwitch`, `moduleResolution:
 bundler`, `jsx: react-jsx`, `target: ES2023`.
 
+- **Target Baseline: Chrome/Edge 110+, Firefox 115+, Safari 16.4+.** That is the runtime behind
+  `target: ES2023`: modern syntax and platform APIs are used as-is, with no polyfills and no
+  legacy fallbacks. Anything newer than this slice is an owner decision (§17), not a silent
+  addition.
+
 - **No `any`.** Use `unknown` at boundaries and narrow with type guards
   (`isProblemDetails`). `as` is allowed only when the runtime shape is guaranteed by the
   protocol or verified immediately before the cast.
@@ -4127,6 +4132,8 @@ The six backend skills (`aspnet-core`, `supabase-postgres-best-practices`, `doma
 `test-driven-development`, `verification-before-completion`, `systematic-debugging`) are shared
 from the same directory. `.agents/skills/README.md` still lists only that older six; the
 frontend eight are recorded in `skills-lock.json`. Update the README when the set changes.
+`modern-web-guidance` and the nine `maui-*`/`ux-mobile` bundles were vendored by hand, so they are
+absent from `skills-lock.json`; `.agents/skills/README.md` is the source of truth for the full set.
 
 ### 19.3 Caveats
 
@@ -4142,6 +4149,10 @@ frontend eight are recorded in `skills-lock.json`. Update the README when the se
 - **`playwright-best-practices`** applies to `e2e/**`: page objects, fixtures, CI and axe are
   already set up that way — keep locators role/label-based and tests independent.
 - **`web-design-guidelines`** is a review checklist, not a source of project rules.
+- **`modern-web-guidance`** shells out to `npx` on every question, and the sandbox blocks both
+  npm's cache directory and the CLI's telemetry watchdog (`EPERM`). Set
+  `$env:NPM_CONFIG_CACHE = "$env:TEMP\mwg-npm-cache"` and pass `--telemetry=false`, otherwise
+  every subcommand fails even though the query is fine.
 
 ### 19.4 Rules of engagement
 
@@ -4153,6 +4164,9 @@ frontend eight are recorded in `skills-lock.json`. Update the README when the se
 4. Read the skill's caveats before following it literally — the Next.js/Tailwind-v3 mismatch
    is the common failure mode here.
 5. Skills are read-only reference; project code and this file are the deliverables.
+6. **Web platform work starts with a guide.** For HTML/CSS and client-side JS, search
+   `modern-web-guidance` first (215 guides in `.agents/skills/modern-web-guidance`): `search`,
+   then `retrieve` by id. The guide is a reference; §7–§11 still decide.
 
 ---
 

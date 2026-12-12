@@ -124,7 +124,7 @@ export function pickPrefillSlot(
     return null
   }
 
-  const ordered = [...slots].sort(
+  const ordered = slots.toSorted(
     (left, right) => Date.parse(left.startAt) - Date.parse(right.startAt)
   )
 

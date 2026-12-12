@@ -24,7 +24,7 @@ const CATEGORY_RANK = new Map<ServiceCategory, number>(
 export function sortBarberServices(
   services: readonly BarberProfileService[]
 ): BarberProfileService[] {
-  return [...services].sort((left, right) => {
+  return services.toSorted((left, right) => {
     const byCategory = categoryRank(left.category) - categoryRank(right.category)
 
     if (byCategory !== 0) {

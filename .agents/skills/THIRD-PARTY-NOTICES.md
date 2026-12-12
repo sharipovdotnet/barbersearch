@@ -1,7 +1,8 @@
 # Third-party notices
 
 The skill bundles under this directory are vendored copies of open-source projects. They are
-redistributed here unmodified, apart from this directory's own documentation files.
+redistributed here unmodified, apart from this directory's own documentation files, and one
+environment note appended to `modern-web-guidance/SKILL.md` (see caveat 10 in `README.md`).
 
 | Skill | Project | License | Copyright |
 |---|---|---|---|
@@ -20,6 +21,7 @@ redistributed here unmodified, apart from this directory's own documentation fil
 | `maui-maps` | [davidortinau/maui-skills](https://github.com/davidortinau/maui-skills) | MIT | © 2026 David Ortinau |
 | `maui-geolocation` | [davidortinau/maui-skills](https://github.com/davidortinau/maui-skills) | MIT | © 2026 David Ortinau |
 | `ux-mobile` | [davidortinau/maui-skills](https://github.com/davidortinau/maui-skills) | MIT | © 2026 David Ortinau |
+| `modern-web-guidance` | [GoogleChrome/modern-web-guidance](https://github.com/GoogleChrome/modern-web-guidance) | Apache-2.0 | See `modern-web-guidance/LICENSE` (shipped with the bundle) |
 
 The `maui-*` and `ux-mobile` bundles are vendored from `davidortinau/maui-skills` at commit
 `79bb4bfd8f671ed0dd97bdf92a36430928e8d984` (2026-07-06), `plugins/maui-skills/skills/` subtree,
@@ -30,10 +32,10 @@ The `maui-*` and `ux-mobile` bundles are vendored from `davidortinau/maui-skills
 
 ---
 
-## Apache License 2.0 — `aspnet-core`
+## Apache License 2.0 — `aspnet-core`, `modern-web-guidance`
 
-Licensed under the Apache License, Version 2.0. The full license text ships with the bundle at
-`aspnet-core/LICENSE.txt` and is also available at
+Licensed under the Apache License, Version 2.0. The full license text ships with the bundles at
+`aspnet-core/LICENSE.txt` and `modern-web-guidance/LICENSE`, and is also available at
 <http://www.apache.org/licenses/LICENSE-2.0>.
 
 Unless required by applicable law or agreed to in writing, software distributed under the
