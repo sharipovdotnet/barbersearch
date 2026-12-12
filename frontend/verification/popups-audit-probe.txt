@@ -1,0 +1,836 @@
+{
+  "base": "http://localhost:5173",
+  "startedAt": "2026-12-12T18:09:40.244Z",
+  "viewport": {
+    "width": 1280,
+    "height": 900
+  },
+  "scenarios": {
+    "accountMenu": {
+      "status": "ok",
+      "steps": {
+        "triggerBefore": {
+          "tag": "BUTTON",
+          "ariaHaspopup": "menu",
+          "ariaExpanded": "false",
+          "ariaControls": null,
+          "label": "Меню аккаунта",
+          "slot": "dropdown-menu-trigger",
+          "activeIsTrigger": false
+        },
+        "open": {
+          "triggerExpanded": "true",
+          "triggerControls": "base-ui-_r_8_",
+          "ariaControlsResolvesToPopup": true,
+          "popupTag": "DIV",
+          "role": "menu",
+          "ariaLabel": null,
+          "ariaLabelledby": "base-ui-_r_a_",
+          "slot": "dropdown-menu-content",
+          "dataAttrs": [
+            "data-side=bottom",
+            "data-align=end",
+            "data-open=",
+            "data-base-ui-focusable=",
+            "data-slot=dropdown-menu-content",
+            "data-rootownerid=base-ui-_r_7_"
+          ],
+          "parentChain": [
+            "div[dropdown-menu-content]#base-ui-_r_8_",
+            "div",
+            "div#_r_c_",
+            "body",
+            "html"
+          ],
+          "portaledToBody": true,
+          "topLayer": {
+            "popoverOpen": false,
+            "modalPseudo": false,
+            "isNativeDialog": false,
+            "hasPopoverAttr": false,
+            "nativeOpenAttr": null
+          },
+          "rect": {
+            "x": 773,
+            "y": 48,
+            "w": 240,
+            "h": 134,
+            "bottom": 182
+          },
+          "menuItems": 3,
+          "activeElement": {
+            "tag": "DIV",
+            "id": "base-ui-_r_8_",
+            "slot": "dropdown-menu-content",
+            "role": "menu",
+            "ariaModal": null,
+            "label": null,
+            "text": "rustamshar@inbox.ruМой кабинетАдминистрированиеВыйти",
+            "tabIndex": "-1",
+            "isBody": false,
+            "inHeader": false,
+            "inDialog": false,
+            "inMenu": true,
+            "html": "<div data-side=\"bottom\" data-align=\"end\" data-open=\"\" tabindex=\"-1\" data-base-ui-focusable=\"\" id=\"base-ui-_r_8_\" role=\"m"
+          },
+          "motion": {
+            "transitionProperty": "all",
+            "transitionDuration": "0.1s",
+            "animationName": "enter",
+            "animationDuration": "0.1s",
+            "animationFillMode": "none",
+            "willChange": "auto"
+          },
+          "zIndex": "50",
+          "internalBackdrop": {
+            "role": "presentation",
+            "rect": {
+              "x": 0,
+              "y": 0,
+              "w": 1280,
+              "h": 900,
+              "bottom": 900
+            },
+            "pointerEvents": "auto",
+            "zIndex": "auto",
+            "position": "fixed",
+            "clipPath": "polygon(0% 0%, 100% 0%, 100% 100%, 0% 100%, 0% 0%, 981.172px 12px, 981.172px 44px, 1013.17px 44px, 1013.17px 12px, 981.172px 12px)",
+            "dataAttrs": [
+              "data-base-ui-inert="
+            ]
+          },
+          "portalContainer": "div#_r_c_",
+          "portalContainerIsBodyChild": true
+        },
+        "afterArrowDown": {
+          "activeElement": {
+            "tag": "A",
+            "id": "base-ui-_r_e_",
+            "slot": "dropdown-menu-item",
+            "role": "menuitem",
+            "ariaModal": null,
+            "label": null,
+            "text": "Мой кабинет",
+            "tabIndex": "0",
+            "isBody": false,
+            "inHeader": false,
+            "inDialog": false,
+            "inMenu": true,
+            "html": "<a href=\"/account\" role=\"menuitem\" id=\"base-ui-_r_e_\" tabindex=\"0\" data-slot=\"dropdown-menu-item\" data-variant=\"default\""
+          }
+        },
+        "escape": {
+          "menuCount": 0,
+          "triggerExpanded": "false",
+          "focusReturnedToTrigger": true,
+          "activeElement": {
+            "tag": "BUTTON",
+            "id": "base-ui-_r_a_",
+            "slot": "dropdown-menu-trigger",
+            "role": null,
+            "ariaModal": null,
+            "label": "Меню аккаунта",
+            "text": "",
+            "tabIndex": "0",
+            "isBody": false,
+            "inHeader": true,
+            "inDialog": false,
+            "inMenu": false,
+            "html": "<button type=\"button\" tabindex=\"0\" data-slot=\"dropdown-menu-trigger\" aria-label=\"Меню аккаунта\" title=\"Меню аккаунта\" ar"
+          }
+        },
+        "outsideClick": {
+          "point": {
+            "x": 8,
+            "y": 620
+          },
+          "hitTarget": {
+            "tag": "DIV",
+            "id": null,
+            "slot": null,
+            "role": "presentation",
+            "ariaModal": null,
+            "label": null,
+            "text": "",
+            "tabIndex": null,
+            "isBody": false,
+            "inHeader": false,
+            "inDialog": false,
+            "inMenu": false,
+            "html": "<div role=\"presentation\" data-base-ui-inert=\"\" style=\"position: fixed; inset: 0px; user-select: none; clip-path: polygon"
+          },
+          "result": {
+            "menuCount": 0,
+            "triggerExpanded": "false",
+            "activeElement": {
+              "tag": "BUTTON",
+              "id": "base-ui-_r_a_",
+              "slot": "dropdown-menu-trigger",
+              "role": null,
+              "ariaModal": null,
+              "label": "Меню аккаунта",
+              "text": "",
+              "tabIndex": "0",
+              "isBody": false,
+              "inHeader": true,
+              "inDialog": false,
+              "inMenu": false,
+              "html": "<button type=\"button\" tabindex=\"0\" data-slot=\"dropdown-menu-trigger\" aria-label=\"Меню аккаунта\" title=\"Меню аккаунта\" ar"
+            }
+          }
+        }
+      }
+    },
+    "loginDialog": {
+      "status": "ok",
+      "steps": {
+        "beforeOpen": {
+          "triggerText": "Войти",
+          "triggerAriaHaspopup": "dialog",
+          "triggerAriaExpanded": "false",
+          "bodyOverflow": "visible",
+          "htmlOverflow": "visible",
+          "bodyInlineStyle": null,
+          "activeElement": {
+            "tag": "BODY",
+            "id": null,
+            "slot": null,
+            "role": null,
+            "ariaModal": null,
+            "label": null,
+            "text": "К содержимомуKlippМастераКак это работаетRUENВойтиНайти маст",
+            "tabIndex": null,
+            "isBody": true,
+            "inHeader": false,
+            "inDialog": false,
+            "inMenu": false,
+            "html": "<body>\n    <div id=\"root\"><div class=\"flex min-h-svh flex-col bg-background\"><a href=\"#main\" class=\"sr-only focus:not-sr"
+          }
+        },
+        "open": {
+          "tag": "DIV",
+          "role": "dialog",
+          "ariaModal": null,
+          "ariaLabelledby": "base-ui-_r_a_",
+          "labelledByText": "Вход в Klipp",
+          "ariaDescribedby": "base-ui-_r_b_",
+          "describedByText": "Войдите, чтобы записываться к мастерам и управлять бронированиями.",
+          "hasOpenAttr": false,
+          "slot": "dialog-content",
+          "dataAttrs": [
+            "data-open=",
+            "data-base-ui-focusable=",
+            "data-slot=dialog-content"
+          ],
+          "parentChain": [
+            "div[dialog-content]#_r_7_",
+            "div[dialog-portal]#_r_9_",
+            "body",
+            "html"
+          ],
+          "portaledToBody": true,
+          "rect": {
+            "x": 448,
+            "y": 237,
+            "w": 384,
+            "h": 427,
+            "bottom": 663
+          },
+          "topLayer": {
+            "popoverOpen": false,
+            "modalPseudo": false,
+            "isNativeDialog": false,
+            "hasPopoverAttr": false,
+            "nativeOpenAttr": null
+          },
+          "zIndex": "50",
+          "pointerEvents": "auto",
+          "motion": {
+            "transitionProperty": "all",
+            "transitionDuration": "0.1s",
+            "animationName": "enter",
+            "animationDuration": "0.1s",
+            "animationFillMode": "none",
+            "willChange": "auto"
+          },
+          "scrollLock": {
+            "bodyOverflow": "hidden",
+            "bodyOverflowY": "hidden",
+            "bodyInlineStyle": "overflow: hidden;",
+            "bodyDataAttrs": [],
+            "htmlOverflow": "visible",
+            "htmlInlineStyle": null,
+            "rootDataAttrs": [
+              "data-base-ui-inert="
+            ]
+          },
+          "background": {
+            "rootAriaHidden": null,
+            "rootInertAttr": false,
+            "rootInertProp": false,
+            "bodyChildren": [
+              {
+                "tag": "DIV",
+                "slot": null,
+                "ariaHidden": null,
+                "inertAttr": false,
+                "inertProp": false
+              },
+              {
+                "tag": "SCRIPT",
+                "slot": null,
+                "ariaHidden": null,
+                "inertAttr": false,
+                "inertProp": false
+              },
+              {
+                "tag": "DIV",
+                "slot": "dialog-portal",
+                "ariaHidden": null,
+                "inertAttr": false,
+                "inertProp": false
+              }
+            ],
+            "overlay": {
+              "slot": "dialog-overlay",
+              "rect": {
+                "x": 0,
+                "y": 0,
+                "w": 1280,
+                "h": 900,
+                "bottom": 900
+              },
+              "backgroundColor": "oklab(0 0 0 / 0.1)",
+              "backdropFilter": "blur(4px)",
+              "ariaHidden": "true"
+            },
+            "elementAtCentre": {
+              "tag": "INPUT",
+              "id": "login-password",
+              "slot": "input",
+              "role": null,
+              "ariaModal": null,
+              "label": null,
+              "text": "",
+              "tabIndex": null,
+              "isBody": false,
+              "inHeader": false,
+              "inDialog": true,
+              "inMenu": false,
+              "html": "<input id=\"login-password\" data-slot=\"input\" autocomplete=\"current-password\" aria-invalid=\"false\" class=\"h-8 w-full min-"
+            }
+          },
+          "initialFocus": {
+            "tag": "INPUT",
+            "id": "login-email",
+            "slot": "input",
+            "role": null,
+            "ariaModal": null,
+            "label": null,
+            "text": "",
+            "tabIndex": null,
+            "isBody": false,
+            "inHeader": false,
+            "inDialog": true,
+            "inMenu": false,
+            "html": "<input id=\"login-email\" data-slot=\"input\" autocomplete=\"email\" inputmode=\"email\" spellcheck=\"false\" placeholder=\"you@exa"
+          },
+          "tabIndexOnPopup": "-1",
+          "inertMarkup": {
+            "rootAttrInert": null,
+            "rootOuterStart": "<div id=\"root\" data-base-ui-inert=\"\"><div class=\"flex min-h-svh flex-col bg-background\"><a",
+            "elementsWithInertAttr": 0,
+            "elementsWithAriaHiddenTrue": 31,
+            "dialogPortalAttrs": [
+              "data-base-ui-portal=",
+              "data-slot=dialog-portal"
+            ]
+          }
+        },
+        "initialFocusSettled": {
+          "tag": "INPUT",
+          "id": "login-email",
+          "slot": "input",
+          "role": null,
+          "ariaModal": null,
+          "label": null,
+          "text": "",
+          "tabIndex": null,
+          "isBody": false,
+          "inHeader": false,
+          "inDialog": true,
+          "inMenu": false,
+          "html": "<input id=\"login-email\" data-slot=\"input\" autocomplete=\"email\" inputmode=\"email\" spellcheck=\"false\" placeholder=\"you@exa"
+        },
+        "focusTrap": {
+          "tag": "BUTTON",
+          "id": null,
+          "slot": "button",
+          "role": null,
+          "ariaModal": null,
+          "label": "Показать пароль",
+          "text": "",
+          "tabIndex": "0",
+          "isBody": false,
+          "inHeader": false,
+          "inDialog": true,
+          "inMenu": false,
+          "html": "<button type=\"button\" tabindex=\"0\" data-slot=\"button\" aria-label=\"Показать пароль\" aria-pressed=\"false\" title=\"Показать "
+        },
+        "escape": {
+          "dialogCount": 0,
+          "overlayCount": 0,
+          "bodyOverflow": "visible",
+          "bodyInlineStyle": "",
+          "rootAriaHidden": null,
+          "focusReturnedToTrigger": true,
+          "activeElement": {
+            "tag": "BUTTON",
+            "id": "base-ui-_r_8_",
+            "slot": "dialog-trigger",
+            "role": null,
+            "ariaModal": null,
+            "label": null,
+            "text": "Войти",
+            "tabIndex": "0",
+            "isBody": false,
+            "inHeader": true,
+            "inDialog": false,
+            "inMenu": false,
+            "html": "<button type=\"button\" tabindex=\"0\" data-slot=\"dialog-trigger\" data-base-ui-click-trigger=\"\" id=\"base-ui-_r_8_\" aria-hasp"
+          }
+        },
+        "outsideClick": {
+          "point": {
+            "x": 388,
+            "y": 257
+          },
+          "hitTarget": {
+            "tag": "DIV",
+            "id": null,
+            "slot": "dialog-overlay",
+            "role": "presentation",
+            "ariaModal": null,
+            "label": null,
+            "text": "",
+            "tabIndex": null,
+            "isBody": false,
+            "inHeader": false,
+            "inDialog": false,
+            "inMenu": false,
+            "html": "<div data-open=\"\" role=\"presentation\" data-slot=\"dialog-overlay\" class=\"fixed inset-0 isolate z-50 bg-black/10 duration-"
+          },
+          "result": {
+            "dialogCount": 0,
+            "overlayCount": 0,
+            "focusReturnedToTrigger": true,
+            "activeElement": {
+              "tag": "BUTTON",
+              "id": "base-ui-_r_8_",
+              "slot": "dialog-trigger",
+              "role": null,
+              "ariaModal": null,
+              "label": null,
+              "text": "Войти",
+              "tabIndex": "0",
+              "isBody": false,
+              "inHeader": true,
+              "inDialog": false,
+              "inMenu": false,
+              "html": "<button type=\"button\" tabindex=\"0\" data-slot=\"dialog-trigger\" data-base-ui-click-trigger=\"\" id=\"base-ui-_r_8_\" aria-hasp"
+            }
+          }
+        },
+        "backgroundFocusProbe": {
+          "target": {
+            "tag": "A",
+            "id": null,
+            "slot": null,
+            "role": null,
+            "ariaModal": null,
+            "label": null,
+            "text": "К содержимому",
+            "tabIndex": null,
+            "isBody": false,
+            "inHeader": false,
+            "inDialog": false,
+            "inMenu": false,
+            "html": "<a href=\"#main\" class=\"sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-md focus:"
+          },
+          "focusMovedIntoBackground": true,
+          "rootInertAttr": false,
+          "rootInertProp": false,
+          "rootAriaHidden": null,
+          "rootDataAttrs": [
+            "data-base-ui-inert="
+          ],
+          "elementsWithInertAttr": 0,
+          "activeImmediately": {
+            "tag": "A",
+            "id": null,
+            "slot": null,
+            "role": null,
+            "ariaModal": null,
+            "label": null,
+            "text": "К содержимому",
+            "tabIndex": null,
+            "isBody": false,
+            "inHeader": false,
+            "inDialog": false,
+            "inMenu": false,
+            "html": "<a href=\"#main\" class=\"sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-md focus:"
+          },
+          "activeAfterTick": {
+            "tag": "A",
+            "id": null,
+            "slot": null,
+            "role": null,
+            "ariaModal": null,
+            "label": null,
+            "text": "К содержимому",
+            "tabIndex": null,
+            "isBody": false,
+            "inHeader": false,
+            "inDialog": false,
+            "inMenu": false,
+            "html": "<a href=\"#main\" class=\"sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-md focus:"
+          }
+        }
+      }
+    },
+    "cityCombobox": {
+      "status": "ok",
+      "steps": {
+        "inputBefore": {
+          "tag": "INPUT",
+          "type": null,
+          "role": "combobox",
+          "ariaExpanded": "false",
+          "ariaControls": null,
+          "ariaAutocomplete": "list",
+          "ariaHaspopup": "listbox",
+          "autocompleteAttr": "off",
+          "rect": {
+            "x": 164,
+            "y": 430,
+            "w": 309,
+            "h": 40,
+            "bottom": 470
+          }
+        },
+        "popupOpened": true,
+        "open": {
+          "listboxPresent": true,
+          "inputValue": "Ека",
+          "ariaExpanded": "true",
+          "ariaControls": "_r_1_",
+          "ariaControlsResolvesToPopup": true,
+          "ariaAutocomplete": "list",
+          "ariaHaspopup": "listbox",
+          "ariaActivedescendant": null,
+          "listRole": "listbox",
+          "listLabel": "Подсказки города",
+          "optionCount": 2,
+          "optionTexts": [
+            "г. Екатеринбург",
+            "г. Екатеринбург, посёлок Шабровский"
+          ],
+          "comboboxRole": "combobox",
+          "popupSlot": null,
+          "popupParentChain": [
+            "div",
+            "div",
+            "div#_r_9_",
+            "body",
+            "html"
+          ],
+          "portaledToBody": true,
+          "topLayer": {
+            "popoverOpen": false,
+            "modalPseudo": false,
+            "isNativeDialog": false,
+            "hasPopoverAttr": false,
+            "nativeOpenAttr": null
+          },
+          "popupDataAttrs": [
+            "data-open=",
+            "data-side=bottom",
+            "data-align=center",
+            "data-base-ui-focusable="
+          ],
+          "inputRect": {
+            "x": 164,
+            "y": 430,
+            "w": 309,
+            "h": 40,
+            "bottom": 470
+          },
+          "listRect": {
+            "x": 169,
+            "y": 479,
+            "w": 299,
+            "h": 64,
+            "bottom": 543
+          },
+          "popupRect": {
+            "x": 164,
+            "y": 474,
+            "w": 309,
+            "h": 74,
+            "bottom": 548
+          },
+          "widthRatioListToInput": 0.97,
+          "sameWidthListVsInput": false,
+          "motion": {
+            "transitionProperty": "all",
+            "transitionDuration": "0s",
+            "animationName": "none",
+            "animationDuration": "0s",
+            "animationFillMode": "none",
+            "willChange": "auto"
+          },
+          "zIndex": "auto"
+        },
+        "escape": {
+          "listboxCount": 0,
+          "ariaExpanded": "false",
+          "ariaControls": null,
+          "inputValue": "Ека",
+          "documentHasFocus": true,
+          "activeElement": {
+            "tag": "INPUT",
+            "id": "search-city",
+            "slot": "input",
+            "role": "combobox",
+            "ariaModal": null,
+            "label": null,
+            "text": "",
+            "tabIndex": null,
+            "isBody": false,
+            "inHeader": false,
+            "inDialog": false,
+            "inMenu": false,
+            "html": "<input id=\"search-city\" data-slot=\"input\" autocomplete=\"off\" spellcheck=\"false\" autocorrect=\"off\" autocapitalize=\"none\" "
+          }
+        }
+      }
+    },
+    "reducedMotion": {
+      "status": "ok",
+      "steps": {
+        "media": {
+          "reduce": true,
+          "noPreference": false
+        },
+        "accountMenu": {
+          "motion": {
+            "transitionProperty": "all",
+            "transitionDuration": "0.1s",
+            "animationName": "enter",
+            "animationDuration": "0.1s",
+            "animationFillMode": "none",
+            "willChange": "auto"
+          },
+          "hasAnimation": true,
+          "hasTransition": true,
+          "openDataAttrs": [
+            "data-side=bottom",
+            "data-align=end",
+            "data-open=",
+            "data-base-ui-focusable=",
+            "data-slot=dropdown-menu-content",
+            "data-rootownerid=base-ui-_r_7_"
+          ]
+        },
+        "loginDialog": {
+          "popupMotion": {
+            "transitionProperty": "all",
+            "transitionDuration": "0.1s",
+            "animationName": "enter",
+            "animationDuration": "0.1s",
+            "animationFillMode": "none",
+            "willChange": "auto"
+          },
+          "overlayMotion": {
+            "transitionProperty": "all",
+            "transitionDuration": "0.1s",
+            "animationName": "enter",
+            "animationDuration": "0.1s",
+            "animationFillMode": "none",
+            "willChange": "auto"
+          },
+          "hasAnimation": true,
+          "hasTransition": true,
+          "openDataAttrs": [
+            "data-open=",
+            "data-base-ui-focusable=",
+            "data-slot=dialog-content"
+          ]
+        },
+        "cssMediaRules": {
+          "count": 1,
+          "blocks": [
+            {
+              "condition": "(prefers-reduced-motion: reduce)",
+              "selectors": [
+                ".shimmer"
+              ],
+              "count": 1
+            }
+          ]
+        }
+      }
+    },
+    "touch": {
+      "status": "ok",
+      "steps": {
+        "env": {
+          "innerWidth": 390,
+          "innerHeight": 844,
+          "hover": false,
+          "anyHover": false,
+          "pointerCoarse": true,
+          "maxTouchPoints": 1
+        },
+        "openByTap": {
+          "beforeTap": {
+            "backgroundColor": "rgba(0, 0, 0, 0)",
+            "hovered": false,
+            "rect": {
+              "x": 330,
+              "y": 6,
+              "w": 44,
+              "h": 44,
+              "bottom": 50
+            }
+          },
+          "afterTap": {
+            "menuPresent": true,
+            "menuRect": {
+              "x": 134,
+              "y": 54,
+              "w": 240,
+              "h": 134,
+              "bottom": 188
+            },
+            "triggerExpanded": "true",
+            "triggerDataAttrs": [
+              "data-slot=dropdown-menu-trigger",
+              "data-popup-open=",
+              "data-pressed="
+            ],
+            "triggerBackgroundColor": "oklch(0.97 0 0)",
+            "triggerHovered": true,
+            "popupTopLayer": {
+              "popoverOpen": false,
+              "modalPseudo": false,
+              "isNativeDialog": false,
+              "hasPopoverAttr": false,
+              "nativeOpenAttr": null
+            },
+            "activeElement": {
+              "tag": "DIV",
+              "id": "base-ui-_r_8_",
+              "slot": "dropdown-menu-content",
+              "role": "menu",
+              "ariaModal": null,
+              "label": null,
+              "text": "rustamshar@inbox.ruМой кабинетАдминистрированиеВыйти",
+              "tabIndex": "-1",
+              "isBody": false,
+              "inHeader": false,
+              "inDialog": false,
+              "inMenu": true,
+              "html": "<div data-side=\"bottom\" data-align=\"end\" data-open=\"\" tabindex=\"-1\" data-base-ui-focusable=\"\" id=\"base-ui-_r_8_\" role=\"m"
+            }
+          }
+        },
+        "secondTapTogglesClosed": {
+          "menuCount": 0,
+          "triggerExpanded": "false"
+        },
+        "tapOutside": {
+          "menuCount": 0,
+          "triggerExpanded": "false",
+          "triggerBackgroundColor": "rgba(0, 0, 0, 0)",
+          "triggerHovered": false,
+          "triggerDataAttrs": [
+            "data-slot=dropdown-menu-trigger"
+          ],
+          "activeElement": {
+            "tag": "BUTTON",
+            "id": "base-ui-_r_a_",
+            "slot": "dropdown-menu-trigger",
+            "role": null,
+            "ariaModal": null,
+            "label": "Меню аккаунта",
+            "text": "",
+            "tabIndex": "0",
+            "isBody": false,
+            "inHeader": true,
+            "inDialog": false,
+            "inMenu": false,
+            "html": "<button type=\"button\" tabindex=\"0\" data-slot=\"dropdown-menu-trigger\" aria-label=\"Меню аккаунта\" title=\"Меню аккаунта\" ar"
+          }
+        },
+        "loginDialog": {
+          "opened": {
+            "rect": {
+              "x": 16,
+              "y": 209,
+              "w": 358,
+              "h": 427,
+              "bottom": 635
+            },
+            "bodyOverflow": "hidden",
+            "scrollLockAttrs": [],
+            "initialFocus": {
+              "tag": "DIV",
+              "id": "_r_7_",
+              "slot": "dialog-content",
+              "role": "dialog",
+              "ariaModal": null,
+              "label": null,
+              "text": "Вход в KlippВойдите, чтобы записываться к мастерам и управля",
+              "tabIndex": "-1",
+              "isBody": false,
+              "inHeader": false,
+              "inDialog": true,
+              "inMenu": false,
+              "html": "<div data-open=\"\" id=\"_r_7_\" role=\"dialog\" tabindex=\"-1\" data-base-ui-focusable=\"\" data-slot=\"dialog-content\" class=\"fix"
+            },
+            "initialFocusSettled": {
+              "tag": "DIV",
+              "id": "_r_7_",
+              "slot": "dialog-content",
+              "role": "dialog",
+              "ariaModal": null,
+              "label": null,
+              "text": "Вход в KlippВойдите, чтобы записываться к мастерам и управля",
+              "tabIndex": "-1",
+              "isBody": false,
+              "inHeader": false,
+              "inDialog": true,
+              "inMenu": false,
+              "html": "<div data-open=\"\" id=\"_r_7_\" role=\"dialog\" tabindex=\"-1\" data-base-ui-focusable=\"\" data-slot=\"dialog-content\" class=\"fix"
+            }
+          },
+          "tapPoint": {
+            "x": 4,
+            "y": 239
+          },
+          "tapOutsideClosed": true
+        }
+      }
+    }
+  },
+  "finishedAt": "2026-12-12T18:10:03.508Z",
+  "durationMs": 23264,
+  "summary": {
+    "accountMenu": "ok",
+    "loginDialog": "ok",
+    "cityCombobox": "ok",
+    "reducedMotion": "ok",
+    "touch": "ok"
+  }
+}
