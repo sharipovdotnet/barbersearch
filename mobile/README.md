@@ -1,4 +1,4 @@
-# BarberSearch mobile
+# Klipp mobile
 
 .NET MAUI client for iOS and Android (`.NET 10`, `net10.0-android` / `net10.0-ios`).
 

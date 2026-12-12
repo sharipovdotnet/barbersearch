@@ -1,4 +1,4 @@
-# AGENT.md — BarberSearch (mobile)
+# AGENT.md — Klipp (mobile)
 
 > Context for agents and developers. Read together with the `README.md` next to it and with
 > `backend/AGENT.md` (§7 — domain, §16 — API, §17 — authorization, §20 — push) and
@@ -18,7 +18,7 @@
 
 ## 1. What this is
 
-The BarberSearch client mobile app for iOS and Android on .NET MAUI (.NET 10).
+The Klipp client mobile app for iOS and Android on .NET MAUI (.NET 10).
 The user searches for a barber, opens the card and the free slots, books an appointment, sees
 their bookings, and — on Android — receives a push reminder an hour before a confirmed visit.
 

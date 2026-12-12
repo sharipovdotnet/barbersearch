@@ -1,4 +1,4 @@
-# AGENT.md — BarberSearch (frontend)
+# AGENT.md — Klipp (frontend)
 
 > Context file for AI agents and developers. Read this first before any change.
 > Code state: the trunk is `main`; every change happens on a short-lived `features/issue-N` branch
@@ -119,7 +119,7 @@
 
 ## 1. What this is
 
-**BarberSearch** frontend — a client-rendered React single-page app for barber discovery and
+**Klipp** frontend — a client-rendered React single-page app for barber discovery and
 online booking. It talks to the ASP.NET Core API in `../backend` (see `backend/AGENT.md`).
 
 Current slice: a landing page with real barber search (city, date, time, specialization,
@@ -3726,7 +3726,7 @@ dependency, no backend change, no schema change.
 **Completed 2026-11-08:** service statistics — `/admin/statistics` closes the last rail gap
 described in the stage prompt. The rail gained the second item, `AdminRoute` knows the exact
 `statistics` path (no builder, no nested entry, `/admin` still redirects to the review queue)
-and the page title is «Статистика — администрирование BarberSearch». The backend added
+and the page title is «Статистика — администрирование Klipp». The backend added
 `GET api/admin/statistics?from=&to=&compare=` under `AdminOnly`: required `yyyy-MM-dd` UTC days
 (inclusive, at most 366 days, `400 admin.statistics.period`), typed `overview`/`series`/
 `statuses`/`clients`/`supply`/`top`/`quality` sections, `previous` only with `compare=true`,
