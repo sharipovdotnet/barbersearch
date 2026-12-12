@@ -76,8 +76,8 @@ export function groupHairServices(
     }
   }
 
-  // Сортируем копию: входной массив специализаций принадлежит вызывающему коду.
-  const sortedSpecializations = [...specializations].sort((left, right) => {
+  // Сортируем без мутации: входной массив принадлежит вызывающему коду.
+  const sortedSpecializations = specializations.toSorted((left, right) => {
     const byName = left.name.localeCompare(right.name, 'ru')
 
     return byName !== 0 ? byName : left.id.localeCompare(right.id)

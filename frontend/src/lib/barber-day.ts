@@ -148,7 +148,7 @@ export function selectVisibleDayBookings(
  * меньше `MIN_VISIBLE_GAP_MINUTES` окном не являются.
  */
 export function findDayGaps(bookings: readonly BarberBooking[]): DayGap[] {
-  const ordered = [...bookings].sort(compareBookings)
+  const ordered = bookings.toSorted(compareBookings)
   const gaps: DayGap[] = []
 
   for (let index = 1; index < ordered.length; index += 1) {
@@ -179,7 +179,7 @@ export function findNextBooking(
   bookings: readonly BarberBooking[],
   now: number
 ): BarberBooking | null {
-  const ordered = [...bookings].sort(compareBookings)
+  const ordered = bookings.toSorted(compareBookings)
 
   for (const booking of ordered) {
     if (isActiveBooking(booking.status) && Date.parse(booking.endAt) > now) {

@@ -56,7 +56,7 @@ function SalonItem({ salon }: { salon: BarberProfileSalon }) {
   const address = [salon.address, salon.city, salon.country]
     .filter(Boolean)
     .join(', ')
-  const schedules = [...salon.workingSchedules].sort(
+  const schedules = salon.workingSchedules.toSorted(
     (left, right) =>
       DAY_OF_WEEK_ORDER.indexOf(left.dayOfWeek) -
       DAY_OF_WEEK_ORDER.indexOf(right.dayOfWeek)
