@@ -51,6 +51,7 @@ Install into this directory instead.
 | `maui-maps` | [davidortinau/maui-skills](https://github.com/davidortinau/maui-skills) | `plugins/maui-skills/skills/maui-maps` | MIT |
 | `maui-geolocation` | [davidortinau/maui-skills](https://github.com/davidortinau/maui-skills) | `plugins/maui-skills/skills/maui-geolocation` | MIT |
 | `ux-mobile` | [davidortinau/maui-skills](https://github.com/davidortinau/maui-skills) | `plugins/maui-skills/skills/ux-mobile` | MIT |
+| `modern-web-guidance` | [GoogleChrome/modern-web-guidance](https://github.com/GoogleChrome/modern-web-guidance) | `skills/modern-web-guidance` | Apache-2.0 |
 
 The first six were installed 2026-10-12 from the default branches of the repositories above.
 
@@ -58,6 +59,14 @@ The nine `maui-*` / `ux-mobile` bundles were installed 2026-11-14 from
 `davidortinau/maui-skills` pinned at commit `79bb4bfd8f671ed0dd97bdf92a36430928e8d984` (2026-07-06).
 Only `SKILL.md` and `references/` were vendored — upstream's `evals/` and `evals-workspace/`
 (model-generated fixtures) were left out, as was the repository's `.claude/settings.local.json`.
+
+The `modern-web-guidance` bundle was installed 2026-12-12 from
+`GoogleChrome/modern-web-guidance` (`main`, npm package `1.0.4`). Neither `npx skills add` nor the
+official `npx modern-web-guidance install` works here: both clone the repository through a piped
+child process, which the sandbox rejects with `spawn EPERM`, so the bundle was cloned by hand. Only
+`SKILL.md`, `guides/` (215 guides) and upstream's `LICENSE` were vendored. The npm package's search
+runtime (`gen/`, `search.mjs`, `modern-web.mjs`, `legacy-scan.mjs`, ~16 MB of build artifacts) is
+**not** vendored, so every subcommand still goes through `npx` and needs network — see caveat 10.
 
 See `THIRD-PARTY-NOTICES.md` for attribution and license texts.
 
@@ -155,6 +164,20 @@ foreground-only permission, and no background tracking.
 `SKILL.md:8` says the reasoning "lives in `ux-first-principles`; read it first or alongside". That
 bundle is not vendored. The six mobile rules in this file are self-contained, so it works alone;
 add `ux-first-principles` if the design reasoning is needed too.
+
+### 10. `modern-web-guidance` shells out to `npx` on every use, and carries one local edit
+
+`SKILL.md` tells the agent to run `npx -y modern-web-guidance@latest search|retrieve|legacy-scan`
+for each task, i.e. a network round-trip and a fresh npm-cache write per call. Two sandbox
+realities bite here: npm's cache lives outside the workspace (`EPERM` on `~/.npm`), and the CLI's
+telemetry watchdog spawns a piped child process the sandbox blocks (`spawn EPERM`). A note was
+therefore appended to `SKILL.md`'s "Using npx / pnpx" section — the only deviation from upstream in
+this directory — saying to point `NPM_CONFIG_CACHE` at `%TEMP%` and to pass `--telemetry=false`.
+Refreshing the bundle drops that note; re-add it or expect every invocation to fail once.
+
+The skill itself is guidance only: it embeds Baseline/browser-compat data and hands out
+expert-reviewed patterns, but it does not run anything in a browser. Verification still comes from
+`npm run build`, Playwright/axe and DevTools.
 
 ### Not caveats, but worth knowing
 
