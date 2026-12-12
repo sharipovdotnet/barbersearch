@@ -1,4 +1,4 @@
-# AGENT.md — BarberSearch (mobile)
+# AGENT.md — Klipp (mobile)
 
 > Context for agents and developers. Read together with the `README.md` next to it and with
 > `backend/AGENT.md` (§7 — domain, §16 — API, §17 — authorization, §20 — push) and
@@ -18,7 +18,7 @@
 
 ## 1. What this is
 
-The BarberSearch client mobile app for iOS and Android on .NET MAUI (.NET 10).
+The Klipp client mobile app for iOS and Android on .NET MAUI (.NET 10).
 The user searches for a barber, opens the card and the free slots, books an appointment, sees
 their bookings, and — on Android — receives a push reminder an hour before a confirmed visit.
 
@@ -59,7 +59,7 @@ the phone got and why the remainder did not move.
 | MAUI | workload from Visual Studio 18.8 (`Microsoft.Maui.Controls` 10.0.20) |
 | Typeface | Geist 1.9.2 — static TTF `Regular`/`Medium`/`SemiBold`, same as the web |
 | MVVM | CommunityToolkit.Mvvm 8.4.0, `[ObservableProperty]` on fields |
-| Android | `SupportedOSPlatformVersion` 24, `ApplicationId` `ru.barbersearch.mobile` |
+| Android | `SupportedOSPlatformVersion` 24, `ApplicationId` `ru.klipp.mobile` |
 | iOS | `SupportedOSPlatformVersion` 15.0 |
 | Android push | `Xamarin.Firebase.Messaging` **125.0.0.1**, pinned exactly in an Android-only `ItemGroup`; no `google-services.json` |
 | Firebase config | `Resources/Raw/push.json` (ignored by `mobile/.gitignore`), initialized programmatically; `push.example.json` is a template and is excluded from the APK |
@@ -135,8 +135,9 @@ base addresses, `ProductionEndpoints` the production one.
 - **`NuGet.config` inside `mobile/`.** The machine's global config enables `packageSourceMapping`
   without the MAUI packages, which made restore fail with NU1100. The local config is scoped to the
   subdirectory.
-- **`ApplicationId` `ru.barbersearch.mobile`** — change it before the first release; after shipping
-  to the stores it cannot be changed.
+- **`ApplicationId` `ru.klipp.mobile`** — set before the first release, because after shipping
+  to the stores it cannot be changed; the preferences file in `backup_rules.xml` and
+  `data_extraction_rules.xml` is named after it and must be renamed with it.
 - **Tokens are copied from the web by hand, not generated.** `Colors.xaml` is a transcription of
   `frontend/src/index.css` (oklch → sRGB hex, alpha kept), and Geist is the official release font.
   A design generator would introduce a third palette to reconcile; the rule in §8.3 is what keeps
@@ -2115,8 +2116,9 @@ The port is done: this is the state to keep, not a plan.
   duration, while iOS and older Android keep the static `splash.svg`. The icon keeps the name alone
   — the adaptive mask has no room under the text. The name is the product's mark, not just a
   picture: `ApplicationTitle` and the Shell title are `Klipp`, and the sign-in heading reads
-  «Вход в Klipp». Identifiers are not text and keep their names: the namespaces, the project files,
-  `ru.barbersearch.mobile` and the URLs still say `BarberSearch`.
+  «Вход в Klipp». Identifiers are not text and keep their names: the namespaces, the project files
+  and the URLs still say `BarberSearch`; only the store id is `ru.klipp.mobile`, because it has to be
+  settled before the first release.
 - **The in-app mark is the web header's scissors, and it is geometry rather than a picture.** The
   app wears the lucide `scissors` of `site-header.tsx` — the same five figures on a 24 canvas with
   stroke 2, the two circles as arcs and the three cuts as segments. The geometry is declared once in

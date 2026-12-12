@@ -13,5 +13,5 @@
 -->
 <full-backup-content>
 	<include domain="sharedpref" path="." />
-	<exclude domain="sharedpref" path="ru.barbersearch.mobile.microsoft.maui.essentials.preferences.xml" />
+	<exclude domain="sharedpref" path="ru.klipp.mobile.microsoft.maui.essentials.preferences.xml" />
 </full-backup-content>

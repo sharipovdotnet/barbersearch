@@ -26,7 +26,7 @@
 			Идентификатор нужен до публикации в сторах: сменить его после выпуска нельзя.
 			Выбран по будущему домену; поменять здесь, если домен будет другим.
 		-->
-		<ApplicationId>ru.barbersearch.mobile</ApplicationId>
+		<ApplicationId>ru.klipp.mobile</ApplicationId>
 
 		<ApplicationDisplayVersion>1.0</ApplicationDisplayVersion>
 		<ApplicationVersion>1</ApplicationVersion>
