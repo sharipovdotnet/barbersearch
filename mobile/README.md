@@ -611,7 +611,7 @@ The four values come from the Firebase console and the project's Android app set
 
 - `projectId` — **Project settings → General → Project ID**;
 - `applicationId` — the Firebase Android app id (`client[].client_info.mobilesdk_app_id` in
-  `google-services.json`; **not** the `ru.barbersearch.mobile` package name — register the app in
+  `google-services.json`; **not** the `ru.klipp.mobile` package name — register the app in
   the project first);
 - `apiKey` — **Project settings → General → Web API key** (`client[].api_key[0].current_key` in
   `google-services.json`);
@@ -792,7 +792,7 @@ dotnet build src/BarberSearch.Mobile/BarberSearch.Mobile.csproj -f net10.0-andro
 dotnet build src/BarberSearch.Mobile/BarberSearch.Mobile.csproj -f net10.0-android -t:Run   # device/emulator
 ```
 
-The APK lands in `src/BarberSearch.Mobile/bin/Debug/net10.0-android/` (`ru.barbersearch.mobile-Signed.apk`).
+The APK lands in `src/BarberSearch.Mobile/bin/Debug/net10.0-android/` (`ru.klipp.mobile-Signed.apk`).
 
 To run against a local backend instead (see `../backend/AGENT.md` §5), start it and add
 `-p:LocalBackend=true` to the build or run command:

@@ -139,7 +139,7 @@ this repo (cleartext for the local client only) stays authoritative.
 `SKILL.md:52-54` and `references/maps-api.md:44-49` put the Google Maps key as
 `com.google.android.geo.API_KEY` in the manifest, and `maps-api.md:30` puts a Bing key in
 `UseMauiCommunityToolkitMaps("...")`. That is how both SDKs work, but the key is public once it
-ships: restrict it in Google Cloud to the `ru.barbersearch.mobile` package name and the release
+ships: restrict it in Google Cloud to the `ru.klipp.mobile` package name and the release
 signing SHA-1, and never treat it as a secret. `maps-api.md:11-13` also uses `Version="*"` for the
 Windows-only package — pin versions, this repo treats warnings as errors.
 
