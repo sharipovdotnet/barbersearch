@@ -10,10 +10,10 @@
 <data-extraction-rules>
 	<cloud-backup>
 		<include domain="sharedpref" path="." />
-		<exclude domain="sharedpref" path="ru.barbersearch.mobile.microsoft.maui.essentials.preferences.xml" />
+		<exclude domain="sharedpref" path="ru.klipp.mobile.microsoft.maui.essentials.preferences.xml" />
 	</cloud-backup>
 	<device-transfer>
 		<include domain="sharedpref" path="." />
-		<exclude domain="sharedpref" path="ru.barbersearch.mobile.microsoft.maui.essentials.preferences.xml" />
+		<exclude domain="sharedpref" path="ru.klipp.mobile.microsoft.maui.essentials.preferences.xml" />
 	</device-transfer>
 </data-extraction-rules>

@@ -44,7 +44,7 @@ const BASE_BOOKING: AdminBooking = {
   service: { name: 'Стрижка' },
   salon: {
     id: '9e400000-0000-4000-8000-000000000001',
-    name: 'BarberSearch Тверская',
+    name: 'Klipp Тверская',
     address: 'ул. Тверская, 12',
     city: 'Москва',
     timeZoneId: 'Europe/Moscow',
@@ -131,7 +131,7 @@ describe('BookingDetail', () => {
     expect(screen.getByText('+70000000009')).toBeInTheDocument()
     expect(screen.getByText('Артём Соколов')).toBeInTheDocument()
     expect(screen.getByText('Стрижка')).toBeInTheDocument()
-    expect(screen.getByText('BarberSearch Тверская')).toBeInTheDocument()
+    expect(screen.getByText('Klipp Тверская')).toBeInTheDocument()
     expect(
       screen.getByText('Время в поясе салона: Europe/Moscow')
     ).toBeInTheDocument()

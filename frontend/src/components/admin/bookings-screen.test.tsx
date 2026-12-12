@@ -45,7 +45,7 @@ const BOOKING: AdminBooking = {
   service: { name: 'Стрижка' },
   salon: {
     id: '9e400000-0000-4000-8000-000000000001',
-    name: 'BarberSearch Тверская',
+    name: 'Klipp Тверская',
     address: 'ул. Тверская, 12',
     city: 'Москва',
     timeZoneId: 'Europe/Moscow',

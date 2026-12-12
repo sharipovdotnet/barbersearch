@@ -1,6 +1,6 @@
-# BarberSearch frontend
+# Klipp frontend
 
-React 19 + TypeScript SPA for BarberSearch — barber discovery and online booking.
+React 19 + TypeScript SPA for Klipp — barber discovery and online booking.
 Runs against the ASP.NET Core API in `../backend`.
 
 ## Stack

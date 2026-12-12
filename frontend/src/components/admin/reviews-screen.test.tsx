@@ -48,7 +48,7 @@ const PENDING: AdminReview = {
     startAt: '2026-09-01T09:00:00+00:00',
     price: 2500,
     serviceName: 'Fade',
-    salonName: 'Barbersearch на Ленина',
+    salonName: 'Klipp на Ленина',
     timeZoneId: 'Asia/Yekaterinburg',
   },
 }
