@@ -3,8 +3,10 @@ import { describe, expect, it } from 'vitest'
 import type { BarberBooking } from '@/lib/barber-bookings'
 import {
   bookingDurationMinutes,
+  findUpcomingGaps,
   groupUpcomingByDay,
   salonDayKey,
+  sortUpcomingBookings,
 } from '@/lib/barber-upcoming'
 
 /**
@@ -168,6 +170,290 @@ describe('barber-upcoming: группировка', () => {
     groupUpcomingByDay(items)
 
     expect(items).toStrictEqual(before)
+  })
+})
+
+const NOW = Date.UTC(2026, 10, 8, 19, 0, 0)
+
+describe('barber-upcoming: окна между записями', () => {
+  it('находит окно внутри дня салона и привязывает его к следующей записи', () => {
+    const items = [
+      // 9 ноября 01:00–01:30 и 02:00–02:30 в Екатеринбурге.
+      booking(
+        'a',
+        '2026-11-08T20:00:00.000Z',
+        '2026-11-08T20:30:00.000Z'
+      ),
+      booking(
+        'b',
+        '2026-11-08T21:00:00.000Z',
+        '2026-11-08T21:30:00.000Z'
+      ),
+    ]
+
+    expect(findUpcomingGaps(items, NOW)).toStrictEqual([
+      {
+        startAt: '2026-11-08T20:30:00.000Z',
+        endAt: '2026-11-08T21:00:00.000Z',
+        minutes: 30,
+        nextId: 'b',
+        date: '2026-11-09',
+      },
+    ])
+  })
+
+  it('окно меньше 20 минут не показывается, ровно 20 минут — показывается', () => {
+    const first = booking(
+      'a',
+      '2026-11-08T20:00:00.000Z',
+      '2026-11-08T20:30:00.000Z'
+    )
+    const nineteenMinutes = [
+      first,
+      booking(
+        'b',
+        '2026-11-08T20:49:00.000Z',
+        '2026-11-08T21:19:00.000Z'
+      ),
+    ]
+    const twentyMinutes = [
+      first,
+      booking(
+        'b',
+        '2026-11-08T20:50:00.000Z',
+        '2026-11-08T21:20:00.000Z'
+      ),
+    ]
+
+    expect(findUpcomingGaps(nineteenMinutes, NOW)).toStrictEqual([])
+    expect(findUpcomingGaps(twentyMinutes, NOW)).toStrictEqual([
+      {
+        startAt: '2026-11-08T20:30:00.000Z',
+        endAt: '2026-11-08T20:50:00.000Z',
+        minutes: 20,
+        nextId: 'b',
+        date: '2026-11-09',
+      },
+    ])
+  })
+
+  it('окно через полночь дня салона следующей записи скрыто', () => {
+    const items = [
+      // 23:30 9 ноября в Екатеринбурге.
+      booking(
+        'a',
+        '2026-11-09T17:45:00.000Z',
+        '2026-11-09T18:30:00.000Z'
+      ),
+      // 00:30 10 ноября в Екатеринбурге.
+      booking(
+        'b',
+        '2026-11-09T19:30:00.000Z',
+        '2026-11-09T20:00:00.000Z'
+      ),
+    ]
+
+    expect(findUpcomingGaps(items, NOW)).toStrictEqual([])
+  })
+
+  it('окно между разными днями салона не показывается', () => {
+    const items = [
+      // 9 ноября 01:00 в Екатеринбурге.
+      booking(
+        'a',
+        '2026-11-08T20:00:00.000Z',
+        '2026-11-08T20:30:00.000Z'
+      ),
+      // 11 ноября 02:00 в Екатеринбурге.
+      booking(
+        'b',
+        '2026-11-10T21:00:00.000Z',
+        '2026-11-10T21:30:00.000Z'
+      ),
+    ]
+
+    expect(findUpcomingGaps(items, NOW)).toStrictEqual([])
+  })
+
+  it('окно, у которого конец не позже now, скрыто', () => {
+    const items = [
+      booking(
+        'a',
+        '2026-11-08T20:00:00.000Z',
+        '2026-11-08T20:30:00.000Z'
+      ),
+      booking(
+        'b',
+        '2026-11-08T21:00:00.000Z',
+        '2026-11-08T21:30:00.000Z'
+      ),
+    ]
+    const gapEnd = Date.parse('2026-11-08T21:00:00.000Z')
+
+    expect(findUpcomingGaps(items, gapEnd)).toStrictEqual([])
+    expect(findUpcomingGaps(items, gapEnd - 1)).toStrictEqual([
+      {
+        startAt: '2026-11-08T20:30:00.000Z',
+        endAt: '2026-11-08T21:00:00.000Z',
+        minutes: 30,
+        nextId: 'b',
+        date: '2026-11-09',
+      },
+    ])
+  })
+
+  it('соседние записи разных поясов дают абсолютное окно с датой салона следующей', () => {
+    const items = [
+      // 10:00–10:30 UTC.
+      booking(
+        'utc',
+        '2026-11-09T10:00:00.000Z',
+        '2026-11-09T10:30:00.000Z',
+        'UTC'
+      ),
+      // 18:00–18:30 в Екатеринбурге, то есть 13:00–13:30 UTC.
+      booking(
+        'ekb',
+        '2026-11-09T13:00:00.000Z',
+        '2026-11-09T13:30:00.000Z'
+      ),
+    ]
+
+    expect(findUpcomingGaps(items, NOW)).toStrictEqual([
+      {
+        startAt: '2026-11-09T10:30:00.000Z',
+        endAt: '2026-11-09T13:00:00.000Z',
+        minutes: 150,
+        nextId: 'ekb',
+        date: '2026-11-09',
+      },
+    ])
+  })
+
+  it('чередование поясов не создаёт ложного окна внутри одной группы', () => {
+    const items = [
+      // 18:00–18:30 в Екатеринбурге.
+      booking(
+        'a',
+        '2026-11-09T13:00:00.000Z',
+        '2026-11-09T13:30:00.000Z'
+      ),
+      // 13:45–14:15 UTC — между двумя екатеринбургскими визитами по абсолютному времени.
+      booking(
+        'utc',
+        '2026-11-09T13:45:00.000Z',
+        '2026-11-09T14:15:00.000Z',
+        'UTC'
+      ),
+      // 20:00–20:30 в Екатеринбурге.
+      booking(
+        'b',
+        '2026-11-09T15:00:00.000Z',
+        '2026-11-09T15:30:00.000Z'
+      ),
+    ]
+
+    // Окну a→b «внутри одной группы» (90 минут) неоткуда взяться: между ними
+    // стоит чужая запись, а окно a→utc короче 20 минут.
+    expect(findUpcomingGaps(items, NOW)).toStrictEqual([
+      {
+        startAt: '2026-11-09T14:15:00.000Z',
+        endAt: '2026-11-09T15:00:00.000Z',
+        minutes: 45,
+        nextId: 'b',
+        date: '2026-11-09',
+      },
+    ])
+  })
+
+  it('не придумывает окно до первой и после последней записи', () => {
+    const items = [
+      booking(
+        'a',
+        '2026-11-08T20:00:00.000Z',
+        '2026-11-08T20:30:00.000Z'
+      ),
+      booking(
+        'b',
+        '2026-11-08T22:00:00.000Z',
+        '2026-11-08T22:30:00.000Z'
+      ),
+    ]
+
+    // now задолго до первой записи: ведущего окна всё равно нет.
+    expect(
+      findUpcomingGaps(items, Date.UTC(2026, 10, 1))
+    ).toStrictEqual([
+      {
+        startAt: '2026-11-08T20:30:00.000Z',
+        endAt: '2026-11-08T22:00:00.000Z',
+        minutes: 90,
+        nextId: 'b',
+        date: '2026-11-09',
+      },
+    ])
+    expect(findUpcomingGaps([items[0]], Date.UTC(2026, 10, 1))).toStrictEqual([])
+    expect(findUpcomingGaps([], NOW)).toStrictEqual([])
+  })
+})
+
+describe('barber-upcoming: защитный порядок', () => {
+  it('сортирует по началу, затем по id', () => {
+    const items = [
+      booking(
+        'b',
+        '2026-11-08T20:00:00.000Z',
+        '2026-11-08T20:30:00.000Z'
+      ),
+      booking(
+        'a',
+        '2026-11-08T20:00:00.000Z',
+        '2026-11-08T20:30:00.000Z'
+      ),
+      booking(
+        'first',
+        '2026-11-08T19:00:00.000Z',
+        '2026-11-08T19:30:00.000Z'
+      ),
+    ]
+
+    expect(sortUpcomingBookings(items).map((item) => item.id)).toStrictEqual([
+      'first',
+      'a',
+      'b',
+    ])
+  })
+
+  it('не мутирует входной массив: окна считаются по отсортированной копии', () => {
+    const later = booking(
+      'b',
+      '2026-11-08T21:00:00.000Z',
+      '2026-11-08T21:30:00.000Z'
+    )
+    const earlier = booking(
+      'a',
+      '2026-11-08T20:00:00.000Z',
+      '2026-11-08T20:30:00.000Z'
+    )
+    const items = [later, earlier]
+
+    const sorted = sortUpcomingBookings(items)
+
+    expect(sorted).not.toBe(items)
+    expect(sorted.map((item) => item.id)).toStrictEqual(['a', 'b'])
+    expect(items.map((item) => item.id)).toStrictEqual(['b', 'a'])
+
+    // Входной порядок обратный, но окно всё равно ищется между a и b.
+    expect(findUpcomingGaps(items, NOW)).toStrictEqual([
+      {
+        startAt: '2026-11-08T20:30:00.000Z',
+        endAt: '2026-11-08T21:00:00.000Z',
+        minutes: 30,
+        nextId: 'b',
+        date: '2026-11-09',
+      },
+    ])
+    expect(items.map((item) => item.id)).toStrictEqual(['b', 'a'])
   })
 })
 

@@ -27,10 +27,11 @@ import { SessionUnavailable } from '@/components/session-unavailable'
 import { useAutoRefresh } from '@/hooks/use-auto-refresh'
 import { useBarberBookings } from '@/hooks/use-barber-bookings'
 import { useBarberDay } from '@/hooks/use-barber-day'
+import { useBarberSchedule } from '@/hooks/use-barber-schedule'
 import { useNow } from '@/hooks/use-now'
 import { useSession } from '@/hooks/use-session'
 import { useI18n } from '@/i18n'
-import type { BarberSlot } from '@/lib/barber-slots'
+import { addDays, type BarberSlot } from '@/lib/barber-slots'
 import { localDateKey, type DayGap } from '@/lib/barber-day'
 import {
   BARBER_CABINET_PANEL_ID,
@@ -41,11 +42,13 @@ import { BARBER_CABINET_PATH, BARBER_IMPORT_PATH } from '@/lib/barber-cabinet-pa
 import { isPlainClick, navigate } from '@/lib/router'
 import type {
   BarberBooking,
+  BarberBookingSalon,
   BarberBookingScope,
 } from '@/lib/barber-bookings'
 import { describeBarberBookingsChange } from '@/lib/booking-changes'
 import { describeBarberBookingFailure } from '@/lib/errors'
 import { formatDateTime } from '@/lib/format'
+import type { ScheduleDateRange } from '@/lib/barber-upcoming-hours'
 
 /**
  * Кабинет барбера.
@@ -53,8 +56,8 @@ import { formatDateTime } from '@/lib/format'
  * Экран отвечает на один вопрос — «кто придёт сегодня и что у меня в ближайший
  * час» — и не пытается быть расписанием: три вкладки, строки и пять действий.
  * «Сегодня» собирается из первых страниц двух существующих списков (§3.2), поэтому
- * отдельного эндпоинта и второго контроллера пагинации здесь нет: переключение
- * «Сегодня → Ближайшие» не делает ни одного запроса.
+ * отдельного эндпоинта и второго контроллера пагинации здесь нет. Расписание для
+ * краёв окон «Ближайших» читается отдельно и не блокирует список.
  *
  * Список монтируется только после проверок сессии, роли и привязанного профиля,
  * поэтому лишних `403` нет.
@@ -122,6 +125,19 @@ type PendingFocus = {
 }
 
 /**
+ * Диапазон расписания вокруг горизонта записей.
+ *
+ * Исключения на даты бэкенд фильтрует по запрошенному окну, поэтому берём запас
+ * в сутки назад и двое суток за горизонт: дата салона может отличаться от UTC, а
+ * запись у границы горизонта не должна остаться без своего исключения.
+ */
+function upcomingScheduleRange(now: number): ScheduleDateRange {
+  const today = new Date(now).toISOString().slice(0, 10)
+
+  return { from: addDays(today, -1), to: addDays(today, 92) }
+}
+
+/**
  * Экран списка монтируется только после проверок: аноним не должен сходить за
  * записями и получить `401` вместо гейта.
  */
@@ -138,6 +154,13 @@ function BarberBookingsScreen({
   const past = useBarberBookings('past')
   const day = useBarberDay(upcoming, past)
   const now = useNow()
+  const scheduleRange = upcomingScheduleRange(now)
+  const schedule = useBarberSchedule(barberProfileId, {
+    enabled: view === 'upcoming',
+    from: scheduleRange.from,
+    to: scheduleRange.to,
+  })
+  const reloadSchedule = schedule.reload
   const [announcement, setAnnouncement] = useState<string | null>(null)
   const [noteTarget, setNoteTarget] = useState<BarberBooking | null>(null)
   const [rescheduleTarget, setRescheduleTarget] =
@@ -150,11 +173,15 @@ function BarberBookingsScreen({
   const [actionTarget, setActionTarget] = useState<BarberActionTarget | null>(
     null
   )
-  // Диалог записи управляется страницей: окно дня открывает его с готовым временем,
-  // а кнопка в шапке — с пустой формой.
+  // Диалог записи управляется страницей: окно ленты открывает его с готовыми
+  // датой, временем и салоном, а кнопка в шапке — с пустой формой.
   const [dialogOpen, setDialogOpen] = useState(false)
   const [dialogDate, setDialogDate] = useState<string | undefined>(undefined)
   const [dialogStartAt, setDialogStartAt] = useState<string | undefined>(
+    undefined
+  )
+  // Салон следующей записи для окна «Ближайших»; у «Сегодня» его нет.
+  const [dialogSalon, setDialogSalon] = useState<BarberBookingSalon | undefined>(
     undefined
   )
 
@@ -195,6 +222,17 @@ function BarberBookingsScreen({
       setAnnouncement(message)
     }
   }, [refreshActive, view])
+
+  // Ручное обновление перечитывает и расписание: правки часов, исключений или
+  // отпусков в соседней вкладке меняют края окон «Ближайших». Автоопрос списка
+  // расписание не трогает — оно меняется только явным действием мастера.
+  const handleManualRefresh = useCallback(() => {
+    if (view === 'upcoming') {
+      reloadSchedule()
+    }
+
+    void handleRefresh()
+  }, [handleRefresh, reloadSchedule, view])
 
   // Пока открыт диалог действия/переноса или идёт мутация, список не трогаем: строка
   // под руками не должна менять статус из-за ответа, прочитанного до коммита.
@@ -391,6 +429,19 @@ function BarberBookingsScreen({
   function handleFillGap(gap: DayGap) {
     setDialogDate(localDateKey(now))
     setDialogStartAt(gap.startAt)
+    setDialogSalon(undefined)
+    setDialogOpen(true)
+  }
+
+  /** Окно «Ближайших»: дата и салон — от следующей записи, а не от браузера. */
+  function handleFillUpcomingGap(
+    gap: DayGap,
+    date: string,
+    salon: BarberBookingSalon
+  ) {
+    setDialogDate(date)
+    setDialogStartAt(gap.startAt)
+    setDialogSalon(salon)
     setDialogOpen(true)
   }
 
@@ -398,16 +449,18 @@ function BarberBookingsScreen({
   function handleCreateFromEmpty() {
     setDialogDate(localDateKey(now))
     setDialogStartAt(undefined)
+    setDialogSalon(undefined)
     setDialogOpen(true)
   }
 
   function handleDialogOpenChange(next: boolean) {
     setDialogOpen(next)
 
-    // Закрытие забывает «желаемое время»: кнопка в шапке открывает пустую форму.
+    // Закрытие забывает предвыбор: кнопка в шапке открывает пустую форму.
     if (!next) {
       setDialogDate(undefined)
       setDialogStartAt(undefined)
+      setDialogSalon(undefined)
     }
   }
 
@@ -451,6 +504,7 @@ function BarberBookingsScreen({
             barberProfileId={barberProfileId}
             initialDate={dialogDate}
             preferredStartAt={dialogStartAt}
+            initialSalon={dialogSalon}
             open={dialogOpen}
             onOpenChange={handleDialogOpenChange}
             onCreated={handleClientCreated}
@@ -509,9 +563,7 @@ function BarberBookingsScreen({
             <RefreshStatus
               updatedAt={updatedAt}
               isRefreshing={isRefreshing}
-              onRefresh={() => {
-                void handleRefresh()
-              }}
+              onRefresh={handleManualRefresh}
             />
           </div>
 
@@ -581,7 +633,10 @@ function BarberBookingsScreen({
                 onOpenNote={setNoteTarget}
                 onOpenReschedule={setRescheduleTarget}
                 onOpenPrice={openPrice}
+                onFillGap={handleFillUpcomingGap}
                 registerRow={registerRow}
+                schedule={schedule.schedule}
+                scheduleRange={scheduleRange}
               />
             )}
           </div>

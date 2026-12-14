@@ -174,6 +174,7 @@ export function CabinetBookingRow({
     <li
       ref={itemRef}
       tabIndex={-1}
+      data-booking-id={booking.id}
       className={cn(
         'outline-none transition-colors focus-visible:ring-3 focus-visible:ring-ring/50',
         isTimeline

@@ -32,6 +32,7 @@ import {
   MAX_GUEST_PHONE_LENGTH,
   type CreateBarberBookingInput,
 } from '@/lib/barber-booking-create'
+import type { BarberBookingSalon } from '@/lib/barber-bookings'
 import {
   formatBarberClientName,
   MAX_BARBER_CLIENT_SEARCH,
@@ -89,9 +90,11 @@ type BarberBookingDialogProps = {
   initialDate?: string
   /** Желаемое начало (ISO): ближайший слот к нему выбирается заранее. */
   preferredStartAt?: string
+  /** Салон следующей записи из окна «Ближайших»: подставляется при однозначном совпадении. */
+  initialSalon?: BarberBookingSalon
   /** Вызывается после `201`: список записей и объявление обновляет экран. */
   onCreated: (clientName: string) => void
-  /** Внешнее управление: окно дня и пустое состояние открывают диалог сами. */
+  /** Внешнее управление: окна ленты и пустое состояние открывают диалог сами. */
   open?: boolean
   onOpenChange?: (open: boolean) => void
 }
@@ -107,14 +110,17 @@ type BarberBookingDialogProps = {
  * Пока запрос в полёте, диалог нельзя закрыть: иначе повтор после закрытия создал бы
  * вторую попытку с новым ключом идемпотентности.
  *
- * `initialDate` и `preferredStartAt` приходят из ленты дня: окно между визитами
- * открывает диалог с уже нужной датой и ближайшим к началу окна слотом. Предвыбор
- * ничего не отправляет — барбер выбирает любую другую радиокнопку.
+ * `initialDate`, `preferredStartAt` и `initialSalon` приходят из окна между визитами
+ * («Сегодня» или «Ближайшие»): диалог открывается с нужной датой, ближайшим к началу
+ * окна слотом и салоном следующей записи. Салон подставляется только при однозначном
+ * совпадении; иначе остаётся прежний выбор — основной или первый. Предвыбор ничего не
+ * отправляет — барбер выбирает любую другую радиокнопку.
  */
 export function BarberBookingDialog({
   barberProfileId,
   initialDate,
   preferredStartAt,
+  initialSalon,
   onCreated,
   open,
   onOpenChange,
@@ -160,6 +166,7 @@ export function BarberBookingDialog({
             barberProfileId={barberProfileId}
             initialDate={initialDate}
             preferredStartAt={preferredStartAt}
+            initialSalon={initialSalon}
             isPending={isPending}
             onPendingChange={setIsPending}
             onClose={() => {
@@ -180,6 +187,7 @@ type BarberBookingFormProps = {
   barberProfileId: string
   initialDate?: string
   preferredStartAt?: string
+  initialSalon?: BarberBookingSalon
   isPending: boolean
   onPendingChange: (isPending: boolean) => void
   onClose: () => void
@@ -190,6 +198,7 @@ function BarberBookingForm({
   barberProfileId,
   initialDate,
   preferredStartAt,
+  initialSalon,
   isPending,
   onPendingChange,
   onClose,
@@ -208,13 +217,14 @@ function BarberBookingForm({
   const [guestPhone, setGuestPhone] = useState('')
   const [serviceId, setServiceId] = useState('')
   const [salonId, setSalonId] = useState('')
-  // Желаемая дата приходит из ленты дня. Если она не `YYYY-MM-DD`, работает
-  // прежнее поведение: пустое поле означает «сегодня в поясе салона».
+  // Желаемая дата приходит из окна ленты («Сегодня» или «Ближайшие»). Если она не
+  // `YYYY-MM-DD`, работает прежнее поведение: пустое поле означает «сегодня в поясе
+  // салона».
   const [date, setDate] = useState(() =>
     initialDate !== undefined && isSalonDate(initialDate) ? initialDate : ''
   )
   const [slotStartAt, setSlotStartAt] = useState<string | null>(null)
-  // Явный выбор барбера, а не предвыбор из ленты: только он переживает смену услуги.
+  // Явный выбор барбера, а не предвыбор из окна: только он переживает смену услуги.
   const [pendingStartAt, setPendingStartAt] = useState<string | null>(null)
   const [changeNotice, setChangeNotice] =
     useState<ServiceChangeNotice | null>(null)
@@ -230,8 +240,20 @@ function BarberBookingForm({
   const salons = options.options?.salons ?? []
   const service =
     services.find((item) => item.barberServiceId === serviceId) ?? null
+  // Салон из окна «Ближайших» подставляем, только если он однозначно узнан среди
+  // своих салонов. Ручной выбор (`salonId`) всегда сильнее и не перезаписывается.
+  const initialSalonMatches =
+    initialSalon === undefined
+      ? []
+      : salons.filter((item) => matchesBookingSalon(item, initialSalon))
+  const effectiveSalonId =
+    salonId !== ''
+      ? salonId
+      : initialSalonMatches.length === 1
+        ? initialSalonMatches[0].salonId
+        : ''
   const salon =
-    salons.find((item) => item.salonId === salonId) ??
+    salons.find((item) => item.salonId === effectiveSalonId) ??
     salons.find((item) => item.isPrimary) ??
     salons[0] ??
     null
@@ -251,7 +273,7 @@ function BarberBookingForm({
     isDateValid
 
   // Смена услуги — единственный случай, когда явный выбор переживает запрос слотов.
-  // Предвыбор из ленты (`preferredStartAt`) сюда не попадает и пересчитывается сам.
+  // Предвыбор из окна (`preferredStartAt`) сюда не попадает и пересчитывается сам.
   const handleSlotsReady = useCallback(
     (data: BarberSlots) => {
       if (pendingStartAt === null) {
@@ -297,7 +319,7 @@ function BarberBookingForm({
   )
 
   /**
-   * Предвыбор слота из ленты дня — производное значение, а не эффект.
+   * Предвыбор слота из окна — производное значение, а не эффект.
    *
    * Пока барбер не нажал радиокнопку, выбран «ближайший к желаемому» слот; ручной
    * выбор всегда сильнее. Смена салона или даты сбрасывает выбор; смена услуги
@@ -400,7 +422,7 @@ function BarberBookingForm({
 
   function handleServiceChange(value: string) {
     setServiceId(value)
-    // Только явный выбор барбера: предвыбор из ленты пересчитается сам.
+    // Только явный выбор барбера: предвыбор из окна пересчитается сам.
     setPendingStartAt(value === '' ? null : slotStartAt)
     resetAttempt()
   }
@@ -1167,6 +1189,19 @@ function SalonField({
         ))}
       </select>
     </div>
+  )
+}
+
+/** Салон профиля совпадает с салоном записи по всем четырём полям. */
+function matchesBookingSalon(
+  candidate: BarberProfileSalon,
+  target: BarberBookingSalon
+): boolean {
+  return (
+    candidate.name === target.name &&
+    candidate.address === target.address &&
+    candidate.city === target.city &&
+    candidate.timeZoneId === target.timeZoneId
   )
 }
 
