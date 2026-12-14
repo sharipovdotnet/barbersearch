@@ -132,9 +132,31 @@ function localDateKey(date: Date): string {
   return `${date.getFullYear()}-${month}-${day}`
 }
 
+/** Пояс салонов из `seed.sql`: окно записи и его время живут в нём. */
+const SALON_TIME_ZONE = 'Europe/Moscow'
+
+/** `YYYY-MM-DD` в поясе салона — день записи-якоря окна (как в «Ближайших»). */
+function salonDate(iso: string, timeZone: string): string {
+  return new Intl.DateTimeFormat('en-CA', {
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    timeZone,
+  }).format(new Date(iso))
+}
+
+/** `HH:mm` в поясе салона — так время окна попадает в имя его кнопки. */
+function salonTime(iso: string, timeZone: string): string {
+  return new Intl.DateTimeFormat('ru-RU', {
+    hour: '2-digit',
+    minute: '2-digit',
+    timeZone,
+  }).format(new Date(iso))
+}
+
 const now = new Date()
 // Допуск создания записи — пять минут: визит уже идёт, но `end_at` ещё впереди.
-// Второй визит — через час: окно (26 минут) видно, а до полуночи остаётся запас.
+// Второй визит — через час: окно (34 минуты) видно, а до полуночи остаётся запас.
 const startedAt = new Date(now.getTime() - 4 * 60_000)
 const laterAt = new Date(now.getTime() + 60 * 60_000)
 // Завтрашняя запись — полдень по салону: расписание 09:00–18:00 Europe/Moscow,
@@ -173,6 +195,16 @@ test.describe('кабинет барбера: лента дня', () => {
         { startAt: tomorrowAt, lastName: TOMORROW_LAST_NAME },
       ])
 
+      // Окно между завершённым визитом и следующим клиентом. Его имя считаем по
+      // фактическим временам записей в поясе салона: ведущее и хвостовое окна дня
+      // тоже могут быть на экране, поэтому `.first()` неоднозначен.
+      const intendedGap = cabinet.dayList.getByRole('button', {
+        name: `Занять время с ${salonTime(
+          new Date(Date.parse(created[0].startAt) + 30 * 60_000).toISOString(),
+          SALON_TIME_ZONE
+        )} до ${salonTime(created[1].startAt, SALON_TIME_ZONE)}`,
+      })
+
       const requests: string[] = []
       page.on('request', (request) => {
         if (new URL(request.url()).pathname === '/api/v1/barber/bookings') {
@@ -203,7 +235,7 @@ test.describe('кабинет барбера: лента дня', () => {
       await expect(
         cabinet.dayList.getByText(/свободно \d+ мин/).first()
       ).toBeVisible()
-      await expect(cabinet.gapButton().first()).toBeVisible()
+      await expect(intendedGap).toBeVisible()
 
       // 3. «Завершить»: визит уходит из ленты дня в «Историю», объявление прежнее.
       // «Сегодня» показывает только Pending/Confirmed, поэтому закрытой строки
@@ -219,29 +251,26 @@ test.describe('кабинет барбера: лента дня', () => {
       await expect(startedRow()).toHaveCount(0)
 
       // 4. Окно между завершённым визитом и следующим клиентом осталось: окна
-      // считаются по всему дню. Оно по-прежнему открывает диалог с датой дня и
-      // предвыбранным слотом.
+      // считаются по всему дню. Завершённая строка переезжает в «Историю», а её
+      // время остаётся занятым; ждём именно это окно, а не первое в ленте.
       await expect(
         cabinet.dayList.getByText(/свободно \d+ мин/).first()
       ).toBeVisible()
 
-      // Кнопка перечитывается после исчезновения строки: это новое окно дня.
-      const gapButton = cabinet.gapButton().first()
-
-      await expect(gapButton).toBeVisible()
-      await gapButton.click()
+      await expect(intendedGap).toBeVisible()
+      await intendedGap.click()
 
       const dialog = cabinet.bookingDialog
 
       await expect(dialog).toBeVisible()
       await expect(dialog.locator('#barber-booking-date')).toHaveValue(
-        localDateKey(now)
+        salonDate(created[1].startAt, SALON_TIME_ZONE)
       )
 
       // Салон и услугу барбер выбирает сам: после выбора появляется сетка, а
-      // ближайший к окну слот подсвечен. Дата окна — календарный день браузера
-      // (D8), а салон живёт в своём поясе: на стыке суток выбранный день может
-      // оказаться вне его окна записи.
+      // ближайший к окну слот подсвечен. Дата окна — календарный день салона
+      // записи-якоря (как в «Ближайших»), а не день браузера: на стыке суток
+      // выбранный день может не совпадать с локальным днём мастера.
       await dialog
         .getByRole('combobox', { name: 'Услуга' })
         .selectOption({ index: 1 })

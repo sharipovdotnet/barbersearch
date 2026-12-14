@@ -4,17 +4,21 @@ import type { BarberBookingsController } from '@/hooks/use-barber-bookings'
 import { useNow } from '@/hooks/use-now'
 import { t } from '@/i18n'
 import {
-  findDayGaps,
   findNextBooking,
   mergeDayBookings,
   selectVisibleDayBookings,
-  type DayGap,
 } from '@/lib/barber-day'
 import {
   BARBER_BOOKINGS_PAGE_SIZE,
   type BarberBooking,
 } from '@/lib/barber-bookings'
+import type { BarberSchedule } from '@/lib/barber-schedule'
 import type { BarberSlot } from '@/lib/barber-slots'
+import {
+  findDayWindows,
+  type UpcomingWindow,
+} from '@/lib/barber-upcoming'
+import type { ScheduleDateRange } from '@/lib/barber-upcoming-hours'
 import { diffPageItems, type PageChange } from '@/lib/page-changes'
 
 /** Одна из двух выборок упала, вторая отдала строки: день остаётся на экране. */
@@ -22,13 +26,25 @@ export const PARTIAL_ERROR = 'Не удалось обновить часть з
 
 const DAY_FALLBACK = 'Не удалось загрузить записи.'
 
+export type UseBarberDayOptions = {
+  /** Расписание барбера: с ним у окон появляются края по рабочим часам. */
+  schedule?: BarberSchedule | null
+  /** Диапазон дат, за который загружены исключения расписания. */
+  scheduleRange?: ScheduleDateRange | null
+}
+
 export type BarberDayController = {
   /**
    * Видимые строки дня по возрастанию: `Pending`/`Confirmed`, которые сервер ещё
    * отдаёт в `upcoming`. Переехавшая в `past` активная строка в день не входит.
    */
   items: BarberBooking[]
-  gaps: DayGap[]
+  /**
+   * Свободные окна дня: перед каждой видимой записью и после последней. Без
+   * расписания остаются только окна между соседними записями. Прошедшие окна
+   * (конец не позже `now`) скрыты, как в «Ближайших».
+   */
+  windows: UpcomingWindow[]
   nextBooking: BarberBooking | null
   /** В дне ровно двадцать строк, а один из списков ещё может отдать продолжение. */
   isTruncated: boolean
@@ -115,11 +131,17 @@ const statusChanged = (left: BarberBooking, right: BarberBooking): boolean =>
  */
 export function useBarberDay(
   upcoming: BarberBookingsController,
-  past: BarberBookingsController
+  past: BarberBookingsController,
+  options: UseBarberDayOptions = {}
 ): BarberDayController {
   const now = useNow()
-  const { items: upcomingItems, refresh: refreshUpcoming } = upcoming
-  const { items: pastItems, refresh: refreshPast } = past
+  const { schedule = null, scheduleRange = null } = options
+  const {
+    items: upcomingItems,
+    refresh: refreshUpcoming,
+    hasNext: upcomingHasNext,
+  } = upcoming
+  const { items: pastItems, refresh: refreshPast, hasNext: pastHasNext } = past
 
   /**
    * «Сегодня» показывает только живые заявки (`Pending`/`Confirmed`), которые
@@ -136,13 +158,35 @@ export function useBarberDay(
     () => selectVisibleDayBookings(upcomingItems, pastItems, now),
     [upcomingItems, pastItems, now]
   )
-  const visibleStarts = useMemo(
-    () => new Set(items.map((booking) => booking.startAt)),
+  const visibleIds = useMemo(
+    () => new Set(items.map((booking) => booking.id)),
     [items]
   )
-  const gaps = useMemo(
-    () => findDayGaps(today).filter((gap) => visibleStarts.has(gap.endAt)),
-    [today, visibleStarts]
+  const isTruncated =
+    (upcoming.items.length === BARBER_BOOKINGS_PAGE_SIZE ||
+      past.items.length === BARBER_BOOKINGS_PAGE_SIZE) &&
+    items.length === BARBER_BOOKINGS_PAGE_SIZE
+  // Окна дня считаются тем же движком, что у «Ближайших»: якоря — видимые
+  // строки, занятость — весь день (включая скрытые терминальные визиты).
+  // Продолжение `upcoming` скрывает хвост, продолжение `past` — ведущее окно
+  // первой загруженной строки; `isTruncated` остаётся только для шапки.
+  const windows = useMemo(
+    () =>
+      findDayWindows(today, visibleIds, now, {
+        schedule,
+        scheduleRange,
+        hasNext: upcomingHasNext,
+        hasPrevious: pastHasNext,
+      }),
+    [
+      today,
+      visibleIds,
+      now,
+      schedule,
+      scheduleRange,
+      upcomingHasNext,
+      pastHasNext,
+    ]
   )
   // «Следующий клиент» — из видимых строк: скрытая устаревшая бронь из `past`
   // не должна становиться следующим клиентом.
@@ -310,14 +354,9 @@ export function useBarberDay(
     [ownerOf]
   )
 
-  const isTruncated =
-    (upcoming.items.length === BARBER_BOOKINGS_PAGE_SIZE ||
-      past.items.length === BARBER_BOOKINGS_PAGE_SIZE) &&
-    items.length === BARBER_BOOKINGS_PAGE_SIZE
-
   return {
     items,
-    gaps,
+    windows,
     nextBooking,
     isTruncated,
     status,

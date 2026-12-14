@@ -10,6 +10,7 @@ import {
   type BarberScheduleTimeOff,
 } from '@/lib/barber-schedule'
 import {
+  findDayWindows,
   findUpcomingWindows,
   type UpcomingWindow,
 } from '@/lib/barber-upcoming'
@@ -925,5 +926,249 @@ describe('barber-upcoming: краевые окна', () => {
     expect(
       findUpcomingWindows([], NOW, { schedule: schedule() })
     ).toStrictEqual([])
+  })
+})
+
+describe('barber-upcoming: окна дневной ленты', () => {
+  it('показывает окна до первой, между видимыми и после последней, вырезая скрытые визиты', () => {
+    const items = [
+      // 12:00–12:30 по салону.
+      booking('a', '2026-11-09T07:00:00.000Z', '2026-11-09T07:30:00.000Z'),
+      // 14:00–14:30 по салону.
+      booking('b', '2026-11-09T09:00:00.000Z', '2026-11-09T09:30:00.000Z'),
+      // 16:00–16:30 по салону; отменённая запись в ленту не попадает, но время занимает.
+      {
+        ...booking('hidden', '2026-11-09T11:00:00.000Z', '2026-11-09T11:30:00.000Z'),
+        status: 'Cancelled' as const,
+      },
+    ]
+    // 09:00 по салону: все четыре окна дня ещё впереди.
+    const now = Date.parse('2026-11-09T04:00:00.000Z')
+
+    expect(
+      windowList(
+        findDayWindows(items, new Set(['a', 'b']), now, {
+          schedule: schedule(),
+        })
+      )
+    ).toStrictEqual([
+      {
+        startAt: '2026-11-09T04:00:00.000Z',
+        endAt: '2026-11-09T07:00:00.000Z',
+        minutes: 180,
+        bookingId: 'a',
+        placement: 'before',
+        date: MONDAY,
+      },
+      {
+        startAt: '2026-11-09T07:30:00.000Z',
+        endAt: '2026-11-09T09:00:00.000Z',
+        minutes: 90,
+        bookingId: 'b',
+        placement: 'before',
+        date: MONDAY,
+      },
+      {
+        startAt: '2026-11-09T09:30:00.000Z',
+        endAt: '2026-11-09T11:00:00.000Z',
+        minutes: 90,
+        bookingId: 'b',
+        placement: 'after',
+        date: MONDAY,
+      },
+      {
+        startAt: '2026-11-09T11:30:00.000Z',
+        endAt: '2026-11-09T13:00:00.000Z',
+        minutes: 90,
+        bookingId: 'b',
+        placement: 'after',
+        date: MONDAY,
+      },
+    ])
+  })
+
+  it('без расписания оставляет будущие окна между видимыми записями и скрывает прошедшие', () => {
+    const items = [
+      // 10:00–10:30 по салону.
+      booking('a', '2026-11-09T05:00:00.000Z', '2026-11-09T05:30:00.000Z'),
+      // 12:00–12:30 по салону; скрытая запись.
+      {
+        ...booking('hidden', '2026-11-09T07:00:00.000Z', '2026-11-09T07:30:00.000Z'),
+        status: 'Completed' as const,
+      },
+      // 14:00–14:30 по салону.
+      booking('c', '2026-11-09T09:00:00.000Z', '2026-11-09T09:30:00.000Z'),
+    ]
+    // 12:00 по салону: окно 12:30–14:00 ещё впереди.
+    const futureNow = Date.parse('2026-11-09T07:00:00.000Z')
+
+    expect(
+      windowList(findDayWindows(items, new Set(['a', 'c']), futureNow))
+    ).toStrictEqual([
+      {
+        startAt: '2026-11-09T07:30:00.000Z',
+        endAt: '2026-11-09T09:00:00.000Z',
+        minutes: 90,
+        bookingId: 'c',
+        placement: 'before',
+        date: MONDAY,
+      },
+    ])
+
+    // 15:00 по салону: то же окно уже закончилось и не показывается.
+    expect(
+      findDayWindows(
+        items,
+        new Set(['a', 'c']),
+        Date.parse('2026-11-09T10:00:00.000Z')
+      )
+    ).toStrictEqual([])
+  })
+
+  it('выходной по расписанию скрывает окна дневной ленты', () => {
+    const items = [
+      booking('a', '2026-11-09T07:00:00.000Z', '2026-11-09T07:30:00.000Z'),
+      booking('b', '2026-11-09T09:00:00.000Z', '2026-11-09T09:30:00.000Z'),
+    ]
+    const value = schedule({
+      salon: {
+        exceptions: [
+          {
+            date: MONDAY,
+            isDayOff: true,
+            startTime: '00:00:00',
+            endTime: '00:00:00',
+            reason: 'Личные дела',
+          },
+        ],
+      },
+    })
+
+    expect(
+      findDayWindows(items, new Set(['a', 'b']), NOW, { schedule: value })
+    ).toStrictEqual([])
+  })
+
+  it('на неполной странице не угадывает хвост последней видимой записи', () => {
+    const items = [
+      booking('a', '2026-11-09T07:00:00.000Z', '2026-11-09T07:30:00.000Z'),
+      booking('b', '2026-11-09T09:00:00.000Z', '2026-11-09T09:30:00.000Z'),
+    ]
+
+    const windows = findDayWindows(items, new Set(['a', 'b']), NOW, {
+      schedule: schedule(),
+      hasNext: true,
+    })
+
+    expect(
+      windows.map((window) => [window.bookingId, window.placement])
+    ).toStrictEqual([
+      ['a', 'before'],
+      ['b', 'before'],
+    ])
+  })
+
+  it('подавляет ведущее окно первой строки, пока у «Истории» есть следующая страница', () => {
+    const items = [
+      booking('a', '2026-11-09T07:00:00.000Z', '2026-11-09T07:30:00.000Z'),
+      booking('b', '2026-11-09T09:00:00.000Z', '2026-11-09T09:30:00.000Z'),
+    ]
+
+    const windows = findDayWindows(items, new Set(['a', 'b']), NOW, {
+      schedule: schedule(),
+      hasPrevious: true,
+    })
+
+    expect(windowList(windows)).toStrictEqual([
+      {
+        startAt: '2026-11-09T07:30:00.000Z',
+        endAt: '2026-11-09T09:00:00.000Z',
+        minutes: 90,
+        bookingId: 'b',
+        placement: 'before',
+        date: MONDAY,
+      },
+      {
+        startAt: '2026-11-09T09:30:00.000Z',
+        endAt: '2026-11-09T13:00:00.000Z',
+        minutes: 210,
+        bookingId: 'b',
+        placement: 'after',
+        date: MONDAY,
+      },
+    ])
+  })
+
+  it('всё равно показывает хвост после двадцатой строки, когда следующей страницы нет', () => {
+    const ids = Array.from({ length: 20 }, (_, index) => `row-${index}`)
+    const items = ids.map((id, index) => {
+      const start = Date.UTC(2026, 10, 9, 4, index * 15)
+      const end = start + 10 * 60_000
+
+      return booking(
+        id,
+        new Date(start).toISOString(),
+        new Date(end).toISOString()
+      )
+    })
+
+    const windows = findDayWindows(items, new Set(ids), NOW, {
+      schedule: schedule(),
+      hasNext: false,
+    })
+
+    expect(
+      windows.map((window) => [window.bookingId, window.placement])
+    ).toStrictEqual([['row-19', 'after']])
+  })
+
+  it('считает один хвост по последней видимой записи разных поясов и дней', () => {
+    const items = [
+      // 10:00–10:30 9 ноября в Екатеринбурге.
+      booking('a', '2026-11-09T05:00:00.000Z', '2026-11-09T05:30:00.000Z'),
+      // 09:00–09:30 10 ноября в Москве: позже по абсолютному времени.
+      booking(
+        'b',
+        '2026-11-10T06:00:00.000Z',
+        '2026-11-10T06:30:00.000Z',
+        'Europe/Moscow'
+      ),
+    ]
+    const value = schedule({
+      salons: [
+        scheduleSalon(),
+        scheduleSalon({
+          salonId: 'salon-moscow',
+          timeZoneId: 'Europe/Moscow',
+          isPrimary: false,
+        }),
+      ],
+    })
+
+    const windows = findDayWindows(items, new Set(['a', 'b']), NOW, {
+      schedule: value,
+    })
+
+    expect(windowList(windows)).toStrictEqual([
+      {
+        startAt: '2026-11-09T04:00:00.000Z',
+        endAt: '2026-11-09T05:00:00.000Z',
+        minutes: 60,
+        bookingId: 'a',
+        placement: 'before',
+        date: MONDAY,
+      },
+      {
+        startAt: '2026-11-10T06:30:00.000Z',
+        endAt: '2026-11-10T15:00:00.000Z',
+        minutes: 510,
+        bookingId: 'b',
+        placement: 'after',
+        date: TUESDAY,
+      },
+    ])
+    expect(windows.filter((window) => window.placement === 'after')).toHaveLength(
+      1
+    )
   })
 })

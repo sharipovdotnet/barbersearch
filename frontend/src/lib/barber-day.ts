@@ -17,9 +17,9 @@ import { isActiveBooking } from '@/lib/booking-status'
 export const MIN_VISIBLE_GAP_MINUTES = 20
 
 export type DayGap = {
-  /** ISO, конец предыдущей записи. */
+  /** ISO, начало свободного времени. */
   startAt: string
-  /** ISO, начало следующей. */
+  /** ISO, конец свободного времени. */
   endAt: string
   minutes: number
 }
@@ -153,8 +153,9 @@ export function selectVisibleDayBookings(
  * отбирает вызывающий — по концу окна, совпадающему с началом видимой строки.
  *
  * Границы дня окнами не считаются: рабочие часы требуют расписания по каждому
- * салону, это отдельный срез. Пересечение (одна запись внутри другой) и микроокно
- * меньше `MIN_VISIBLE_GAP_MINUTES` окном не являются.
+ * салону; края рабочего дня и исключения считает дневной слой
+ * (`findDayWindows` в `lib/barber-upcoming.ts`). Пересечение (одна запись внутри
+ * другой) и микроокно меньше `MIN_VISIBLE_GAP_MINUTES` окном не являются.
  */
 export function findBookingGaps(
   bookings: readonly BarberBooking[]

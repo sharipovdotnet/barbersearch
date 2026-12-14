@@ -20,6 +20,7 @@ import type { DayGap } from '@/lib/barber-day'
 import {
   findUpcomingWindows,
   groupUpcomingByDay,
+  placeUpcomingWindows,
   sortUpcomingBookings,
   type UpcomingWindow,
 } from '@/lib/barber-upcoming'
@@ -152,19 +153,8 @@ export function CabinetBookingList({
           hasNext,
         })
       : []
-  const gapsBefore = new Map<string, UpcomingWindow[]>()
-  const gapsAfter = new Map<string, UpcomingWindow[]>()
-
-  for (const window of upcomingWindows) {
-    const target = window.placement === 'before' ? gapsBefore : gapsAfter
-    const anchored = target.get(window.bookingId)
-
-    if (anchored === undefined) {
-      target.set(window.bookingId, [window])
-    } else {
-      anchored.push(window)
-    }
-  }
+  const { before: gapsBefore, after: gapsAfter } =
+    placeUpcomingWindows(upcomingWindows)
 
   return (
     <section aria-labelledby="barber-bookings-heading" className="space-y-3">

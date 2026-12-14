@@ -3,9 +3,20 @@ import { http, HttpResponse } from 'msw'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { useBarberBookings } from '@/hooks/use-barber-bookings'
-import { PARTIAL_ERROR, useBarberDay } from '@/hooks/use-barber-day'
+import {
+  PARTIAL_ERROR,
+  useBarberDay,
+  type UseBarberDayOptions,
+} from '@/hooks/use-barber-day'
 import type { BarberBooking } from '@/lib/barber-bookings'
+import {
+  WEEK_ORDER,
+  type BarberSchedule,
+  type BarberScheduleDay,
+} from '@/lib/barber-schedule'
+import { salonDayKey } from '@/lib/barber-upcoming'
 import { describeBarberBookingsChange } from '@/lib/booking-changes'
+import { salonDateTimeToUtc } from '@/lib/salon-time'
 import { problemDetails } from '@/test/msw/handlers'
 import { server } from '@/test/msw/server'
 
@@ -51,13 +62,46 @@ function booking(
   }
 }
 
+function scheduleDay(
+  dayOfWeek: BarberScheduleDay['dayOfWeek']
+): BarberScheduleDay {
+  return {
+    dayOfWeek,
+    isDayOff: false,
+    startTime: '00:00:00',
+    endTime: '23:59:00',
+  }
+}
+
+/** Расписание барбера: все дни 00:00–23:59 по Екатеринбургу. */
+const SCHEDULE: BarberSchedule = {
+  barberProfileId: 'barber-1',
+  salons: [
+    {
+      salonId: 'salon-1',
+      name: 'Салон на Ленина',
+      city: 'Екатеринбург',
+      timeZoneId: 'Asia/Yekaterinburg',
+      isPrimary: true,
+      kind: 'Salon',
+      workingHours: [],
+      weekly: WEEK_ORDER.map(scheduleDay),
+      exceptions: [],
+    },
+  ],
+  timeOffs: [],
+}
+
 type Lists = { upcoming: BarberBooking[]; past: BarberBooking[] }
 
 /**
  * Один обработчик на оба скоупа и журнал запросов: тесту важны и строки, и то,
  * какой список перечитали после действия.
  */
-function serveLists(lists: Lists): string[] {
+function serveLists(
+  lists: Lists,
+  cursors: { upcoming?: string | null; past?: string | null } = {}
+): string[] {
   const calls: string[] = []
 
   server.use(
@@ -69,7 +113,7 @@ function serveLists(lists: Lists): string[] {
 
       return HttpResponse.json({
         items: lists[scope],
-        nextCursor: null,
+        nextCursor: cursors[scope] ?? null,
       })
     })
   )
@@ -77,10 +121,10 @@ function serveLists(lists: Lists): string[] {
   return calls
 }
 
-function useCabinet() {
+function useCabinet(options: UseBarberDayOptions = {}) {
   const upcoming = useBarberBookings('upcoming')
   const past = useBarberBookings('past')
-  const day = useBarberDay(upcoming, past)
+  const day = useBarberDay(upcoming, past, options)
 
   return { upcoming, past, day }
 }
@@ -98,7 +142,7 @@ describe('useBarberDay: день из двух списков', () => {
     const calls = serveLists({
       upcoming: [
         booking('b', at(11, 0), at(11, 30)),
-        booking('c', at(12, 0), at(12, 30)),
+        booking('c', at(13, 0), at(13, 30)),
       ],
       past: [
         booking('a', at(10, 0), at(10, 30), 'Completed'),
@@ -113,19 +157,145 @@ describe('useBarberDay: день из двух списков', () => {
     })
 
     expect(calls).toStrictEqual(['upcoming', 'past'])
-    // Завершённая строка «a» остаётся в «Истории», но окно после неё считается:
-    // его конец совпадает с началом следующей живой записи, поэтому оно видно.
+    // Завершённая строка «a» остаётся в «Истории», но время занимает. Окно после
+    // неё (10:30–11:00) уже прошло и скрыто, как в «Ближайших»; окно перед будущей
+    // «c» (11:30–13:00) видно.
     expect(result.current.day.items.map((item) => item.id)).toStrictEqual([
       'b',
       'c',
     ])
-    expect(result.current.day.gaps).toStrictEqual([
-      { startAt: at(10, 30), endAt: at(11, 0), minutes: 30 },
-      { startAt: at(11, 30), endAt: at(12, 0), minutes: 30 },
+    expect(result.current.day.windows).toStrictEqual([
+      {
+        startAt: at(11, 30),
+        endAt: at(13, 0),
+        minutes: 90,
+        bookingId: 'c',
+        placement: 'before',
+        date: salonDayKey(at(13, 0), 'Asia/Yekaterinburg'),
+      },
     ])
     expect(result.current.day.nextBooking?.id).toBe('c')
     expect(result.current.day.status).toBe('ready')
     expect(result.current.day.isTruncated).toBe(false)
+  })
+
+  it('с расписанием добавляет окна до первой и после последней записи', async () => {
+    serveLists({
+      upcoming: [
+        booking('b', at(13, 0), at(13, 30)),
+        booking('c', at(14, 0), at(14, 30)),
+      ],
+      past: [],
+    })
+
+    const { result } = renderHook(() =>
+      useCabinet({ schedule: SCHEDULE })
+    )
+
+    await waitFor(() => {
+      expect(result.current.day.items).toHaveLength(2)
+    })
+    await waitFor(() => {
+      expect(result.current.day.windows).toHaveLength(3)
+    })
+
+    const timeZoneId = 'Asia/Yekaterinburg'
+    const dayKey = salonDayKey(at(13, 0), timeZoneId)
+    const dayStart = salonDateTimeToUtc(dayKey, '00:00', timeZoneId)
+    const dayEnd = salonDateTimeToUtc(dayKey, '23:59', timeZoneId)
+
+    expect(dayStart).not.toBeNull()
+    expect(dayEnd).not.toBeNull()
+    expect(result.current.day.windows).toStrictEqual([
+      {
+        startAt: dayStart,
+        endAt: at(13, 0),
+        minutes: Math.round(
+          (Date.parse(at(13, 0)) - Date.parse(dayStart ?? '')) / 60_000
+        ),
+        bookingId: 'b',
+        placement: 'before',
+        date: dayKey,
+      },
+      {
+        startAt: at(13, 30),
+        endAt: at(14, 0),
+        minutes: 30,
+        bookingId: 'c',
+        placement: 'before',
+        date: dayKey,
+      },
+      {
+        startAt: at(14, 30),
+        endAt: dayEnd,
+        minutes: Math.round(
+          (Date.parse(dayEnd ?? '') - Date.parse(at(14, 30))) / 60_000
+        ),
+        bookingId: 'c',
+        placement: 'after',
+        date: dayKey,
+      },
+    ])
+  })
+
+  it('двадцать строк без следующей страницы всё равно оставляют хвост дня', async () => {
+    const upcoming = Array.from({ length: 20 }, (_, index) => {
+      const start = new Date(
+        NOW.getTime() + (index + 1) * 30 * 60_000
+      ).toISOString()
+      const end = new Date(
+        NOW.getTime() + ((index + 1) * 30 + 15) * 60_000
+      ).toISOString()
+
+      return booking(`row-${index}`, start, end)
+    })
+
+    serveLists({ upcoming, past: [] })
+
+    const { result } = renderHook(() => useCabinet({ schedule: SCHEDULE }))
+
+    await waitFor(() => {
+      expect(result.current.day.items).toHaveLength(20)
+    })
+
+    // Синтетический признак шапки видит ровно двадцать строк, но следующей
+    // страницы у `upcoming` нет — хвост последней строки всё равно виден.
+    expect(result.current.day.isTruncated).toBe(true)
+    await waitFor(() => {
+      expect(result.current.day.windows).toContainEqual(
+        expect.objectContaining({
+          bookingId: 'row-19',
+          placement: 'after',
+        })
+      )
+    })
+  })
+
+  it('не показывает ведущее окно первой строки, пока у «Истории» есть следующая страница', async () => {
+    serveLists(
+      { upcoming: [booking('b', at(12, 5), at(12, 35))], past: [] },
+      { past: 'older-page' }
+    )
+
+    const { result } = renderHook(() => useCabinet({ schedule: SCHEDULE }))
+
+    await waitFor(() => {
+      expect(result.current.day.items).toHaveLength(1)
+    })
+    // Хвост после ещё будущего визита доказывает, что расписание применилось;
+    // ведущего окна при этом нет: более ранние строки дня могли остаться в `past`.
+    await waitFor(() => {
+      expect(
+        result.current.day.windows.some(
+          (window) => window.placement === 'after'
+        )
+      ).toBe(true)
+    })
+    expect(
+      result.current.day.windows.filter(
+        (window) => window.placement === 'before'
+      )
+    ).toStrictEqual([])
   })
 
   it('подтверждение уходит в «Ближайшие» и меняет строку локально', async () => {
