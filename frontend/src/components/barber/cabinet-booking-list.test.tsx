@@ -10,6 +10,11 @@ import type {
   BarberBookingSalon,
   BarberBookingScope,
 } from '@/lib/barber-bookings'
+import {
+  WEEK_ORDER,
+  type BarberSchedule,
+  type BarberScheduleDay,
+} from '@/lib/barber-schedule'
 
 /**
  * Список записей кабинета: «Ближайшие» по дням салона, «История» — плоская.
@@ -57,6 +62,36 @@ function booking(
   }
 }
 
+function scheduleDay(
+  dayOfWeek: BarberScheduleDay['dayOfWeek']
+): BarberScheduleDay {
+  return {
+    dayOfWeek,
+    isDayOff: false,
+    startTime: '09:00:00',
+    endTime: '18:00:00',
+  }
+}
+
+/** Расписание барбера: все дни 09:00–18:00 по Екатеринбургу. */
+const SCHEDULE: BarberSchedule = {
+  barberProfileId: 'barber-1',
+  salons: [
+    {
+      salonId: 'salon-1',
+      name: 'Барбершоп на Ленина',
+      city: 'Екатеринбург',
+      timeZoneId: 'Asia/Yekaterinburg',
+      isPrimary: true,
+      kind: 'Salon',
+      workingHours: [],
+      weekly: WEEK_ORDER.map(scheduleDay),
+      exceptions: [],
+    },
+  ],
+  timeOffs: [],
+}
+
 function draw(
   items: BarberBooking[],
   view: BarberBookingScope,
@@ -64,6 +99,10 @@ function draw(
     status?: PagedListStatus
     error?: string | null
     hasPastItems?: boolean
+    pageIndex?: number
+    hasNext?: boolean
+    schedule?: BarberSchedule | null
+    scheduleRange?: { from: string; to: string } | null
     onFillGap?: (
       gap: DayGap,
       date: string,
@@ -77,10 +116,10 @@ function draw(
       items={items}
       status={overrides.status ?? 'ready'}
       error={overrides.error ?? null}
-      pageIndex={0}
+      pageIndex={overrides.pageIndex ?? 0}
       offset={0}
       hasPrev={false}
-      hasNext={false}
+      hasNext={overrides.hasNext ?? false}
       isLoadingPage={false}
       pageError={null}
       now={NOW}
@@ -100,6 +139,8 @@ function draw(
       onOpenPrice={vi.fn()}
       onFillGap={overrides.onFillGap ?? vi.fn()}
       registerRow={vi.fn()}
+      schedule={overrides.schedule}
+      scheduleRange={overrides.scheduleRange}
     />
   )
 }
@@ -123,6 +164,13 @@ const ITEMS = [
     '2026-11-09T20:00:00.000Z'
   ),
 ]
+
+// 12:00–12:30 по салону 9 ноября: окна до и после него — в рабочих часах 09:00–18:00.
+const NOON_BOOKING = booking(
+  'noon',
+  '2026-11-09T07:00:00.000Z',
+  '2026-11-09T07:30:00.000Z'
+)
 
 describe('CabinetBookingList: ближайшие по дням', () => {
   it('группирует по дням салона: по одному li[data-booking-id] на запись', () => {
@@ -180,6 +228,90 @@ describe('CabinetBookingList: ближайшие по дням', () => {
     expect(
       screen.queryByRole('button', { name: /^Занять время с / })
     ).toBeNull()
+  })
+})
+
+describe('CabinetBookingList: краевые окна с расписанием', () => {
+  it('рисует окно до и после записи и считает оба в шапке дня', () => {
+    const { container } = draw([NOON_BOOKING], 'upcoming', {
+      schedule: SCHEDULE,
+    })
+    const today = screen.getByRole('list', { name: /Сегодня/ })
+    const rows = within(today).getAllByRole('listitem')
+
+    expect(
+      rows.map((row) =>
+        row.hasAttribute('data-gap-row')
+          ? 'gap'
+          : row.getAttribute('data-booking-id')
+      )
+    ).toStrictEqual(['gap', 'noon', 'gap'])
+    expect(rows[1]).toHaveAttribute('data-booking-id', 'noon')
+    expect(rows[0].nextElementSibling).toHaveAttribute('data-booking-id', 'noon')
+    expect(rows[1].nextElementSibling).toHaveAttribute('data-gap-row')
+    expect(screen.getByText('1 запись · 2 окна')).toBeVisible()
+    expect(container.querySelectorAll('li[data-gap-row]')).toHaveLength(2)
+  })
+
+  it('«Занять» у ведущего и хвостового окна отдаёт дату и салон записи-якоря', async () => {
+    const user = userEvent.setup()
+    const onFillGap = vi.fn()
+
+    draw([NOON_BOOKING], 'upcoming', {
+      schedule: SCHEDULE,
+      onFillGap,
+    })
+
+    await user.click(
+      screen.getByRole('button', { name: 'Занять время с 09:00 до 12:00' })
+    )
+    await user.click(
+      screen.getByRole('button', { name: 'Занять время с 12:30 до 18:00' })
+    )
+
+    expect(onFillGap).toHaveBeenCalledTimes(2)
+    expect(onFillGap).toHaveBeenNthCalledWith(
+      1,
+      {
+        startAt: '2026-11-09T04:00:00.000Z',
+        endAt: '2026-11-09T07:00:00.000Z',
+        minutes: 180,
+      },
+      '2026-11-09',
+      bookingSalon()
+    )
+    expect(onFillGap).toHaveBeenNthCalledWith(
+      2,
+      {
+        startAt: '2026-11-09T07:30:00.000Z',
+        endAt: '2026-11-09T13:00:00.000Z',
+        minutes: 330,
+      },
+      '2026-11-09',
+      bookingSalon()
+    )
+  })
+
+  it('без расписания оставляет только прежнее окно между записями', () => {
+    const { container } = draw(ITEMS, 'upcoming', { schedule: null })
+
+    expect(container.querySelectorAll('li[data-gap-row]')).toHaveLength(1)
+    expect(screen.getByText('2 записи · 1 окно')).toBeVisible()
+    expect(
+      screen.getByRole('button', { name: 'Занять время с 01:30 до 07:00' })
+    ).toBeVisible()
+  })
+
+  it('«История» не рисует окна даже с загруженным расписанием', () => {
+    const { container } = draw(ITEMS, 'past', { schedule: SCHEDULE })
+
+    expect(container.querySelectorAll('li[data-gap-row]')).toHaveLength(0)
+    expect(
+      screen.queryByRole('button', { name: /^Занять время с / })
+    ).toBeNull()
+    expect(
+      screen.getByRole('heading', { level: 2, name: 'История записей' })
+    ).toBeVisible()
   })
 })
 

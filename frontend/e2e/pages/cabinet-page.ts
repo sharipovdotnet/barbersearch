@@ -73,6 +73,11 @@ export class CabinetPage {
     return this.panel.getByRole('button', { name: /^Занять время с / })
   }
 
+  /** Окна «Ближайших» и ленты дня: отдельные `li` вне строк записей. */
+  get gapRows(): Locator {
+    return this.panel.locator('li[data-gap-row]')
+  }
+
   /**
    * Только строки записей: окна между визитами — тоже `li`, но с `data-gap-row`.
    * Счётчики страниц и действий должны игнорировать окна.

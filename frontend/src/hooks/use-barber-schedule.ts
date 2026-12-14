@@ -4,6 +4,7 @@ import { describeApiFailure } from '@/lib/errors'
 import {
   fetchBarberSchedule,
   type BarberSchedule,
+  type BarberScheduleQuery,
 } from '@/lib/barber-schedule'
 
 export type BarberScheduleStatus = 'loading' | 'ready' | 'error'
@@ -17,6 +18,11 @@ type ScheduleState = {
 
 const FALLBACK = 'Не удалось загрузить расписание.'
 
+export type UseBarberScheduleOptions = BarberScheduleQuery & {
+  /** Не начинать чтение, пока расписание не нужно экрану. */
+  enabled?: boolean
+}
+
 /**
  * Чтение расписания барбера.
  *
@@ -24,7 +30,11 @@ const FALLBACK = 'Не удалось загрузить расписание.'
  * нормализует неделю (семь дней) и сам считает отпуска. Пока данные уже есть,
  * повторное чтение не прячет карточки — только помечает их обновляющимися.
  */
-export function useBarberSchedule(barberProfileId: string) {
+export function useBarberSchedule(
+  barberProfileId: string,
+  options: UseBarberScheduleOptions = {}
+) {
+  const { enabled = true, from, to } = options
   const [state, setState] = useState<ScheduleState>({
     status: 'loading',
     schedule: null,
@@ -35,11 +45,19 @@ export function useBarberSchedule(barberProfileId: string) {
   const versionRef = useRef(0)
 
   useEffect(() => {
+    if (!enabled) {
+      return
+    }
+
     const version = versionRef.current + 1
     versionRef.current = version
     const controller = new AbortController()
 
-    fetchBarberSchedule(barberProfileId, controller.signal)
+    fetchBarberSchedule(
+      barberProfileId,
+      controller.signal,
+      from === undefined && to === undefined ? undefined : { from, to }
+    )
       .then((schedule) => {
         if (versionRef.current !== version) {
           return
@@ -71,7 +89,7 @@ export function useBarberSchedule(barberProfileId: string) {
       versionRef.current += 1
       controller.abort()
     }
-  }, [barberProfileId, attempt])
+  }, [barberProfileId, attempt, enabled, from, to])
 
   const reload = useCallback(() => {
     setState((current) => ({

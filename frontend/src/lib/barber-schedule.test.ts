@@ -110,6 +110,29 @@ describe('fetchBarberSchedule', () => {
     expect(new URL(requested[0]).search).toBe('')
   })
 
+  it('передаёт окно дат исключений в query', async () => {
+    let requested = ''
+
+    server.use(
+      http.get(SCHEDULE_URL, ({ request }) => {
+        requested = request.url
+
+        return HttpResponse.json(SCHEDULE)
+      })
+    )
+
+    await fetchBarberSchedule(PROFILE_ID, undefined, {
+      from: '2026-11-07',
+      to: '2027-02-08',
+    })
+
+    const url = new URL(requested)
+
+    expect(url.pathname).toBe(SCHEDULE_URL)
+    expect(url.searchParams.get('from')).toBe('2026-11-07')
+    expect(url.searchParams.get('to')).toBe('2027-02-08')
+  })
+
   it('не пропускает неделю из шести дней', async () => {
     serveSchedule({
       ...SCHEDULE,

@@ -65,6 +65,12 @@ export type BarberSchedule = {
   timeOffs: BarberScheduleTimeOff[]
 }
 
+/** Необязательное окно дат для исключений расписания (`YYYY-MM-DD`). */
+export type BarberScheduleQuery = {
+  from?: string
+  to?: string
+}
+
 export type WorkingDayInput = {
   dayOfWeek: DayOfWeek
   isDayOff: boolean
@@ -260,10 +266,23 @@ export const DEFAULT_END_TIME = '20:00:00'
 
 export async function fetchBarberSchedule(
   barberProfileId: string,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  query?: BarberScheduleQuery
 ): Promise<BarberSchedule> {
+  const search = new URLSearchParams()
+
+  if (query?.from) {
+    search.set('from', query.from)
+  }
+
+  if (query?.to) {
+    search.set('to', query.to)
+  }
+
+  const searchString = search.toString()
+  const suffix = searchString === '' ? '' : `?${searchString}`
   const schedule = await apiRequest<BarberSchedule>(
-    `/barber-profiles/${barberProfileId}/schedule`,
+    `/barber-profiles/${barberProfileId}/schedule${suffix}`,
     signal ? { signal } : {},
     { validate: isBarberSchedule }
   )

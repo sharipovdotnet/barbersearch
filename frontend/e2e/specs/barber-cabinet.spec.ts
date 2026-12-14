@@ -138,6 +138,33 @@ test.describe('кабинет барбера', () => {
     await expect(cabinet.pager.retry).toBeEnabled()
   })
 
+  test('«Ближайшие»: рабочие окна до и после записи не смешиваются со строками', async ({
+    page,
+  }) => {
+    const cabinet = new CabinetPage(page)
+
+    await cabinet.goto()
+    await cabinet.waitForUpcoming()
+
+    // У витринного барбера один визит в день, 12:00–12:30 по Москве, неделя
+    // 09:00–18:00. Страница 1 — 20 дней: 20 ведущих окон и 19 хвостов (у последней
+    // записи страницы хвост скрыт, потому что есть следующая страница).
+    await expect(cabinet.gapRows).toHaveCount(39)
+    await expect(
+      cabinet.gapRows.first().getByRole('button', {
+        name: 'Занять время с 09:00 до 12:00',
+      })
+    ).toBeVisible()
+    await expect(
+      cabinet.gapRows.nth(1).getByRole('button', {
+        name: 'Занять время с 12:30 до 18:00',
+      })
+    ).toBeVisible()
+
+    // Окна — отдельные li[data-gap-row]; строк записей по-прежнему 20.
+    await expect(cabinet.rows).toHaveCount(20)
+  })
+
   test('диалог «Записать клиента»: находит клиента и показывает услуги', async ({
     page,
   }) => {
