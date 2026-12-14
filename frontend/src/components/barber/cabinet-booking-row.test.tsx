@@ -1,7 +1,10 @@
 import { render, screen, waitFor } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 
-import { CabinetBookingRow } from '@/components/barber/cabinet-booking-row'
+import {
+  CabinetBookingRow,
+  type CabinetBookingRowLayout,
+} from '@/components/barber/cabinet-booking-row'
 import type {
   BarberBooking,
   BarberBookingScope,
@@ -46,7 +49,8 @@ function booking(avatarUrl: string | null): BarberBooking {
 function renderRow(
   value: BarberBooking,
   now = Date.UTC(2026, 10, 8, 12, 0, 0),
-  scope: BarberBookingScope = 'upcoming'
+  scope: BarberBookingScope = 'upcoming',
+  layout: CabinetBookingRowLayout = 'list'
 ) {
   return render(
     <ul>
@@ -54,6 +58,7 @@ function renderRow(
         booking={value}
         scope={scope}
         now={now}
+        layout={layout}
         onConfirm={vi.fn(async () => undefined)}
         onComplete={vi.fn(async () => undefined)}
         onOpenCancel={vi.fn()}
@@ -164,6 +169,76 @@ describe('CabinetBookingRow: цена визита', () => {
 
     expect(
       screen.queryByRole('button', { name: /^Изменить цену визита/ })
+    ).not.toBeInTheDocument()
+  })
+})
+
+describe('CabinetBookingRow: лента времени', () => {
+  const timelineBooking: BarberBooking = {
+    ...booking(null),
+    startAt: '2026-11-08T10:00:00Z',
+    endAt: '2026-11-08T10:45:00Z',
+  }
+
+  it('показывает начало, конец и длительность визита', () => {
+    renderRow(
+      timelineBooking,
+      Date.UTC(2026, 10, 8, 8, 0, 0),
+      'upcoming',
+      'timeline'
+    )
+
+    expect(screen.getByText('10:00')).toBeVisible()
+    expect(screen.getByText('– 10:45')).toBeVisible()
+    // Конец озвучивается словами, а не только тире.
+    expect(screen.getByText('до 10:45')).toBeInTheDocument()
+    expect(screen.getByText('45 мин')).toBeVisible()
+  })
+
+  it('ожидающая запись сохраняет «Подтвердить» и не предлагает «Завершить»', () => {
+    renderRow(
+      { ...timelineBooking, status: 'Pending' },
+      Date.UTC(2026, 10, 8, 8, 0, 0),
+      'upcoming',
+      'timeline'
+    )
+
+    expect(
+      screen.getByRole('button', { name: 'Подтвердить' })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole('button', { name: /^Изменить цену визита/ })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole('button', { name: /^Перенести запись/ })
+    ).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Отменить' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Заметка' })).toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: 'Завершить' })
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: 'Неявка' })
+    ).not.toBeInTheDocument()
+  })
+
+  it('подтверждённая начавшаяся запись сохраняет «Завершить» и «Неявка»', () => {
+    renderRow(
+      timelineBooking,
+      Date.UTC(2026, 10, 8, 12, 0, 0),
+      'upcoming',
+      'timeline'
+    )
+
+    expect(screen.getByRole('button', { name: 'Завершить' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Неявка' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Отменить' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Заметка' })).toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: 'Подтвердить' })
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: /^Перенести запись/ })
     ).not.toBeInTheDocument()
   })
 })
