@@ -1484,9 +1484,9 @@ needs no session and no request, and opens by a direct link.
 - **The footer** carries «Политика обработки данных» and «Cookie» on every page that shows it.
 - **Registration** requires the consent checkbox before the request (see above).
 
-The operator's details are placeholders in `LEGAL_ENTITY` (`src/lib/legal.ts`): the full name,
-ИНН, ОГРН/ОГРНИП, address, contact email and phone must be filled before the domain goes
-public — the client cannot invent them. `PRIVACY_POLICY_DATE` changes with any edit to the text.
+The operator's details are filled in `LEGAL_ENTITY` (`src/lib/legal.ts`) and published as is:
+the full name, ИНН, ОГРН/ОГРНИП, address, contact email and phone. `PRIVACY_POLICY_DATE`
+changes with any edit to the text.
 
 Files: `src/lib/legal.ts` (paths, cookie registry, operator details),
 `src/lib/cookies.ts` (client cookie read/write, shared with the «Запомнить меня» hint),
