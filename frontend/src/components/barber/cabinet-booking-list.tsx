@@ -14,9 +14,19 @@ import type {
   BarberBooking,
   BarberBookingScope,
 } from '@/lib/barber-bookings'
+import { groupUpcomingByDay } from '@/lib/barber-upcoming'
+import {
+  formatBookingsCount,
+  formatLongDay,
+  relativeDayLabel,
+} from '@/lib/format'
 import { formatPageRange } from '@/lib/paging'
 
 const SKELETON_KEYS = ['booking-skeleton-1', 'booking-skeleton-2', 'booking-skeleton-3']
+const UPCOMING_SKELETON_DAYS = [
+  { key: 'upcoming-skeleton-day-1', rows: ['a', 'b'] },
+  { key: 'upcoming-skeleton-day-2', rows: ['c'] },
+] as const
 
 /**
  * Список записей клиентов: строки, страницы и состояния одного скоупа.
@@ -24,6 +34,9 @@ const SKELETON_KEYS = ['booking-skeleton-1', 'booking-skeleton-2', 'booking-skel
  * Вкладки живут на уровне страницы вместе с лентой дня: здесь только содержимое
  * панели, без второго `tablist` и без панели `role="tabpanel"`. Счётчиков на
  * вкладках нет: сервер не отдаёт общее число записей.
+ *
+ * «Ближайшие» группируются по дням салона и рисуются лентой-расписанием; «История»
+ * остаётся плоским списком. Строка, статусы и действия у обоих видов общие.
  */
 export function CabinetBookingList({
   view,
@@ -96,6 +109,8 @@ export function CabinetBookingList({
       ? emptyTitle
       : ''
 
+  const groups = view === 'upcoming' ? groupUpcomingByDay(items) : []
+
   return (
     <section aria-labelledby="barber-bookings-heading" className="space-y-3">
       <p aria-live="polite" className="sr-only">
@@ -111,10 +126,10 @@ export function CabinetBookingList({
         {view === 'upcoming' ? t('Ближайшие записи') : t('История записей')}
       </h2>
 
-      {isLoading && <BookingsSkeleton />}
+      {isLoading && <BookingsSkeleton view={view} />}
 
       {status === 'error' && (
-        <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed px-6 py-10 text-center">
+        <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed bg-muted/20 px-6 py-10 text-center">
           <div className="flex size-10 items-center justify-center rounded-full bg-destructive/10">
             <TriangleAlert className="size-4 text-destructive" aria-hidden />
           </div>
@@ -139,7 +154,7 @@ export function CabinetBookingList({
       )}
 
       {isEmpty && (
-        <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed px-6 py-10 text-center">
+        <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed bg-muted/20 px-6 py-10 text-center">
           <div className="flex size-10 items-center justify-center rounded-full bg-muted">
             <CalendarX className="size-4 text-muted-foreground" aria-hidden />
           </div>
@@ -172,25 +187,95 @@ export function CabinetBookingList({
 
       {status === 'ready' && items.length > 0 && (
         <div className="space-y-4">
-          <ul className="divide-y rounded-xl border bg-card">
-            {items.map((booking) => (
-              <CabinetBookingRow
-                key={booking.id}
-                booking={booking}
-                scope={view}
-                now={now}
-                onConfirm={onConfirm}
-                onComplete={onComplete}
-                onOpenCancel={onOpenCancel}
-                onOpenNoShow={onOpenNoShow}
-                onOpenNote={onOpenNote}
-                onOpenReschedule={onOpenReschedule}
-                onOpenPrice={onOpenPrice}
-                onReload={onReload}
-                registerRow={registerRow}
-              />
-            ))}
-          </ul>
+          {view === 'upcoming' ? (
+            <div className="space-y-5">
+              {groups.map((group, index) => {
+                const anchor = group.items[0]
+                const relative = relativeDayLabel(
+                  anchor.startAt,
+                  now,
+                  group.timeZoneId
+                )
+                // Заголовок дня — обычный h3, а не li: E2E считает строки записи
+                // через `panel.locator('li')`, и день не должен попадать в счёт.
+                const headingId = `barber-upcoming-day-${index}`
+
+                return (
+                  <div key={group.key} className="space-y-2">
+                    {/* Липкая шапка живёт под 56-пиксельной шапкой сайта и не
+                        перекрывает первую строку дня. */}
+                    <div className="sticky top-14 z-10 -mx-1 flex items-baseline justify-between gap-3 border-b bg-background/90 px-1 py-2 backdrop-blur-sm">
+                      <h3
+                        id={headingId}
+                        className="flex min-w-0 flex-wrap items-baseline gap-x-2 text-sm"
+                      >
+                        {relative !== null && (
+                          <span className="font-semibold">{relative}</span>
+                        )}
+                        <span
+                          className={
+                            relative !== null
+                              ? 'text-muted-foreground'
+                              : 'font-semibold'
+                          }
+                        >
+                          {formatLongDay(anchor.startAt, group.timeZoneId)}
+                        </span>
+                      </h3>
+                      <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
+                        {formatBookingsCount(group.items.length)}
+                      </span>
+                    </div>
+
+                    <ul
+                      aria-labelledby={headingId}
+                      role="list"
+                      className="space-y-2"
+                    >
+                      {group.items.map((booking) => (
+                        <CabinetBookingRow
+                          key={booking.id}
+                          booking={booking}
+                          scope={view}
+                          now={now}
+                          layout="timeline"
+                          onConfirm={onConfirm}
+                          onComplete={onComplete}
+                          onOpenCancel={onOpenCancel}
+                          onOpenNoShow={onOpenNoShow}
+                          onOpenNote={onOpenNote}
+                          onOpenReschedule={onOpenReschedule}
+                          onOpenPrice={onOpenPrice}
+                          onReload={onReload}
+                          registerRow={registerRow}
+                        />
+                      ))}
+                    </ul>
+                  </div>
+                )
+              })}
+            </div>
+          ) : (
+            <ul role="list" className="divide-y rounded-xl border bg-card">
+              {items.map((booking) => (
+                <CabinetBookingRow
+                  key={booking.id}
+                  booking={booking}
+                  scope={view}
+                  now={now}
+                  onConfirm={onConfirm}
+                  onComplete={onComplete}
+                  onOpenCancel={onOpenCancel}
+                  onOpenNoShow={onOpenNoShow}
+                  onOpenNote={onOpenNote}
+                  onOpenReschedule={onOpenReschedule}
+                  onOpenPrice={onOpenPrice}
+                  onReload={onReload}
+                  registerRow={registerRow}
+                />
+              ))}
+            </ul>
+          )}
 
           <ListPager
             label={t('Страницы записей')}
@@ -212,16 +297,50 @@ export function CabinetBookingList({
   )
 }
 
-function BookingsSkeleton() {
+/**
+ * Скелетон повторяет ритм списка: у «Ближайших» — шапки дней и рельс времени,
+ * у «Истории» — прежние плоские строки. Разметка скрыта от скринридера.
+ */
+function BookingsSkeleton({ view }: { view: BarberBookingScope }) {
+  if (view === 'past') {
+    return (
+      <ul aria-hidden="true" className="divide-y rounded-xl border bg-card">
+        {SKELETON_KEYS.map((key) => (
+          <li key={key} className="space-y-2 p-4">
+            <Skeleton className="h-4 w-40" />
+            <Skeleton className="h-4 w-56" />
+            <Skeleton className="h-4 w-full max-w-sm" />
+          </li>
+        ))}
+      </ul>
+    )
+  }
+
   return (
-    <ul aria-hidden="true" className="divide-y rounded-xl border bg-card">
-      {SKELETON_KEYS.map((key) => (
-        <li key={key} className="space-y-2 p-4">
-          <Skeleton className="h-4 w-40" />
-          <Skeleton className="h-4 w-56" />
-          <Skeleton className="h-4 w-full max-w-sm" />
-        </li>
+    <div aria-hidden="true" className="space-y-5">
+      {UPCOMING_SKELETON_DAYS.map((day) => (
+        <div key={day.key} className="space-y-2">
+          <div className="flex items-baseline justify-between gap-3 border-b py-2">
+            <Skeleton className="h-4 w-32" />
+            <Skeleton className="h-3 w-14" />
+          </div>
+          <div className="space-y-2">
+            {day.rows.map((row) => (
+              <div key={row} className="flex gap-3 sm:gap-4">
+                <div className="w-14 shrink-0 space-y-2 pt-3 text-right sm:w-16">
+                  <Skeleton className="ml-auto h-4 w-10" />
+                  <Skeleton className="ml-auto h-3 w-12" />
+                </div>
+                <div className="min-w-0 flex-1 space-y-2 rounded-xl border bg-card p-3 sm:p-4">
+                  <Skeleton className="h-4 w-1/2" />
+                  <Skeleton className="h-3 w-2/3" />
+                  <Skeleton className="h-3 w-1/3" />
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
       ))}
-    </ul>
+    </div>
   )
 }

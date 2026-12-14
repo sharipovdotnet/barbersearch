@@ -272,8 +272,8 @@ frontend/                              ← workspace root, NOT the git root
     │   │   ├── barber-week-schedule.tsx  seven-day template editor and one bulk PUT
     │   │   ├── barber-schedule-exceptions.tsx  date exception form and upcoming list
     │   │   ├── barber-time-offs.tsx      profile-wide vacations: form, UTC range and list
-    │   │   ├── cabinet-booking-list.tsx  barber cabinet: tabs, rows, states, load-more
-    │   │   ├── cabinet-booking-row.tsx   one client booking: time, customer, actions, reason, errors
+    │   │   ├── cabinet-booking-list.tsx  barber cabinet: day-grouped «Ближайшие», flat history, states, pager
+    │   │   ├── cabinet-booking-row.tsx   one client booking: list/timeline layouts, time, customer, actions, reason, errors
     │   │   ├── barber-note-dialog.tsx  note dialog with the 1000-character limit
     │   │   ├── barber-booking-action-dialog.tsx  cancel (required reason) and no-show alertdialogs
     │   │   ├── barber-salons.tsx       places with their type, the primary place and weekly schedules
@@ -383,6 +383,7 @@ frontend/                              ← workspace root, NOT the git root
         ├── barber-schedule.ts         ← own schedule DTO, reads/writes, week helpers, UTC dates
         ├── barber-slots.ts            ← public and own slot reads: DTO, fetch, salon-local dates
         ├── barber-statistics.ts       ← GET /barber/statistics: period URL, section DTOs, error copy
+        ├── barber-upcoming.ts         ← «Ближайшие»: grouping by salon day and visit duration
         ├── statistics-period.ts       ← shared period helpers: presets, UTC day math, range/day labels
         ├── booking-status.ts          ← status labels/transitions
         ├── bookings.ts                ← booking creation/reads/cancel and review writes
