@@ -5,6 +5,8 @@ import { useNow } from '@/hooks/use-now'
 import { t } from '@/i18n'
 import {
   findNextBooking,
+  isSameLocalDay,
+  localDateKey,
   mergeDayBookings,
   selectVisibleDayBookings,
 } from '@/lib/barber-day'
@@ -162,6 +164,37 @@ export function useBarberDay(
     () => new Set(items.map((booking) => booking.id)),
     [items]
   )
+  const todayKey = localDateKey(now)
+  /**
+   * Строка истории из более раннего дня: `past` отсортирован по убыванию начала,
+   * поэтому следующие страницы содержат только ещё более старые строки и уже не
+   * могут добавить сегодняшних. Пока такой строки нет, продолжение истории может
+   * содержать сегодняшние строки.
+   */
+  const pastHasEarlierDay = pastItems.some(
+    (booking) =>
+      !isSameLocalDay(booking.startAt, now) &&
+      localDateKey(Date.parse(booking.startAt)) < todayKey
+  )
+  /**
+   * Строка «Ближайших» из более позднего дня: список идёт по возрастанию начала,
+   * поэтому следующие страницы содержат только ещё более поздние строки и уже не
+   * могут добавить сегодняшних. Пока такой строки нет, продолжение может
+   * содержать сегодняшние строки.
+   */
+  const upcomingHasLaterDay = upcomingItems.some(
+    (booking) =>
+      !isSameLocalDay(booking.startAt, now) &&
+      localDateKey(Date.parse(booking.startAt)) > todayKey
+  )
+  /**
+   * Флаги продолжения важны для окон, только пока следующая страница может
+   * содержать строки сегодняшнего дня. Для «Истории» это возможно лишь без
+   * загруженной строки более раннего дня, для «Ближайших» — без строки более
+   * позднего дня. Иначе вся сегодняшняя часть списка уже загружена.
+   */
+  const pastMayHoldToday = pastHasNext && !pastHasEarlierDay
+  const upcomingMayHoldToday = upcomingHasNext && !upcomingHasLaterDay
   const isTruncated =
     (upcoming.items.length === BARBER_BOOKINGS_PAGE_SIZE ||
       past.items.length === BARBER_BOOKINGS_PAGE_SIZE) &&
@@ -169,14 +202,16 @@ export function useBarberDay(
   // Окна дня считаются тем же движком, что у «Ближайших»: якоря — видимые
   // строки, занятость — весь день (включая скрытые терминальные визиты).
   // Продолжение `upcoming` скрывает хвост, продолжение `past` — ведущее окно
-  // первой загруженной строки; `isTruncated` остаётся только для шапки.
+  // первой загруженной строки, но только пока оно может содержать сегодняшние
+  // строки (см. `pastMayHoldToday`/`upcomingMayHoldToday`). `isTruncated`
+  // остаётся только для шапки.
   const windows = useMemo(
     () =>
       findDayWindows(today, visibleIds, now, {
         schedule,
         scheduleRange,
-        hasNext: upcomingHasNext,
-        hasPrevious: pastHasNext,
+        hasNext: upcomingMayHoldToday,
+        hasPrevious: pastMayHoldToday,
       }),
     [
       today,
@@ -184,8 +219,8 @@ export function useBarberDay(
       now,
       schedule,
       scheduleRange,
-      upcomingHasNext,
-      pastHasNext,
+      upcomingMayHoldToday,
+      pastMayHoldToday,
     ]
   )
   // «Следующий клиент» — из видимых строк: скрытая устаревшая бронь из `past`

@@ -298,6 +298,142 @@ describe('useBarberDay: день из двух списков', () => {
     ).toStrictEqual([])
   })
 
+  it('показывает ведущее окно, когда продолжение «Истории» уже не может содержать сегодняшних строк', async () => {
+    serveLists(
+      {
+        upcoming: [booking('b', at(13, 0), at(13, 30))],
+        // Страница истории уже дошла до вчерашних строк: следующие страницы
+        // уходят ещё раньше, поэтому все сегодняшние строки истории загружены.
+        past: [
+          booking('yesterday', at(10, 0, -1), at(10, 30, -1), 'Completed'),
+        ],
+      },
+      { past: 'older-page' }
+    )
+
+    const { result } = renderHook(() =>
+      useCabinet({ schedule: SCHEDULE })
+    )
+
+    await waitFor(() => {
+      expect(result.current.day.items).toHaveLength(1)
+    })
+
+    const timeZoneId = 'Asia/Yekaterinburg'
+    const dayKey = salonDayKey(at(13, 0), timeZoneId)
+    const dayStart = salonDateTimeToUtc(dayKey, '00:00', timeZoneId)
+
+    await waitFor(() => {
+      expect(result.current.day.windows).toContainEqual({
+        startAt: dayStart,
+        endAt: at(13, 0),
+        minutes: Math.round(
+          (Date.parse(at(13, 0)) - Date.parse(dayStart ?? '')) / 60_000
+        ),
+        bookingId: 'b',
+        placement: 'before',
+        date: dayKey,
+      })
+    })
+  })
+
+  it('скрывает ведущее окно, пока продолжение «Истории» может содержать сегодняшние строки', async () => {
+    serveLists(
+      {
+        upcoming: [booking('b', at(13, 0), at(13, 30))],
+        // Самая старая загруженная строка истории ещё сегодняшняя: более ранняя
+        // сегодняшняя запись может остаться на следующей странице.
+        past: [booking('later-today', at(15, 0), at(15, 30), 'Cancelled')],
+      },
+      { past: 'older-page' }
+    )
+
+    const { result } = renderHook(() =>
+      useCabinet({ schedule: SCHEDULE })
+    )
+
+    await waitFor(() => {
+      expect(result.current.day.items).toHaveLength(1)
+    })
+    // Хвост после «b» доказывает, что расписание применилось, а ведущего окна нет.
+    await waitFor(() => {
+      expect(
+        result.current.day.windows.some(
+          (window) => window.placement === 'after'
+        )
+      ).toBe(true)
+    })
+
+    expect(
+      result.current.day.windows.filter(
+        (window) => window.placement === 'before'
+      )
+    ).toStrictEqual([])
+  })
+
+  it('показывает хвост дня, когда продолжение «Ближайших» уже из следующих дней', async () => {
+    serveLists(
+      {
+        upcoming: [
+          booking('b', at(13, 0), at(13, 30)),
+          // Самая новая загруженная строка уже завтрашняя: следующие страницы
+          // ещё более поздние и сегодняшних строк добавить не могут.
+          booking('tomorrow', at(10, 0, 1), at(10, 30, 1)),
+        ],
+        past: [],
+      },
+      { upcoming: 'next-page' }
+    )
+
+    const { result } = renderHook(() =>
+      useCabinet({ schedule: SCHEDULE })
+    )
+
+    await waitFor(() => {
+      expect(result.current.day.items).toHaveLength(1)
+    })
+    await waitFor(() => {
+      expect(result.current.day.windows).toContainEqual(
+        expect.objectContaining({
+          bookingId: 'b',
+          placement: 'after',
+        })
+      )
+    })
+  })
+
+  it('не показывает хвост дня, пока продолжение «Ближайших» может содержать сегодняшние строки', async () => {
+    serveLists(
+      {
+        upcoming: [booking('b', at(13, 0), at(13, 30))],
+        past: [],
+      },
+      { upcoming: 'next-page' }
+    )
+
+    const { result } = renderHook(() =>
+      useCabinet({ schedule: SCHEDULE })
+    )
+
+    await waitFor(() => {
+      expect(result.current.day.items).toHaveLength(1)
+    })
+    // Ведущее окно так же доказывает, что расписание применилось.
+    await waitFor(() => {
+      expect(
+        result.current.day.windows.some(
+          (window) => window.placement === 'before'
+        )
+      ).toBe(true)
+    })
+
+    expect(
+      result.current.day.windows.filter(
+        (window) => window.placement === 'after'
+      )
+    ).toStrictEqual([])
+  })
+
   it('подтверждение уходит в «Ближайшие» и меняет строку локально', async () => {
     let confirmations = 0
 
