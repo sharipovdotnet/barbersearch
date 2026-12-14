@@ -79,6 +79,19 @@ export function BarberDay({
 
   const gapByStart = new Map(day.gaps.map((gap) => [gap.endAt, gap]))
   const nextLine = describeNext(day.nextBooking, now)
+  // Дата — в поясе браузера: день у мастера один, независимо от салона строки.
+  const longDay = formatLongDay(new Date(now).toISOString())
+  const countParts: string[] = []
+
+  if (day.items.length > 0) {
+    countParts.push(formatBookingsCount(day.items.length))
+  }
+
+  if (day.gaps.length > 0) {
+    countParts.push(formatGapsCount(day.gaps.length))
+  }
+
+  const countText = countParts.join(' · ')
 
   return (
     <section aria-labelledby="barber-day-heading" className="space-y-3">
@@ -95,7 +108,6 @@ export function BarberDay({
         >
           {t('Сегодня')}
         </h2>
-        <p className="text-sm text-muted-foreground">{daySubtitle(day, now)}</p>
         {nextLine !== null && <p className="text-sm">{nextLine}</p>}
       </div>
 
@@ -124,114 +136,115 @@ export function BarberDay({
 
       {isLoading && <DaySkeleton />}
 
-      {day.status === 'error' && (
-        <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed px-6 py-10 text-center">
-          <div className="flex size-10 items-center justify-center rounded-full bg-destructive/10">
-            <TriangleAlert className="size-4 text-destructive" aria-hidden />
-          </div>
-          <div className="space-y-1">
-            <p className="font-medium">{t('Не удалось загрузить записи.')}</p>
-            <p
-              role="alert"
-              className="mx-auto max-w-sm text-sm text-muted-foreground"
-            >
-              {day.error ?? t('Не удалось загрузить записи.')}
-            </p>
-          </div>
-          <Button
-            variant="outline"
-            size="sm"
-            className="h-11 sm:h-8"
-            onClick={day.retryFailed}
-          >
-            {t('Повторить')}
-          </Button>
-        </div>
-      )}
-
-      {isEmpty && (
-        <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed px-6 py-10 text-center">
-          <div className="flex size-10 items-center justify-center rounded-full bg-muted">
-            <CalendarX className="size-4 text-muted-foreground" aria-hidden />
-          </div>
-          <div className="space-y-1">
-            <p className="font-medium">{t('На сегодня записей нет.')}</p>
-            <p className="mx-auto max-w-sm text-sm text-muted-foreground">
-              {t('Запишите клиента, если он придёт без записи.')}
-            </p>
-          </div>
-          <Button
-            variant="outline"
-            size="sm"
-            className="h-11 sm:h-8"
-            onClick={onCreate}
-          >
-            {t('Записать клиента')}
-          </Button>
-        </div>
-      )}
-
-      {day.status === 'ready' && day.items.length > 0 && (
+      {!isLoading && (
         <div className="space-y-2">
-          <ol
-            aria-label={t('Расписание на сегодня')}
-            className="divide-y rounded-xl border bg-card"
-          >
-            {day.items.map((booking) => {
-              const gap = gapByStart.get(booking.startAt)
+          {/* Липкая шапка дня — как в «Ближайших»: та же лента и тот же рельс. */}
+          <div className="sticky top-14 z-10 -mx-1 flex items-baseline justify-between gap-3 border-b bg-background/90 px-1 py-2 backdrop-blur-sm">
+            <p className="min-w-0 text-sm font-semibold">{longDay}</p>
+            {countText !== '' && (
+              <p className="shrink-0 text-xs text-muted-foreground tabular-nums">
+                {countText}
+              </p>
+            )}
+          </div>
 
-              return (
-                <Fragment key={booking.id}>
-                  {gap !== undefined && (
-                    <GapRow
-                      gap={gap}
-                      timeZoneId={booking.salon.timeZoneId}
-                      onFill={onFillGap}
-                    />
-                  )}
-                  <CabinetBookingRow
-                    booking={booking}
-                    scope="upcoming"
-                    now={now}
-                    onConfirm={onConfirm}
-                    onComplete={onComplete}
-                    onOpenCancel={onOpenCancel}
-                    onOpenNoShow={onOpenNoShow}
-                    onOpenNote={onOpenNote}
-                    onOpenReschedule={onOpenReschedule}
-                    onOpenPrice={onOpenPrice}
-                    onReload={onReload}
-                    registerRow={registerRow}
-                  />
-                </Fragment>
-              )
-            })}
-          </ol>
+          {day.status === 'error' && (
+            <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed bg-muted/20 px-6 py-10 text-center">
+              <div className="flex size-10 items-center justify-center rounded-full bg-destructive/10">
+                <TriangleAlert className="size-4 text-destructive" aria-hidden />
+              </div>
+              <div className="space-y-1">
+                <p className="font-medium">{t('Не удалось загрузить записи.')}</p>
+                <p
+                  role="alert"
+                  className="mx-auto max-w-sm text-sm text-muted-foreground"
+                >
+                  {day.error ?? t('Не удалось загрузить записи.')}
+                </p>
+              </div>
+              <Button
+                variant="outline"
+                size="sm"
+                className="h-11 sm:h-8"
+                onClick={day.retryFailed}
+              >
+                {t('Повторить')}
+              </Button>
+            </div>
+          )}
 
-          {day.isTruncated && (
-            <p className="text-sm text-muted-foreground">
-              {t('Показаны первые 20 записей дня.')}
-            </p>
+          {isEmpty && (
+            <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed bg-muted/20 px-6 py-10 text-center">
+              <div className="flex size-10 items-center justify-center rounded-full bg-muted">
+                <CalendarX className="size-4 text-muted-foreground" aria-hidden />
+              </div>
+              <div className="space-y-1">
+                <p className="font-medium">{t('На сегодня записей нет.')}</p>
+                <p className="mx-auto max-w-sm text-sm text-muted-foreground">
+                  {t('Запишите клиента, если он придёт без записи.')}
+                </p>
+              </div>
+              <Button
+                variant="outline"
+                size="sm"
+                className="h-11 sm:h-8"
+                onClick={onCreate}
+              >
+                {t('Записать клиента')}
+              </Button>
+            </div>
+          )}
+
+          {day.status === 'ready' && day.items.length > 0 && (
+            <>
+              <ol
+                aria-label={t('Расписание на сегодня')}
+                role="list"
+                className="space-y-2"
+              >
+                {day.items.map((booking) => {
+                  const gap = gapByStart.get(booking.startAt)
+
+                  return (
+                    <Fragment key={booking.id}>
+                      {gap !== undefined && (
+                        <GapRow
+                          gap={gap}
+                          timeZoneId={booking.salon.timeZoneId}
+                          onFill={onFillGap}
+                        />
+                      )}
+                      <CabinetBookingRow
+                        booking={booking}
+                        scope="upcoming"
+                        layout="timeline"
+                        now={now}
+                        onConfirm={onConfirm}
+                        onComplete={onComplete}
+                        onOpenCancel={onOpenCancel}
+                        onOpenNoShow={onOpenNoShow}
+                        onOpenNote={onOpenNote}
+                        onOpenReschedule={onOpenReschedule}
+                        onOpenPrice={onOpenPrice}
+                        onReload={onReload}
+                        registerRow={registerRow}
+                      />
+                    </Fragment>
+                  )
+                })}
+              </ol>
+
+              {day.isTruncated && (
+                <p className="text-sm text-muted-foreground">
+                  {t('Показаны первые 20 записей дня.')}
+                </p>
+              )}
+            </>
           )}
         </div>
       )}
     </section>
   )
-}
-
-/** «сб, 8 ноября · 3 записи · 2 окна»; при нуле окон — только записи. */
-function daySubtitle(day: BarberDayController, now: number): string {
-  const parts = [formatLongDay(new Date(now).toISOString())]
-
-  if (day.items.length > 0) {
-    parts.push(formatBookingsCount(day.items.length))
-  }
-
-  if (day.gaps.length > 0) {
-    parts.push(formatGapsCount(day.gaps.length))
-  }
-
-  return parts.join(' · ')
 }
 
 /**
@@ -266,7 +279,8 @@ function describeNext(
 }
 
 /**
- * Окно между визитами: слева длительность, справа «Занять» 44 px.
+ * Окно между визитами в той же ленте, что и записи: время на рельсе, длительность
+ * и «Занять» (44 px) в карточке.
  *
  * Время окна — в поясе салона следующей записи: именно туда придёт новая бронь.
  * Доступное имя кнопки уточняет время и начинается с видимого слова (WCAG 2.5.3).
@@ -284,21 +298,35 @@ function GapRow({
   const to = formatTime(gap.endAt, timeZoneId)
 
   return (
-    <li className="p-3 sm:p-4">
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-muted/50 px-3 py-2">
-        <p className="flex items-center gap-2 text-sm text-muted-foreground">
-          <Clock className="size-4 shrink-0" aria-hidden />
-          {t('свободно {minutes} мин', { minutes: gap.minutes })}
-        </p>
-        <Button
-          variant="outline"
-          size="sm"
-          className="h-11 sm:h-8"
-          aria-label={t('Занять время с {from} до {to}', { from, to })}
-          onClick={() => onFill(gap)}
+    <li>
+      <div className="flex gap-3 sm:gap-4">
+        {/* Рельс декоративный: время уже есть в доступном имени кнопки. */}
+        <div
+          aria-hidden
+          className="relative w-14 shrink-0 border-r pr-2 pt-2.5 text-right sm:w-16"
         >
-          {t('Занять')}
-        </Button>
+          <p className="text-base leading-5 font-semibold tabular-nums">{from}</p>
+          <p className="mt-1 text-xs leading-4 text-muted-foreground tabular-nums">
+            – {to}
+          </p>
+        </div>
+        <div className="min-w-0 flex-1 rounded-xl border border-dashed bg-muted/30 p-3 sm:p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="flex items-center gap-2 text-sm text-muted-foreground">
+              <Clock className="size-4 shrink-0" aria-hidden />
+              {t('свободно {minutes} мин', { minutes: gap.minutes })}
+            </p>
+            <Button
+              variant="outline"
+              size="sm"
+              className="h-11 sm:h-8"
+              aria-label={t('Занять время с {from} до {to}', { from, to })}
+              onClick={() => onFill(gap)}
+            >
+              {t('Занять')}
+            </Button>
+          </div>
+        </div>
       </div>
     </li>
   )
@@ -306,14 +334,26 @@ function GapRow({
 
 function DaySkeleton() {
   return (
-    <ul aria-hidden="true" className="divide-y rounded-xl border bg-card">
-      {SKELETON_KEYS.map((key) => (
-        <li key={key} className="space-y-2 p-4">
-          <Skeleton className="h-4 w-40" />
-          <Skeleton className="h-4 w-56" />
-          <Skeleton className="h-4 w-full max-w-sm" />
-        </li>
-      ))}
-    </ul>
+    <div aria-hidden="true" className="space-y-2">
+      <div className="flex items-baseline justify-between gap-3 border-b py-2">
+        <Skeleton className="h-4 w-32" />
+        <Skeleton className="h-3 w-14" />
+      </div>
+      <div className="space-y-2">
+        {SKELETON_KEYS.map((key) => (
+          <div key={key} className="flex gap-3 sm:gap-4">
+            <div className="w-14 shrink-0 space-y-2 pt-3 text-right sm:w-16">
+              <Skeleton className="ml-auto h-4 w-10" />
+              <Skeleton className="ml-auto h-3 w-12" />
+            </div>
+            <div className="min-w-0 flex-1 space-y-2 rounded-xl border bg-card p-3 sm:p-4">
+              <Skeleton className="h-4 w-1/2" />
+              <Skeleton className="h-3 w-2/3" />
+              <Skeleton className="h-3 w-1/3" />
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
   )
 }

@@ -6,6 +6,7 @@ import { BarberDay } from '@/components/barber/barber-day'
 import type { BarberDayController } from '@/hooks/use-barber-day'
 import type { DayGap } from '@/lib/barber-day'
 import type { BarberBooking } from '@/lib/barber-bookings'
+import { formatLongDay } from '@/lib/format'
 import { stubImageLoading } from '@/test/image'
 
 /**
@@ -28,7 +29,8 @@ function booking(
   id: string,
   startAt: string,
   endAt: string,
-  status: BarberBooking['status'] = 'Confirmed'
+  status: BarberBooking['status'] = 'Confirmed',
+  timeZoneId = 'UTC'
 ): BarberBooking {
   return {
     id,
@@ -45,7 +47,7 @@ function booking(
       name: 'Барбершоп на Ленина',
       address: 'ул. Ленина, 1',
       city: 'Екатеринбург',
-      timeZoneId: 'UTC',
+      timeZoneId,
     },
   }
 }
@@ -125,11 +127,15 @@ describe('BarberDay: лента дня', () => {
 
     expect(items).toHaveLength(3)
     expect(items[0]).toHaveTextContent('10:00')
+    expect(items[0]).toHaveTextContent('– 10:30')
+    // Конец визита озвучен словами, а не только тире на рельсе.
+    expect(within(items[0]).getByText('до 10:30')).toBeInTheDocument()
     expect(items[1]).toHaveTextContent('свободно 30 мин')
     expect(items[2]).toHaveTextContent('11:00')
+    expect(items[2]).toHaveTextContent('– 11:30')
   })
 
-  it('шапка считает записи и окна дня', () => {
+  it('шапка показывает дату и счётчики отдельными строками', () => {
     draw(
       controller({
         items: [
@@ -146,7 +152,69 @@ describe('BarberDay: лента дня', () => {
 
     expect(screen.getByRole('heading', { name: 'Сегодня' })).toBeVisible()
     expect(
-      screen.getByText(/3 записи · 2 окна/)
+      screen.getByText(formatLongDay(new Date(NOW).toISOString()))
+    ).toBeVisible()
+    expect(screen.getByText('3 записи · 2 окна')).toBeVisible()
+  })
+
+  it('рельс окна декоративен, а время повторено в имени кнопки', () => {
+    const gap: DayGap = { startAt: utc(10, 30), endAt: utc(11), minutes: 30 }
+
+    draw(
+      controller({
+        items: [
+          booking('a', utc(10), utc(10, 30)),
+          booking('b', utc(11), utc(11, 30)),
+        ],
+        gaps: [gap],
+      })
+    )
+
+    const list = screen.getByRole('list', { name: 'Расписание на сегодня' })
+    const [, gapRow, nextRow] = within(list).getAllByRole('listitem')
+
+    // Окно стоит перед следующей записью.
+    expect(nextRow).toHaveTextContent('11:00')
+    // Время окна видно на рельсе, но сам рельс скрыт от скринридера.
+    expect(within(gapRow).getByText('10:30')).toBeVisible()
+    expect(within(gapRow).getByText('– 11:00')).toBeVisible()
+    expect(
+      within(gapRow).getByText('10:30').closest('[aria-hidden="true"]')
+    ).not.toBeNull()
+    expect(
+      within(gapRow).getByText('– 11:00').closest('[aria-hidden="true"]')
+    ).not.toBeNull()
+    // Время окна остаётся в доступном имени кнопки.
+    expect(
+      within(gapRow).getByRole('button', {
+        name: 'Занять время с 10:30 до 11:00',
+      })
+    ).toBeVisible()
+  })
+
+  it('время окна считается в поясе салона следующей записи', () => {
+    const gap: DayGap = { startAt: utc(10, 30), endAt: utc(11), minutes: 30 }
+
+    draw(
+      controller({
+        items: [
+          booking('a', utc(10), utc(10, 30)),
+          booking('b', utc(11), utc(11, 30), 'Confirmed', 'Asia/Yekaterinburg'),
+        ],
+        gaps: [gap],
+      })
+    )
+
+    const list = screen.getByRole('list', { name: 'Расписание на сегодня' })
+    const gapRow = within(list).getAllByRole('listitem')[1]
+
+    // 10:30–11:00 UTC — это 15:30–16:00 в Екатеринбурге.
+    expect(within(gapRow).getByText('15:30')).toBeVisible()
+    expect(within(gapRow).getByText('– 16:00')).toBeVisible()
+    expect(
+      within(gapRow).getByRole('button', {
+        name: 'Занять время с 15:30 до 16:00',
+      })
     ).toBeVisible()
   })
 
@@ -180,6 +248,9 @@ describe('BarberDay: лента дня', () => {
     ).toBeVisible()
     expect(
       screen.getByText('Запишите клиента, если он придёт без записи.')
+    ).toBeVisible()
+    expect(
+      screen.getByText(formatLongDay(new Date(NOW).toISOString()))
     ).toBeVisible()
 
     await user.click(screen.getByRole('button', { name: 'Записать клиента' }))
@@ -263,6 +334,12 @@ describe('BarberDay: состояния', () => {
 
     expect(screen.getByRole('heading', { name: 'Сегодня' })).toBeVisible()
     expect(screen.queryByText('На сегодня записей нет.')).toBeNull()
+    expect(
+      screen.queryByRole('list', { name: 'Расписание на сегодня' })
+    ).toBeNull()
+    expect(
+      screen.queryByText(formatLongDay(new Date(NOW).toISOString()))
+    ).toBeNull()
   })
 
   it('ошибка дня: текст и «Повторить»', async () => {
