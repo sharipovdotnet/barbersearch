@@ -6,6 +6,7 @@ import { BarberDay } from '@/components/barber/barber-day'
 import type { BarberDayController } from '@/hooks/use-barber-day'
 import type { DayGap } from '@/lib/barber-day'
 import type { BarberBooking } from '@/lib/barber-bookings'
+import type { UpcomingWindow } from '@/lib/barber-upcoming'
 import { formatLongDay } from '@/lib/format'
 import { stubImageLoading } from '@/test/image'
 
@@ -52,12 +53,23 @@ function booking(
   }
 }
 
+function dayWindow(
+  bookingId: string,
+  placement: UpcomingWindow['placement'],
+  startAt: string,
+  endAt: string,
+  minutes: number,
+  date = '2026-11-08'
+): UpcomingWindow {
+  return { bookingId, placement, startAt, endAt, minutes, date }
+}
+
 function controller(
   overrides: Partial<BarberDayController> = {}
 ): BarberDayController {
   return {
     items: [],
-    gaps: [],
+    windows: [],
     nextBooking: null,
     isTruncated: false,
     status: 'ready',
@@ -110,15 +122,15 @@ function draw(day: BarberDayController) {
 
 describe('BarberDay: лента дня', () => {
   it('рисует записи и окна в порядке времени', () => {
-    const gap: DayGap = { startAt: utc(10, 30), endAt: utc(11), minutes: 30 }
-
     draw(
       controller({
         items: [
           booking('a', utc(10), utc(10, 30), 'Confirmed'),
           booking('b', utc(11), utc(11, 30), 'Pending'),
         ],
-        gaps: [gap],
+        windows: [
+          dayWindow('b', 'before', utc(10, 30), utc(11), 30),
+        ],
       })
     )
 
@@ -143,9 +155,9 @@ describe('BarberDay: лента дня', () => {
           booking('b', utc(11), utc(11, 30)),
           booking('c', utc(13), utc(13, 30)),
         ],
-        gaps: [
-          { startAt: utc(10, 30), endAt: utc(11), minutes: 30 },
-          { startAt: utc(11, 30), endAt: utc(13), minutes: 90 },
+        windows: [
+          dayWindow('b', 'before', utc(10, 30), utc(11), 30),
+          dayWindow('c', 'before', utc(11, 30), utc(13), 90),
         ],
       })
     )
@@ -158,15 +170,15 @@ describe('BarberDay: лента дня', () => {
   })
 
   it('рельс окна декоративен, а время повторено в имени кнопки', () => {
-    const gap: DayGap = { startAt: utc(10, 30), endAt: utc(11), minutes: 30 }
-
     draw(
       controller({
         items: [
           booking('a', utc(10), utc(10, 30)),
           booking('b', utc(11), utc(11, 30)),
         ],
-        gaps: [gap],
+        windows: [
+          dayWindow('b', 'before', utc(10, 30), utc(11), 30),
+        ],
       })
     )
 
@@ -193,15 +205,15 @@ describe('BarberDay: лента дня', () => {
   })
 
   it('время окна считается в поясе салона следующей записи', () => {
-    const gap: DayGap = { startAt: utc(10, 30), endAt: utc(11), minutes: 30 }
-
     draw(
       controller({
         items: [
           booking('a', utc(10), utc(10, 30)),
           booking('b', utc(11), utc(11, 30), 'Confirmed', 'Asia/Yekaterinburg'),
         ],
-        gaps: [gap],
+        windows: [
+          dayWindow('b', 'before', utc(10, 30), utc(11), 30),
+        ],
       })
     )
 
@@ -220,15 +232,18 @@ describe('BarberDay: лента дня', () => {
 
   it('«Занять» в окне отдаёт это окно наверх', async () => {
     const gap: DayGap = { startAt: utc(10, 30), endAt: utc(11), minutes: 30 }
+    const next = booking('b', utc(11), utc(11, 30))
     const user = userEvent.setup()
 
     const callbacks = draw(
       controller({
         items: [
           booking('a', utc(10), utc(10, 30)),
-          booking('b', utc(11), utc(11, 30)),
+          next,
         ],
-        gaps: [gap],
+        windows: [
+          dayWindow('b', 'before', gap.startAt, gap.endAt, gap.minutes, '2026-11-08'),
+        ],
       })
     )
 
@@ -236,7 +251,42 @@ describe('BarberDay: лента дня', () => {
       screen.getByRole('button', { name: 'Занять время с 10:30 до 11:00' })
     )
 
-    expect(callbacks.onFillGap).toHaveBeenCalledWith(gap)
+    expect(callbacks.onFillGap).toHaveBeenCalledWith(
+      gap,
+      '2026-11-08',
+      next.salon
+    )
+  })
+
+  it('рисует окна до, между и после записей', () => {
+    draw(
+      controller({
+        items: [
+          booking('a', utc(10), utc(10, 30)),
+          booking('b', utc(11), utc(11, 30)),
+        ],
+        windows: [
+          dayWindow('a', 'before', utc(9), utc(10), 60),
+          dayWindow('b', 'before', utc(10, 30), utc(11), 30),
+          dayWindow('b', 'after', utc(11, 30), utc(18), 390),
+        ],
+      })
+    )
+
+    const list = screen.getByRole('list', { name: 'Расписание на сегодня' })
+    const rows = within(list).getAllByRole('listitem')
+
+    expect(
+      rows.map((row) =>
+        row.hasAttribute('data-gap-row')
+          ? 'gap'
+          : row.getAttribute('data-booking-id')
+      )
+    ).toStrictEqual(['gap', 'a', 'gap', 'b', 'gap'])
+    expect(rows[0]).toHaveTextContent('свободно 60 мин')
+    expect(rows[2]).toHaveTextContent('свободно 30 мин')
+    expect(rows[4]).toHaveTextContent('свободно 390 мин')
+    expect(screen.getByText('2 записи · 3 окна')).toBeVisible()
   })
 
   it('пустой день предлагает записать клиента', async () => {

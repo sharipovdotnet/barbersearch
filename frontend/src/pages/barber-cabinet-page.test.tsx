@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent, { type UserEvent } from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -13,6 +13,7 @@ import {
   type BarberSchedule,
   type BarberScheduleDay,
 } from '@/lib/barber-schedule'
+import { salonDayKey } from '@/lib/barber-upcoming'
 import { BarberCabinetPage } from '@/pages/barber-cabinet-page'
 import { server } from '@/test/msw/server'
 
@@ -289,26 +290,27 @@ describe('BarberCabinetPage: окно «Ближайших»', () => {
     vi.useRealTimers()
   })
 
-  it('запрашивает расписание на «Ближайших» окном вокруг горизонта, а на «Сегодня» — нет', async () => {
+  it('запрашивает расписание на «Сегодня» и «Ближайших» одним окном вокруг горизонта', async () => {
     const user = userEvent.setup()
 
     renderPage()
 
     await screen.findByRole('tab', { name: 'Ближайшие' })
-    expect(scheduleRequests).toStrictEqual([])
-
-    await user.click(screen.getByRole('tab', { name: 'Ближайшие' }))
-    await screen.findByRole('button', {
-      name: 'Занять время с 00:00 до 23:00',
-    })
-
-    expect(scheduleRequests).toHaveLength(1)
+    await waitFor(() => expect(scheduleRequests).toHaveLength(1))
 
     const url = new URL(scheduleRequests[0])
 
     expect(url.pathname).toBe(SCHEDULE_PATH)
     expect(url.searchParams.get('from')).toBe('2026-11-07')
     expect(url.searchParams.get('to')).toBe('2027-02-08')
+
+    await user.click(screen.getByRole('tab', { name: 'Ближайшие' }))
+    await screen.findByRole('button', {
+      name: 'Занять время с 00:00 до 23:00',
+    })
+
+    // Расписание уже загружено для «Сегодня»: переключение вкладки не повторяет запрос.
+    expect(scheduleRequests).toHaveLength(1)
   })
 
   it('ведущее окно открывает запись с датой, временем и салоном записи-якоря', async () => {
@@ -422,5 +424,122 @@ describe('BarberCabinetPage: окно «Ближайших»', () => {
 
     expect(url.searchParams.get('from')).toBe('2026-11-07')
     expect(url.searchParams.get('to')).toBe('2027-02-08')
+  })
+})
+
+describe('BarberCabinetPage: окна «Сегодня»', () => {
+  let scheduleRequests: string[] = []
+  const todayBooking = booking(
+    'today',
+    new Date(2026, 10, 9, 13, 0, 0, 0).toISOString(),
+    new Date(2026, 10, 9, 13, 30, 0, 0).toISOString()
+  )
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date(2026, 10, 9, 12, 0, 0, 0))
+    scheduleRequests = []
+
+    server.use(
+      http.get('/api/v1/barber/bookings', ({ request }) => {
+        const scope = new URL(request.url).searchParams.get('scope')
+
+        return HttpResponse.json({
+          items: scope === 'upcoming' ? [todayBooking] : [],
+          nextCursor: null,
+        })
+      }),
+      http.get('/api/v1/barber/booking-options', () =>
+        HttpResponse.json({
+          services: [SERVICE],
+          salons: [PRIMARY_OPTION, FOLLOWING_OPTION],
+        })
+      ),
+      http.get('/api/v1/barber/clients', () => HttpResponse.json([])),
+      http.get('/api/v1/barber/slots', ({ request }) => {
+        const date = new URL(request.url).searchParams.get('date')
+
+        return HttpResponse.json(
+          date === '2026-11-09' ? PRIMARY_SLOTS : FOLLOWING_SLOTS
+        )
+      }),
+      http.get(SCHEDULE_PATH, ({ request }) => {
+        scheduleRequests.push(request.url)
+
+        return HttpResponse.json(SCHEDULE)
+      })
+    )
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('запрашивает расписание на «Сегодня» и рисует окна до и после записи', async () => {
+    renderPage()
+
+    const list = await screen.findByRole('list', {
+      name: 'Расписание на сегодня',
+    })
+
+    await waitFor(() => expect(scheduleRequests).toHaveLength(1))
+    await waitFor(() => {
+      expect(
+        within(list).getAllByRole('button', { name: /^Занять время с / })
+      ).toHaveLength(2)
+    })
+
+    const rows = within(list).getAllByRole('listitem')
+
+    expect(
+      rows.map((row) =>
+        row.hasAttribute('data-gap-row')
+          ? 'gap'
+          : row.getAttribute('data-booking-id')
+      )
+    ).toStrictEqual(['gap', 'today', 'gap'])
+    expect(
+      within(list).getAllByRole('button', { name: /^Занять время с / })
+    ).toHaveLength(2)
+  })
+
+  it('окно «Сегодня» открывает запись с датой и салоном записи-якоря', async () => {
+    const user = userEvent.setup()
+
+    renderPage()
+
+    const list = await screen.findByRole('list', {
+      name: 'Расписание на сегодня',
+    })
+    await waitFor(() => {
+      expect(
+        within(list).getAllByRole('button', { name: /^Занять время с / })
+      ).toHaveLength(2)
+    })
+    const gapButtons = within(list).getAllByRole('button', {
+      name: /^Занять время с /,
+    })
+
+    await user.click(gapButtons[0])
+    await screen.findByRole('dialog')
+
+    expect(await screen.findByLabelText('Дата')).toHaveValue(
+      salonDayKey(todayBooking.startAt, 'Asia/Yekaterinburg')
+    )
+    expect(
+      await screen.findByRole('combobox', { name: 'Салон' })
+    ).toHaveValue(FOLLOWING_OPTION.salonId)
+  })
+
+  it('ручное «Обновить» на «Сегодня» перечитывает расписание', async () => {
+    const user = userEvent.setup()
+
+    renderPage()
+    await screen.findByRole('list', { name: 'Расписание на сегодня' })
+    await waitFor(() => expect(scheduleRequests).toHaveLength(1))
+
+    await user.click(screen.getByRole('button', { name: 'Обновить' }))
+
+    await waitFor(() => expect(scheduleRequests).toHaveLength(2))
   })
 })

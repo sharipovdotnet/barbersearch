@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useRef, useState, type MouseEvent } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type MouseEvent,
+} from 'react'
 import { X } from 'lucide-react'
 
 import { SignInGate } from '@/components/account/account-gates'
@@ -57,7 +64,7 @@ import type { ScheduleDateRange } from '@/lib/barber-upcoming-hours'
  * час» — и не пытается быть расписанием: три вкладки, строки и пять действий.
  * «Сегодня» собирается из первых страниц двух существующих списков (§3.2), поэтому
  * отдельного эндпоинта и второго контроллера пагинации здесь нет. Расписание для
- * краёв окон «Ближайших» читается отдельно и не блокирует список.
+ * краёв окон «Сегодня» и «Ближайших» читается отдельно и не блокирует списки.
  *
  * Список монтируется только после проверок сессии, роли и привязанного профиля,
  * поэтому лишних `403` нет.
@@ -131,9 +138,7 @@ type PendingFocus = {
  * в сутки назад и двое суток за горизонт: дата салона может отличаться от UTC, а
  * запись у границы горизонта не должна остаться без своего исключения.
  */
-function upcomingScheduleRange(now: number): ScheduleDateRange {
-  const today = new Date(now).toISOString().slice(0, 10)
-
+function cabinetScheduleRange(today: string): ScheduleDateRange {
   return { from: addDays(today, -1), to: addDays(today, 92) }
 }
 
@@ -152,13 +157,21 @@ function BarberBookingsScreen({
   // одного при переключении вкладок.
   const upcoming = useBarberBookings('upcoming')
   const past = useBarberBookings('past')
-  const day = useBarberDay(upcoming, past)
   const now = useNow()
-  const scheduleRange = upcomingScheduleRange(now)
+  const today = new Date(now).toISOString().slice(0, 10)
+  // Окно расписания должно менять идентичность только при смене даты: оно —
+  // зависимость мемоизации окон, и новый объект на каждом тике минуты заставлял
+  // бы пересчитывать окна без причины.
+  const scheduleRange = useMemo(() => cabinetScheduleRange(today), [today])
   const schedule = useBarberSchedule(barberProfileId, {
-    enabled: view === 'upcoming',
+    // Края окон нужны и «Сегодня», и «Ближайшим»; «Истории» расписание не нужно.
+    enabled: view !== 'past',
     from: scheduleRange.from,
     to: scheduleRange.to,
+  })
+  const day = useBarberDay(upcoming, past, {
+    schedule: schedule.schedule,
+    scheduleRange,
   })
   const reloadSchedule = schedule.reload
   const [announcement, setAnnouncement] = useState<string | null>(null)
@@ -180,7 +193,7 @@ function BarberBookingsScreen({
   const [dialogStartAt, setDialogStartAt] = useState<string | undefined>(
     undefined
   )
-  // Салон следующей записи для окна «Ближайших»; у «Сегодня» его нет.
+  // Салон записи-якоря для окна ленты; у пустого дня его нет.
   const [dialogSalon, setDialogSalon] = useState<BarberBookingSalon | undefined>(
     undefined
   )
@@ -224,10 +237,11 @@ function BarberBookingsScreen({
   }, [refreshActive, view])
 
   // Ручное обновление перечитывает и расписание: правки часов, исключений или
-  // отпусков в соседней вкладке меняют края окон «Ближайших». Автоопрос списка
-  // расписание не трогает — оно меняется только явным действием мастера.
+  // отпусков в соседней вкладке меняют края окон «Сегодня» и «Ближайших».
+  // Автоопрос списка расписание не трогает — оно меняется только явным действием
+  // мастера.
   const handleManualRefresh = useCallback(() => {
-    if (view === 'upcoming') {
+    if (view !== 'past') {
       reloadSchedule()
     }
 
@@ -425,16 +439,8 @@ function BarberBookingsScreen({
     upcoming.reload()
   }
 
-  /** Окно дня: диалог открывается с датой дня и началом окна. */
-  function handleFillGap(gap: DayGap) {
-    setDialogDate(localDateKey(now))
-    setDialogStartAt(gap.startAt)
-    setDialogSalon(undefined)
-    setDialogOpen(true)
-  }
-
-  /** Окно «Ближайших»: дата и салон — от следующей записи, а не от браузера. */
-  function handleFillUpcomingGap(
+  /** Окно ленты («Сегодня» или «Ближайшие»): дата и салон — от записи-якоря. */
+  function handleFillGap(
     gap: DayGap,
     date: string,
     salon: BarberBookingSalon
@@ -633,7 +639,7 @@ function BarberBookingsScreen({
                 onOpenNote={setNoteTarget}
                 onOpenReschedule={setRescheduleTarget}
                 onOpenPrice={openPrice}
-                onFillGap={handleFillUpcomingGap}
+                onFillGap={handleFillGap}
                 registerRow={registerRow}
                 schedule={schedule.schedule}
                 scheduleRange={scheduleRange}

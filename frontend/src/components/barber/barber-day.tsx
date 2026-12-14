@@ -11,7 +11,14 @@ import { Skeleton } from '@/components/ui/skeleton'
 import type { BarberDayController } from '@/hooks/use-barber-day'
 import { t } from '@/i18n'
 import type { DayGap } from '@/lib/barber-day'
-import type { BarberBooking } from '@/lib/barber-bookings'
+import type {
+  BarberBooking,
+  BarberBookingSalon,
+} from '@/lib/barber-bookings'
+import {
+  placeUpcomingWindows,
+  type UpcomingWindow,
+} from '@/lib/barber-upcoming'
 import {
   formatBookingsCount,
   formatCountdown,
@@ -30,9 +37,9 @@ const SKELETON_KEYS = [
  * Лента дня в кабинете барбера.
  *
  * Экран отвечает на один вопрос — «кто придёт сегодня и что у меня в ближайший
- * час». День читается сверху вниз: строки записей вперемешку с окнами между ними.
- * Окна считаются только между записями (рабочих часов из расписания здесь нет), а
- * пустое окно сразу открывает диалог записи с этим временем.
+ * час». День читается сверху вниз: строки записей вперемешку с окнами до, между и
+ * после них. Окна приходят готовыми из контроллера — с учётом расписания, когда оно
+ * загружено, — а пустое окно сразу открывает диалог записи с этим временем.
  *
  * Действия — те же пять, через тот же `CabinetBookingRow`: второй реализации
  * статусов не появляется.
@@ -56,8 +63,8 @@ export function BarberDay({
   day: BarberDayController
   now: number
   headingRef: RefObject<HTMLHeadingElement | null>
-  /** Клик по окну: экран открывает диалог с этим временем. */
-  onFillGap: (gap: DayGap) => void
+  /** Клик по окну: экран открывает диалог с датой и салоном записи-якоря. */
+  onFillGap: (gap: DayGap, date: string, salon: BarberBookingSalon) => void
   /** Пустое состояние: кнопка «Записать клиента» открывает тот же диалог. */
   onCreate: () => void
   onConfirm: (id: string) => Promise<void>
@@ -78,7 +85,7 @@ export function BarberDay({
       ? t('На сегодня записей нет.')
       : ''
 
-  const gapByStart = new Map(day.gaps.map((gap) => [gap.endAt, gap]))
+  const { before, after } = placeUpcomingWindows(day.windows)
   const nextLine = describeNext(day.nextBooking, now)
   // Дата — в поясе браузера: день у мастера один, независимо от салона строки.
   const longDay = formatLongDay(new Date(now).toISOString())
@@ -88,8 +95,8 @@ export function BarberDay({
     countParts.push(formatBookingsCount(day.items.length))
   }
 
-  if (day.gaps.length > 0) {
-    countParts.push(formatGapsCount(day.gaps.length))
+  if (day.windows.length > 0) {
+    countParts.push(formatGapsCount(day.windows.length))
   }
 
   const countText = countParts.join(' · ')
@@ -204,17 +211,30 @@ export function BarberDay({
                 className="space-y-2"
               >
                 {day.items.map((booking) => {
-                  const gap = gapByStart.get(booking.startAt)
+                  const beforeWindows = before.get(booking.id) ?? []
+                  const afterWindows = after.get(booking.id) ?? []
+                  const renderGap = (window: UpcomingWindow) => (
+                    <CabinetGapRow
+                      key={`${window.placement}-${window.startAt}-${window.endAt}`}
+                      gap={window}
+                      timeZoneId={booking.salon.timeZoneId}
+                      onFill={(currentGap) =>
+                        onFillGap(
+                          {
+                            startAt: currentGap.startAt,
+                            endAt: currentGap.endAt,
+                            minutes: currentGap.minutes,
+                          },
+                          window.date,
+                          booking.salon
+                        )
+                      }
+                    />
+                  )
 
                   return (
                     <Fragment key={booking.id}>
-                      {gap !== undefined && (
-                        <CabinetGapRow
-                          gap={gap}
-                          timeZoneId={booking.salon.timeZoneId}
-                          onFill={onFillGap}
-                        />
-                      )}
+                      {beforeWindows.map(renderGap)}
                       <CabinetBookingRow
                         booking={booking}
                         scope="upcoming"
@@ -230,6 +250,7 @@ export function BarberDay({
                         onReload={onReload}
                         registerRow={registerRow}
                       />
+                      {afterWindows.map(renderGap)}
                     </Fragment>
                   )
                 })}

@@ -28,7 +28,8 @@ export type ScheduleDateRange = {
   to: string
 }
 
-type MsInterval = {
+/** Полуоткрытый интервал в миллисекундах UTC: `[start, end)`. */
+export type MsInterval = {
   start: number
   end: number
 }
@@ -151,7 +152,13 @@ function isWithinRange(
   return date >= range.from && date <= range.to
 }
 
-function subtractInterval(
+/**
+ * Вычитает один интервал из набора полуоткрытых интервалов.
+ *
+ * Общий помощник для рабочих блоков и дневной ленты барбера: отпуск и чужая
+ * запись вырезаются одинаково.
+ */
+export function subtractInterval(
   segments: readonly MsInterval[],
   removal: MsInterval
 ): MsInterval[] {

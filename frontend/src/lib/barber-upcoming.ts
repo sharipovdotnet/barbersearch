@@ -9,6 +9,8 @@ import {
 import type { BarberSchedule } from '@/lib/barber-schedule'
 import {
   effectiveWorkingBlocks,
+  subtractInterval,
+  type MsInterval,
   type ScheduleDateRange,
   type UtcInterval,
 } from '@/lib/barber-upcoming-hours'
@@ -72,8 +74,27 @@ export type FindUpcomingWindowsOptions = {
    * ведущее окно — записи предыдущей страницы могли занять это время.
    */
   pageIndex?: number
-  /** Есть ли следующая страница: после последней строки окна не угадываются. */
+  /**
+   * Есть ли следующая страница: после последней строки окна не угадываются.
+   * В дневной ленте это флаг `upcoming`: продолжение списка скрывает хвост после
+   * последней видимой записи.
+   */
   hasNext?: boolean
+  /**
+   * Есть ли предыдущая страница «Истории»: более ранние строки того же дня могли
+   * остаться на следующей странице `past`, поэтому в дневной ленте ведущее окно
+   * первой загруженной строки не угадывается. «Ближайшие» опцию не используют:
+   * там ведущее окно закрывает `pageIndex`.
+   */
+  hasPrevious?: boolean
+  /**
+   * Дневная лента: якорями окон могут быть только эти записи, остальные лишь
+   * занимают время. Прошедшие окна (конец не позже `now`) скрыты так же, как в
+   * «Ближайших». Хвост один — после глобально последней видимой записи, из него
+   * вырезаны все остальные записи дня, включая скрытые терминальные. Без опции —
+   * поведение «Ближайших».
+   */
+  dayAnchorIds?: ReadonlySet<string>
 }
 
 /**
@@ -164,6 +185,8 @@ export function findUpcomingWindows(
   const scheduleRange = options.scheduleRange ?? null
   const pageIndex = options.pageIndex ?? 0
   const hasNext = options.hasNext ?? false
+  const hasPrevious = options.hasPrevious ?? false
+  const dayAnchorIds = options.dayAnchorIds ?? null
   const legacyByNextId = new Map(
     findUpcomingGaps(ordered, now).map((gap) => [gap.nextId, gap])
   )
@@ -218,12 +241,18 @@ export function findUpcomingWindows(
   for (const entry of entries) {
     const { booking, index, start, date, blocks } = entry
 
+    if (dayAnchorIds !== null && !dayAnchorIds.has(booking.id)) {
+      continue
+    }
+
     if (blocks === null) {
       const legacy = legacyByNextId.get(booking.id)
 
       if (legacy !== undefined) {
         windows.push({
-          ...legacy,
+          startAt: legacy.startAt,
+          endAt: legacy.endAt,
+          minutes: legacy.minutes,
           bookingId: booking.id,
           placement: 'before',
           date: legacy.date,
@@ -233,9 +262,14 @@ export function findUpcomingWindows(
       continue
     }
 
-    // Первая строка страницы после первой: начало дня уже могло быть занято
-    // записями предыдущей страницы, поэтому ведущее окно не угадываем.
-    if (index === 0 && pageIndex > 0) {
+    // Первая строка страницы: начало дня уже могло быть занято записями
+    // предыдущей страницы, поэтому ведущее окно не угадываем. В «Ближайших» это
+    // `pageIndex`, в дневной ленте — `past.hasNext`: более ранние строки того же
+    // дня могли остаться на следующей странице «Истории».
+    if (
+      index === 0
+      && (pageIndex > 0 || (dayAnchorIds !== null && hasPrevious))
+    ) {
       continue
     }
 
@@ -267,6 +301,8 @@ export function findUpcomingWindows(
       const windowStart = Math.max(blockStart, lowerBound)
       const windowEnd = Math.min(blockEnd, start)
 
+      // Окно, которое уже закончилось, не показываем ни в «Ближайших», ни в
+      // дневной ленте.
       if (windowEnd <= windowStart || windowEnd <= now) {
         continue
       }
@@ -288,45 +324,14 @@ export function findUpcomingWindows(
     }
   }
 
-  // Хвост дня считаем по всем группам одного пояса и даты: день может повториться
-  // после группы другого пояса. Якорь — последняя загруженная запись этого дня.
-  const entriesByDay = new Map<string, typeof entries>()
+  const afterCandidates = (entry: (typeof entries)[number]): MsInterval[] => {
+    const rawAfter: MsInterval[] = []
 
-  for (const entry of entries) {
-    const key = `${entry.timeZoneId}\u0000${entry.date}`
-    const dayEntries = entriesByDay.get(key)
-
-    if (dayEntries === undefined) {
-      entriesByDay.set(key, [entry])
-    } else {
-      dayEntries.push(entry)
-    }
-  }
-
-  for (const dayEntries of entriesByDay.values()) {
-    const last = dayEntries[dayEntries.length - 1]
-
-    if (
-      last === undefined
-      || last.blocks === null
-      || last.blocks.length === 0
-      || !Number.isFinite(last.end)
-    ) {
-      continue
+    if (entry.blocks === null) {
+      return rawAfter
     }
 
-    const blockEnds = last.blocks
-      .map((block) => Date.parse(block.endAt))
-      .filter((value) => Number.isFinite(value))
-    const lastBlockEnd = Math.max(...blockEnds)
-
-    if (blockEnds.length === 0 || !Number.isFinite(lastBlockEnd)) {
-      continue
-    }
-
-    const rawAfter: MsIntervalLike[] = []
-
-    for (const block of last.blocks) {
+    for (const block of entry.blocks) {
       const blockStart = Date.parse(block.startAt)
       const blockEnd = Date.parse(block.endAt)
 
@@ -334,60 +339,21 @@ export function findUpcomingWindows(
         continue
       }
 
-      const windowStart = Math.max(blockStart, last.end)
+      const windowStart = Math.max(blockStart, entry.end)
 
       if (blockEnd > windowStart) {
         rawAfter.push({ start: windowStart, end: blockEnd })
       }
     }
 
-    if (rawAfter.length === 0) {
-      continue
-    }
+    return rawAfter
+  }
 
-    // Последняя загруженная запись страницы: следующая страница может содержать
-    // ещё визиты этого дня, поэтому хвост не показываем.
-    if (hasNext && last.index === entries.length - 1) {
-      continue
-    }
-
-    let suppressed = false
-
-    for (const other of entries) {
-      if (other.index === last.index) {
-        continue
-      }
-
-      if (Number.isFinite(other.start)) {
-        // Более поздняя загруженная запись до конца рабочего дня: она уже получит
-        // окно перед собой, поэтому второй хвост того же дня был бы дублем.
-        if (
-          other.index > last.index
-          && other.start < lastBlockEnd
-        ) {
-          suppressed = true
-          break
-        }
-
-        if (Number.isFinite(other.end)) {
-          const overlaps = rawAfter.some(
-            (candidate) =>
-              other.start < candidate.end && other.end > candidate.start
-          )
-
-          if (overlaps) {
-            suppressed = true
-            break
-          }
-        }
-      }
-    }
-
-    if (suppressed) {
-      continue
-    }
-
-    for (const candidate of rawAfter) {
+  const pushAfter = (
+    entry: (typeof entries)[number],
+    candidates: readonly MsInterval[]
+  ) => {
+    for (const candidate of candidates) {
       if (candidate.end <= now) {
         continue
       }
@@ -402,10 +368,137 @@ export function findUpcomingWindows(
         startAt: new Date(candidate.start).toISOString(),
         endAt: new Date(candidate.end).toISOString(),
         minutes,
-        bookingId: last.booking.id,
+        bookingId: entry.booking.id,
         placement: 'after',
-        date: last.date,
+        date: entry.date,
       })
+    }
+  }
+
+  if (dayAnchorIds !== null) {
+    // Дневная лента: хвост один. Якорь — глобально последняя видимая запись
+    // (строки уже отсортированы), а все остальные записи дня, включая скрытые
+    // терминальные, вырезают из него занятое время. Поэтому хвост не может
+    // оказаться раньше чужого окна или пересечься с ним.
+    const last = entries.findLast((entry) => dayAnchorIds.has(entry.booking.id))
+
+    if (
+      last !== undefined
+      && !hasNext
+      && last.blocks !== null
+      && last.blocks.length > 0
+      && Number.isFinite(last.end)
+    ) {
+      let candidates = afterCandidates(last)
+
+      for (const other of entries) {
+        if (other.index === last.index) {
+          continue
+        }
+
+        if (!Number.isFinite(other.start) || !Number.isFinite(other.end)) {
+          continue
+        }
+
+        candidates = subtractInterval(candidates, {
+          start: other.start,
+          end: other.end,
+        })
+
+        if (candidates.length === 0) {
+          break
+        }
+      }
+
+      pushAfter(last, candidates)
+    }
+  } else {
+    // Хвост «Ближайших» считаем по всем группам одного пояса и даты: день может
+    // повториться после группы другого пояса. Якорь — последняя загруженная
+    // запись этого дня.
+    const entriesByDay = new Map<string, typeof entries>()
+
+    for (const entry of entries) {
+      const key = `${entry.timeZoneId}\u0000${entry.date}`
+      const dayEntries = entriesByDay.get(key)
+
+      if (dayEntries === undefined) {
+        entriesByDay.set(key, [entry])
+      } else {
+        dayEntries.push(entry)
+      }
+    }
+
+    for (const dayEntries of entriesByDay.values()) {
+      const last = dayEntries[dayEntries.length - 1]
+
+      if (
+        last === undefined
+        || last.blocks === null
+        || last.blocks.length === 0
+        || !Number.isFinite(last.end)
+      ) {
+        continue
+      }
+
+      const blockEnds = last.blocks
+        .map((block) => Date.parse(block.endAt))
+        .filter((value) => Number.isFinite(value))
+      const lastBlockEnd = Math.max(...blockEnds)
+
+      if (blockEnds.length === 0 || !Number.isFinite(lastBlockEnd)) {
+        continue
+      }
+
+      const rawAfter = afterCandidates(last)
+
+      if (rawAfter.length === 0) {
+        continue
+      }
+
+      // Последняя загруженная запись страницы: следующая страница может содержать
+      // ещё визиты этого дня, поэтому хвост не показываем.
+      if (hasNext && last.index === entries.length - 1) {
+        continue
+      }
+
+      let suppressed = false
+
+      for (const other of entries) {
+        if (other.index === last.index) {
+          continue
+        }
+
+        if (Number.isFinite(other.start)) {
+          // Более поздняя загруженная запись до конца рабочего дня: она уже получит
+          // окно перед собой, поэтому второй хвост того же дня был бы дублем.
+          if (
+            other.index > last.index
+            && other.start < lastBlockEnd
+          ) {
+            suppressed = true
+            break
+          }
+
+          if (Number.isFinite(other.end)) {
+            const overlaps = rawAfter.some(
+              (candidate) =>
+                other.start < candidate.end && other.end > candidate.start
+            )
+
+            if (overlaps) {
+              suppressed = true
+              break
+            }
+          }
+        }
+      }
+
+      if (suppressed) {
+        continue
+      }
+
+      pushAfter(last, rawAfter)
     }
   }
 
@@ -434,9 +527,62 @@ export function findUpcomingWindows(
   })
 }
 
-type MsIntervalLike = {
-  start: number
-  end: number
+/**
+ * Окна дневной ленты «Сегодня»: якоря — видимые строки дня, занятое время —
+ * весь день, включая скрытые терминальные записи.
+ *
+ * Это тот же расчёт расписания, что у «Ближайших» (`findUpcomingWindows`), включая
+ * правило прошедших окон: окно с концом не позже `now` скрыто. Хвост один — после
+ * глобально последней видимой записи, из него вырезаны все остальные записи дня.
+ * `hasNext`/`hasPrevious` — флаги контроллеров `upcoming`/`past`: продолжение
+ * `upcoming` скрывает хвост, продолжение `past` — ведущее окно первой загруженной
+ * строки.
+ */
+export function findDayWindows(
+  bookings: readonly BarberBooking[],
+  visibleIds: ReadonlySet<string>,
+  now: number,
+  options: Omit<FindUpcomingWindowsOptions, 'dayAnchorIds'> = {}
+): UpcomingWindow[] {
+  return findUpcomingWindows(bookings, now, {
+    ...options,
+    dayAnchorIds: visibleIds,
+  })
+}
+
+/**
+ * Окна, разложенные по записям-якорям: `before` рисуется перед строкой,
+ * `after` — после неё.
+ */
+export type UpcomingWindowPlacements = {
+  before: Map<string, UpcomingWindow[]>
+  after: Map<string, UpcomingWindow[]>
+}
+
+/**
+ * Раскладывает окна по записям-якорям: что рисовать до строки, что после неё.
+ *
+ * Общий шаг рендера «Ближайших» и дневной ленты: порядок и якорь задаёт
+ * `findUpcomingWindows` / `findDayWindows`.
+ */
+export function placeUpcomingWindows(
+  windows: readonly UpcomingWindow[]
+): UpcomingWindowPlacements {
+  const before = new Map<string, UpcomingWindow[]>()
+  const after = new Map<string, UpcomingWindow[]>()
+
+  for (const window of windows) {
+    const target = window.placement === 'before' ? before : after
+    const anchored = target.get(window.bookingId)
+
+    if (anchored === undefined) {
+      target.set(window.bookingId, [window])
+    } else {
+      anchored.push(window)
+    }
+  }
+
+  return { before, after }
 }
 
 /**
