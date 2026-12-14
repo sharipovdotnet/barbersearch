@@ -41,6 +41,7 @@ import { BARBER_CABINET_PATH, BARBER_IMPORT_PATH } from '@/lib/barber-cabinet-pa
 import { isPlainClick, navigate } from '@/lib/router'
 import type {
   BarberBooking,
+  BarberBookingSalon,
   BarberBookingScope,
 } from '@/lib/barber-bookings'
 import { describeBarberBookingsChange } from '@/lib/booking-changes'
@@ -150,11 +151,15 @@ function BarberBookingsScreen({
   const [actionTarget, setActionTarget] = useState<BarberActionTarget | null>(
     null
   )
-  // Диалог записи управляется страницей: окно дня открывает его с готовым временем,
-  // а кнопка в шапке — с пустой формой.
+  // Диалог записи управляется страницей: окно ленты открывает его с готовыми
+  // датой, временем и салоном, а кнопка в шапке — с пустой формой.
   const [dialogOpen, setDialogOpen] = useState(false)
   const [dialogDate, setDialogDate] = useState<string | undefined>(undefined)
   const [dialogStartAt, setDialogStartAt] = useState<string | undefined>(
+    undefined
+  )
+  // Салон следующей записи для окна «Ближайших»; у «Сегодня» его нет.
+  const [dialogSalon, setDialogSalon] = useState<BarberBookingSalon | undefined>(
     undefined
   )
 
@@ -391,6 +396,19 @@ function BarberBookingsScreen({
   function handleFillGap(gap: DayGap) {
     setDialogDate(localDateKey(now))
     setDialogStartAt(gap.startAt)
+    setDialogSalon(undefined)
+    setDialogOpen(true)
+  }
+
+  /** Окно «Ближайших»: дата и салон — от следующей записи, а не от браузера. */
+  function handleFillUpcomingGap(
+    gap: DayGap,
+    date: string,
+    salon: BarberBookingSalon
+  ) {
+    setDialogDate(date)
+    setDialogStartAt(gap.startAt)
+    setDialogSalon(salon)
     setDialogOpen(true)
   }
 
@@ -398,16 +416,18 @@ function BarberBookingsScreen({
   function handleCreateFromEmpty() {
     setDialogDate(localDateKey(now))
     setDialogStartAt(undefined)
+    setDialogSalon(undefined)
     setDialogOpen(true)
   }
 
   function handleDialogOpenChange(next: boolean) {
     setDialogOpen(next)
 
-    // Закрытие забывает «желаемое время»: кнопка в шапке открывает пустую форму.
+    // Закрытие забывает предвыбор: кнопка в шапке открывает пустую форму.
     if (!next) {
       setDialogDate(undefined)
       setDialogStartAt(undefined)
+      setDialogSalon(undefined)
     }
   }
 
@@ -451,6 +471,7 @@ function BarberBookingsScreen({
             barberProfileId={barberProfileId}
             initialDate={dialogDate}
             preferredStartAt={dialogStartAt}
+            initialSalon={dialogSalon}
             open={dialogOpen}
             onOpenChange={handleDialogOpenChange}
             onCreated={handleClientCreated}
@@ -581,6 +602,7 @@ function BarberBookingsScreen({
                 onOpenNote={setNoteTarget}
                 onOpenReschedule={setRescheduleTarget}
                 onOpenPrice={openPrice}
+                onFillGap={handleFillUpcomingGap}
                 registerRow={registerRow}
               />
             )}

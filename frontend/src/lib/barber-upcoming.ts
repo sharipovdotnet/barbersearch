@@ -1,4 +1,9 @@
 import type { BarberBooking } from '@/lib/barber-bookings'
+import {
+  compareBookings,
+  findBookingGaps,
+  type BookingGap,
+} from '@/lib/barber-day'
 import { salonDateFromInstant } from '@/lib/salon-time'
 
 /**
@@ -6,8 +11,8 @@ import { salonDateFromInstant } from '@/lib/salon-time'
  *
  * День считается в поясе салона (`salon.timeZoneId`), а не браузера: барбер может
  * открыть кабинет из другого пояса, а запись всё равно относится к дню салона.
- * Сервер уже отдаёт записи по возрастанию начала, поэтому порядок строк и групп
- * сохраняется: новая группа начинается там, где меняется день или пояс салона.
+ * Порядок переданных строк сохраняется: новая группа начинается там, где меняется
+ * день или пояс салона. Кабинет передаёт строки уже в защищённом порядке.
  */
 
 export type UpcomingDayGroup = {
@@ -21,8 +26,69 @@ export type UpcomingDayGroup = {
   date: string
   /** Пояс салона, в котором посчитан день. */
   timeZoneId: string
-  /** Записи дня в порядке сервера. */
+  /** Записи дня в переданном порядке. */
   items: BarberBooking[]
+}
+
+/** Окно «Ближайших»: между соседними записями текущей страницы. */
+export type UpcomingGap = BookingGap & {
+  /** Календарная дата следующей записи в поясе её салона. */
+  date: string
+}
+
+/**
+ * Защитный порядок строк: по началу, затем по `id`.
+ *
+ * Сервер уже сортирует список, но локально перенесённая или изменённая строка не
+ * должна оставаться на старом месте — от порядка зависят и группы, и окна.
+ */
+export function sortUpcomingBookings(
+  bookings: readonly BarberBooking[]
+): BarberBooking[] {
+  return bookings.toSorted(compareBookings)
+}
+
+/**
+ * Свободные окна «Ближайших» по текущей странице.
+ *
+ * Считаются глобально по всем строкам страницы в абсолютном времени: соседние
+ * записи из разных салонов тоже образуют окно. Привязка — к следующей записи
+ * (`nextId`), поэтому окно рисуется в её группе. Окно не пересекает календарный
+ * день салона следующей записи, не показывается после её конца и до первой строки
+ * страницы; окна между страницами не угадываются.
+ */
+export function findUpcomingGaps(
+  bookings: readonly BarberBooking[],
+  now: number
+): UpcomingGap[] {
+  const byId = new Map(bookings.map((booking) => [booking.id, booking]))
+  const gaps: UpcomingGap[] = []
+
+  for (const gap of findBookingGaps(bookings)) {
+    const next = byId.get(gap.nextId)
+
+    if (next === undefined) {
+      continue
+    }
+
+    const timeZoneId = next.salon.timeZoneId
+    const date = salonDayKey(next.startAt, timeZoneId)
+
+    if (
+      salonDayKey(gap.startAt, timeZoneId) !== date ||
+      salonDayKey(gap.endAt, timeZoneId) !== date
+    ) {
+      continue
+    }
+
+    if (Date.parse(gap.endAt) <= now) {
+      continue
+    }
+
+    gaps.push({ ...gap, date })
+  }
+
+  return gaps
 }
 
 /**
@@ -53,9 +119,9 @@ export function bookingDurationMinutes(booking: BarberBooking): number {
 /**
  * Раскладывает записи по дням, не меняя порядок строк.
  *
- * Группы идут в порядке первого появления дня в списке сервера. Если один и тот же
+ * Группы идут в порядке первого появления дня во входном списке. Если один и тот же
  * день встретился повторно после другого пояса, он станет отдельной группой: строки
- * остаются ровно в серверном порядке, а не переставляются ради склейки заголовков.
+ * остаются ровно в переданном порядке, а не переставляются ради склейки заголовков.
  */
 export function groupUpcomingByDay(
   bookings: readonly BarberBooking[]

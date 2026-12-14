@@ -226,7 +226,7 @@ test.describe('расписание: конфликт с активным виз
       await cabinet.goto()
       await cabinet.openTab('Ближайшие')
 
-      const row = cabinet.panel.locator('li').filter({ hasText: GUEST_NAME })
+      const row = cabinet.rows.filter({ hasText: GUEST_NAME })
 
       await expect(row).toBeVisible()
       await expect(row.getByText('Подтверждена')).toBeVisible()

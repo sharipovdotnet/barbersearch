@@ -1,9 +1,10 @@
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent, { type UserEvent } from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { BarberBookingDialog } from '@/components/barber/barber-booking-dialog'
+import type { BarberBookingSalon } from '@/lib/barber-bookings'
 import { problemDetails } from '@/test/msw/handlers'
 import { server } from '@/test/msw/server'
 
@@ -560,5 +561,183 @@ describe('BarberBookingDialog: явный выбор при смене услу�
 
     expect(await screen.findByRole('radio', { name: /^11:00/ })).toBeChecked()
     expect(screen.queryByText(/не подходит/)).not.toBeInTheDocument()
+  })
+})
+
+describe('BarberBookingDialog: салон из окна «Ближайших»', () => {
+  const PRIMARY = SALON
+  const SECONDARY = {
+    ...SALON,
+    id: '55555555-5555-4555-8555-555555555556',
+    salonId: '66666666-6666-4666-8666-666666666667',
+    name: 'Салон на Арбате',
+    address: 'Арбат, 5',
+    city: 'Москва',
+    timeZoneId: 'America/New_York',
+    isPrimary: false,
+  }
+  // Тот же салон по четырём полям, что и основной, но с другим id: совпадение неоднозначно.
+  const DUPLICATE = {
+    ...SALON,
+    id: '55555555-5555-4555-8555-555555555557',
+    salonId: '66666666-6666-4666-8666-666666666668',
+    isPrimary: false,
+  }
+
+  type OptionSalon = typeof SALON
+
+  function salonOf(salon: {
+    name: string
+    address: string
+    city: string
+    timeZoneId: string
+  }): BarberBookingSalon {
+    return {
+      name: salon.name,
+      address: salon.address,
+      city: salon.city,
+      timeZoneId: salon.timeZoneId,
+    }
+  }
+
+  function useSalonHandlers(salons: OptionSalon[]) {
+    const slotRequests: { date: string; salonId: string }[] = []
+
+    server.use(
+      http.get('/api/v1/barber/booking-options', () =>
+        HttpResponse.json({ services: [SERVICE], salons })
+      ),
+      http.get('/api/v1/barber/clients', () => HttpResponse.json([CLIENT])),
+      http.get('/api/v1/barber/slots', ({ request }) => {
+        const url = new URL(request.url)
+        const date = url.searchParams.get('date') ?? ''
+        const salonId = url.searchParams.get('salonId') ?? ''
+        const responseSalon =
+          salons.find((item) => item.salonId === salonId) ?? PRIMARY
+
+        slotRequests.push({ date, salonId })
+
+        return HttpResponse.json({
+          ...SLOTS,
+          barberProfileId: PROFILE_ID,
+          salonId,
+          date,
+          timeZoneId: responseSalon.timeZoneId,
+          dayStart: `${date}T00:00:00.000Z`,
+          dayEnd: `${date}T23:59:59.000Z`,
+          slots: [
+            {
+              startAt: `${date}T14:00:00.000Z`,
+              endAt: `${date}T14:30:00.000Z`,
+            },
+          ],
+        })
+      })
+    )
+
+    return slotRequests
+  }
+
+  async function openDialog(initialSalon?: BarberBookingSalon) {
+    const user = userEvent.setup()
+
+    render(
+      <BarberBookingDialog
+        barberProfileId={PROFILE_ID}
+        initialSalon={initialSalon}
+        onCreated={vi.fn()}
+      />
+    )
+
+    await user.click(screen.getByRole('button', { name: 'Записать клиента' }))
+    await screen.findByRole('dialog')
+
+    return user
+  }
+
+  async function selectService(user: UserEvent) {
+    await user.selectOptions(
+      await screen.findByRole('combobox', { name: 'Услуга' }),
+      SERVICE.barberServiceId
+    )
+  }
+
+  beforeEach(() => {
+    // 05:00 в Москве и 21:00 предыдущего дня в Нью-Йорке: даты салонов различаются.
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-11-05T02:00:00.000Z'))
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('однозначное совпадение с неосновным салоном выбирает его, его дату и слоты', async () => {
+    const slotRequests = useSalonHandlers([PRIMARY, SECONDARY])
+    const user = await openDialog(salonOf(SECONDARY))
+
+    expect(
+      await screen.findByRole('combobox', { name: 'Салон' })
+    ).toHaveValue(SECONDARY.salonId)
+    expect(screen.getByLabelText('Дата')).toHaveValue('2026-11-04')
+
+    await selectService(user)
+
+    await waitFor(() => expect(slotRequests.length).toBeGreaterThan(0))
+    expect(slotRequests.at(-1)).toStrictEqual({
+      date: '2026-11-04',
+      salonId: SECONDARY.salonId,
+    })
+    // 14:00Z в Нью-Йорке (EST, UTC−5) — 09:00.
+    expect(await screen.findByRole('radio', { name: /^09:00/ })).toBeVisible()
+  })
+
+  it('нет совпадения — остаётся основной салон', async () => {
+    useSalonHandlers([SECONDARY, PRIMARY])
+
+    await openDialog({ ...salonOf(SECONDARY), name: 'Салон, которого нет' })
+
+    expect(
+      await screen.findByRole('combobox', { name: 'Салон' })
+    ).toHaveValue(PRIMARY.salonId)
+    expect(screen.getByLabelText('Дата')).toHaveValue('2026-11-05')
+  })
+
+  it('неоднозначное совпадение — остаётся основной салон', async () => {
+    useSalonHandlers([DUPLICATE, PRIMARY])
+
+    await openDialog(salonOf(PRIMARY))
+
+    expect(
+      await screen.findByRole('combobox', { name: 'Салон' })
+    ).toHaveValue(PRIMARY.salonId)
+    expect(screen.getByLabelText('Дата')).toHaveValue('2026-11-05')
+  })
+
+  it('ручной выбор салона сильнее initialSalon и пересчитывает дату и слоты', async () => {
+    const slotRequests = useSalonHandlers([PRIMARY, SECONDARY])
+    const user = await openDialog(salonOf(SECONDARY))
+
+    const salonSelect = await screen.findByRole('combobox', {
+      name: 'Салон',
+    })
+
+    expect(salonSelect).toHaveValue(SECONDARY.salonId)
+    expect(screen.getByLabelText('Дата')).toHaveValue('2026-11-04')
+
+    await user.selectOptions(salonSelect, PRIMARY.salonId)
+
+    expect(salonSelect).toHaveValue(PRIMARY.salonId)
+    expect(screen.getByLabelText('Дата')).toHaveValue('2026-11-05')
+
+    await selectService(user)
+
+    await waitFor(() => expect(slotRequests.length).toBeGreaterThan(0))
+    expect(slotRequests.at(-1)).toStrictEqual({
+      date: '2026-11-05',
+      salonId: PRIMARY.salonId,
+    })
+    // 14:00Z в Москве (UTC+3) — 17:00.
+    expect(await screen.findByRole('radio', { name: /^17:00/ })).toBeVisible()
   })
 })

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import {
+  findBookingGaps,
   findDayGaps,
   findNextBooking,
   isSameLocalDay,
@@ -244,6 +245,34 @@ describe('barber-day: окна', () => {
   it('пустой и одиночный день окон не имеют', () => {
     expect(findDayGaps([])).toStrictEqual([])
     expect(findDayGaps([booking('a', at(10, 0), at(10, 30))])).toStrictEqual([])
+  })
+
+  it('findBookingGaps привязывает окно к следующей записи и сортирует вход', () => {
+    const items = [
+      booking('c', at(11, 40), at(12, 10)),
+      booking('a', at(9, 0), at(9, 30)),
+      booking('b', at(10, 0), at(10, 30)),
+    ]
+
+    expect(findBookingGaps(items)).toStrictEqual([
+      {
+        startAt: at(9, 30),
+        endAt: at(10, 0),
+        minutes: 30,
+        nextId: 'b',
+      },
+      {
+        startAt: at(10, 30),
+        endAt: at(11, 40),
+        minutes: 70,
+        nextId: 'c',
+      },
+    ])
+    // Прежняя форма для «Сегодня»: без id следующей записи.
+    expect(findDayGaps(items)).toStrictEqual([
+      { startAt: at(9, 30), endAt: at(10, 0), minutes: 30 },
+      { startAt: at(10, 30), endAt: at(11, 40), minutes: 70 },
+    ])
   })
 })
 

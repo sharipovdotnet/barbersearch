@@ -1,10 +1,11 @@
-import type { RefObject } from 'react'
+import { Fragment, type RefObject } from 'react'
 import { CalendarX, TriangleAlert } from 'lucide-react'
 
 import {
   CabinetBookingRow,
   type RowHandle,
 } from '@/components/barber/cabinet-booking-row'
+import { CabinetGapRow } from '@/components/barber/cabinet-gap-row'
 import { ListPager } from '@/components/list-pager'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -12,11 +13,18 @@ import type { PagedListStatus } from '@/hooks/use-paged-list'
 import { useI18n } from '@/i18n'
 import type {
   BarberBooking,
+  BarberBookingSalon,
   BarberBookingScope,
 } from '@/lib/barber-bookings'
-import { groupUpcomingByDay } from '@/lib/barber-upcoming'
+import type { DayGap } from '@/lib/barber-day'
+import {
+  findUpcomingGaps,
+  groupUpcomingByDay,
+  sortUpcomingBookings,
+} from '@/lib/barber-upcoming'
 import {
   formatBookingsCount,
+  formatGapsCount,
   formatLongDay,
   relativeDayLabel,
 } from '@/lib/format'
@@ -64,6 +72,7 @@ export function CabinetBookingList({
   onOpenNote,
   onOpenReschedule,
   onOpenPrice,
+  onFillGap,
   registerRow,
 }: {
   view: BarberBookingScope
@@ -92,6 +101,12 @@ export function CabinetBookingList({
   onOpenNote: (booking: BarberBooking) => void
   onOpenReschedule: (booking: BarberBooking) => void
   onOpenPrice: (booking: BarberBooking) => void
+  /** Окно «Ближайших»: дата и салон — от следующей записи. */
+  onFillGap: (
+    gap: DayGap,
+    date: string,
+    salon: BarberBookingSalon
+  ) => void
   registerRow: (id: string, handle: RowHandle | null) => void
 }) {
   const { t } = useI18n()
@@ -109,7 +124,16 @@ export function CabinetBookingList({
       ? emptyTitle
       : ''
 
-  const groups = view === 'upcoming' ? groupUpcomingByDay(items) : []
+  // Локально перенесённая строка не должна оставаться в старом месте: группы и
+  // окна считаются по защищённому порядку, входной массив не меняется.
+  const orderedItems =
+    view === 'upcoming' ? sortUpcomingBookings(items) : items
+  const groups = view === 'upcoming' ? groupUpcomingByDay(orderedItems) : []
+  const gapByNextId = new Map(
+    (view === 'upcoming' ? findUpcomingGaps(orderedItems, now) : []).map(
+      (gap) => [gap.nextId, gap]
+    )
+  )
 
   return (
     <section aria-labelledby="barber-bookings-heading" className="space-y-3">
@@ -196,9 +220,20 @@ export function CabinetBookingList({
                   now,
                   group.timeZoneId
                 )
-                // Заголовок дня — обычный h3, а не li: E2E считает строки записи
-                // через `panel.locator('li')`, и день не должен попадать в счёт.
+                // Заголовок дня — обычный h3 вне списка, а не li: в списке живут и
+                // записи, и окна, поэтому E2E считает записи через
+                // `li[data-booking-id]`, а окна — через `li[data-gap-row]`.
                 const headingId = `barber-upcoming-day-${index}`
+                const gapCount = group.items.reduce(
+                  (count, booking) =>
+                    count + (gapByNextId.has(booking.id) ? 1 : 0),
+                  0
+                )
+                const countParts = [formatBookingsCount(group.items.length)]
+
+                if (gapCount > 0) {
+                  countParts.push(formatGapsCount(gapCount))
+                }
 
                 return (
                   <div key={group.key} className="space-y-2">
@@ -223,7 +258,7 @@ export function CabinetBookingList({
                         </span>
                       </h3>
                       <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
-                        {formatBookingsCount(group.items.length)}
+                        {countParts.join(' · ')}
                       </span>
                     </div>
 
@@ -232,24 +267,46 @@ export function CabinetBookingList({
                       role="list"
                       className="space-y-2"
                     >
-                      {group.items.map((booking) => (
-                        <CabinetBookingRow
-                          key={booking.id}
-                          booking={booking}
-                          scope={view}
-                          now={now}
-                          layout="timeline"
-                          onConfirm={onConfirm}
-                          onComplete={onComplete}
-                          onOpenCancel={onOpenCancel}
-                          onOpenNoShow={onOpenNoShow}
-                          onOpenNote={onOpenNote}
-                          onOpenReschedule={onOpenReschedule}
-                          onOpenPrice={onOpenPrice}
-                          onReload={onReload}
-                          registerRow={registerRow}
-                        />
-                      ))}
+                      {group.items.map((booking) => {
+                        const gap = gapByNextId.get(booking.id)
+
+                        return (
+                          <Fragment key={booking.id}>
+                            {gap !== undefined && (
+                              <CabinetGapRow
+                                gap={gap}
+                                timeZoneId={booking.salon.timeZoneId}
+                                onFill={(currentGap) =>
+                                  onFillGap(
+                                    {
+                                      startAt: currentGap.startAt,
+                                      endAt: currentGap.endAt,
+                                      minutes: currentGap.minutes,
+                                    },
+                                    group.date,
+                                    booking.salon
+                                  )
+                                }
+                              />
+                            )}
+                            <CabinetBookingRow
+                              booking={booking}
+                              scope={view}
+                              now={now}
+                              layout="timeline"
+                              onConfirm={onConfirm}
+                              onComplete={onComplete}
+                              onOpenCancel={onOpenCancel}
+                              onOpenNoShow={onOpenNoShow}
+                              onOpenNote={onOpenNote}
+                              onOpenReschedule={onOpenReschedule}
+                              onOpenPrice={onOpenPrice}
+                              onReload={onReload}
+                              registerRow={registerRow}
+                            />
+                          </Fragment>
+                        )
+                      })}
                     </ul>
                   </div>
                 )

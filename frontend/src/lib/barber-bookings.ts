@@ -22,6 +22,14 @@ export type BarberBookingCustomer = {
   avatarUrl: string | null
 }
 
+/** Салон записи: по этим полям форма ручной записи узнаёт его среди своих. */
+export type BarberBookingSalon = {
+  name: string
+  address: string
+  city: string
+  timeZoneId: string
+}
+
 export type BarberBooking = {
   id: string
   status: 'Pending' | 'Confirmed' | 'Cancelled' | 'Completed' | 'NoShow'
@@ -33,7 +41,7 @@ export type BarberBooking = {
   cancellationReason: string | null
   customer: BarberBookingCustomer
   service: { name: string }
-  salon: { name: string; address: string; city: string; timeZoneId: string }
+  salon: BarberBookingSalon
 }
 
 /** Двадцать строк на страницу — дефолт сервера; больше кабинет не просит. */

@@ -73,8 +73,12 @@ export class CabinetPage {
     return this.panel.getByRole('button', { name: /^Занять время с / })
   }
 
+  /**
+   * Только строки записей: окна между визитами — тоже `li`, но с `data-gap-row`.
+   * Счётчики страниц и действий должны игнорировать окна.
+   */
   get rows(): Locator {
-    return this.panel.locator('li')
+    return this.panel.locator('li[data-booking-id]')
   }
 
   /**

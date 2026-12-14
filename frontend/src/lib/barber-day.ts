@@ -24,6 +24,12 @@ export type DayGap = {
   minutes: number
 }
 
+/** Окно между соседними записями вместе с id следующей записи. */
+export type BookingGap = DayGap & {
+  /** id записи, которая начинается сразу после окна. */
+  nextId: string
+}
+
 // `en-CA` отдаёт `YYYY-MM-DD`, а без `timeZone` формат работает в поясе браузера —
 // ровно том, в котором барбер читает «сегодня».
 const localDayFormatter = new Intl.DateTimeFormat('en-CA', {
@@ -54,7 +60,10 @@ export function isSameLocalDay(iso: string, now: number): boolean {
  * `Array.prototype.sort` стабилен, но порядок источника у двух списков разный,
  * поэтому `id` нужен как явный вторичный ключ.
  */
-function compareBookings(left: BarberBooking, right: BarberBooking): number {
+export function compareBookings(
+  left: BarberBooking,
+  right: BarberBooking
+): number {
   const difference = Date.parse(left.startAt) - Date.parse(right.startAt)
 
   if (difference !== 0) {
@@ -147,9 +156,11 @@ export function selectVisibleDayBookings(
  * салону, это отдельный срез. Пересечение (одна запись внутри другой) и микроокно
  * меньше `MIN_VISIBLE_GAP_MINUTES` окном не являются.
  */
-export function findDayGaps(bookings: readonly BarberBooking[]): DayGap[] {
+export function findBookingGaps(
+  bookings: readonly BarberBooking[]
+): BookingGap[] {
   const ordered = bookings.toSorted(compareBookings)
-  const gaps: DayGap[] = []
+  const gaps: BookingGap[] = []
 
   for (let index = 1; index < ordered.length; index += 1) {
     const previous = ordered[index - 1]
@@ -162,10 +173,24 @@ export function findDayGaps(bookings: readonly BarberBooking[]): DayGap[] {
       continue
     }
 
-    gaps.push({ startAt: previous.endAt, endAt: next.startAt, minutes })
+    gaps.push({
+      startAt: previous.endAt,
+      endAt: next.startAt,
+      minutes,
+      nextId: next.id,
+    })
   }
 
   return gaps
+}
+
+/** Окна между соседними записями — без привязки к следующей строке. */
+export function findDayGaps(bookings: readonly BarberBooking[]): DayGap[] {
+  return findBookingGaps(bookings).map((gap) => ({
+    startAt: gap.startAt,
+    endAt: gap.endAt,
+    minutes: gap.minutes,
+  }))
 }
 
 /**
