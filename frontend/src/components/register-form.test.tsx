@@ -13,7 +13,7 @@ import { server } from '@/test/msw/server'
 
 // Литерал, ожидаемый на сервере (PrivacyPolicy.Version): тест падает, если клиент
 // отправит другую редакцию, — иначе живые регистрации начали бы получать 400.
-const EXPECTED_CONSENT_VERSION = '2026-11-18'
+const EXPECTED_CONSENT_VERSION = '2026-12-14'
 
 // Поля с серверным пределом длины: подпись, предел и id ошибки своего поля.
 const LENGTH_LIMIT_FIELDS = [

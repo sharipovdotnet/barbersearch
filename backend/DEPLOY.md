@@ -949,7 +949,7 @@ curl -fsS -o /dev/null -w '%{http_code}\n' "https://$DOMAIN/health/ready"
 ```bash
 curl -fsS -X POST "https://$DOMAIN/api/auth/register" \
   -H 'Content-Type: application/json' \
-  -d '{"email":"admin@barbersearch.example","password":"<пароль не короче 12 символов>","firstName":"Admin","lastName":"Owner","consentVersion":"2026-11-18"}'
+  -d '{"email":"admin@barbersearch.example","password":"<пароль не короче 12 символов>","firstName":"Admin","lastName":"Owner","consentVersion":"2026-12-14"}'
 ```
 
 Повышение:

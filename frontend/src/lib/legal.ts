@@ -17,7 +17,7 @@ export const PRIVACY_PATH = '/privacy'
 export const COOKIES_SECTION_ID = 'cookies'
 
 /** Дата редакции Политики: ISO — для `<time>`, подпись форматируется на странице. */
-export const PRIVACY_POLICY_DATE = '2026-11-18'
+export const PRIVACY_POLICY_DATE = '2026-12-14'
 
 /**
  * Редакция Политики, которую подписывает форма регистрации.
@@ -27,7 +27,7 @@ export const PRIVACY_POLICY_DATE = '2026-11-18'
  * тест клиента и тест сервера, а живой E2E-запрос ловит расхождение на API.
  * Правка содержания Политики поднимает обе константы и серверную версию.
  */
-export const PRIVACY_POLICY_VERSION = '2026-11-18'
+export const PRIVACY_POLICY_VERSION = '2026-12-14'
 
 /**
  * Реквизиты Оператора.
