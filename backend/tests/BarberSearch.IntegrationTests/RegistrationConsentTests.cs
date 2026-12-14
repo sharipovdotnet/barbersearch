@@ -25,10 +25,10 @@ namespace BarberSearch.IntegrationTests;
 public sealed class RegistrationConsentTests
 {
     /// <summary>
-    /// Текущая редакция Политики на дату этапа: 2026-11-18 — редакция с транзакционными
-    /// письмами об изменениях записи (§4.1).
+    /// Текущая редакция Политики на дату этапа: 2026-12-14 — редакция с push-уведомлениями
+    /// и трансграничной передачей идентификатора устройства (§3.7, §4.1, §7.2).
     /// </summary>
-    private const string CurrentPolicyVersion = "2026-11-18";
+    private const string CurrentPolicyVersion = "2026-12-14";
 
     /// <summary>
     /// Код отказа «согласие не передано» — литерал из публичного контракта.

@@ -102,4 +102,20 @@ describe('PrivacyPage', () => {
       )
     ).toBeInTheDocument()
   })
+
+  it('раскрывает трансграничную передачу идентификатора устройства в FCM (§7)', () => {
+    render(<PrivacyPage />)
+
+    const transfer = screen.getByRole('region', {
+      name: /Передача данных/,
+    })
+
+    expect(
+      within(transfer).getByText(/Firebase Cloud Messaging/)
+    ).toBeInTheDocument()
+    expect(
+      within(transfer).getByText(/Google LLC \(США\)/)
+    ).toBeInTheDocument()
+    expect(within(transfer).getByText(/статьи 12 Закона/)).toBeInTheDocument()
+  })
 })
