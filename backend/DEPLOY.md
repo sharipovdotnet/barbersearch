@@ -565,6 +565,51 @@ read-only как `/run/secrets`. В git, в `.env.production` и в образ �
 
 Ключ остаётся на сервере: клиент ходит через backend, в ответы и в браузер ключ не попадает.
 
+**Включение на продакшене.** Переменные задаются в
+`/opt/barbersearch/backend/deploy/.env.production` — файл git-ignored и содержит секреты,
+ключ в git не коммитится:
+
+```
+AddressSuggestions__Enabled=true
+AddressSuggestions__ApiKey=<ключ>
+AddressSuggestions__BaseUrl=https://suggestions.dadata.ru/suggestions/api/4_1/rs/suggest/address
+```
+
+Значения берутся с локального dev-сервера. Ключ хранится в user-secrets и в репозиторий не
+попадает:
+
+```bash
+dotnet user-secrets list --project BarberSearch/src/BarberSearch.Web
+```
+
+Хранилище — `barbersearch-web`, на Windows файл лежит в
+`%APPDATA%\Microsoft\UserSecrets\barbersearch-web\secrets.json`. Нужные ключи —
+`AddressSuggestions:Enabled` и `AddressSuggestions:ApiKey`.
+
+Применение без полного релиза:
+
+```bash
+cd /opt/barbersearch/backend
+cp deploy/.env.production "deploy/.env.production.bak.$(date -u +%Y%m%dT%H%M%SZ)"
+# прописать три переменные выше в deploy/.env.production
+docker compose -f deploy/compose.prod.yml --env-file deploy/.env.production config
+docker compose -f deploy/compose.prod.yml --env-file deploy/.env.production up -d --no-deps api
+```
+
+`up -d --no-deps api` пересоздаёт только `api`, чтобы он подхватил новые переменные; полный
+`release.sh` и миграции не нужны. Резервная копия `.env.production.bak.*` содержит все
+секреты — храните её с теми же правами, что и `.env.production`.
+
+Проверка:
+
+```bash
+curl -fsS https://klipp.pro/health/ready
+curl -sS -G --data-urlencode 'query=Москва' https://klipp.pro/api/v1/addresses/cities
+```
+
+Ожидается HTTP 200 от readiness и JSON-массив подсказок от второго запроса. Ответ
+`409 addressSuggestions.unavailable` означает, что фича не настроена или провайдер недоступен.
+
 ### 4.10 Лимиты, таймауты, логи
 
 | Переменная | Обяз. | Пример | Если неверно |
