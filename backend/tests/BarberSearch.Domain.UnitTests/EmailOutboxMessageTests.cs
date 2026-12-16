@@ -20,7 +20,7 @@ public class EmailOutboxMessageTests
 
     private const string Recipient = "client@example.com";
 
-    private const string Subject = "Сброс пароля — BarberSearch";
+    private const string Subject = "Сброс пароля — Klipp";
 
     private const string HtmlBody =
         "<p><a href=\"http://localhost:5173/reset-password?token=abc_DEF-123\">Задать пароль</a></p>";

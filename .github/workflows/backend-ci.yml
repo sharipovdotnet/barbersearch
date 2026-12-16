@@ -92,10 +92,21 @@ jobs:
           dotnet test tests/BarberSearch.Infrastructure.UnitTests
           -c Release --no-build --no-restore --nologo --verbosity quiet
 
+      # Анонимные pull-запросы к Docker Hub с общих IP-раннеров получают 429,
+      # поэтому образ берём через публичное зеркало и тегируем как postgres:18 —
+      # Testcontainers найдёт его локально и не пойдёт в Docker Hub.
+      - name: Pre-pull PostgreSQL image
+        run: |
+          docker pull mirror.gcr.io/library/postgres:18
+          docker tag mirror.gcr.io/library/postgres:18 postgres:18
       # Testcontainers поднимает postgres:18 на Docker движке ubuntu-latest;
       # секреты не нужны. Без Docker сработал бы BARBERSEARCH_TEST_POSTGRES,
       # но здесь он не задаётся намеренно.
+      # Ryuk тоже тянется из Docker Hub; на одноразовом раннере он не нужен,
+      # поэтому отключаем его, чтобы не упираться в тот же 429.
       - name: Integration tests (Testcontainers)
+        env:
+          TESTCONTAINERS_RYUK_DISABLED: 'true'
         run: >
           dotnet test tests/BarberSearch.IntegrationTests
           -c Release --no-build --no-restore --nologo --verbosity quiet

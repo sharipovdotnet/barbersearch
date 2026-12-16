@@ -22,7 +22,7 @@ public static class EmailChangeConfirmationMessage
     /// <summary>
     /// Тема письма подтверждения нового адреса.
     /// </summary>
-    public const string SUBJECT = "Подтвердите новый адрес электронной почты — BarberSearch";
+    public const string SUBJECT = "Подтвердите новый адрес электронной почты — Klipp";
 
     /// <summary>
     /// Собирает письмо со ссылкой подтверждения смены адреса.
@@ -60,7 +60,7 @@ public static class EmailChangeConfirmationMessage
             <body style="margin:0;padding:24px;background:#f6f6f6;font-family:Arial,Helvetica,sans-serif;color:#1f1f1f;">
               <div style="max-width:560px;margin:0 auto;background:#ffffff;border-radius:8px;padding:32px;">
                 {greetingHtml}
-                <p>В вашем аккаунте BarberSearch запрошена смена адреса электронной почты на
+                <p>В вашем аккаунте Klipp запрошена смена адреса электронной почты на
                 <b>{encodedNewEmail}</b>. Подтвердите новый адрес — после этого вход будет
                 работать только с ним.</p>
                 <p style="margin:32px 0;">
@@ -72,7 +72,7 @@ public static class EmailChangeConfirmationMessage
                 <p>Ссылка действует {lifetimeHours} часа. Если вы не запрашивали смену адреса,
                 просто проигнорируйте это письмо — текущий адрес останется прежним, а на него
                 мы отправили отдельное уведомление.</p>
-                <p style="color:#666666;font-size:14px;">BarberSearch</p>
+                <p style="color:#666666;font-size:14px;">Klipp</p>
               </div>
             </body>
             </html>
@@ -81,7 +81,7 @@ public static class EmailChangeConfirmationMessage
         var text = $"""
             {greetingText}
 
-            В вашем аккаунте BarberSearch запрошена смена адреса электронной почты на
+            В вашем аккаунте Klipp запрошена смена адреса электронной почты на
             {newEmail}. Подтвердите новый адрес — после этого вход будет работать только с ним.
 
             Подтвердить новый адрес: {link}
@@ -90,7 +90,7 @@ public static class EmailChangeConfirmationMessage
             просто проигнорируйте это письмо — текущий адрес останется прежним, а на него
             мы отправили отдельное уведомление.
 
-            BarberSearch
+            Klipp
             """;
 
         return new EmailMessage(to, SUBJECT, html, text);

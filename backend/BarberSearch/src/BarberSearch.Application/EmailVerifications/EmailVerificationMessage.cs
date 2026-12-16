@@ -22,7 +22,7 @@ public static class EmailVerificationMessage
     /// <summary>
     /// Тема письма подтверждения.
     /// </summary>
-    public const string SUBJECT = "Подтвердите адрес электронной почты — BarberSearch";
+    public const string SUBJECT = "Подтвердите адрес электронной почты — Klipp";
 
     /// <summary>
     /// Собирает письмо со ссылкой подтверждения.
@@ -57,7 +57,7 @@ public static class EmailVerificationMessage
             <body style="margin:0;padding:24px;background:#f6f6f6;font-family:Arial,Helvetica,sans-serif;color:#1f1f1f;">
               <div style="max-width:560px;margin:0 auto;background:#ffffff;border-radius:8px;padding:32px;">
                 {greetingHtml}
-                <p>Вы регистрировались на BarberSearch. Подтвердите адрес электронной почты —
+                <p>Вы регистрировались на Klipp. Подтвердите адрес электронной почты —
                 это нужно, чтобы мы знали, что адрес действительно ваш.</p>
                 <p style="margin:32px 0;">
                   <a href="{encodedLink}"
@@ -67,7 +67,7 @@ public static class EmailVerificationMessage
                 </p>
                 <p>Ссылка действует {lifetimeHours} часа. Если вы не регистрировались, просто
                 проигнорируйте это письмо — без перехода по ссылке адрес не подтвердится.</p>
-                <p style="color:#666666;font-size:14px;">BarberSearch</p>
+                <p style="color:#666666;font-size:14px;">Klipp</p>
               </div>
             </body>
             </html>
@@ -76,7 +76,7 @@ public static class EmailVerificationMessage
         var text = $"""
             {greetingText}
 
-            Вы регистрировались на BarberSearch. Подтвердите адрес электронной почты —
+            Вы регистрировались на Klipp. Подтвердите адрес электронной почты —
             это нужно, чтобы мы знали, что адрес действительно ваш.
 
             Подтвердить адрес: {link}
@@ -84,7 +84,7 @@ public static class EmailVerificationMessage
             Ссылка действует {lifetimeHours} часа. Если вы не регистрировались, просто
             проигнорируйте это письмо — без перехода по ссылке адрес не подтвердится.
 
-            BarberSearch
+            Klipp
             """;
 
         return new EmailMessage(to, SUBJECT, html, text);

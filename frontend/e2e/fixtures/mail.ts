@@ -33,7 +33,7 @@ const REQUEST_TIMEOUT_MS = 3_000
  * сброс пароля. `To` у них одинаковый, поэтому различить их можно только темой:
  * `waitForMessageTo(address)` без фильтра вернул бы первое (§6, ловушка 13).
  */
-export const PASSWORD_RESET_SUBJECT = 'Сброс пароля — BarberSearch'
+export const PASSWORD_RESET_SUBJECT = 'Сброс пароля — Klipp'
 
 /**
  * Тема письма подтверждения смены email (backend `EmailChangeConfirmationMessage.SUBJECT`).
@@ -41,11 +41,11 @@ export const PASSWORD_RESET_SUBJECT = 'Сброс пароля — BarberSearch'
  * На новый адрес приходит ровно это письмо; на старый — уведомление с другой темой.
  */
 export const EMAIL_CHANGE_SUBJECT =
-  'Подтвердите новый адрес электронной почты — BarberSearch'
+  'Подтвердите новый адрес электронной почты — Klipp'
 
 /** Тема уведомления о смене email на старый адрес (`EmailChangeNoticeMessage.SUBJECT`). */
 export const EMAIL_CHANGE_NOTICE_SUBJECT =
-  'Запрошена смена адреса электронной почты — BarberSearch'
+  'Запрошена смена адреса электронной почты — Klipp'
 
 /** Дополнительный признак письма, когда на адрес приходит несколько писем. */
 export type WaitForMessageOptions = {

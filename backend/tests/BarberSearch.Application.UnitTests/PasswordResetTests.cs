@@ -84,7 +84,7 @@ public class PasswordResetTests
             "Если вы не запрашивали сброс",
             message.TextBody,
             StringComparison.Ordinal);
-        Assert.Contains("BarberSearch", message.TextBody, StringComparison.Ordinal);
+        Assert.Contains("Klipp", message.TextBody, StringComparison.Ordinal);
 
         // Адрес, id и пароль в теле не появляются; открытый токен — только в ссылке.
         Assert.DoesNotContain(

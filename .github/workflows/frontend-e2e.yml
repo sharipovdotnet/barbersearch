@@ -44,7 +44,7 @@ jobs:
     services:
       postgres:
         # Та же мажорная версия, что в backend/docker-compose.yml.
-        image: postgres:18
+        image: mirror.gcr.io/library/postgres:18
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
@@ -60,7 +60,7 @@ jobs:
       # Письма подтверждения email: E2E читает настоящий инбокс из API Mailpit.
       # SMTP — 1025 (его ждёт API), HTTP-UI и API — 8025.
       mailpit:
-        image: axllent/mailpit:v1.21.8
+        image: mirror.gcr.io/axllent/mailpit:v1.21.8
         ports:
           - 1025:1025
           - 8025:8025
@@ -107,7 +107,7 @@ jobs:
         run: dotnet tool restore
 
       # psql не ставится из apt: зеркала Ubuntu на раннере могут быть недоступны, и
-      # job падал до первого теста. Образ postgres:18 уже поднят как сервис-контейнер,
+      # job падал до первого теста. Образ mirror.gcr.io/library/postgres:18 уже поднят как сервис-контейнер,
       # поэтому seed выполняется его клиентом; --network host даёт доступ к порту 5432.
       - name: Build API
         working-directory: backend
@@ -129,7 +129,7 @@ jobs:
             docker run --rm --network host \
               -e PGPASSWORD \
               -v "$GITHUB_WORKSPACE:/work:ro" \
-              postgres:18 psql -h localhost -p 5432 -U postgres -d barbersearch_e2e \
+              mirror.gcr.io/library/postgres:18 psql -h localhost -p 5432 -U postgres -d barbersearch_e2e \
               -v ON_ERROR_STOP=1 -q -f "$1"
           }
           seed /work/backend/load/seed/minimal.sql
@@ -154,7 +154,7 @@ jobs:
             -p 9000:9000 -p 9001:9001 \
             -e MINIO_ROOT_USER=barbersearch \
             -e MINIO_ROOT_PASSWORD=barbersearch-e2e \
-            coollabsio/minio:RELEASE.2025-10-15T17-29-55Z \
+            mirror.gcr.io/coollabsio/minio:RELEASE.2025-10-15T17-29-55Z \
             server /data --console-address ":9001"
 
       - name: Wait for MinIO
