@@ -1590,6 +1590,18 @@ public static class ApiErrorCodes
         public const string TelegramSendFailed = "notification.telegram.send";
 
         /// <summary>
+        /// Ошибка исходящего запроса polling (<c>getUpdates</c>/<c>deleteWebhook</c>): сеть,
+        /// таймаут или HTTP-ответ Bot API. Воркер логирует код и повторяет запрос с backoff.
+        /// </summary>
+        public const string TelegramPollingFailed = "notification.telegram.polling";
+
+        /// <summary>
+        /// Bot API ответил <c>409</c> на <c>getUpdates</c>: вебхук всё ещё зарегистрирован.
+        /// Воркер повторно снимает вебхук через <c>deleteWebhook</c>, не удаляя очередь.
+        /// </summary>
+        public const string TelegramWebhookConflict = "notification.telegram.webhookConflict";
+
+        /// <summary>
         /// Префикс кодов проверки размера страницы инбокса; полный код — <c>notification.list.pageSize</c>.
         /// </summary>
         public const string PageSizePrefix = "notification.list";

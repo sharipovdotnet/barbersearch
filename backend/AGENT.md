@@ -3734,15 +3734,30 @@ Read endpoints (added 2026-10-19):
 | `Reminders:RetentionDays` | `180` | ретенция инбокса в днях |
 | `Telegram:BotToken` | `""` | токен Bot API; пустой — канал не настроен, HTTP-запрос не выполняется |
 | `Telegram:BotUsername` | `""` | имя бота без `@` для `t.me/{bot}?start=…`; `botConfigured` = заданы и токен, и имя |
-| `Telegram:WebhookSecret` | `""` | ожидаемый `X-Telegram-Bot-Api-Secret-Token`; пустой — вебхук отвечает `403` на всё |
+| `Telegram:UpdateMode` | `webhook` | режим получения обновлений: `webhook` (по умолчанию при пустом/отсутствующем) или `polling` (регистр не важен); в polling приложение вызывает `deleteWebhook` и `getUpdates` по исходящему HTTPS, входящий вебхук не нужен; неверное значение — ошибка старта |
+| `Telegram:WebhookSecret` | `""` | ожидаемый `X-Telegram-Bot-Api-Secret-Token`; в webhook mode пустой — вебхук отвечает `403` на всё; в polling mode не требуется |
+| `Telegram:ApiIpAddress` | `""` | IPv4/IPv6 literal для исходящих Bot API, если `api.telegram.org` недоступен по DNS; пусто — обычный DNS; неверный — падение на старте |
 | `App:PublicUrl` | `""` | публичный корень ссылок в тексте; пустой — относительная ссылка `/barber/notifications` |
 
-Один раз после деплоя — `setWebhook` с тем же секретом, что в конфигурации (без него Telegram
-не знает адрес, а `Telegram:WebhookSecret` не с чем сравнивать):
-
-```bash
-curl "https://api.telegram.org/bot$BOT_TOKEN/setWebhook" -d "url=$PUBLIC_URL/api/telegram/webhook" -d "secret_token=$WEBHOOK_SECRET"
-```
+Регистрация/удаление вебхука автоматизированы: `deploy/release.sh` на шаге 5/7 вызывает
+`deploy/telegram-webhook.sh register` после `up -d --no-deps api` и до `verify.sh`:
+в webhook mode это `setWebhook`, в polling mode — `deleteWebhook`. Режим задаётся
+`Telegram__UpdateMode` (`Telegram:UpdateMode`, по умолчанию `webhook`);
+`deploy/verify.sh` при настроенном Telegram вызывает `telegram-webhook.sh check`: в
+webhook mode проверяет URL и очередь, в polling mode — отсутствие вебхука. Проблемы
+Telegram в `verify.sh` — только предупреждения: они не меняют код возврата, счётчик
+упавших проверок и не запускают откат API; строгая проверка —
+`bash deploy/telegram-webhook.sh check` (в webhook mode и `--endpoint`). Скрипт читает
+env-файл без `source`, не печатает токен/секрет (Bot API идёт через `curl --config -`),
+идемпотентен; в webhook mode обязательны token, username и secret, в polling — только token
+и username; при пустых обязательных ключах пишет skipped и выходит 0, при частично
+заполненном блоке — ошибка с именами отсутствующих ключей. В `check` непустой
+`last_error_message` — предупреждение (Telegram хранит исторические ошибки), не ошибка.
+Необязательный `Telegram__ApiIpAddress` (то же, что `Telegram:ApiIpAddress`) читают и
+приложение, и `telegram-webhook.sh`: он закрепляет исходящие Bot API на IPv4/IPv6 literal
+(пусто — обычный DNS), не меняет URL вебхука и публичный приёмный путь; неверный литерал
+роняет старт и даёт ошибку в скрипте. Ручной запасной запуск:
+`bash deploy/telegram-webhook.sh register`; подробности — DEPLOY.md §4.8.
 
 **152-ФЗ.** Уведомление хранит только услугу, салон, время и снимок пояса — это не ПДн клиента;
 в тексте Telegram нет ни имени, ни телефона, ни заметок (D3), поэтому Политика
@@ -4029,7 +4044,7 @@ cookie-scope). В `appsettings.json` только `localhost;127.0.0.1`; на д
 `Reminders`, `Telegram` и `App` — секции среза напоминаний (вариант C): воркер, необязательный
 канал доставки и публичный адрес ссылок в тексте. Значения по умолчанию (`Enabled=false`,
 `BatchSize=100`, `RetentionDays=180`, пустые `BotToken`/`BotUsername`/`WebhookSecret`/
-`PublicUrl`), смысл каждого ключа, команда `setWebhook` и позиция по 152-ФЗ — §16. В отличие от
+`PublicUrl`), смысл каждого ключа, автоматическая регистрация/удаление вебхука и позиция по 152-ФЗ — §16. В отличие от
 `Auth` и `DataProtection`, эти секции не проверяются `StartupSettings`: отсутствие ключей даёт
 значения по умолчанию и не роняет старт (воркер выключен, Telegram не настроен).
 

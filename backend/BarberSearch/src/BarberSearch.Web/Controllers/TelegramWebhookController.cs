@@ -91,7 +91,7 @@ public sealed class TelegramWebhookController : ControllerBase
         var command = new LinkTelegramChatCommand(
             update.UpdateId,
             chat.Id,
-            ExtractStartCode(update.Message.Text));
+            TelegramStartCommand.ExtractCode(update.Message.Text));
 
         var result = await handler.Handle(command, cancellationToken);
 
@@ -112,35 +112,11 @@ public sealed class TelegramWebhookController : ControllerBase
     /// Достаёт код из текста <c>/start {code}</c> (в том числе <c>/start@Bot {code}</c>).
     /// </summary>
     /// <remarks>
-    /// Возвращается <c>null</c>, если сообщение — не <c>/start</c>: на обычные сообщения бот
-    /// не отвечает. Код приходит сырым; нормализует его <see cref="TelegramLinkCode"/>.
+    /// Тонкая обёртка над общим <see cref="TelegramStartCommand.ExtractCode"/>: то же правило
+    /// использует polling-воркер, поэтому вебхук и опрос понимают команду одинаково.
     /// </remarks>
     internal static string? ExtractStartCode(string? text)
-    {
-        if (string.IsNullOrWhiteSpace(text))
-        {
-            return null;
-        }
-
-        var parts = text.Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries);
-
-        if (parts.Length == 0)
-        {
-            return null;
-        }
-
-        var command = parts[0];
-
-        var isStart = command.Equals("/start", StringComparison.OrdinalIgnoreCase)
-                      || command.StartsWith("/start@", StringComparison.OrdinalIgnoreCase);
-
-        if (!isStart || parts.Length < 2)
-        {
-            return null;
-        }
-
-        return parts[1];
-    }
+        => TelegramStartCommand.ExtractCode(text);
 
     /// <summary>
     /// Сравнивает секрет заголовка с настроенным за постоянное время.

@@ -92,6 +92,11 @@ try
         builder.Configuration.GetSection(TelegramOptions.SECTION).Get<TelegramOptions>()
         ?? new TelegramOptions());
 
+    // Воркер polling Telegram. При UpdateMode=webhook (по умолчанию) или без настроенного
+    // бота это no-op: хост завершает его задачу без сети и предупреждений.
+    builder.Services.AddSingleton<TelegramPollingService>();
+    builder.Services.AddHostedService(sp => sp.GetRequiredService<TelegramPollingService>());
+
     // Воркер напоминаний. Конкретный тип — синглтон, а хост получает его же через фабрику:
     // интеграционный тест вызывает RunTickAsync у того же экземпляра, не создавая второй
     // фоновый сервис (тот же приём, что у RefreshTokenCleanupService).
