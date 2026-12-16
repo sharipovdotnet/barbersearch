@@ -29,6 +29,17 @@ public class LoggingConfigurationTests
     }
 
     [Fact]
+    public void ProductionLogging_KeepsTelegramHttpClientAtCritical()
+    {
+        var levels = ReadLogLevels("appsettings.json");
+
+        // URL Bot API содержит токен, поэтому именованный HttpClient "telegram" не должен
+        // писать запросы: категория закреплена на Critical (в Serilog это Fatal) и покрывает
+        // и LogicalHandler, и ClientHandler — оба начинаются с этого префикса.
+        Assert.Equal("Critical", GetLevel(levels, "System.Net.Http.HttpClient.telegram"));
+    }
+
+    [Fact]
     public void DevelopmentLogging_KeepsEfCoreAtInformation()
     {
         var levels = ReadLogLevels("appsettings.Development.json");
