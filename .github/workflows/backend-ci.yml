@@ -102,7 +102,11 @@ jobs:
       # Testcontainers поднимает postgres:18 на Docker движке ubuntu-latest;
       # секреты не нужны. Без Docker сработал бы BARBERSEARCH_TEST_POSTGRES,
       # но здесь он не задаётся намеренно.
+      # Ryuk тоже тянется из Docker Hub; на одноразовом раннере он не нужен,
+      # поэтому отключаем его, чтобы не упираться в тот же 429.
       - name: Integration tests (Testcontainers)
+        env:
+          TESTCONTAINERS_RYUK_DISABLED: 'true'
         run: >
           dotnet test tests/BarberSearch.IntegrationTests
           -c Release --no-build --no-restore --nologo --verbosity quiet
