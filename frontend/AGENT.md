@@ -1183,6 +1183,7 @@ scale from `--radius: 0.625rem`.
 | Surfaces | `background`, `card`, `popover`, `muted`, `secondary`, `accent` | neutral, `oklch()` values |
 | Text | `foreground`, `card-foreground`, `popover-foreground`, `muted-foreground`, `secondary-foreground`, `accent-foreground` | |
 | Actions | `primary`, `primary-foreground`, `destructive` | primary is near-black in light, near-white in dark |
+| Brand / stage | `brand`, `brand-foreground`, `brand-soft`, `brand-ink`, `brand-accent`, `stage`, `stage-foreground`, `stage-muted`, `stage-border` | used by the landing: cobalt fill, warm accent and an always-dark hero stage; `--brand` is a fill, `--brand-ink` is readable accent text; all nine have `.dark` values |
 | Lines / focus | `border`, `input`, `ring` | `@layer base` defaults every element's border to `border-border` |
 | Data / chrome | `chart-1…5`, `sidebar-*` | present but unused today |
 | Shape | `--radius` (`0.625rem`) → `radius-sm…4xl` | `rounded-lg`, `rounded-xl`, `rounded-4xl` |
@@ -1199,8 +1200,14 @@ Rules:
    component already does (§8).
 4. **Dark mode** is class-based (`.dark`), not `prefers-color-scheme`. There is no toggle yet;
    adding one means toggling the class on `<html>` and persisting the choice (§16).
-5. **Focus** is part of the component contract: `focus-visible:border-ring` +
-   `focus-visible:ring-3 ring-ring/50`. Never remove an outline without a visible replacement.
+5. **Focus** is part of the component contract: keep a visible indicator that meets 3:1 against
+   its adjacent surface. Generated components use `focus-visible:border-ring` +
+   `focus-visible:ring-3 ring-ring/50`; the landing controls override that with the solid
+   `ring-brand-ink`, and the CTA panel uses an offset `ring-brand-foreground`. Never remove an
+   outline without a visible replacement.
+6. The landing's barber-pole ribbon uses the `brand-pole` utility (a hard-stop repeating-gradient
+   pattern built from brand tokens). It is decoration only and must never carry text. The dark
+   stage and brand accent are landing-only; cabinets and admin keep the neutral shell (§17.6).
 
 ### 7.3 Typography and layout
 
@@ -1208,12 +1215,14 @@ Rules:
   is Russian, so do not drop Cyrillic from the font pipeline.
 - `font-heading` is currently an alias of `--font-sans`; headings differ by weight and tracking,
   not by typeface. Introducing a display face is a design decision (§17).
-- Observed scale: hero `text-4xl sm:text-5xl`; section titles from `text-base` to `text-2xl`;
-  card title `text-base`; body `text-sm` / `text-base`; meta `text-xs`. Major headings use
-  `font-semibold` + `tracking-tight`, sometimes `text-balance`; the three step titles use
-  `font-medium`.
+- Observed scale: landing hero `text-4xl sm:text-5xl lg:text-6xl`; section titles from
+  `text-base` to `text-3xl`; card title `text-base`; body `text-sm` / `text-base`; meta `text-xs`.
+  Major headings use `font-semibold` + `tracking-tight`, sometimes `text-balance`.
+- The landing hero is a dark stage (`bg-stage`, `text-stage-foreground`) with its decorative
+  composition anchored to the shared `max-w-5xl` column; the stage and accent tokens are not
+  used by the cabinets or admin shell.
 - Page container: `mx-auto max-w-5xl px-4`; header height `h-14`, sticky with
-  `bg-background/80 backdrop-blur`; sections use `py-10`/`py-14`; mobile-first breakpoints `sm`
+  `bg-background/80 backdrop-blur`; sections use `py-10`–`py-20`; mobile-first breakpoints `sm`
   and `lg`.
 - Page height uses `min-h-svh` (not `min-h-screen`) so mobile browser chrome is handled.
 
@@ -4034,8 +4043,10 @@ do not shift.
    the Russian source string, so an untranslated string stays readable instead of showing a
    raw key; `npm run check:i18n` enforces coverage. A full ICU framework can replace it later
    without changing call sites.
-6. **Design direction:** keep the neutral, monochrome system, or introduce a brand accent and a
-   distinct display face? `font-heading` is currently aliased.
+6. **Design direction (landing decided):** the landing now uses a brand accent (cobalt, warm
+   paper, cherry) and an always-dark hero stage; the rest of the product stays neutral. Whether
+   to propagate the accent to cabinets/admin and introduce a distinct display face is still
+   open; `font-heading` remains aliased to the sans stack.
 7. **Testing:** which runner/E2E stack, and does E2E run against a real backend (seed data,
    Testcontainers) or mocked routes?
 8. **Refresh (decided 2026-10-31):** silent `POST /auth/refresh` on `401`, plus one bootstrap
@@ -4177,8 +4188,8 @@ absent from `skills-lock.json`; `.agents/skills/README.md` is the source of trut
 - **`vercel-react-best-practices` / `vercel-composition-patterns`** are Next.js-centric. The
   client-side guidance (rendering, memoization, composition) applies; server components,
   server actions and route handlers do not.
-- **`frontend-design`** is aesthetic guidance. The neutral monochrome system is deliberate;
-  do not restyle the product without an explicit request (§17).
+- **`frontend-design`** is aesthetic guidance. The neutral monochrome shell outside the landing is
+  deliberate; do not extend the brand accent to other screens without an explicit request (§17.6).
 - **`playwright-best-practices`** applies to `e2e/**`: page objects, fixtures, CI and axe are
   already set up that way — keep locators role/label-based and tests independent.
 - **`web-design-guidelines`** is a review checklist, not a source of project rules.

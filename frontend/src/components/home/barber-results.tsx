@@ -67,7 +67,7 @@ export function BarberResults({
     >
       <h2
         id="barbers-heading"
-        className="font-heading text-2xl font-semibold tracking-tight"
+        className="font-heading text-2xl font-semibold tracking-tight sm:text-3xl"
       >
         {t('Мастера рядом')}
       </h2>
@@ -75,7 +75,7 @@ export function BarberResults({
         {t('Подтверждённые мастера с рейтингом, стажем, языками и салоном.')}
       </p>
 
-      <Separator className="my-6" />
+      <Separator className="my-6 bg-brand/10" />
 
       <p aria-live="polite" className="sr-only">
         {liveMessage}
@@ -98,7 +98,7 @@ export function BarberResults({
             {shownLabel(items.length)}
           </p>
 
-          <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <ul className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
             {items.map((barber) => (
               <li key={barber.id}>
                 <BarberCard barber={barber} filters={filters} />
@@ -115,7 +115,7 @@ export function BarberResults({
               )}
               <Button
                 variant="outline"
-                className="h-11 sm:h-10"
+                className="h-11 hover:border-brand/40 hover:text-brand-ink sm:h-10"
                 aria-busy={isLoadingMore}
                 onClick={onLoadMore}
               >
@@ -141,10 +141,10 @@ function BarberResultsSkeleton() {
     <div aria-busy="true">
       <ul
         aria-hidden="true"
-        className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3"
+        className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3"
       >
         {SKELETON_KEYS.map((key) => (
-          <li key={key} className="rounded-xl p-4 ring-1 ring-foreground/10">
+          <li key={key} className="rounded-2xl p-4 ring-1 ring-foreground/10">
             <div className="flex items-start gap-3">
               <Skeleton className="size-10 shrink-0 rounded-full" />
               <div className="flex-1 space-y-2">
@@ -171,7 +171,7 @@ function BarberResultsError({
   const { t } = useI18n()
 
   return (
-    <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed px-6 py-10 text-center">
+    <div className="flex flex-col items-center gap-3 rounded-2xl border border-dashed px-6 py-10 text-center">
       <div className="flex size-10 items-center justify-center rounded-full bg-destructive/10">
         <TriangleAlert className="size-4 text-destructive" aria-hidden />
       </div>
@@ -226,13 +226,13 @@ function BarberResultsEmpty({ filters }: { filters: BarberSearchFilters }) {
   }
 
   return (
-    <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed px-6 py-10 text-center">
-      <div className="flex size-10 items-center justify-center rounded-full bg-muted">
-        <Search className="size-4 text-muted-foreground" aria-hidden />
+    <div className="flex flex-col items-center gap-3 rounded-2xl border border-dashed border-brand/25 bg-brand-soft/40 px-6 py-10 text-center">
+      <div className="flex size-10 items-center justify-center rounded-full bg-brand-soft text-brand-ink">
+        <Search className="size-4" aria-hidden />
       </div>
       <div className="space-y-1">
         <p className="font-medium">{title}</p>
-        <p className="mx-auto max-w-sm text-sm text-muted-foreground">
+        <p className="mx-auto max-w-sm text-sm text-foreground/70">
           {text}
         </p>
       </div>
