@@ -2318,6 +2318,27 @@ on every run and are git-ignored. `e2e/.auth/` holds the `storageState` files an
 - Russian copy is asserted on purpose in a few tests; they say so in a comment.
 - Mutating specs restore what they change, so a second `npm run test:e2e` is green without a reseed.
 
+## Deployment
+
+Merging to `main` runs `frontend-ci` (lint, unit tests, build), which uploads the built
+`frontend-dist` artifact on a successful `main` run. `frontend-deploy` then waits for approval of
+the `production` Environment and publishes that exact artifact to `/srv/barbersearch/web` (the
+Caddy root). No new secrets: the workflow uses the existing `VPS_*` secrets and `DOMAIN` variable.
+On the VPS `frontend/deploy/release.sh` publishes assets before atomically replacing `index.html`,
+verifies anonymously over HTTPS and rolls back automatically if verification fails. Caddy and the
+containers are unchanged.
+
+To deploy a specific successful `frontend-ci` run, start `frontend-deploy` with **Run workflow**,
+choose `production` or `staging` and pass its `run_id`; leave `run_id` empty for the latest
+successful `main` run. To roll back the live SPA on the VPS (no archive or GitHub needed):
+
+```bash
+DOMAIN=<host> bash /srv/barbersearch/frontend/deploy/release.sh --rollback
+```
+
+GitHub keeps the artifacts for 90 days; releases stay on the VPS, so the previous release remains
+available for rollback.
+
 ## Layout
 
 - `AGENT.md` — durable frontend rules and reference for AI agents; read it before changing the

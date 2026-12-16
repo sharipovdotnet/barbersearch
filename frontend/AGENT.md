@@ -159,7 +159,8 @@ Technical approach:
 | Backend context | `..\backend\AGENT.md` — §5 commands, §16 read endpoints, §17 auth |
 | Domain glossary | `..\GLOSSARY.md` |
 | Project skills | `..\.agents\skills` at the git root |
-| CI workflow | `..\.github\workflows\frontend-ci.yml` |
+| CI / deploy workflows | `..\.github\workflows\frontend-ci.yml`, `frontend-e2e.yml`, `frontend-deploy.yml` |
+| Deploy scripts | `deploy\release.sh` (VPS publish/rollback), `deploy\verify.sh` (HTTPS post-deploy check) |
 | Frontend README | `README.md` (human-facing; this file is the rulebook) |
 
 > ⚠️ `AGENT.md` lives in the workspace, but `.git` is in the parent folder. Run git from
@@ -803,13 +804,41 @@ workspace or changing npm permissions.
 ### 5.3 CI
 
 `.github/workflows/frontend-ci.yml` runs on `frontend/**` changes (push to `main`, every PR,
-manual dispatch): Node 24, `npm ci`, `npm run lint`, `npm test`, `npm run build`. The workflow file
-sits at the repository root because GitHub only reads `.github/workflows` from there.
+manual dispatch): Node 24, `npm ci`, `npm run lint`, `npm test`, `npm run build`. On `main` pushes
+and manual dispatches it also uploads the `frontend-dist` artifact (`frontend/dist`, retained 90
+days); PR runs upload nothing. The workflow file sits at the repository root because GitHub only
+reads `.github/workflows` from there.
 
 `.github/workflows/frontend-e2e.yml` is the slow job and stays out of the fast one: Postgres 18
 service, migrations, both seed files, the API on `:5243`, Chromium and `npm run test:e2e`, with
 `playwright-report`/`test-results` uploaded always. It triggers on `frontend/**`, `backend/**` and
 its own file, has `timeout-minutes: 30` and cancels a superseded run.
+
+### 5.4 Deploy
+
+`.github/workflows/frontend-deploy.yml` publishes the SPA to the VPS. It triggers on `workflow_run`
+after a successful `frontend-ci` on `main`, or manually (`workflow_dispatch`) with `environment`
+(`production` | `staging`) and an optional `run_id`. It runs in the existing `production`/`staging`
+Environment (approval required) with the same `VPS_*` secrets and `DOMAIN` variable as the backend
+deploy — no new secrets. The job checks out the exact `frontend-ci` commit, downloads that run's
+`frontend-dist` artifact, syncs `deploy/` and runs `frontend/deploy/release.sh` on the VPS as
+`deploy`.
+
+State lives in `/srv/barbersearch/frontend` (`deploy/`, `incoming/`, `releases/<sha>/`, `deploy.log`,
+`.deploy.lock`, `.release.current`/`.release.previous`); the live SPA root is
+`/srv/barbersearch/web`, Caddy's root. `release.sh` checks the archive sha256, extracts
+`releases/<sha>/`, publishes assets then atomically replaces `index.html`, verifies anonymously over
+HTTPS with `deploy/verify.sh`, and rolls back to the previously live release automatically when
+verification fails. It prunes the live root and old release directories (current + previous, then
+the newest `KEEP_RELEASES`, default 5). Caddy and Compose are unchanged, and one release per
+environment runs at a time (`cancel-in-progress: false`).
+
+Manual rollback republishes `.release.previous` and verifies it; it needs no archive and no GitHub,
+and there is no previous release before the first automated deploy:
+
+```bash
+DOMAIN=<host> bash /srv/barbersearch/frontend/deploy/release.sh --rollback
+```
 
 ---
 
@@ -4210,4 +4239,4 @@ Copy this into the PR description and check every item that applies:
       lists, session, admin or copy the specs assert;
 - [ ] `git status` contains only intended files (`dist/`, `node_modules/` are ignored);
 - [ ] branch was created from `origin/main` (§18), not from a sibling issue branch;
-- [ ] CI `frontend-ci` is green (lint + build); `frontend-e2e` green when the E2E job applies.
+- [ ] CI `frontend-ci` is green (lint + test + build); `frontend-e2e` green when the E2E job applies.

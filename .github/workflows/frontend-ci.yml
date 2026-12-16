@@ -56,3 +56,19 @@ jobs:
 
       - name: Build
         run: npm run build
+
+      # Артефакт для frontend-deploy. Только main, как и образы backend: PR-прогон
+      # ничего не публикует, и сборка из PR не может попасть на прод.
+      - name: Upload dist artifact
+        if: >-
+          github.ref == 'refs/heads/main' &&
+          (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+        uses: actions/upload-artifact@v4
+        with:
+          name: frontend-dist
+          path: frontend/dist
+          retention-days: 90
+          if-no-files-found: error
+          # Повторный запуск того же workflow (re-run) не должен падать на уже
+          # существующем артефакте: заменяем его свежей сборкой того же коммита.
+          overwrite: true
