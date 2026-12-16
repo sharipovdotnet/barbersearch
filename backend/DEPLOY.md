@@ -4,13 +4,15 @@
 обновлять, бэкапить, ротировать секреты и что делать, когда что-то сломалось. Он написан
 под **один** сервер: один экземпляр API, одна база, Caddy как единственная точка входа.
 Горизонтального масштабирования и оркестратора здесь нет — это отдельные срезы (§11).
-Выкат автоматизирован не полностью: CI собирает образы `api` и `migrations`, а отдельный
-workflow запускает релиз после подтверждения (§6a). CI/CD управляет только этими двумя
-образами; база, Caddy, SPA, администратор и справочники — по-прежнему шаги оператора.
+Выкат автоматизирован не полностью: CI/CD поднимает API, миграции и SPA. `backend-ci`
+собирает образы `api` и `migrations`, `frontend-ci` — `frontend/dist`; релизные workflow
+(`deploy` и `frontend-deploy`) запускают выкат после подтверждения (§6a). Первичный bootstrap
+сервера, TLS, секретов и базы, а также Caddy, администратор и справочники — по-прежнему шаги
+оператора (§2–§5).
 
-Документ описывает только backend-контур. Код приложения он не меняет: всё, что нужно
-приложению, приходит переменными окружения, а всё, что нужно серверу, — файлами из
-`deploy/`.
+Документ описывает backend-контур и выкат SPA. Код приложения он не меняет: всё, что нужно
+приложению, приходит переменными окружения, а всё, что нужно серверу, — файлами из `deploy/`
+(backend) и `frontend/deploy/` (SPA).
 
 Артефакты, на которые опирается runbook:
 
@@ -31,6 +33,10 @@ workflow запускает релиз после подтверждения (§
 | [.config/dotnet-tools.json](.config/dotnet-tools.json) | локальный `dotnet-ef` (10.0.10); `dotnet tool restore` в CI |
 | [.github/workflows/backend-ci.yml](../.github/workflows/backend-ci.yml) | CI: сборка, тесты, проверка модели миграций, образы в GHCR, efbundle |
 | [.github/workflows/deploy.yml](../.github/workflows/deploy.yml) | выкат по подтверждению: Environment, SSH, `deploy/release.sh` |
+| [.github/workflows/frontend-ci.yml](../.github/workflows/frontend-ci.yml) | CI SPA: `npm ci`, lint, тесты, сборка `frontend/dist`; на main загружает артефакт `frontend-dist` (retention 90 дней), PR его не загружает |
+| [.github/workflows/frontend-deploy.yml](../.github/workflows/frontend-deploy.yml) | выкат SPA: `workflow_run` после успешного `frontend-ci` на main или `workflow_dispatch`; скачивает артефакт `frontend-dist` и запускает `frontend/deploy/release.sh` на VPS |
+| [frontend/deploy/release.sh](../frontend/deploy/release.sh) | выкат и откат SPA на VPS: проверка sha256 архива и безопасных путей tar, распаковка в `releases/<sha>`, двухфазная публикация, `verify.sh`, retention и `.release.*`; `--rollback` |
+| [frontend/deploy/verify.sh](../frontend/deploy/verify.sh) | проверки SPA после публикации: `/` и deep route отдают выпущенный `index.html`, упомянутые ассеты — 200 с совпадающим sha256 |
 | [docker-compose.yml](docker-compose.yml) | dev-стенд (db + mailpit + minio); в production не используется |
 | [AGENT.md](AGENT.md) | правила и справочник по коду |
 | [appsettings.json](BarberSearch/src/BarberSearch.Web/appsettings.json) | значения по умолчанию, которые переопределяет `.env.production` |
@@ -223,6 +229,7 @@ sudo install -d -o deploy -g deploy -m 755 /srv/barbersearch
 sudo install -d -o deploy -g deploy -m 755 /srv/barbersearch/deploy
 sudo install -d -o 1654 -g 1654 -m 700 /srv/barbersearch/data-protection
 sudo install -d -o deploy -g deploy -m 755 /srv/barbersearch/web
+sudo install -d -o deploy -g deploy -m 755 /srv/barbersearch/frontend
 sudo install -d -o deploy -g deploy -m 755 /srv/barbersearch/backups
 sudo install -d -o root  -g root  -m 755 /srv/barbersearch/secrets
 ls -ld /srv/barbersearch /srv/barbersearch/*
@@ -233,7 +240,8 @@ ls -ld /srv/barbersearch /srv/barbersearch/*
 | `/srv/barbersearch` | `deploy:deploy` | `755` | корень релиза: `release.sh` пишет сюда `deploy.log`, `.deploy.lock`, `.release.current`/`.release.previous`, а `rsync` создаёт `deploy/`. Root-owned каталог сломал бы и rsync, и релиз (`deploy root ... is not writable by ...`) |
 | `/srv/barbersearch/deploy` | `deploy:deploy` | `755` | compose, `Caddyfile`, `postgresql.conf`, `backup.sh`, `verify.sh`, `release.sh`, `telegram-webhook.sh`; сюда же workflow кладёт обновления. `.env.production` живёт здесь и в git-ignore |
 | `/srv/barbersearch/data-protection` | `1654:1654` | `700` | API пишет key ring от UID 1654. **Named volume здесь не годится**: Docker создаст его root-owned, write-probe на старте не пройдёт, и контейнер уйдёт в restart loop |
-| `/srv/barbersearch/web` | `deploy:deploy` | `755` | SPA читает Caddy (в контейнере — root), пишет `rsync` от `deploy`. Файлы внутри — `644` |
+| `/srv/barbersearch/frontend` | `deploy:deploy` | `755` | корень релизов SPA: `frontend-deploy` создаёт его на первом выкате (`mkdir -p deploy incoming releases`) и дальше пишет сюда `deploy.log`, `.deploy.lock`, `.release.current`/`.release.previous`; здесь же `deploy/` (скрипты `release.sh`/`verify.sh`), `incoming/` (архивы) и `releases/<sha>/`. Root-owned сломал бы публикацию (`deploy root ... is not writable by ...`) |
+| `/srv/barbersearch/web` | `deploy:deploy` | `755` | живой корень SPA: Caddy читает (в контейнере — root), `frontend/deploy/release.sh` публикует (двухфазно, без `rsync --delete`; ручной `rsync` — запасной путь, §5, шаг 7). `.well-known/` не трогается, файлы текущего и предыдущего релизов сохраняются; файлы внутри — `644` |
 | `/srv/barbersearch/backups` | `deploy:deploy` | `755` | сюда пишет `backup.sh`: дамп, `.backup.lock` и локальный retention. Cron может идти от root, но `release.sh` вызывает тот же скрипт от `deploy`, поэтому root-owned каталог сломал бы обязательный бэкап перед каждым релизом. Сами дампы — `600` |
 | `/srv/barbersearch/secrets` | `root:root` | `755` | монтируется в API как `/run/secrets:ro`. Каталог root-owned — нормально, но **права должны позволять чтение** UID 1654: файл FCM — `644`. При `700` API файл не прочитает и тихо останется без push |
 
@@ -726,7 +734,8 @@ Caddy не выпустит сертификат.
 
 ```bash
 ls -ld /srv/barbersearch /srv/barbersearch/deploy /srv/barbersearch/data-protection \
-  /srv/barbersearch/web /srv/barbersearch/backups /srv/barbersearch/secrets
+  /srv/barbersearch/web /srv/barbersearch/frontend /srv/barbersearch/backups \
+  /srv/barbersearch/secrets
 ```
 
 Если `data-protection` создан не 1654:1654/700 — исправьте **до** первого `up`:
@@ -795,8 +804,9 @@ docker images | grep barbersearch-api
 ```
 
 `API_IMAGE=ghcr.io/sharipovdotnet/barbersearch-api:sha-<full sha>` и такой же `MIGRATIONS_IMAGE`
-вписываются в `deploy/.env.production` (шаг 3). CI/CD-путь управляет только этими двумя
-образами: `db` и `caddy` поднимаются вручную (шаги 5 и 8), SPA — шаг 7.
+вписываются в `deploy/.env.production` (шаг 3). CI/CD-путь управляет `api`, миграциями и
+SPA: `db` и `caddy` поднимаются вручную (шаги 5 и 8), SPA выкатывается автоматически
+(§6a.10), а ручной `rsync` — запасной путь (шаг 7).
 
 Ниже — два ручных варианта на случай, когда registry недоступен или pipeline ещё не настроен.
 Оба дают локальный тег, который тоже можно прописать в `API_IMAGE`.
@@ -987,6 +997,16 @@ docker run --rm --network barbersearch-prod curlimages/curl -fsS http://api:8080
 
 ### Шаг 7. SPA
 
+**Основной путь — автоматический выкат.** На main `frontend-ci` собирает `frontend/dist` и
+загружает артефакт `frontend-dist` (retention 90 дней); `frontend-deploy` после успешного
+`frontend-ci` (или по `workflow_dispatch`, §6a.10) скачивает этот артефакт и запускает на VPS
+`frontend/deploy/release.sh`. Релиз раскладывается в `/srv/barbersearch/frontend`, публикует
+файлы в `/srv/barbersearch/web`, проверяет их через HTTPS (`frontend/deploy/verify.sh`) и ведёт
+`.release.current`/`.release.previous`. Для SPA-части нужны только Environment, его секреты
+`VPS_*` и переменная `DOMAIN`, уже заведённые для backend-релиза; новых секретов
+`frontend-deploy` не требует. Подробности — §6a.10.
+
+**Ручной выкат — запасной путь** (если pipeline недоступен или нужен нестандартный шаг).
 Сборка — на сборочной машине, из каталога `frontend/`:
 
 ```bash
@@ -1006,6 +1026,18 @@ rsync -az --delete frontend/dist/ deploy@barbersearch.example:/srv/barbersearch/
 
 На Windows rsync нет — используйте WSL/Git Bash или `scp -r frontend/dist/* deploy@...:/srv/barbersearch/web/`.
 `--delete` убирает старые хэшированные бандлы; без него каталог растёт от выката к выкату.
+Ручной путь **не** обновляет `.release.*` и не выполняет `verify.sh`: автоматический релиз не
+знает о ручной выкладке и при следующем запуске считает живым тот релиз, который записан в
+`.release.current`.
+
+**Первый автоматический выкат.** Если SPA уже лежит в `/srv/barbersearch/web` (ручной
+`rsync`), `release.sh` перезапишет живой корень: заменит `index.html` и после успешной
+проверки оставит файлы только нового релиза (и `.well-known/`). Записанного предыдущего
+релиза ещё нет, поэтому при провале `verify.sh` автоматический откат невозможен:
+`.release.previous` не записан, `release.sh` сообщит об этом и выйдет с кодом 1, а неудачный
+релиз останется живым. Поэтому перед первым автоматическим выкатом убедитесь, что сборка проходит
+проверку вручную, либо держите под рукой известный рабочий `dist` для возврата ручным
+`rsync`.
 
 Права: каталоги `755`, файлы `644`, владелец `deploy` (Caddy в контейнере читает их как
 root, но именно `644/755` — то, что нужно статике; `700` сломает отдачу файлов):
@@ -1315,27 +1347,34 @@ printf '%s\n' "$previous" > .release.current && printf '%s\n' "$current" > .rele
 
 ## 6a. CI/CD и релизы
 
-Автоматизирован только выкат двух образов: `api` и one-shot `migrate`. Всё остальное —
-сервер (§2), TLS (§3), секреты (§4), bootstrap базы (§5, шаг 5), Caddy (§5, шаг 8), SPA
-(§5, шаг 7), администратор (§5, шаг 9) и справочники (§5, шаг 10) — по-прежнему делает
-оператор. Pipeline не заменяет runbook, а сокращает его до «подтвердить и проверить».
+CI/CD автоматизирует выкат API, миграций и SPA. `backend-ci` собирает образы `api` и
+one-shot `migrations`, `deploy` выкатывает их; `frontend-ci` собирает `frontend/dist`,
+`frontend-deploy` публикует SPA. Всё остальное — сервер (§2), TLS (§3), секреты (§4),
+bootstrap базы (§5, шаг 5), Caddy (§5, шаг 8), администратор (§5, шаг 9) и справочники
+(§5, шаг 10) — по-прежнему делает оператор. Pipeline не заменяет runbook, а сокращает его до
+«подтвердить и проверить».
 
-Два layout'а на сервере:
+Backend-релиз в CI/CD использует тот же корень, что и ручной checkout, —
+`/opt/barbersearch/backend`:
 
 | Layout | `deploy/` | Команды compose | Для чего |
 |---|---|---|---|
 | Ручной (срез 1) | `/opt/barbersearch/backend/deploy` | из `/opt/barbersearch/backend` | §5–§6: полный runbook, сборка образа на месте |
-| CI/CD | `/srv/barbersearch/deploy` (rsync из workflow) | из `/srv/barbersearch` | эта секция: `release.sh` и `verify.sh` |
+| CI/CD | `/opt/barbersearch/backend/deploy` (rsync из workflow) | из `/opt/barbersearch/backend` | эта секция: `release.sh` и `verify.sh`; исходников на VPS нет |
+
+SPA-релиз имеет отдельный корень: скрипты и состояние — в `/srv/barbersearch/frontend`,
+живой SPA — `/srv/barbersearch/web`; backend-корень он не использует (§6a.10).
 
 Пути внутри `deploy/compose.prod.yml` относительны (`./Caddyfile`, `./postgresql.conf`), а
 bind mount'ы абсолютны (`/srv/barbersearch/...`), поэтому оба layout'а смотрят на одни и те
 же данные, секреты и тома. Env-файл в обоих случаях — `deploy/.env.production`: в CI/CD-пути
-это `/srv/barbersearch/deploy/.env.production`, git-ignored, и rsync его не удаляет и не
-перезаписывает (`--exclude '.env.production*'`).
+это `/opt/barbersearch/backend/deploy/.env.production`, git-ignored, и rsync его не удаляет и
+не перезаписывает (`--exclude '.env.production*'`).
 
-В CI/CD-пути репозитория на VPS нет: там лежит только `deploy/`. Поэтому `docker compose
-build api` в `/srv/barbersearch` работать не будет — контекст `..` указывает в каталог без
-исходников. Сборка — только в CI (GHCR) или вручную по §5, шаг 4, вариант B.
+В CI/CD-пути без ручного checkout репозитория на VPS нет: там лежит только `deploy/`. Поэтому
+`docker compose build api` в `/opt/barbersearch/backend` работать не будет — контекст `..`
+указывает в каталог без исходников. Сборка — только в CI (GHCR) или вручную по §5, шаг 4,
+вариант B.
 
 ### 6a.1 Схема пайплайна: PR и main
 
@@ -1357,9 +1396,9 @@ backend-ci completed (success, main, не PR)
          environment: production (required reviewers) ── approval
          concurrency: deploy-production, cancel-in-progress: false
          ssh: StrictHostKeyChecking=yes, pinned known_hosts, BatchMode
-         rsync -az --delete deploy/ ──▶ /srv/barbersearch/deploy/
+         rsync -az --delete deploy/ ──▶ /opt/barbersearch/backend/deploy/
          API_IMAGE=... MIGRATIONS_IMAGE=... SKIP_MIGRATIONS=... \
-           bash /srv/barbersearch/deploy/release.sh
+           bash /opt/barbersearch/backend/deploy/release.sh
              1. deploy/backup.sh        (обязателен; ошибка — релиз не начался)
              2. pull + run migrate      (если SKIP_MIGRATIONS=0)
              3. pull api
@@ -1368,6 +1407,35 @@ backend-ci completed (success, main, не PR)
              6. .release.current/.release.previous
                  └─ verify упал → rollback api на .release.previous → verify → exit 1
                     (миграции не откатываются)
+```
+
+Frontend-схема зеркальна backend-ной, но без GHCR, миграций и бэкапа: `frontend-deploy` не
+пересобирает SPA, а берёт `frontend-dist` из конкретного успешного запуска `frontend-ci`.
+Подробности — §6a.10.
+
+```
+PR (paths: frontend/**)
+   └─▶ frontend-ci: npm ci → lint → test → build
+       артефакт не загружается
+
+push в main (paths: frontend/**)
+   └─▶ frontend-ci (те же шаги)
+         └─▶ артефакт frontend-dist (frontend/dist, retention 90 дней)
+
+frontend-ci completed (success, main, не PR)
+   └─▶ frontend-deploy.yml (workflow_run)
+         environment: production (required reviewers) ── approval
+         concurrency: frontend-deploy-production, cancel-in-progress: false
+         checkout коммита frontend-ci
+         скачать артефакт frontend-dist из запуска frontend-ci
+         rsync frontend/deploy/ ──▶ /srv/barbersearch/frontend/deploy/
+         tar dist ──▶ incoming/frontend-dist-<sha>.tgz (+ .sha256)
+         bash /srv/barbersearch/frontend/deploy/release.sh
+             1. flock, проверка sha/архива, распаковка в releases/<sha>
+             2. публикация ассетов, затем атомарная замена index.html
+             3. verify.sh: index, deep route, ассеты
+             4. .release.current/.release.previous, retention, удаление архива
+                 └─ verify упал → вернуть прежний живой релиз → verify → exit 1
 ```
 
 Что на PR: сборка, три unit-проекта, integration на Testcontainers и `migrations model
@@ -1380,45 +1448,65 @@ merge запрещён, выкатывать нечего. Образы на PR 
 `refs/heads/main` — не для PR. Deploy запускается по `workflow_run` **после успешного**
 backend-ci; если CI упал, deploy не стартует вообще, чинится перезапуском CI (§6a.9).
 
+Для frontend: `frontend-ci` на main загружает артефакт `frontend-dist`, PR-прогон его не
+загружает. `frontend-deploy` запускается по `workflow_run` после успешного `frontend-ci` на
+main; если CI упал или прогон был по PR, деплой не стартует. Ручной `workflow_dispatch`
+принимает `environment` и `run_id`; пустой `run_id` — последний успешный `frontend-ci` на main.
+
 `migrations-bundle` — запасной путь: готовый self-contained `efbundle` для linux-x64 на
 случай, когда образ `migrations` из GHCR недоступен. Применяется он так же — с реальной
 строкой подключения в `ConnectionStrings__Postgres` (образ делает то же самое).
 
-`deploy.yml` должен существовать в ветке по умолчанию: `workflow_run` срабатывает только на
-workflow, зарегистрированный в default branch. Пока файла нет в main, автодеплой не
-запустится, хотя `backend-ci` зелёный.
+`deploy.yml` и `frontend-deploy.yml` должны существовать в ветке по умолчанию: `workflow_run`
+срабатывает только для workflow, зарегистрированного в default branch. Пока файла нет в main,
+автодеплой не запустится, хотя соответствующий CI зелёный.
 
 ### 6a.2 GitHub Environment, секреты и переменные
 
 Выкат идёт через Environment (по умолчанию `production`) с required reviewers: job
 останавливается в состоянии «Waiting for approval» и не трогает VPS до подтверждения.
-Секреты живут на уровне Environment, не репозитория — так их видит только job с этим
-environment.
+Оба релизных workflow — `deploy.yml` (API/миграции) и `frontend-deploy.yml` (SPA) —
+используют один и тот же Environment и одни и те же секреты/переменные; `frontend-deploy`
+новых секретов не заводит. Секреты живут на уровне Environment, не репозитория — так их
+видит только job с этим environment.
 
 | Имя | Вид | Где | Назначение | Обязательно |
 |---|---|---|---|---|
-| `production` | Environment | Settings → Environments | ручное подтверждение; имя подставляется в job | да |
-| `VPS_HOST` | secret | Environment | адрес VPS для `ssh`/`rsync` | да |
+| `production` | Environment | Settings → Environments | ручное подтверждение; имя подставляется в job обоих релизных workflow | да |
+| `VPS_HOST` | secret | Environment | адрес VPS для `ssh`/`rsync` (backend и SPA) | да |
 | `VPS_PORT` | secret | Environment | SSH-порт; пусто — 22 | нет |
-| `VPS_USER` | secret | Environment | пользователь, от которого идут `ssh`, `rsync` и `release.sh` | да |
+| `VPS_USER` | secret | Environment | пользователь, от которого идут `ssh`, `rsync` и оба `release.sh` | да |
 | `VPS_SSH_KEY` | secret | Environment | приватный OpenSSH-ключ **без пароля** | да |
 | `VPS_KNOWN_HOSTS` | secret | Environment | pinning host key: вывод `ssh-keyscan` для этого хоста (все алгоритмы) | да |
-| `DOMAIN` | variable (`vars`) | Environment | хост для `environment.url` (`https://$DOMAIN`) | да |
-| `GHCR_READ_TOKEN` | secret | Environment | не используется этим workflow (pull идёт под one-time login, §6a.4) | нет |
+| `DOMAIN` | variable (`vars`) | Environment | хост для `environment.url` (`https://$DOMAIN`), проверок SPA и SSH-вызова `frontend/deploy/release.sh`; должен совпадать с `AllowedHosts` | да |
+| `GHCR_READ_TOKEN` | secret | Environment | не используется backend-релизом (pull идёт под one-time login, §6a.4) и не нужен SPA-релизу | нет |
 | `SMOKE_EMAIL`, `SMOKE_PASSWORD` | secret | Environment | не используются: `verify.sh` не логинится | нет |
+
+`frontend-deploy.yml` дополнительно запрашивает `permissions: actions: read`, чтобы разрешить
+`run_id` через `gh` и скачать артефакт `frontend-dist` из запуска `frontend-ci`; этот же
+`GITHUB_TOKEN` передаётся в `actions/download-artifact`. GHCR-логин и `.env.production` на VPS
+SPA-релизу не нужны.
 
 Правила, которые workflow соблюдает сам:
 
 - job выполняется только для `github.repository == 'sharipovdotnet/barbersearch'`; для
-  `workflow_run` — только `conclusion == success`, ветка `main` и не прогон по PR;
-- `permissions: contents: read`; `packages: write` есть только у job `images`, и только через
-  `GITHUB_TOKEN` — долгоживущий PAT в CI не нужен;
+  `workflow_run` — только `conclusion == success`, ветка `main` и не прогон по PR. Ручной
+  `frontend-deploy` дополнительно проверяет, что выбранный `run_id` — это `frontend-ci` на
+  main, успешный и не `pull_request`;
+- `permissions: contents: read`; `frontend-deploy.yml` дополнительно — `actions: read`;
+  `packages: write` есть только у job `images`, и только через `GITHUB_TOKEN` — долгоживущий
+  PAT в CI не нужен;
 - приватный ключ пишется в `~/.ssh/id_ed25519` с `umask 077` и `chmod 600`, проверяется
   `ssh-keygen -y -P ''` (зашифрованный ключ уронил бы job вместо зависания на пароле);
 - `StrictHostKeyChecking=yes`, `IdentitiesOnly=yes`, `BatchMode=yes`, `ConnectTimeout=15` и
   `UserKnownHostsFile` — сторонних SSH-экшенов нет, только `ssh`/`rsync` из `run:`;
 - `VPS_KNOWN_HOSTS` должен соответствовать `VPS_PORT`: при нестандартном порте запись имеет
-  вид `[host]:port`.
+  вид `[host]:port`;
+- у каждого workflow своя concurrency-группа (`deploy-<env>` и `frontend-deploy-<env>`) с
+  `cancel-in-progress: false`: начатый выкат не обрывается, а backend- и SPA-релизы не
+  блокируют друг друга;
+- `frontend-deploy.yml` проверяет `DOMAIN` как голое имя хоста (допустим порт) до подстановки
+  в URL проверки и SSH-команду.
 
 `VPS_KNOWN_HOSTS` снимается на доверенной машине и сверяется с отпечатком, который показывает
 сервер:
@@ -1500,17 +1588,22 @@ docker pull ghcr.io/sharipovdotnet/barbersearch-api:sha-<full sha>
 
 Порядок важен: CI/CD выкатывает `api`/`migrate`, но не создаёт базу и не настраивает Caddy.
 
-Каталог `/srv/barbersearch/deploy` появляется первым rsync'ом workflow. Для bootstrap'а
-`db`/Caddy до первого релиза его можно скопировать вручную (команда в конце подраздела) или
-поднять стек из ручного checkout'а (§2.3): у обоих layout'ов один project name
-(`barbersearch`) и явные имена контейнеров/томов, поэтому это один и тот же стек, а не два.
+Backend-релиз использует `/opt/barbersearch/backend`: workflow синхронизирует туда `deploy/`
+и запускает `deploy/release.sh` (как и в ручном checkout). Каталог
+`/opt/barbersearch/backend` должен существовать и быть writable для `deploy`; это даёт
+checkout из §2.3 либо `sudo install -d -o deploy -g deploy -m 755 /opt/barbersearch/backend`.
+Для bootstrap'а `db`/Caddy до первого релиза можно поднять стек из ручного checkout'а (§2.3)
+или сначала выполнить rsync вручную (команда в конце подраздела): у обоих layout'ов один
+project name (`barbersearch`) и явные имена контейнеров/томов, поэтому это один и тот же
+стек, а не два. SPA-релиз имеет отдельный корень и свой первый выкат (§6a.10).
 
 К моменту первого релиза должно быть готово:
 
-1. сервер, пользователь, каталоги и права — §2.1–§2.5, включая writable
-   `/srv/barbersearch` (§2.4): `release.sh` пишет туда лог, lock и `.release.*`;
+1. сервер, пользователь, каталоги и права — §2.1–§2.5, включая `/opt/barbersearch/backend`
+   (writable для `deploy`: туда workflow кладёт `deploy/`, а `release.sh` пишет рядом
+   `deploy.log`, `.deploy.lock`, `.release.current`/`.release.previous`);
 2. DNS и TLS — §3.1–§3.3: без сертификата `verify.sh` завалит HSTS и redirect;
-3. `deploy/.env.production` — §5, шаг 3, в `/srv/barbersearch/deploy/.env.production`;
+3. `deploy/.env.production` — §5, шаг 3, в `/opt/barbersearch/backend/deploy/.env.production`;
 4. GHCR login на VPS — §6a.4;
 5. Environment `production`, секреты и `DOMAIN` — §6a.2;
 6. база поднята — §5, шаг 5 (`up -d db`, расширение, проверка);
@@ -1518,7 +1611,7 @@ docker pull ghcr.io/sharipovdotnet/barbersearch-api:sha-<full sha>
    раньше миграций:
 
    ```bash
-   cd /srv/barbersearch
+   cd /opt/barbersearch/backend
    docker compose -f deploy/compose.prod.yml --env-file deploy/.env.production \
      up -d --no-deps caddy
    docker compose -f deploy/compose.prod.yml --env-file deploy/.env.production logs -f caddy
@@ -1533,7 +1626,8 @@ docker pull ghcr.io/sharipovdotnet/barbersearch-api:sha-<full sha>
 deploy → Run workflow → environment `production`, `image_tag` = `sha`-тег уже собранного
 коммита (`git rev-parse HEAD`), `skip_migrations` = `false`, Approve.
 
-Что произойдёт на VPS: rsync `deploy/`, затем `release.sh` — бэкап (пустая база тоже
+Что произойдёт на VPS: rsync `deploy/` в `/opt/barbersearch/backend/deploy/`, затем
+`release.sh` — бэкап (пустая база тоже
 дампом), `migrate` (все миграции с нуля), `pull api`, `up -d --no-deps api`,
 `verify.sh` (health, TLS, HSTS, redirect, 401, заголовки; SPA-проверки — предупреждением,
 если `/srv/barbersearch/web/index.html` ещё нет) и запись `.release.current`.
@@ -1552,16 +1646,17 @@ cd <repo-root>
 rsync -az --delete --exclude 'generated' --exclude '.env.production*' \
   --exclude 'backups' --exclude '*.local' \
   -e 'ssh -o StrictHostKeyChecking=yes' \
-  backend/deploy/ deploy@<vps-host>:/srv/barbersearch/deploy/
+  backend/deploy/ deploy@<vps-host>:/opt/barbersearch/backend/deploy/
 ssh deploy@<vps-host> \
   "API_IMAGE=ghcr.io/sharipovdotnet/barbersearch-api:sha-<full sha> \
    MIGRATIONS_IMAGE=ghcr.io/sharipovdotnet/barbersearch-migrations:sha-<full sha> \
-   SKIP_MIGRATIONS=0 bash /srv/barbersearch/deploy/release.sh"
+   SKIP_MIGRATIONS=0 bash /opt/barbersearch/backend/deploy/release.sh"
 ```
 
 `bash <file>` — намеренно: executable bit не гарантирован в каждом checkout'е, а скрипт
-работает и без него. После успешного релиза — §5, шаги 7, 9, 10, 11 (SPA, администратор,
-справочники, финальные проверки).
+работает и без него. После успешного релиза — §5, шаги 9, 10, 11 (администратор, справочники,
+финальные проверки). SPA выкатывается отдельным `frontend-deploy` (§6a.10) или вручную по §5,
+шаг 7.
 
 ### 6a.6 Обновление
 
@@ -1582,8 +1677,12 @@ ssh deploy@<vps-host> \
    7/7 release       .release.current, предыдущий — .release.previous
    ```
 
-`release.sh` пишет всё в `/srv/barbersearch/deploy.log` и в stdout workflow. Секретов в логе
-нет: печатаются шаги, образы и теги.
+`release.sh` пишет всё в `/opt/barbersearch/backend/deploy.log` и в stdout workflow. Секретов
+в логе нет: печатаются шаги, образы и теги.
+
+SPA обновляется независимо: merge изменений `frontend/**` в main → `frontend-ci` →
+подтверждение `frontend-deploy` → `release.sh` SPA. Бэкап, миграции и контейнеры API в этом
+пути не участвуют; подробности — §6a.10.
 
 Ошибка шага 5/7 (неполная конфигурация для выбранного `Telegram__UpdateMode`, неверный
 токен, Bot API недоступен) останавливает релиз до `verify.sh`: API не откатывается
@@ -1598,7 +1697,8 @@ cookie): `/health/live` и `/health/ready` → 200 с ретраями до 60 �
 `index.html` с кодом 200 — это не Swagger UI, поэтому скрипт смотрит тело ответа и явно
 пишет, что 200 — SPA-фолбэк, а не утечка документации. Если
 `/srv/barbersearch/web/index.html` ещё нет, SPA-проверки пропускаются с предупреждением, а не
-падают. При любой ошибке код возврата ≠ 0, а последняя строка перечисляет упавшие проверки.
+падают: отсутствие SPA не блокирует API-релиз, SPA выкатывается отдельным pipeline
+(§6a.10). При любой ошибке код возврата ≠ 0, а последняя строка перечисляет упавшие проверки.
 При настроенном Telegram скрипт дополнительно вызывает `telegram-webhook.sh check` и
 выводит его проблемы как предупреждения: они не меняют код возврата, счётчик упавших
 проверок и не запускают откат API. В webhook mode проверяются URL и очередь, в polling
@@ -1636,7 +1736,7 @@ mode — отсутствие вебхука. Строгая проверка �
    `sha`-тег прежнего коммита, `skip_migrations` = `true`. Это обычный релиз без шага
    `migrate`; бэкап всё равно делается, `.release.current`/`.release.previous`
    перезаписываются.
-2. **На VPS** — `bash /srv/barbersearch/deploy/release.sh --rollback`: берёт
+2. **На VPS** — `bash /opt/barbersearch/backend/deploy/release.sh --rollback`: берёт
    `.release.previous`, поднимает API с `SKIP_MIGRATIONS=1`, **без** бэкапа, проверяет и
    меняет `.release.current`/`.release.previous` местами. Если `.release.previous` нет
    (первый выкат) — exit 1 и подсказка.
@@ -1644,8 +1744,8 @@ mode — отсутствие вебхука. Строгая проверка �
 Почему не «просто вернуть тег в env-файле»: `verify.sh` не будет выполнен, а `.release.*`
 разъедется с реальностью — следующий откат возьмёт не тот образ.
 
-Автоматический откат при провале verify: `release.sh` поднимает `.release.previous` (тот
-образ, что работал до этой попытки), снова гоняет `verify.sh` и выходит с кодом 1.
+Автоматический откат при провале verify: backend-`release.sh` поднимает `.release.previous`
+(тот образ, что работал до этой попытки), снова гоняет `verify.sh` и выходит с кодом 1.
 `.release.previous` записывается после бэкапа и до изменения стека — поэтому «откатить»
 означает «образ, который был на проде перед этой попыткой».
 Предупреждения Telegram в `verify.sh` не считаются провалом verify и откат не запускают.
@@ -1656,34 +1756,44 @@ API достаточен. Если нет — единственный путь 
 этого же запуска (§7), и выкат тега, соответствующего восстановленной схеме. `release.sh`
 печатает это предупреждение в лог.
 
-Коды возврата `release.sh`: `0` — успех; `1` — ошибка
+Коды возврата backend-`release.sh`: `0` — успех; `1` — ошибка
 (backup/миграция/Telegram-регистрация/verify/откат); `75` — уже идёт другой релиз (`flock`);
 `2` — ошибка аргументов. Lock-файл
-`/srv/barbersearch/.deploy.lock` снимает ядро при выходе процесса — удалять его руками не
-нужно и не безопасно.
+`/opt/barbersearch/backend/.deploy.lock` снимает ядро при выходе процесса — удалять его
+руками не нужно и не безопасно.
+
+SPA откатывается отдельным контуром: `frontend-deploy` с прежним успешным `run_id` или
+`DOMAIN=<host> bash /srv/barbersearch/frontend/deploy/release.sh --rollback`. Его состояние —
+в `/srv/barbersearch/frontend/.release.*`; ручной `--rollback` возвращает `.release.previous`
+и не требует архива или GitHub (§6a.10).
 
 ### 6a.8 Staging
 
 `workflow_dispatch` принимает `environment: production|staging`; job берёт имя environment
 из input, поэтому `staging` — это отдельный Environment с **теми же именами** секретов и
 переменных (`VPS_HOST`, `VPS_PORT`, `VPS_USER`, `VPS_SSH_KEY`, `VPS_KNOWN_HOSTS`, `DOMAIN`).
-Concurrency у него своя — `deploy-staging`, production-релиз он не блокирует.
+Оба релизных workflow — `deploy.yml` и `frontend-deploy.yml` — используют этот Environment;
+у каждого своя concurrency-группа (`deploy-staging` и `frontend-deploy-staging`),
+production-релизы они не блокируют.
 
 Как добавить:
 
 1. Settings → Environments → New environment → `staging`;
 2. завести те же секреты/переменные, но указывающие на stage-хост и его домен;
 3. при необходимости — свои required reviewers (для stage их можно не включать);
-4. запускать: Actions → deploy → Run workflow → environment `staging`.
+4. запускать: Actions → deploy → Run workflow (или frontend-deploy → Run workflow) →
+   environment `staging`.
 
-Ограничение честное: workflow жёстко использует пути `/srv/barbersearch/...` (rsync и вызов
-`release.sh`), поэтому stage-хост должен быть **отдельной машиной** с той же раскладкой §2 и
-§5. Направить `staging` на тот же VPS нельзя: те же имена контейнеров, тома и
-`.env.production` — это не второй стенд, а гонка двух релизов за один стек.
+Ограничение честное: workflow жёстко использует пути `/opt/barbersearch/backend` (backend) и
+`/srv/barbersearch/frontend` + `/srv/barbersearch/web` (SPA), поэтому stage-хост должен быть
+**отдельной машиной** с той же раскладкой §2, §5 и §6a.10. Направить `staging` на тот же VPS
+нельзя: те же имена контейнеров, тома, `.env.production` и живой корень SPA — это не второй
+стенд, а гонка двух релизов за один стек.
 
 Если отдельного stage-хоста нет (типичный случай на этом этапе), **проверка идёт только на
-production после выката**: approval → релиз → `verify.sh` и `deploy.log`. Предварительной
-среды, где можно «посмотреть до прода», в контуре нет; это ограничение, а не настройка.
+production после выката**: approval → релиз → `verify.sh` и `deploy.log` (для SPA —
+`frontend/deploy/verify.sh` и `/srv/barbersearch/frontend/deploy.log`). Предварительной среды,
+где можно «посмотреть до прода», в контуре нет; это ограничение, а не настройка.
 
 ### 6a.9 Сбои: что делать
 
@@ -1691,19 +1801,134 @@ production после выката**: approval → релиз → `verify.sh` и
 |---|---|---|
 | `images` job упал (или backend-ci красный на main) | deploy не запускался: `workflow_run` ждёт `conclusion == success` | починить причину, re-run failed jobs в backend-ci; после успеха deploy запустится сам. Пока образа нет, ручной `image_tag` даст ошибку pull |
 | `docker compose pull` → `401 Unauthorized` | на VPS нет логина GHCR или PAT истёк | `docker login` заново (§6a.4). Если упал pull `migrate` — ничего не применено; если pull `api` — миграции могли уже накатиться, предыдущий контейнер жив |
-| `verify.sh` упал | API не отвечает, заголовки/TLS/401 не сошлись | автоматический откат API на `.release.previous`, повторный verify, exit 1; смотреть `tail -n 100 /srv/barbersearch/deploy.log` (workflow печатает его сам). Если откат тоже не удался — ручной `--rollback` или dispatch со старым тегом |
+| `verify.sh` упал | API не отвечает, заголовки/TLS/401 не сошлись | автоматический откат API на `.release.previous`, повторный verify, exit 1; смотреть `tail -n 100 /opt/barbersearch/backend/deploy.log` (workflow печатает его сам). Если откат тоже не удался — ручной `--rollback` или dispatch со старым тегом |
 | шаг Telegram (setWebhook/deleteWebhook) упал | неполная конфигурация для выбранного `Telegram__UpdateMode`, неверный токен или Bot API недоступен | релиз остановлен до verify, API не откатывался, `.release.current` не двигался; исправить env/сеть и повторить релиз; вручную — `bash deploy/telegram-webhook.sh register` / `check` (§4.8) |
 | миграция упала | `run --rm migrate` вернул ненулевой код; API не трогали | схема в состоянии «часть применена»; чинить forward-fix (новая миграция) или restore из бэкапа (§7). Не редактировать применённую миграцию |
-| `release.sh` → exit 75 | другой релиз держит `flock` | подождать: следующий запуск после завершения; lock снимается сам |
-| deploy не стартовал после зелёного CI | `deploy.yml` нет в default branch, или CI-прогон был по PR | merge `deploy.yml` в main; PR-прогоны деплой не запускают |
+| backend `release.sh` → exit 75 | другой backend-релиз держит `flock` | подождать: следующий запуск после завершения; lock снимается сам |
+| deploy не стартовал после зелёного CI | `deploy.yml` или `frontend-deploy.yml` нет в default branch, или CI-прогон был по PR | merge нужный workflow в main; PR-прогоны деплой не запускают, а ручной `frontend-deploy` дополнительно проверяет `run_id` |
 | ssh: `Host key verification failed` | `VPS_KNOWN_HOSTS` устарел (переустановка/смена ключа хоста) | снять `ssh-keyscan` заново, сверить отпечаток, обновить секрет |
-| verify: «SPA checks skipped» | нет `/srv/barbersearch/web/index.html` | не ошибка: фронтенд — отдельный срез (§5, шаг 7) |
+| verify (backend): «SPA checks skipped» | нет `/srv/barbersearch/web/index.html` | не ошибка для API-релиза: SPA выкатывается отдельно (`frontend-deploy`, §6a.10) или вручную по §5, шаг 7 |
+| `frontend-ci` красный или не загрузил `frontend-dist` | `frontend-deploy` не запускается по `workflow_run`; ручной запуск упадёт на скачивании артефакта | починить `frontend-ci` (lint/тесты/сборка); после успеха deploy запустится сам. PR-прогон артефакт не загружает и не деплоится |
+| `frontend-deploy`: артефакт не скачивается | выбранный `frontend-ci` старше 90 дней (retention `frontend-dist`) или артефакт отсутствует | взять более свежий успешный `frontend-ci` на main или перезапустить `frontend-ci` на main — новый прогон загрузит артефакт заново |
+| frontend `release.sh`: verify упал | SPA отдаёт не тот `index.html` или ассеты не совпадают | если до попытки был живой релиз с другим sha, — автоматический возврат к нему, повторный verify, exit 1 (`.release.current` не двигается); на первом выкате откатываться некуда — смотреть `/srv/barbersearch/frontend/deploy.log`, затем выкатить известный релиз через `frontend-deploy` с `run_id` или ручной `rsync` (§6a.10) |
+| frontend `release.sh` → exit 75 | другой SPA-релиз держит `flock` в `/srv/barbersearch/frontend/.deploy.lock` | подождать: следующий запуск после завершения; lock снимается сам |
 
-Порядок разбора любого неудачного релиза: `deploy.log` (workflow печатает хвост при
-`failure()`), `.release.current`/`.release.previous`, `docker compose ps`, затем §10 по
-симптому.
+Порядок разбора любого неудачного релиза: `deploy.log` нужного контура (backend —
+`/opt/barbersearch/backend/deploy.log`, SPA — `/srv/barbersearch/frontend/deploy.log`;
+workflow печатает хвост при `failure()`), `.release.current`/`.release.previous`,
+`docker compose ps` (для API) и `curl` к живому сайту, затем §10 по симптому.
 
-### 6a.10 Ограничения
+### 6a.10 Frontend: выкат SPA
+
+SPA выкатывается отдельным pipeline: `frontend-ci` собирает, `frontend-deploy` публикует.
+GHCR, миграции, бэкап и `.env.production` в нём не участвуют; Caddyfile и
+`deploy/compose.prod.yml` не меняются — Caddy по-прежнему отдаёт `/srv/barbersearch/web` и
+проксирует `/api`, `/health`, `/openapi`.
+
+**Триггер и артефакт.** `frontend-ci` запускается на PR и на push в main, когда меняются
+`frontend/**` или `.github/workflows/frontend-ci.yml` (а также по `workflow_dispatch`). После
+`npm ci`, lint, тестов и сборки на main он загружает артефакт `frontend-dist` из `frontend/dist`
+с retention 90 дней; PR-прогон артефакт не загружает. `frontend-deploy.yml` срабатывает по
+`workflow_run` после `completed` `frontend-ci` на main (job выполняется только при
+`conclusion == success`, `head_branch == main` и `event != pull_request`) или вручную через
+`workflow_dispatch` с inputs `environment` (`production`|`staging`) и `run_id` (пусто —
+последний успешный `frontend-ci` на main). Ручной запуск валидирует выбранный run: workflow —
+`frontend-ci`, ветка — `main`, `conclusion == success`, событие — не `pull_request`.
+
+**Что делает workflow.**
+
+1. Разрешает run и коммит `sha`; checkout этого коммита — скрипты `frontend/deploy/` берутся
+   из него.
+2. Скачивает `frontend-dist` из запуска `frontend-ci` (артефакт, а не пересборка), проверяет
+   наличие `index.html` и ссылок на `/assets/`.
+3. Настраивает SSH так же, как `deploy.yml`, и создаёт
+   `/srv/barbersearch/frontend/{deploy,incoming,releases}`.
+4. Синхронизирует `frontend/deploy/` в `/srv/barbersearch/frontend/deploy/` (`rsync --delete`).
+5. Пакует dist в `frontend-dist-<sha>.tgz`, считает `.sha256` и кладёт оба файла в `incoming/`.
+6. Запускает `release.sh` с `RELEASE_SHA`, `ARCHIVE`, `ARCHIVE_SHA256_FILE`, `DOMAIN` и
+   `KEEP_RELEASES=5`.
+
+Workflow использует тот же Environment (`production`/`staging`) и те же `VPS_HOST`, `VPS_PORT`,
+`VPS_USER`, `VPS_SSH_KEY`, `VPS_KNOWN_HOSTS` и `DOMAIN`; новых секретов нет. Permissions:
+`contents: read`, `actions: read` (скачивание артефакта). Concurrency —
+`frontend-deploy-<env>`, `cancel-in-progress: false`.
+
+**Раскладка на VPS.**
+
+```
+/srv/barbersearch/frontend/        DEPLOY_ROOT, deploy:deploy, 755
+  deploy/                          release.sh, verify.sh (rsync из workflow)
+  incoming/                        архивы frontend-dist-<sha>.tgz и .sha256
+  releases/<sha>/                  распакованный dist; текущий, предыдущий и до KEEP_RELEASES
+  deploy.log                       лог release.sh (секретов не содержит)
+  .deploy.lock                     flock; exit 75, если релиз уже идёт
+  .release.current                 sha проверенного живого релиза
+  .release.previous                sha релиза, жившего до последнего успешного выката
+/srv/barbersearch/web/             живой корень SPA, который читает Caddy; файлы 644/755
+```
+
+Backend-корень `/opt/barbersearch/backend` SPA-релиз не использует.
+
+**Публикация.** `release.sh`:
+
+1. берёт `flock` на `/srv/barbersearch/frontend/.deploy.lock` (занят — exit 75);
+2. проверяет `RELEASE_SHA` (40 hex), `DOMAIN`, `KEEP_RELEASES`, наличие архива и его sha256 по
+   `ARCHIVE_SHA256_FILE`;
+3. отклоняет архив с абсолютными путями или `..`, распаковывает во временный каталог, требует
+   `index.html` в корне, выставляет каталогам 755 и файлам 644, переносит в `releases/<sha>`;
+4. публикует в `/srv/barbersearch/web`: сначала `rsync -a --exclude='/index.html'` (без
+   `--delete`), затем копирует `index.html` во временное имя в том же каталоге и заменяет его
+   атомарным `mv` (rename);
+5. проверяет результат `verify.sh`;
+6. на успехе обновляет `.release.current` (и `.release.previous`, если живой релиз сменился),
+   чистит живой корень и старые релизы, удаляет архив и `.sha256`; на ошибке `verify`
+   возвращает релиз, живой до попытки, проверяет его снова и выходит с кодом 1, не меняя
+   `.release.*`.
+
+Почему не `rsync --delete` в живой корень: пока идёт выкат, уже открытые вкладки ещё запрашивают
+ассеты старого `index.html`, а новый `index.html` не должен ссылаться на отсутствующие файлы.
+`--delete` удалил бы старые ассеты до замены `index.html` или оставил новый `index.html` без
+ассетов. Двухфазная публикация разделяет эти шаги: сначала копируются новые ассеты, затем
+атомарно заменяется `index.html`; старые файлы не удаляются до успешной проверки.
+
+**Проверка `verify.sh`.** Анонимные HTTPS-запросы без кредов и cookie:
+
+- `/` → 200 `text/html`, тело байт-в-байт равно выпущенному `index.html` (sha256); запрос
+  ретраится до 30 с (`VERIFY_RETRY_SECONDS`), чтобы медленный край успел обновиться;
+- deep route `/some/deep/route` → 200 `text/html` и тот же `index.html` (history fallback);
+- каждый `src`/`href` с абсолютным путём от корня (`/...`), указывающий на существующий файл
+  релиза, → 200 и совпадающий sha256; ссылка на отсутствующий файл (путь в `/assets/` или
+  с расширением) — ошибка (сломанная сборка), а ссылки на клиентские маршруты (файлов релиза
+  нет) пропускаются. Ошибки накапливаются; код 0 — только если прошли все проверки.
+
+**Состояние и retention.** `.release.current` — проверенный живой релиз, `.release.previous` —
+релиз, живой до последнего успешного выката. На успехе из живого корня удаляются файлы, которых
+нет в текущем и предыдущем релизах; `index.html` и `.well-known/` не трогаются. В `releases/`
+остаются текущий, предыдущий и самые новые `KEEP_RELEASES` (workflow передаёт 5); текущий и
+предыдущий не удаляются. Повторный выкат того же sha не перезаписывает `.release.previous`.
+Архив и `.sha256` после успеха удаляются; при ошибке остаются для разбора.
+
+**Первый автоматический выкат.** `.release.*` ещё нет. `release.sh` публикует релиз и проверяет
+его, но при провале `verify.sh` откатываться не на что: `.release.previous` не записан, скрипт
+сообщает об этом и выходит с кодом 1, оставляя неудачный релиз в живом корне. Существующее
+содержимое `/srv/barbersearch/web` (например, от ручного `rsync`) успешный первый выкат
+заменяет файлами нового релиза и сохраняет `.well-known/`.
+
+**Ручной откат.** `DOMAIN=<host> bash /srv/barbersearch/frontend/deploy/release.sh --rollback`
+(на VPS от `deploy`): берёт `.release.previous`, публикует его теми же двумя фазами, проверяет
+через `verify.sh` и меняет `.release.current`/`.release.previous` местами. Архив и GitHub не
+нужны, но HTTPS-проверка выполняется. Если `.release.previous` отсутствует (первый выкат) —
+exit 1 с подсказкой; если проверка отката не прошла, скрипт возвращает текущий релиз, не меняя
+state. Откат на произвольный старый успешный коммит — через `workflow_dispatch` с его `run_id`,
+пока жив артефакт `frontend-dist` (90 дней).
+
+**Что не меняется.** Caddyfile и compose не меняются: Caddy смотрит в тот же
+`/srv/barbersearch/web`. Новых портов, сервисов, секретов и переменных окружения нет.
+Backend-релиз и SPA-релиз независимы: у них разные concurrency-группы и разные корни
+(`/opt/barbersearch/backend` и `/srv/barbersearch/frontend`); общие — Environment/секреты и
+хост.
+
+### 6a.11 Ограничения
 
 - **Один VPS, без blue-green.** Откат — пересоздание API на прежнем теге; канареечного
   выката, второй среды и переключения трафика нет.
@@ -1718,8 +1943,10 @@ production после выката**: approval → релиз → `verify.sh` и
 - **Только `linux/amd64`, только main.** PR не собирает образы; multi-arch и релизных
   semver-тегов нет.
 - **Staging-хоста нет** по умолчанию — проверка идёт на production после выката (§6a.8).
-- **Frontend, OTel, Sentry, k8s** — следующие срезы; SPA выкладывается вручную (§5, шаг 7),
-  наблюдаемость остаётся на `deploy.log`, `docker logs` и `verify.sh`.
+- **Frontend-релиз отдельный и с ограниченным откатом.** SPA выкатывается `frontend-deploy`
+  (§6a.10), ручной `rsync` — только запасной путь (§5, шаг 7). Автоматически доступен лишь
+  `.release.previous`; старый артефакт — пока жив `frontend-dist` (90 дней). OTel, Sentry и
+  k8s — следующие срезы; наблюдаемость — `deploy.log`, `docker logs`, `verify.sh`.
 - **Rate limiter в памяти** привязан к одному процессу — соответствует одному экземпляру
   API; при масштабировании потребуется общий store.
 - **Секреты и `.env.production` вне pipeline**: workflow их не читает и не пишет; ротация —
@@ -2547,11 +2774,13 @@ http://[::]:8080`), причина другая: OOM (`oom=true` → смотр�
    задержкам; мониторинг — внешняя проверка health, `docker logs` и SQL (§9). Пороги в §9 —
    отправная точка, а не настроенный алертинг.
 6. **CI/CD покрывает не всё.** Pipeline (§6a) собирает и публикует образы `api` и
-   `migrations`, накатывает миграции и выкатывает API после подтверждения, но не управляет
-   `db`, Caddy, SPA, расписанием бэкапов и секретами. Миграции forward-only и автоматически
-   не откатываются; blue-green и канареечного выката нет — короткий простой на пересоздании
-   API остаётся; staging-хоста по умолчанию нет, поэтому проверка идёт на production после
-   выката.
+   `migrations`, накатывает миграции и выкатывает API после подтверждения; SPA собирает
+   `frontend-ci` и выкатывает `frontend-deploy` (§6a.10). Вне pipeline остаются `db`, Caddy,
+   расписание бэкапов, секреты, bootstrap сервера, администратор и справочники. Миграции
+   forward-only и автоматически не откатываются; blue-green и канареечного выката нет —
+   короткий простой на пересоздании API остаётся; SPA-откат ограничен `.release.previous` или
+   повторным выкатом артефакта `frontend-dist` (90 дней); staging-хоста по умолчанию нет,
+   поэтому проверка идёт на production после выката.
 7. **SMTP только STARTTLS.** Порт 465 (implicit TLS) не поддерживается `System.Net.Mail`;
    провайдер, требующий 465, потребует MailKit — отдельный срез. Без настроенной почты
    подтверждение email и сброс пароля отвечают 409.
