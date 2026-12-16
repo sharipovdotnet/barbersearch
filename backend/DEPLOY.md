@@ -560,6 +560,10 @@ fail-fast: лучше узнать о мёртвом хранилище сраз
 получает обновления через `getUpdates` по исходящему HTTPS (с `Telegram__ApiIpAddress`,
 если он задан); `Telegram__WebhookSecret` в этом режиме не требуется.
 
+URL запроса Bot API содержит токен бота, поэтому категория `System.Net.Http.HttpClient.telegram` в
+`Logging:LogLevel` закреплена на `Critical` (в Serilog это `Fatal`): иначе исходящие запросы
+пишут в журнал полный URL с токеном. Не понижайте этот уровень.
+
 - `release.sh` (шаг 5/7, после `up -d --no-deps api` и до `verify.sh`) вызывает
   `telegram-webhook.sh register`: в webhook mode — `setWebhook`, в polling mode —
   `deleteWebhook`. В webhook mode обязательны `Telegram__BotToken`, `Telegram__BotUsername`
