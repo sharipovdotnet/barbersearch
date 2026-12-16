@@ -62,7 +62,7 @@ export function BarberCard({
   return (
     <a
       href={href}
-      className="group block h-full rounded-2xl focus-visible:ring-3 focus-visible:ring-brand-ink focus-visible:outline-none"
+      className="group block h-full rounded-xl focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
       onClick={(event) => {
         if (!isPlainClick(event)) {
           return
@@ -72,23 +72,19 @@ export function BarberCard({
         navigate(href)
       }}
     >
-      <Card className="h-full rounded-2xl motion-safe:transition-shadow motion-safe:duration-200 group-hover:shadow-lg group-hover:ring-brand/30 group-focus-visible:shadow-lg group-focus-visible:ring-brand-ink">
+      <Card className="h-full transition-colors group-hover:ring-foreground/20 group-focus-visible:ring-foreground/20">
         <CardHeader>
           <div className="flex items-start gap-3">
-            <Avatar
-              size="lg"
-              aria-hidden
-              className="ring-2 ring-brand/15 ring-offset-2 ring-offset-card"
-            >
+            <Avatar size="lg" aria-hidden>
               {barber.avatarUrl && (
                 <AvatarImage {...avatarImageSource(barber.avatarUrl)} alt="" />
               )}
-              <AvatarFallback className="bg-brand-soft text-brand-ink">
+              <AvatarFallback>
                 {getInitials(barber.displayName)}
               </AvatarFallback>
             </Avatar>
             <div className="min-w-0 flex-1">
-              <CardTitle className="font-semibold break-words">
+              <CardTitle className="break-words">
                 {barber.displayName}
               </CardTitle>
               <p className="mt-1 flex items-start gap-1 text-sm text-muted-foreground">
@@ -103,17 +99,11 @@ export function BarberCard({
 
         <CardContent className="space-y-3">
           <div className="flex flex-wrap items-center gap-2">
-            <Badge
-              variant="outline"
-              className="border-brand/20 bg-brand-soft text-brand-ink"
-            >
+            <Badge variant="outline">
               {t(BARBER_GRADE_LABELS[barber.grade])}
             </Badge>
             <p className="flex items-center gap-1.5 text-sm">
-              <Star
-                className="size-3.5 fill-brand-accent text-brand-accent"
-                aria-hidden
-              />
+              <Star className="size-3.5 fill-current" aria-hidden />
               {barber.rating === null ? (
                 <span className="text-muted-foreground">
                   {t('Пока нет отзывов')}

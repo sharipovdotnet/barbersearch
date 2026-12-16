@@ -1,5 +1,4 @@
 import {
-  Check,
   ChevronDown,
   LayoutGrid,
   Loader2,
@@ -47,13 +46,6 @@ type SearchFormProps = {
  */
 const CONTROL_HEIGHT = 'h-11 sm:h-10'
 
-/**
- * Фокус полей и селектов панели: сплошной брендовый токен вместо полупрозрачного
- * кольца. `brand/30` на белой карточке не дотягивает до 3:1 (WCAG 1.4.11).
- */
-const CONTROL_FOCUS_CLASSES =
-  'focus-visible:border-brand focus-visible:ring-3 focus-visible:ring-brand-ink'
-
 /** Иконки форматов: один взгляд на чип объясняет вариант без чтения подписи. */
 const SALON_TYPE_ICONS: Record<SalonType, LucideIcon> = {
   Barbershop: Scissors,
@@ -72,9 +64,9 @@ const SALON_TYPE_ICONS: Record<SalonType, LucideIcon> = {
  */
 const SALON_TYPE_CHIP_CLASSES = cn(
   'flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full border border-input px-3 text-sm whitespace-nowrap transition-colors select-none',
-  'hover:bg-brand-soft',
-  'has-[:checked]:border-brand has-[:checked]:bg-brand has-[:checked]:text-brand-foreground',
-  'has-[:focus-visible]:ring-3 has-[:focus-visible]:ring-brand-ink',
+  'hover:bg-muted',
+  'has-[:checked]:border-foreground has-[:checked]:bg-foreground has-[:checked]:text-background',
+  'has-[:focus-visible]:ring-3 has-[:focus-visible]:ring-ring/50',
   // На `lg` чип — сегмент общей строки (см. `TYPE_ROW_CLASSES`): содержимое
   // по центру, а небольшой `px` оставляет длинной подписи место внутри
   // равной доли. На узком экране чип остаётся пилюлей по ширине текста.
@@ -103,7 +95,7 @@ const TYPE_ROW_CLASSES =
  */
 const SELECT_CLASSES = cn(
   'w-full min-w-0 appearance-none rounded-lg border border-input bg-transparent py-1 pr-8 pl-2.5 text-base transition-colors outline-none md:text-sm',
-  CONTROL_FOCUS_CLASSES,
+  'focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50',
   'disabled:cursor-not-allowed disabled:bg-input/50 disabled:opacity-50',
   CONTROL_HEIGHT
 )
@@ -186,13 +178,7 @@ function SalonTypeOption({
         className="sr-only"
         onChange={() => onSelect(type)}
       />
-      {/* Выбранный чип меняет иконку на галочку: состояние читается не только цветом,
-          а ширина чипа не прыгает при выборе. */}
-      {checked ? (
-        <Check aria-hidden className="size-4" />
-      ) : (
-        <Icon aria-hidden className="size-4" />
-      )}
+      <Icon aria-hidden className="size-4" />
       <span>{label}</span>
     </label>
   )
@@ -452,7 +438,7 @@ export function SearchForm({ isSearching, onSearch }: SearchFormProps) {
     <form
       role="search"
       aria-label={t('Поиск мастера')}
-      className="mt-8 w-full rounded-2xl bg-card p-4 text-card-foreground shadow-xl ring-1 ring-stage-border sm:p-5"
+      className="mt-8 w-full rounded-2xl bg-card p-4 ring-1 ring-foreground/10 sm:p-5"
       onSubmit={handleSubmit}
     >
       {/* `gap-y-3`: подпись второго яруса сама отделяет его от полей первого,
@@ -475,7 +461,7 @@ export function SearchForm({ isSearching, onSearch }: SearchFormProps) {
           minLength={CITY_SUGGESTIONS_MIN_LENGTH}
           listLabel={t('Подсказки города')}
           placeholder={t('Москва')}
-          inputClassName={cn(CONTROL_HEIGHT, CONTROL_FOCUS_CLASSES)}
+          inputClassName={CONTROL_HEIGHT}
         />
 
         <FieldShell className="lg:col-span-3 lg:col-start-5 lg:row-start-1">
@@ -490,7 +476,6 @@ export function SearchForm({ isSearching, onSearch }: SearchFormProps) {
             // приглушаем её до веса стрелок у селектов.
             className={cn(
               CONTROL_HEIGHT,
-              CONTROL_FOCUS_CLASSES,
               '[&::-webkit-calendar-picker-indicator]:opacity-60'
             )}
             onChange={(event) => setDate(event.target.value)}
@@ -510,7 +495,6 @@ export function SearchForm({ isSearching, onSearch }: SearchFormProps) {
             // единственный чёрный глиф панели перетягивал бы внимание.
             className={cn(
               CONTROL_HEIGHT,
-              CONTROL_FOCUS_CLASSES,
               '[&::-webkit-calendar-picker-indicator]:opacity-60'
             )}
             onChange={(event) => handleTimeChange(event.target.value)}
@@ -563,7 +547,7 @@ export function SearchForm({ isSearching, onSearch }: SearchFormProps) {
             value={additionalService}
             placeholder={t('Например, борода')}
             autoComplete="off"
-            className={cn(CONTROL_HEIGHT, CONTROL_FOCUS_CLASSES)}
+            className={CONTROL_HEIGHT}
             onChange={(event) => setAdditionalService(event.target.value)}
           />
           {catalogs.additionalServices.length > 0 && (
@@ -617,10 +601,7 @@ export function SearchForm({ isSearching, onSearch }: SearchFormProps) {
           <Button
             type="submit"
             size="lg"
-            className={cn(
-              'w-full bg-brand px-5 text-brand-foreground hover:bg-brand/90 focus-visible:border-brand-ink focus-visible:ring-brand-ink',
-              CONTROL_HEIGHT
-            )}
+            className={cn('w-full px-5', CONTROL_HEIGHT)}
             aria-busy={isSearching}
           >
             {isSearching ? (
