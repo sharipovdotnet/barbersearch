@@ -71,7 +71,7 @@ test.describe('подтверждение email', () => {
       const received = await waitForMessageTo(email)
 
       expect(received.Subject).toBe(
-        'Подтвердите адрес электронной почты — BarberSearch'
+        'Подтвердите адрес электронной почты — Klipp'
       )
       expect(received.To.map((recipient) => recipient.Address)).toContain(email)
 
