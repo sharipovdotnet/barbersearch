@@ -34,7 +34,7 @@ public sealed class EmailVerificationTests
     private const string PublicUrl = "http://localhost:5173";
 
     private const string Subject =
-        "Подтвердите адрес электронной почты — BarberSearch";
+        "Подтвердите адрес электронной почты — Klipp";
 
     private readonly PostgresFixture _database;
 

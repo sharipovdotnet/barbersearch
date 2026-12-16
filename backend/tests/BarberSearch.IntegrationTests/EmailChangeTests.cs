@@ -35,10 +35,10 @@ public sealed class EmailChangeTests
     private const string PublicUrl = "http://localhost:5173";
 
     private const string ConfirmationSubject =
-        "Подтвердите новый адрес электронной почты — BarberSearch";
+        "Подтвердите новый адрес электронной почты — Klipp";
 
     private const string NoticeSubject =
-        "Запрошена смена адреса электронной почты — BarberSearch";
+        "Запрошена смена адреса электронной почты — Klipp";
 
     private readonly PostgresFixture _database;
 

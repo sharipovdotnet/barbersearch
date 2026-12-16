@@ -309,7 +309,7 @@ public class EmailOutboxDispatchTests
             var created = EmailOutboxMessage.Create(
                 Guid.NewGuid().ToString("D"),
                 "client@example.com",
-                "Подтвердите адрес электронной почты — BarberSearch",
+                "Подтвердите адрес электронной почты — Klipp",
                 """
                 <p>Здравствуйте!</p>
                 <p><a href="http://localhost:5173/verify-email?token=abc_DEF-123">Подтвердить адрес</a></p>

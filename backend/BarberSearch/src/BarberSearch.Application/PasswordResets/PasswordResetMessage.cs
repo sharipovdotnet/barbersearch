@@ -26,7 +26,7 @@ public static class PasswordResetMessage
     /// <summary>
     /// Тема письма сброса пароля.
     /// </summary>
-    public const string SUBJECT = "Сброс пароля — BarberSearch";
+    public const string SUBJECT = "Сброс пароля — Klipp";
 
     /// <summary>
     /// Собирает письмо со ссылкой для сброса пароля.
@@ -62,7 +62,7 @@ public static class PasswordResetMessage
             <body style="margin:0;padding:24px;background:#f6f6f6;font-family:Arial,Helvetica,sans-serif;color:#1f1f1f;">
               <div style="max-width:560px;margin:0 auto;background:#ffffff;border-radius:8px;padding:32px;">
                 {greetingHtml}
-                <p>Вы запросили сброс пароля на BarberSearch. Нажмите кнопку ниже, чтобы задать
+                <p>Вы запросили сброс пароля на Klipp. Нажмите кнопку ниже, чтобы задать
                 новый пароль.</p>
                 <p style="margin:32px 0;">
                   <a href="{encodedLink}"
@@ -72,7 +72,7 @@ public static class PasswordResetMessage
                 </p>
                 <p>Ссылка действует {lifetimeMinutes} минут. Если вы не запрашивали сброс,
                 просто проигнорируйте письмо — пароль останется прежним.</p>
-                <p style="color:#666666;font-size:14px;">BarberSearch</p>
+                <p style="color:#666666;font-size:14px;">Klipp</p>
               </div>
             </body>
             </html>
@@ -81,7 +81,7 @@ public static class PasswordResetMessage
         var text = $"""
             {greetingText}
 
-            Вы запросили сброс пароля на BarberSearch. Нажмите кнопку ниже, чтобы задать
+            Вы запросили сброс пароля на Klipp. Нажмите кнопку ниже, чтобы задать
             новый пароль.
 
             Задать новый пароль: {link}
@@ -89,7 +89,7 @@ public static class PasswordResetMessage
             Ссылка действует {lifetimeMinutes} минут. Если вы не запрашивали сброс, просто
             проигнорируйте письмо — пароль останется прежним.
 
-            BarberSearch
+            Klipp
             """;
 
         return new EmailMessage(to, SUBJECT, html, text);

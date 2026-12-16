@@ -211,7 +211,7 @@ public sealed class EmailOutboxPersistenceTests
         var created = EmailOutboxMessage.Create(
             deduplicationKey,
             "client@example.com",
-            "Сброс пароля — BarberSearch",
+            "Сброс пароля — Klipp",
             "<p><a href=\"http://localhost:5173/reset-password?token=abc_DEF-123\">Задать пароль</a></p>",
             "Задать новый пароль: http://localhost:5173/reset-password?token=abc_DEF-123",
             now);

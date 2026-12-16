@@ -21,7 +21,7 @@ public static class EmailChangeNoticeMessage
     /// <summary>
     /// Тема уведомления о запрошенной смене адреса.
     /// </summary>
-    public const string SUBJECT = "Запрошена смена адреса электронной почты — BarberSearch";
+    public const string SUBJECT = "Запрошена смена адреса электронной почты — Klipp";
 
     /// <summary>
     /// Собирает уведомление на старый адрес.
@@ -50,7 +50,7 @@ public static class EmailChangeNoticeMessage
             <body style="margin:0;padding:24px;background:#f6f6f6;font-family:Arial,Helvetica,sans-serif;color:#1f1f1f;">
               <div style="max-width:560px;margin:0 auto;background:#ffffff;border-radius:8px;padding:32px;">
                 {greetingHtml}
-                <p>В вашем аккаунте BarberSearch запрошена смена адреса электронной почты на
+                <p>В вашем аккаунте Klipp запрошена смена адреса электронной почты на
                 <b>{encodedNewEmail}</b>.</p>
                 <p>Новый адрес станет адресом входа только после перехода по ссылке из письма,
                 которое мы отправили на него. Пока ссылка не подтверждена, вход работает с
@@ -58,7 +58,7 @@ public static class EmailChangeNoticeMessage
                 <p>Если вы не отправляли заявку, возможно, кто-то получил доступ к вашей сессии.
                 Смените пароль в личном кабинете и напишите в поддержку — смена адреса не
                 произойдёт без подтверждения с нового почтового ящика.</p>
-                <p style="color:#666666;font-size:14px;">BarberSearch</p>
+                <p style="color:#666666;font-size:14px;">Klipp</p>
               </div>
             </body>
             </html>
@@ -67,7 +67,7 @@ public static class EmailChangeNoticeMessage
         var text = $"""
             {greetingText}
 
-            В вашем аккаунте BarberSearch запрошена смена адреса электронной почты на
+            В вашем аккаунте Klipp запрошена смена адреса электронной почты на
             {newEmail}.
 
             Новый адрес станет адресом входа только после перехода по ссылке из письма,
@@ -78,7 +78,7 @@ public static class EmailChangeNoticeMessage
             Смените пароль в личном кабинете и напишите в поддержку — смена адреса не
             произойдёт без подтверждения с нового почтового ящика.
 
-            BarberSearch
+            Klipp
             """;
 
         return new EmailMessage(to, SUBJECT, html, text);

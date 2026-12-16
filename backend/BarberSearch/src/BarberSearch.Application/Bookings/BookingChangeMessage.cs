@@ -117,7 +117,7 @@ public static class BookingChangeMessage
         }
 
         html
-            .Append("    <p style=\"color:#666666;font-size:14px;\">BarberSearch</p>\n")
+            .Append("    <p style=\"color:#666666;font-size:14px;\">Klipp</p>\n")
             .Append("  </div>\n")
             .Append("</body>\n")
             .Append("</html>");

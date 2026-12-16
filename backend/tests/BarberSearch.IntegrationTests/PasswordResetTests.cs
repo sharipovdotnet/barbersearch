@@ -41,7 +41,7 @@ public sealed class PasswordResetTests
 
     private const string NewPassword = "NewIntegration!Passw0rd";
 
-    private const string Subject = "Сброс пароля — BarberSearch";
+    private const string Subject = "Сброс пароля — Klipp";
 
     private readonly PostgresFixture _database;
 

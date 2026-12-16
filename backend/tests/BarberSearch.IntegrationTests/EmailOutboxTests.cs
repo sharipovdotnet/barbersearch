@@ -314,7 +314,7 @@ public sealed class EmailOutboxTests
             var created = EmailOutboxMessage.Create(
                 $"seed-{Guid.NewGuid():N}",
                 NewEmail($"outbox-seed-{index}"),
-                "Сброс пароля — BarberSearch",
+                "Сброс пароля — Klipp",
                 "<p><a href=\"http://localhost:5173/reset-password?token=seed\">Задать пароль</a></p>",
                 "Задать новый пароль: http://localhost:5173/reset-password?token=seed",
                 now);
