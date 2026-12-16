@@ -32,6 +32,9 @@ public class TelegramOptionsTests
         Assert.Null(options.BotToken);
         Assert.Null(options.BotUsername);
         Assert.Null(options.WebhookSecret);
+        Assert.Null(options.UpdateMode);
+        Assert.Null(options.ApiIpAddress);
+        Assert.Equal(TelegramUpdateMode.Webhook, options.UpdateModeValue);
     }
 
     [Fact]
@@ -54,5 +57,53 @@ public class TelegramOptionsTests
         var options = new TelegramOptions { BotToken = "123456:test" };
 
         Assert.Throws<InvalidOperationException>(() => options.BuildDeepLink("ABCDEF"));
+    }
+
+    [Theory]
+    [InlineData(null, TelegramUpdateMode.Webhook)]
+    [InlineData("", TelegramUpdateMode.Webhook)]
+    [InlineData("   ", TelegramUpdateMode.Webhook)]
+    [InlineData("webhook", TelegramUpdateMode.Webhook)]
+    [InlineData("WEBHOOK", TelegramUpdateMode.Webhook)]
+    [InlineData("polling", TelegramUpdateMode.Polling)]
+    [InlineData(" PollinG ", TelegramUpdateMode.Polling)]
+    public void UpdateMode_defaults_to_webhook_and_accepts_allowed_values_case_insensitively(
+        string? value,
+        TelegramUpdateMode expected)
+    {
+        Assert.Equal(expected, TelegramOptions.ParseUpdateMode(value));
+        Assert.Equal(
+            expected,
+            new TelegramOptions { UpdateMode = value }.UpdateModeValue);
+    }
+
+    [Theory]
+    [InlineData("poll")]
+    [InlineData("webhooks")]
+    [InlineData("true")]
+    [InlineData("web hook")]
+    [InlineData("getUpdates")]
+    public void UpdateMode_rejects_unknown_values_with_the_key_in_message(string value)
+    {
+        var options = new TelegramOptions { UpdateMode = value };
+
+        var exception = Assert.Throws<InvalidOperationException>(() => options.UpdateModeValue);
+
+        Assert.Contains("Telegram:UpdateMode", exception.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Polling_mode_does_not_require_webhook_secret()
+    {
+        var options = new TelegramOptions
+        {
+            BotToken = "123456:test",
+            BotUsername = "barbersearch_bot",
+            UpdateMode = "polling"
+        };
+
+        Assert.True(options.IsConfigured);
+        Assert.Equal(TelegramUpdateMode.Polling, options.UpdateModeValue);
+        Assert.Null(options.WebhookSecret);
     }
 }

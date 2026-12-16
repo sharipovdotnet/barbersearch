@@ -19,12 +19,25 @@
 #   2. pull + run the migrations image (unless SKIP_MIGRATIONS=1), one-shot, profile tools;
 #   3. pull the API image;
 #   4. `up -d --no-deps api` — db and caddy are not recreated;
-#   5. verify.sh https://$DOMAIN;
-#   6. record the release in .release.current (and the previous image in .release.previous).
+#   5. deploy/telegram-webhook.sh register — webhook mode: setWebhook (Token+Username+
+#      WebhookSecret required); polling mode: deleteWebhook (Token+Username required,
+#      WebhookSecret optional); when the required keys are absent it logs
+#      "skipped/disabled" and exits 0 (optional Telegram__ApiIpAddress only affects the
+#      Bot API transport);
+#   6. verify.sh https://$DOMAIN (Telegram checks are advisory warnings; API checks gate);
+#   7. record the release in .release.current (and the previous image in .release.previous).
 #
 # If verification fails, the API is rolled back to the image in .release.previous and
 # verified again; migrations are NOT rolled back (they are forward-only), so a database
 # restore from the backup taken in step 1 is the only way back. The script then exits 1.
+# Telegram problems reported by verify.sh are warnings and do not trigger that rollback;
+# the hard Telegram gate is step 5.
+#
+# If the Telegram step fails (partial configuration for the selected Telegram__UpdateMode,
+# a rejected token or an unreachable Bot API), the release stops before verify. The API is
+# left running but unverified and .release.current is not advanced, so .release.previous
+# (the last verified image) remains the rollback target; a Telegram outage is not a reason
+# to roll back a healthy API.
 #
 # `.release.previous` is advanced to the last verified image right after the backup, before
 # the stack is touched. That is what makes "roll back to .release.previous" mean "roll back
@@ -34,10 +47,11 @@
 # `--rollback` takes .release.previous, deploys it with SKIP_MIGRATIONS=1, verifies it and
 # swaps the two release files. It does not take a backup and does not run migrations.
 #
-# Secrets: deploy/.env.production is only READ (DOMAIN), never sourced and never printed.
-# Image names and tags are printed; no variable value from that file is logged. Every
-# compose invocation receives the validated image variables through the environment, which
-# takes precedence over --env-file, so the released tag is exactly the one passed in.
+# Secrets: deploy/.env.production is only READ (DOMAIN here; Telegram__* by
+# deploy/telegram-webhook.sh), never sourced and never printed. Image names and tags are
+# printed; no variable value from that file is logged. Every compose invocation receives the
+# validated image variables through the environment, which takes precedence over --env-file,
+# so the released tag is exactly the one passed in.
 #
 # Environment inputs:
 #   API_IMAGE         required for a deploy; the immutable sha-<sha> tag
@@ -46,8 +60,8 @@
 #   DEPLOY_ROOT       optional; default is the parent of the directory holding this script
 #                     (i.e. /srv/barbersearch). Tests only — production does not set it.
 #
-# Exit codes: 0 success; 1 failure (verify/rollback/migration/backup); 75 another release
-# is already running (flock); 2 usage error.
+# Exit codes: 0 success; 1 failure (verify/rollback/migration/backup/Telegram step);
+# 75 another release is already running (flock); 2 usage error.
 
 set -Eeuo pipefail
 umask 077
@@ -231,7 +245,15 @@ compose() {
 # --- deploy -----------------------------------------------------------------
 
 verify_release() {
-	bash "${DEPLOY_DIR}/verify.sh" "${URL}"
+	VERIFY_ENV_FILE="${DEPLOY_ROOT}/${ENV_FILE}" bash "${DEPLOY_DIR}/verify.sh" "${URL}"
+}
+
+apply_telegram_update_mode() {
+	# The script reads Telegram__UpdateMode itself: webhook mode registers setWebhook,
+	# polling mode removes any webhook with deleteWebhook. It exits 0 with a
+	# "skipped/disabled" line when the required Telegram keys are absent, so a release
+	# without Telegram behaves exactly as before.
+	bash "${DEPLOY_DIR}/telegram-webhook.sh" register "${DEPLOY_ROOT}/${ENV_FILE}"
 }
 
 # Returns 0 only when the previous image was started AND verified. Every failure path logs
@@ -284,7 +306,7 @@ deploy() {
 
 	log "release start: api=${api_image} migrations=${MIGRATIONS_IMAGE} skip_migrations=${SKIP_MIGRATIONS} url=${URL}"
 
-	log "step 1/6: backup (mandatory; a failed backup stops the release before anything changes)"
+	log "step 1/7: backup (mandatory; a failed backup stops the release before anything changes)"
 	if ! bash "${DEPLOY_DIR}/backup.sh"; then
 		die "backup failed; the stack was not touched (fix the backup first, then release again)"
 	fi
@@ -292,9 +314,9 @@ deploy() {
 	record_previous_release
 
 	if [[ "${SKIP_MIGRATIONS}" == "1" ]]; then
-		log "step 2/6: migrations skipped (SKIP_MIGRATIONS=1)"
+		log "step 2/7: migrations skipped (SKIP_MIGRATIONS=1)"
 	else
-		log "step 2/6: pull and run migrations image ${MIGRATIONS_IMAGE}"
+		log "step 2/7: pull and run migrations image ${MIGRATIONS_IMAGE}"
 		if ! compose --profile tools pull migrate; then
 			die "cannot pull ${MIGRATIONS_IMAGE}: if the registry returned 401, log the VPS in to ghcr.io (DEPLOY.md §6a.4). Nothing was applied"
 		fi
@@ -305,25 +327,30 @@ deploy() {
 		log "migrations applied (re-running the bundle is a no-op)"
 	fi
 
-	log "step 3/6: pull api image ${api_image}"
+	log "step 3/7: pull api image ${api_image}"
 	if ! compose pull api; then
 		die "cannot pull ${api_image}: if the registry returned 401, log the VPS in to ghcr.io (DEPLOY.md §6a.4). The previous container is still running"
 	fi
 
 	# --no-deps: db and caddy must keep running; --remove-orphans is deliberately absent so
 	# an unrelated container is never removed by a release.
-	log "step 4/6: recreate api only (db and caddy are not recreated)"
+	log "step 4/7: recreate api only (db and caddy are not recreated)"
 	if ! compose up -d --no-deps api; then
 		die "docker compose up -d --no-deps api failed for ${api_image}: the API may be stopped — check deploy.log and \`docker compose ps\`"
 	fi
 
-	log "step 5/6: verify ${URL}"
+	log "step 5/7: apply Telegram update mode (webhook: setWebhook; polling: deleteWebhook; skipped when not configured)"
+	if ! apply_telegram_update_mode; then
+		die "Telegram update-mode step failed (setWebhook in webhook mode, deleteWebhook in polling mode): the API may be running but has not been verified and .release.current was not advanced. Fix Telegram__* in ${ENV_FILE} or the Telegram Bot API availability, then run the release again (the backup is repeated and migrations are idempotent)"
+	fi
+
+	log "step 6/7: verify ${URL}"
 	if ! verify_release; then
 		rollback_api || true
 		exit 1
 	fi
 
-	log "step 6/6: record the release"
+	log "step 7/7: record the release"
 	write_release_file "${CURRENT_FILE}" "${api_image}"
 	log "release complete: ${api_image} is live and verified"
 

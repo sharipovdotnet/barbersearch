@@ -21,8 +21,9 @@ workflow запускает релиз после подтверждения (§
 | [deploy/Caddyfile](deploy/Caddyfile) | TLS, SPA, reverse proxy, security-заголовки |
 | [deploy/postgresql.conf](deploy/postgresql.conf) | тюнинг PostgreSQL 18 под 8 GB |
 | [deploy/backup.sh](deploy/backup.sh) | ежедневный дамп в S3; его же запускает `release.sh` перед выкатом |
-| [deploy/release.sh](deploy/release.sh) | выкат и откат на VPS: `backup → migrate → api → verify` |
-| [deploy/verify.sh](deploy/verify.sh) | read-only проверки после выката: health, HSTS, заголовки, 401 |
+| [deploy/release.sh](deploy/release.sh) | выкат и откат на VPS: `backup → migrate → api → telegram → verify` |
+| [deploy/verify.sh](deploy/verify.sh) | read-only проверки после выката: health, HSTS, заголовки, 401; при настроенном Telegram — только предупреждения по `getWebhookInfo` |
+| [deploy/telegram-webhook.sh](deploy/telegram-webhook.sh) | идемпотентные setWebhook/deleteWebhook и проверка Telegram-вебхука; его вызывают `release.sh` и `verify.sh` |
 | [deploy/bootstrap-admin.sql](deploy/bootstrap-admin.sql) | повышение первого пользователя до администратора |
 | [deploy/smoke.ps1](deploy/smoke.ps1) | 105 проверок живого хоста; Windows, для разработки и CI |
 | [Dockerfile](Dockerfile) | образ API, контекст сборки — `backend/` |
@@ -230,7 +231,7 @@ ls -ld /srv/barbersearch /srv/barbersearch/*
 | Каталог | Владелец | Права | Почему так |
 |---|---|---|---|
 | `/srv/barbersearch` | `deploy:deploy` | `755` | корень релиза: `release.sh` пишет сюда `deploy.log`, `.deploy.lock`, `.release.current`/`.release.previous`, а `rsync` создаёт `deploy/`. Root-owned каталог сломал бы и rsync, и релиз (`deploy root ... is not writable by ...`) |
-| `/srv/barbersearch/deploy` | `deploy:deploy` | `755` | compose, `Caddyfile`, `postgresql.conf`, `backup.sh`, `verify.sh`, `release.sh`; сюда же workflow кладёт обновления. `.env.production` живёт здесь и в git-ignore |
+| `/srv/barbersearch/deploy` | `deploy:deploy` | `755` | compose, `Caddyfile`, `postgresql.conf`, `backup.sh`, `verify.sh`, `release.sh`, `telegram-webhook.sh`; сюда же workflow кладёт обновления. `.env.production` живёт здесь и в git-ignore |
 | `/srv/barbersearch/data-protection` | `1654:1654` | `700` | API пишет key ring от UID 1654. **Named volume здесь не годится**: Docker создаст его root-owned, write-probe на старте не пройдёт, и контейнер уйдёт в restart loop |
 | `/srv/barbersearch/web` | `deploy:deploy` | `755` | SPA читает Caddy (в контейнере — root), пишет `rsync` от `deploy`. Файлы внутри — `644` |
 | `/srv/barbersearch/backups` | `deploy:deploy` | `755` | сюда пишет `backup.sh`: дамп, `.backup.lock` и локальный retention. Cron может идти от root, но `release.sh` вызывает тот же скрипт от `deploy`, поэтому root-owned каталог сломал бы обязательный бэкап перед каждым релизом. Сами дампы — `600` |
@@ -548,7 +549,67 @@ fail-fast: лучше узнать о мёртвом хранилище сраз
 | `Reminders__Enabled` | да | `true` | `false` — напоминания не создаются; с включённым флагом и без каналов воркер работает, но ничего не доставляет |
 | `Telegram__BotToken` | нет | `<TELEGRAM_BOT_TOKEN>` | пусто — вебхук не регистрируется, канал выключен |
 | `Telegram__BotUsername` | нет | `barbersearch_bot` | нужен для ссылки привязки чата |
-| `Telegram__WebhookSecret` | нет | `<TELEGRAM_WEBHOOK_SECRET>` | без секрета вебхук не ставится; с секретом — проверяется заголовок Telegram |
+| `Telegram__UpdateMode` | нет | `webhook` | `webhook` (по умолчанию при пустом/отсутствующем) или `polling` (регистр не важен); в polling приложение вызывает `deleteWebhook` и `getUpdates` по исходящему HTTPS; неверное значение — ошибка |
+| `Telegram__WebhookSecret` | нет | `<TELEGRAM_WEBHOOK_SECRET>` | webhook mode: без секрета вебхук не ставится; polling mode: не нужен |
+| `Telegram__ApiIpAddress` | нет | `149.154.167.220` | пусто — обычный DNS; IPv4/IPv6 literal закрепляет исходящие соединения Bot API на этот IP (TLS всё ещё проверяется для `api.telegram.org`); неверный литерал — падение на старте |
+
+Регистрация/удаление вебхука автоматизированы. В webhook mode (по умолчанию) приложение
+проверяет `X-Telegram-Bot-Api-Secret-Token` и отвечает на `POST /api/telegram/webhook`;
+адрес `https://<DOMAIN>/api/telegram/webhook` регистрирует `deploy/telegram-webhook.sh`.
+В polling mode входящий вебхук не нужен: приложение на старте вызывает `deleteWebhook` и
+получает обновления через `getUpdates` по исходящему HTTPS (с `Telegram__ApiIpAddress`,
+если он задан); `Telegram__WebhookSecret` в этом режиме не требуется.
+
+- `release.sh` (шаг 5/7, после `up -d --no-deps api` и до `verify.sh`) вызывает
+  `telegram-webhook.sh register`: в webhook mode — `setWebhook`, в polling mode —
+  `deleteWebhook`. В webhook mode обязательны `Telegram__BotToken`, `Telegram__BotUsername`
+  и `Telegram__WebhookSecret`; в polling — только token и username. Если обязательные для
+  режима ключи пусты — `skipped/disabled`, релиз идёт дальше; частично заполненный блок —
+  ошибка с именами отсутствующих ключей; необязательный `Telegram__ApiIpAddress` на пропуск
+  не влияет;
+- `verify.sh` при настроенном Telegram вызывает `telegram-webhook.sh check` и показывает
+  его проблемы как предупреждения: они не меняют код возврата и счётчик упавших проверок
+  `verify.sh` и не запускают откат API. В webhook mode проверяется ожидаемый URL,
+  `pending_update_count` не выше `TELEGRAM_PENDING_MAX` (по умолчанию 100), а непустой
+  `last_error_message` — предупреждение (Telegram хранит исторические ошибки). В polling
+  mode проверяется только отсутствие зарегистрированного вебхука. Строгая отдельная
+  проверка — `bash deploy/telegram-webhook.sh check` (в webhook mode секрет эндпоинта
+  дополнительно проверяет `--endpoint`; в polling mode `--endpoint` не используется);
+- регистрация/удаление идемпотентны: `setWebhook` с тем же URL и секретом и `deleteWebhook`
+  можно повторять на каждом релизе. Токен и секрет не попадают в аргументы процессов
+  (`curl --config -` читает конфигурацию из stdin), не печатаются и не пишутся скриптом на
+  диск; env-файл читается построчно, без `source`.
+
+Ошибка шага 5/7 (неполная конфигурация для выбранного `Telegram__UpdateMode`, неверный
+токен, недоступность Bot API) останавливает релиз с кодом 1 до `verify.sh`: API может
+остаться запущенным, но непроверенным, `.release.current` не двигается, автоматического
+отката нет — откат не лечит Telegram. Исправьте конфигурацию/сеть и повторите релиз.
+
+Если с VPS не открывается `api.telegram.org` по DNS-адресу, задайте `Telegram__ApiIpAddress`
+— IPv4/IPv6 literal без скобок. И приложение, и `deploy/telegram-webhook.sh` (`register` и
+`check`) подключаются к этому IP, сохраняя хост `api.telegram.org` для Host/SNI и
+TLS-проверки; пустое значение — обычный DNS. Неверный литерал роняет старт приложения и
+даёт ошибку в скрипте. URL вебхука `https://<DOMAIN>/api/telegram/webhook` и публичный
+приёмный путь не меняются; в polling mode публичный вебхук не используется, а `getUpdates`
+приложения тоже идёт на закреплённый IP. Проверка эндпоинта в `verify.sh`/`--endpoint` идёт
+по `DOMAIN` и закрепление не использует.
+
+Ручной запасной запуск (env-файл по умолчанию лежит рядом со скриптом; путь можно передать
+аргументом или через `ENV_FILE`):
+
+```bash
+cd /srv/barbersearch                 # ручной layout: /opt/barbersearch/backend
+bash deploy/telegram-webhook.sh register
+bash deploy/telegram-webhook.sh check
+# дополнительно (только webhook mode): end-to-end проверка эндпоинта
+# (403 без/с неверным секретом, 200 с настроенным)
+bash deploy/telegram-webhook.sh check --endpoint
+```
+
+В webhook mode `Telegram__WebhookSecret` должен состоять из 1–256 символов `[A-Za-z0-9_-]`
+(требование Bot API), например `openssl rand -hex 32`. `getWebhookInfo` секрет не
+возвращает, поэтому `check` проверяет только регистрацию; `--endpoint` дополнительно
+сверяет секрет с живым API (отправляет пустое JSON-обновление, состояние не меняет).
 
 FCM service account лежит **только на хосте**: `/srv/barbersearch/secrets/fcm-service-account.json`,
 владелец root, режим `644` (файл должен читаться UID 1654), монтируется в контейнер
@@ -1091,10 +1152,11 @@ $COMPOSE logs --tail 20 api
 `stop_grace_period: 45s` больше `Deployment__ShutdownTimeoutSeconds=30`.
 
 **Нормальный путь — merge в main и подтверждённый deploy workflow (§6a.6):** он сам делает
-backup → migrate → pull api → `up -d --no-deps api` → `verify.sh` и записывает
-`.release.current`. Шаги ниже — тот же порядок руками, если pipeline недоступен, нужен
-нестандартный шаг или отлаживается сам релиз. Порядок: **бэкап → release notes и миграции →
-миграции → новый образ → `up -d` → smoke**.
+backup → migrate → pull api → `up -d --no-deps api` → шаг Telegram (setWebhook/deleteWebhook,
+если настроен) → `verify.sh` и записывает `.release.current`. Шаги ниже — тот же порядок руками,
+если pipeline недоступен, нужен нестандартный шаг или отлаживается сам релиз. Порядок:
+**бэкап → release notes и миграции → миграции → новый образ → `up -d` → шаг Telegram
+(setWebhook/deleteWebhook, если настроен) → smoke**.
 
 ### Шаг 1. Бэкап
 
@@ -1175,6 +1237,10 @@ docker compose -f deploy/compose.prod.yml --env-file deploy/.env.production logs
 контейнеры пересозданы не будут. `up -d` пересоздаёт контейнер, если изменился тег образа
 или конфигурация. `docker compose restart api` **не** перечитывает `env_file` — для
 изменённых переменных используйте `up -d --force-recreate api`.
+
+При ручном `up -d` без `release.sh` выполните шаг Telegram сами (идемпотентно, если канал
+настроен; webhook mode — `setWebhook`, polling mode — `deleteWebhook`):
+`bash deploy/telegram-webhook.sh register` (§4.8).
 
 ### Шаг 5. Smoke
 
@@ -1503,16 +1569,22 @@ ssh deploy@<vps-host> \
 4. Approve → rsync `deploy/` → `release.sh`:
 
    ```
-   1/6 backup        deploy/backup.sh; ошибка — релиз не начался
-   2/6 migrate       pull + run --rm migrate (если SKIP_MIGRATIONS=0)
-   3/6 pull api      образ по sha-тегу
-   4/6 up -d --no-deps api
-   5/6 verify        deploy/verify.sh https://$DOMAIN
-   6/6 release       .release.current, предыдущий — .release.previous
+   1/7 backup        deploy/backup.sh; ошибка — релиз не начался
+   2/7 migrate       pull + run --rm migrate (если SKIP_MIGRATIONS=0)
+   3/7 pull api      образ по sha-тегу
+   4/7 up -d --no-deps api
+   5/7 telegram      deploy/telegram-webhook.sh register (webhook: setWebhook; polling: deleteWebhook; иначе skip)
+   6/7 verify        deploy/verify.sh https://$DOMAIN
+   7/7 release       .release.current, предыдущий — .release.previous
    ```
 
 `release.sh` пишет всё в `/srv/barbersearch/deploy.log` и в stdout workflow. Секретов в логе
 нет: печатаются шаги, образы и теги.
+
+Ошибка шага 5/7 (неполная конфигурация для выбранного `Telegram__UpdateMode`, неверный
+токен, Bot API недоступен) останавливает релиз до `verify.sh`: API не откатывается
+автоматически, `.release.current` не меняется. Без настроенного Telegram шаг пишет
+`skipped/disabled` и не влияет на релиз.
 
 `deploy/verify.sh` — read-only проверки от лица анонимного посетителя (GET, без кредов и
 cookie): `/health/live` и `/health/ready` → 200 с ретраями до 60 с, `Strict-Transport-Security`
@@ -1523,6 +1595,11 @@ cookie): `/health/live` и `/health/ready` → 200 с ретраями до 60 �
 пишет, что 200 — SPA-фолбэк, а не утечка документации. Если
 `/srv/barbersearch/web/index.html` ещё нет, SPA-проверки пропускаются с предупреждением, а не
 падают. При любой ошибке код возврата ≠ 0, а последняя строка перечисляет упавшие проверки.
+При настроенном Telegram скрипт дополнительно вызывает `telegram-webhook.sh check` и
+выводит его проблемы как предупреждения: они не меняют код возврата, счётчик упавших
+проверок и не запускают откат API. В webhook mode проверяются URL и очередь, в polling
+mode — отсутствие вебхука. Строгая проверка — `bash deploy/telegram-webhook.sh check`
+(в webhook mode и `--endpoint`); см. §4.8.
 Логин, cookie и сценарии записи не проверяются — для них нужны креды; это покрывает
 `deploy/smoke.ps1` в dev/CI.
 
@@ -1567,6 +1644,7 @@ cookie): `/health/live` и `/health/ready` → 200 с ретраями до 60 �
 образ, что работал до этой попытки), снова гоняет `verify.sh` и выходит с кодом 1.
 `.release.previous` записывается после бэкапа и до изменения стека — поэтому «откатить»
 означает «образ, который был на проде перед этой попыткой».
+Предупреждения Telegram в `verify.sh` не считаются провалом verify и откат не запускают.
 
 **Миграции автоматически не откатываются.** Они forward-only: база остаётся на схеме
 неудавшегося релиза. Если предыдущий образ с ней совместим (аддитивная миграция) — откат
@@ -1574,8 +1652,9 @@ API достаточен. Если нет — единственный путь 
 этого же запуска (§7), и выкат тега, соответствующего восстановленной схеме. `release.sh`
 печатает это предупреждение в лог.
 
-Коды возврата `release.sh`: `0` — успех; `1` — ошибка (backup/миграция/verify/откат);
-`75` — уже идёт другой релиз (`flock`); `2` — ошибка аргументов. Lock-файл
+Коды возврата `release.sh`: `0` — успех; `1` — ошибка
+(backup/миграция/Telegram-регистрация/verify/откат); `75` — уже идёт другой релиз (`flock`);
+`2` — ошибка аргументов. Lock-файл
 `/srv/barbersearch/.deploy.lock` снимает ядро при выходе процесса — удалять его руками не
 нужно и не безопасно.
 
@@ -1609,6 +1688,7 @@ production после выката**: approval → релиз → `verify.sh` и
 | `images` job упал (или backend-ci красный на main) | deploy не запускался: `workflow_run` ждёт `conclusion == success` | починить причину, re-run failed jobs в backend-ci; после успеха deploy запустится сам. Пока образа нет, ручной `image_tag` даст ошибку pull |
 | `docker compose pull` → `401 Unauthorized` | на VPS нет логина GHCR или PAT истёк | `docker login` заново (§6a.4). Если упал pull `migrate` — ничего не применено; если pull `api` — миграции могли уже накатиться, предыдущий контейнер жив |
 | `verify.sh` упал | API не отвечает, заголовки/TLS/401 не сошлись | автоматический откат API на `.release.previous`, повторный verify, exit 1; смотреть `tail -n 100 /srv/barbersearch/deploy.log` (workflow печатает его сам). Если откат тоже не удался — ручной `--rollback` или dispatch со старым тегом |
+| шаг Telegram (setWebhook/deleteWebhook) упал | неполная конфигурация для выбранного `Telegram__UpdateMode`, неверный токен или Bot API недоступен | релиз остановлен до verify, API не откатывался, `.release.current` не двигался; исправить env/сеть и повторить релиз; вручную — `bash deploy/telegram-webhook.sh register` / `check` (§4.8) |
 | миграция упала | `run --rm migrate` вернул ненулевой код; API не трогали | схема в состоянии «часть применена»; чинить forward-fix (новая миграция) или restore из бэкапа (§7). Не редактировать применённую миграцию |
 | `release.sh` → exit 75 | другой релиз держит `flock` | подождать: следующий запуск после завершения; lock снимается сам |
 | deploy не стартовал после зелёного CI | `deploy.yml` нет в default branch, или CI-прогон был по PR | merge `deploy.yml` в main; PR-прогоны деплой не запускают |
@@ -1627,7 +1707,7 @@ production после выката**: approval → релиз → `verify.sh` и
   новый контейнер. Для пользователя это refresh.
 - **Миграции forward-only.** Автоматического отката схемы нет; ломающая миграция = restore
   из бэкапа (§6a.7, §7).
-- **`verify.sh` — анонимные проверки.** Логин, cookie и сценарии записи им не покрыты
+- **`verify.sh` — анонимные HTTP-проверки.** Логин, cookie и сценарии записи им не покрыты
   (они в `deploy/smoke.ps1` для dev/CI); после релиза полезно пройти §5, шаг 11 руками.
 - **GHCR login ручной.** Истёкший PAT останавливает релизы до повторного `docker login`;
   workflow токен на VPS не передаёт — это осознанно.

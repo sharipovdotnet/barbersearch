@@ -5,8 +5,11 @@
 #
 #   bash deploy/verify.sh https://barbersearch.example
 #
-# All checks are GET requests from the host: no credentials, no cookies, no writes. The
-# script therefore proves exactly what an anonymous visitor can see through Caddy.
+# The anonymous HTTP checks are GET requests from the host: no credentials, no cookies, no
+# writes, so they prove what an anonymous visitor can see through Caddy. When Telegram is
+# configured (mode from Telegram__UpdateMode), the script delegates to telegram-webhook.sh
+# check (Bot API getWebhookInfo; token and secret stay inside that script and are never
+# printed). Only key presence is read from the env file to decide whether that check runs.
 #
 # What is checked:
 #   1. /health/live  → 200, retried for up to VERIFY_RETRY_SECONDS (default 60);
@@ -20,9 +23,15 @@
 #   8. when the SPA build is present (/srv/barbersearch/web/index.html): / and a deep
 #      client-side route return 200 text/html (history fallback). Without the build this
 #      is a warning, not an error: the frontend is deployed by a separate slice.
+#   9. when Telegram is configured in ENV_FILE (mode from Telegram__UpdateMode):
+#      telegram-webhook.sh check — webhook mode expects the expected URL and a sane pending
+#      queue; polling mode expects no webhook URL (token+username only; secret optional).
+#      Telegram problems are advisory warnings only: they never affect verify's exit code
+#      or failure count. Strict standalone verification is
+#      `bash deploy/telegram-webhook.sh check` (webhook mode: optionally `--endpoint`).
 #
-# Exit code is 0 only when every check passed. Failures are accumulated, not fatal, so one
-# run reports everything that is broken; the final line names each failed check.
+# Exit code is 0 only when every blocking check passed. Failures are accumulated, not fatal,
+# so one run reports everything that is broken; the final line names each failed check.
 #
 # The base URL may end with a slash (it is stripped) and must not contain a path. The
 # plain-HTTP redirect check assumes the host serves HTTP on port 80; set HTTP_PORT when it
@@ -32,10 +41,14 @@
 #   WEB_ROOT              SPA build directory (default /srv/barbersearch/web)
 #   HTTP_PORT             port for the http→https check (default 80)
 #   VERIFY_RETRY_SECONDS  retry window for the two health checks (default 60)
+#   VERIFY_ENV_FILE       env file used only to decide whether Telegram is configured
+#                         (default: .env.production next to this script; ENV_FILE also works)
 #
-# No secret is read or printed: the script never reads deploy/.env.production.
+# The env file is never sourced; Telegram values are never printed.
 
 set -uo pipefail
+
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 
 BASE_URL=""
 SCHEME=""
@@ -48,6 +61,7 @@ WEB_ROOT="${WEB_ROOT:-/srv/barbersearch/web}"
 VERIFY_RETRY_SECONDS="${VERIFY_RETRY_SECONDS:-60}"
 HTTP_PORT="${HTTP_PORT:-}"
 CURL_TIMEOUT_SECONDS="${CURL_TIMEOUT_SECONDS:-10}"
+ENV_FILE="${VERIFY_ENV_FILE:-${ENV_FILE:-${SCRIPT_DIR}/.env.production}}"
 
 log() {
 	printf '%s verify: %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*"
@@ -114,6 +128,23 @@ header_value() {
 		return 0
 	done <<<"${headers}"
 	return 1
+}
+
+# Reads KEY=value from the env file without sourcing it (the file holds secrets and is not a
+# shell script). Used only to decide whether Telegram is configured; values are never
+# printed here. The LAST occurrence wins, matching compose; CRLF and matching quotes are
+# tolerated.
+read_env_value() {
+	local key="$1" value="" line
+	while IFS= read -r line || [[ -n "${line}" ]]; do
+		line="${line%$'\r'}"
+		[[ "${line}" == "${key}="* ]] || continue
+		value="${line#"${key}="}"
+	done <"${ENV_FILE}"
+	if [[ "${value}" == \"*\" && "${value}" == *\" ]] || [[ "${value}" == \'*\' && "${value}" == *\' ]]; then
+		value="${value:1:${#value}-2}"
+	fi
+	printf '%s' "${value}"
 }
 
 # Parses the base URL into SCHEME/HOST/HTTP_BASE_URL, stripping trailing slashes.
@@ -295,6 +326,99 @@ check_spa() {
 	fi
 }
 
+check_telegram_webhook() {
+	local token username secret update_mode
+	local token_set=0 username_set=0 secret_set=0
+	local -a missing=()
+
+	if [[ ! -r "${ENV_FILE}" ]]; then
+		warn "telegram — ${ENV_FILE} is not readable; skipping Telegram checks"
+		return 0
+	fi
+
+	update_mode="$(read_env_value Telegram__UpdateMode)"
+	if [[ -z "${update_mode}" ]]; then
+		update_mode="webhook"
+	else
+		update_mode="${update_mode,,}"
+	fi
+	case "${update_mode}" in
+	webhook | polling) ;;
+	*)
+		warn "telegram — invalid Telegram__UpdateMode in ${ENV_FILE}; expected webhook or polling (non-blocking)"
+		return 0
+		;;
+	esac
+
+	token="$(read_env_value Telegram__BotToken)"
+	username="$(read_env_value Telegram__BotUsername)"
+	secret="$(read_env_value Telegram__WebhookSecret)"
+
+	if [[ -n "${token//[[:space:]]/}" ]]; then
+		token_set=1
+	fi
+	if [[ -n "${username//[[:space:]]/}" ]]; then
+		username_set=1
+	fi
+	if [[ -n "${secret//[[:space:]]/}" ]]; then
+		secret_set=1
+	fi
+
+	if [[ "${update_mode}" == "webhook" ]]; then
+		if (( token_set + username_set + secret_set == 0 )); then
+			log "SKIP telegram — not configured (Telegram__BotToken/Telegram__BotUsername/Telegram__WebhookSecret are empty)"
+			return 0
+		fi
+
+		if (( token_set + username_set + secret_set < 3 )); then
+			(( token_set )) || missing+=("Telegram__BotToken")
+			(( username_set )) || missing+=("Telegram__BotUsername")
+			(( secret_set )) || missing+=("Telegram__WebhookSecret")
+			warn "telegram — partially configured in ${ENV_FILE}; missing: ${missing[*]} (non-blocking; strict check: bash deploy/telegram-webhook.sh check)"
+			return 0
+		fi
+	else
+		if (( token_set + username_set == 0 )); then
+			log "SKIP telegram — polling not configured (Telegram__BotToken/Telegram__BotUsername are empty)"
+			return 0
+		fi
+
+		if (( token_set + username_set < 2 )); then
+			(( token_set )) || missing+=("Telegram__BotToken")
+			(( username_set )) || missing+=("Telegram__BotUsername")
+			warn "telegram — polling partially configured in ${ENV_FILE}; missing: ${missing[*]} (non-blocking; strict check: bash deploy/telegram-webhook.sh check)"
+			return 0
+		fi
+	fi
+
+	if [[ ! -f "${SCRIPT_DIR}/telegram-webhook.sh" ]]; then
+		warn "telegram — helper script not found: ${SCRIPT_DIR}/telegram-webhook.sh (non-blocking)"
+		return 0
+	fi
+
+	local mode_label="webhook"
+	if [[ "${update_mode}" == "polling" ]]; then
+		mode_label="polling"
+	fi
+
+	local output line
+	if output="$(bash "${SCRIPT_DIR}/telegram-webhook.sh" check "${ENV_FILE}" 2>&1)"; then
+		log "telegram — ${mode_label} OK (advisory; strict check: bash deploy/telegram-webhook.sh check)"
+		while IFS= read -r line; do
+			case "${line}" in
+			*WARN*) warn "telegram — ${line}" ;;
+			esac
+		done <<<"${output}"
+	else
+		warn "telegram — ${mode_label} check failed (non-blocking; strict check: bash deploy/telegram-webhook.sh check)"
+		while IFS= read -r line; do
+			if [[ -n "${line}" ]]; then
+				warn "telegram — ${line}"
+			fi
+		done <<<"${output}"
+	fi
+}
+
 main() {
 	if [[ $# -ne 1 ]]; then
 		die "usage: verify.sh https://HOST[:PORT] (exactly one argument, no path)"
@@ -308,7 +432,7 @@ main() {
 		warn "base URL is not https; production must be verified over TLS, so the HSTS and redirect checks will likely fail"
 	fi
 
-	log "verifying ${BASE_URL} (GET only, no credentials, no cookies)"
+	log "verifying ${BASE_URL} (anonymous HTTP checks: GET only, no credentials, no cookies)"
 
 	wait_for_health "health/live" "${BASE_URL}/health/live"
 	wait_for_health "health/ready" "${BASE_URL}/health/ready"
@@ -319,6 +443,7 @@ main() {
 	check_auth_required
 	check_security_headers
 	check_spa
+	check_telegram_webhook
 
 	if (( ${#FAILED_CHECKS[@]} > 0 )); then
 		log "FAILED: ${#FAILED_CHECKS[@]} of ${CHECK_COUNT} check(s) failed: ${FAILED_CHECKS[*]}"
