@@ -16,7 +16,7 @@ name: deploy
 # (PAT с read:packages, ~/.docker/config.json с правами 600).
 # Workflow не передаёт токен на VPS. Если `docker compose pull` на VPS падает
 # с 401 — значит login отсутствует или PAT истёк; release.sh пишет ошибку
-# в /srv/barbersearch/deploy.log.
+# в /opt/barbersearch/backend/deploy.log.
 # GHCR_READ_TOKEN, SMOKE_EMAIL и SMOKE_PASSWORD этому workflow не нужны:
 # pull идёт под one-time login, verify.sh не логинится. Их можно не заводить.
 on:
@@ -213,7 +213,7 @@ jobs:
             --exclude 'backups' \
             --exclude '*.local' \
             -e "ssh $SSH_OPTS" \
-            deploy/ "$SSH_TARGET:/srv/barbersearch/deploy/"
+            deploy/ "$SSH_TARGET:/opt/barbersearch/backend/deploy/"
 
       # release.sh после rsync может быть без +x — вызываем через bash.
       # Значения в одинарных кавычках: тег провалидирован, остальное — константы.
@@ -226,7 +226,7 @@ jobs:
           # так и задумано (тег провалидирован).
           # shellcheck disable=SC2086,SC2029
           ssh $SSH_OPTS "$SSH_TARGET" \
-            "API_IMAGE='$API_IMAGE' MIGRATIONS_IMAGE='$MIGRATIONS_IMAGE' SKIP_MIGRATIONS='$SKIP_MIGRATIONS' bash /srv/barbersearch/deploy/release.sh"
+            "API_IMAGE='$API_IMAGE' MIGRATIONS_IMAGE='$MIGRATIONS_IMAGE' SKIP_MIGRATIONS='$SKIP_MIGRATIONS' bash /opt/barbersearch/backend/deploy/release.sh"
 
       # Диагностика без окружения: release.sh пишет в лог только шаги и образы,
       # env/секреты не печатает. Если SSH не успел настроиться — просто выходим.
@@ -241,4 +241,4 @@ jobs:
             exit 0
           fi
           # shellcheck disable=SC2086 # SSH_OPTS должен разбиться на аргументы
-          ssh $SSH_OPTS "$SSH_TARGET" 'tail -n 100 /srv/barbersearch/deploy.log' 2>&1 || true
+          ssh $SSH_OPTS "$SSH_TARGET" 'tail -n 100 /opt/barbersearch/backend/deploy.log' 2>&1 || true
