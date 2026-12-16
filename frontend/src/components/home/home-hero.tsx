@@ -14,7 +14,11 @@ export function HomeHero({ isSearching, onSearch }: HomeHeroProps) {
 
   return (
     <section className="mx-auto max-w-5xl px-4 pt-14 pb-10 sm:pt-20">
-      <Badge variant="secondary" className="mb-4">
+      <Badge variant="secondary" className="mb-4 gap-1.5">
+        <span
+          aria-hidden
+          className="size-1.5 rounded-full bg-destructive-solid"
+        />
         {t('Бета')}
       </Badge>
       <h1 className="max-w-2xl font-heading text-4xl font-semibold tracking-tight text-balance sm:text-5xl">
