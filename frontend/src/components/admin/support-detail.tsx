@@ -258,36 +258,36 @@ export function SupportDetail({
       id="support-detail"
       aria-labelledby="support-detail-title"
       aria-busy={isBusy}
-      className="overflow-hidden"
+      className="min-w-0"
     >
-      <div className="space-y-5 p-4 sm:p-5">
+      <div className="flex min-w-0 flex-col gap-5 p-4 sm:p-5">
         {/* Справа место под крестик диалога: он лежит поверх содержимого. */}
-        <div className="flex items-center justify-end pr-8">
-          <SupportStatusBadge status={request.status} />
-        </div>
-
-        <div className="min-w-0 space-y-1.5">
-          <DialogTitle
-            id="support-detail-title"
-            ref={headingRef}
-            tabIndex={-1}
-            className="scroll-mt-20 font-heading text-xl leading-tight font-semibold tracking-tight break-words"
-          >
-            {customerName}
-          </DialogTitle>
-          <p className="text-sm break-all text-muted-foreground">
-            {request.customer.email}
-          </p>
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className="inline-flex h-5 items-center rounded-4xl border border-transparent bg-secondary px-2 py-0.5 text-xs font-medium text-secondary-foreground">
-              {t(SUPPORT_TOPIC_LABELS[request.topic])}
-            </span>
-            <span className="text-xs text-muted-foreground">
-              {t('Создано {date}', {
-                date: formatShortDateTime(request.createdAt),
-              })}
-            </span>
+        <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2 pr-8">
+          <div className="min-w-0 grow basis-52 space-y-1.5">
+            <DialogTitle
+              id="support-detail-title"
+              ref={headingRef}
+              tabIndex={-1}
+              className="scroll-mt-20 font-heading text-xl leading-tight font-semibold tracking-tight break-words"
+            >
+              {customerName}
+            </DialogTitle>
+            <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-sm">
+              <p className="min-w-0 break-all text-muted-foreground">
+                {request.customer.email}
+              </p>
+              <span className="inline-flex h-5 items-center rounded-4xl border border-transparent bg-secondary px-2 py-0.5 text-xs font-medium text-secondary-foreground">
+                {t(SUPPORT_TOPIC_LABELS[request.topic])}
+              </span>
+              <span className="text-xs text-muted-foreground">
+                {t('Создано {date}', {
+                  date: formatShortDateTime(request.createdAt),
+                })}
+              </span>
+            </div>
           </div>
+
+          <SupportStatusBadge status={request.status} />
         </div>
 
         {announcement !== null && (
@@ -299,169 +299,181 @@ export function SupportDetail({
           </p>
         )}
 
-        <Thread request={request} customerName={customerName} />
+        <div className="grid min-w-0 gap-5 lg:grid-cols-[minmax(0,1fr)_22rem] xl:grid-cols-[minmax(0,1fr)_26rem]">
+          <div className="flex min-w-0 flex-col gap-5">
+            <Thread request={request} customerName={customerName} />
 
-        <SupportCustomerContext
-          customer={request.customer}
-          recentBookings={request.recentBookings}
-        />
+            <section
+              aria-labelledby="support-reply-heading"
+              className="min-w-0 space-y-3 border-t pt-4"
+            >
+              <h3 id="support-reply-heading" className="text-sm font-medium">
+                {t('Ответ клиенту')}
+              </h3>
 
-        <section
-          aria-labelledby="support-reply-heading"
-          className="space-y-3 border-t pt-4"
-        >
-          <h3 id="support-reply-heading" className="text-sm font-medium">
-            {t('Ответ клиенту')}
-          </h3>
-
-          <div
-            role="group"
-            aria-label={t('Шаблоны ответа')}
-            className="flex flex-wrap gap-1.5"
-          >
-            {ADMIN_SUPPORT_REPLY_TEMPLATES.map((template) => (
-              <Button
-                key={template.id}
-                type="button"
-                variant="outline"
-                size="sm"
-                className="h-11 sm:h-8"
-                disabled={isClosed || isBusy}
-                onClick={() => insertTemplate(template)}
+              <div
+                role="group"
+                aria-label={t('Шаблоны ответа')}
+                className="flex flex-wrap gap-1.5"
               >
-                {t(template.label)}
-              </Button>
-            ))}
+                {ADMIN_SUPPORT_REPLY_TEMPLATES.map((template) => (
+                  <Button
+                    key={template.id}
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="h-11 sm:h-8"
+                    disabled={isClosed || isBusy}
+                    onClick={() => insertTemplate(template)}
+                  >
+                    {t(template.label)}
+                  </Button>
+                ))}
+              </div>
+
+              <form className="space-y-2" noValidate onSubmit={handleSubmit}>
+                <Label htmlFor="support-reply">{t('Ваш ответ')}</Label>
+                <Textarea
+                  ref={textareaRef}
+                  id="support-reply"
+                  name="reply"
+                  rows={3}
+                  value={draft}
+                  maxLength={ADMIN_SUPPORT_MESSAGE_MAX_LENGTH}
+                  disabled={isClosed}
+                  placeholder={t('Напишите ответ клиенту…')}
+                  aria-invalid={replyError !== null ? true : undefined}
+                  aria-describedby={
+                    replyDescribedBy === '' ? undefined : replyDescribedBy
+                  }
+                  onChange={(event) => {
+                    setDraft(event.target.value)
+                    setReplyError(null)
+                  }}
+                  onKeyDown={handleKeyDown}
+                />
+
+                {replyError !== null && (
+                  <p
+                    id="support-reply-error"
+                    role="alert"
+                    className="flex items-start gap-2 text-sm text-destructive"
+                  >
+                    <TriangleAlert
+                      className="mt-0.5 size-4 shrink-0"
+                      aria-hidden
+                    />
+                    {replyError}
+                  </p>
+                )}
+
+                {isClosed && (
+                  <p
+                    id="support-reply-closed"
+                    className="text-xs text-muted-foreground"
+                  >
+                    {t('Обращение закрыто. Переоткройте, чтобы ответить.')}
+                  </p>
+                )}
+
+                <div className="flex flex-wrap items-center justify-end gap-2">
+                  {replyError !== null && canSend && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      className="h-11 sm:h-9"
+                      onClick={() => {
+                        void submitReply()
+                      }}
+                    >
+                      {t('Повторить')}
+                    </Button>
+                  )}
+                  <Button
+                    type="submit"
+                    disabled={!canSend}
+                    aria-busy={sending}
+                    className="h-11 w-full sm:h-9 sm:w-auto"
+                  >
+                    {sending ? (
+                      <Loader2
+                        data-icon="inline-end"
+                        aria-hidden
+                        className="animate-spin"
+                      />
+                    ) : (
+                      <Send data-icon="inline-end" aria-hidden />
+                    )}
+                    {t('Отправить')}
+                  </Button>
+                </div>
+              </form>
+            </section>
           </div>
 
-          <form className="space-y-2" noValidate onSubmit={handleSubmit}>
-            <Label htmlFor="support-reply">{t('Ваш ответ')}</Label>
-            <Textarea
-              ref={textareaRef}
-              id="support-reply"
-              name="reply"
-              rows={3}
-              value={draft}
-              maxLength={ADMIN_SUPPORT_MESSAGE_MAX_LENGTH}
-              disabled={isClosed}
-              placeholder={t('Напишите ответ клиенту…')}
-              aria-invalid={replyError !== null ? true : undefined}
-              aria-describedby={
-                replyDescribedBy === '' ? undefined : replyDescribedBy
-              }
-              onChange={(event) => {
-                setDraft(event.target.value)
-                setReplyError(null)
-              }}
-              onKeyDown={handleKeyDown}
+          <div className="flex min-w-0 flex-col gap-5">
+            <SupportCustomerContext
+              customer={request.customer}
+              recentBookings={request.recentBookings}
             />
 
-            {replyError !== null && (
-              <p
-                id="support-reply-error"
-                role="alert"
-                className="flex items-start gap-2 text-sm text-destructive"
-              >
-                <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
-                {replyError}
-              </p>
-            )}
-
-            {isClosed && (
-              <p
-                id="support-reply-closed"
-                className="text-xs text-muted-foreground"
-              >
-                {t('Обращение закрыто. Переоткройте, чтобы ответить.')}
-              </p>
-            )}
-
-            <div className="flex flex-wrap items-center justify-end gap-2">
-              {replyError !== null && canSend && (
-                <Button
-                  type="button"
-                  variant="outline"
-                  className="h-11 sm:h-9"
-                  onClick={() => {
-                    void submitReply()
-                  }}
-                >
-                  {t('Повторить')}
-                </Button>
-              )}
-              <Button
-                type="submit"
-                disabled={!canSend}
-                aria-busy={sending}
-                className="h-11 w-full sm:h-9 sm:w-auto"
-              >
-                {sending ? (
-                  <Loader2
-                    data-icon="inline-end"
-                    aria-hidden
-                    className="animate-spin"
-                  />
-                ) : (
-                  <Send data-icon="inline-end" aria-hidden />
-                )}
-                {t('Отправить')}
-              </Button>
-            </div>
-          </form>
-        </section>
-
-        <section
-          aria-labelledby="support-actions-heading"
-          className="space-y-3 border-t pt-4"
-        >
-          <h3 id="support-actions-heading" className="text-sm font-medium">
-            {t('Действия')}
-          </h3>
-
-          <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
-            {isClosed ? (
-              <Button
-                variant="outline"
-                className="h-11 sm:h-9"
-                disabled={isBusy}
-                aria-busy={actionPending === 'reopen'}
-                onClick={() => {
-                  void runAction('reopen')
-                }}
-              >
-                {t('Переоткрыть')}
-              </Button>
-            ) : (
-              <Button
-                variant="outline"
-                className="h-11 sm:h-9"
-                disabled={isBusy}
-                aria-busy={actionPending === 'close'}
-                onClick={() => {
-                  void runAction('close')
-                }}
-              >
-                {t('Закрыть обращение')}
-              </Button>
-            )}
-          </div>
-
-          {actionError !== null && (
-            <p
-              role="alert"
-              className="flex items-start gap-2 text-sm text-destructive"
+            <section
+              aria-labelledby="support-actions-heading"
+              className="min-w-0 space-y-3 border-t pt-4"
             >
-              <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
-              {actionError}
-            </p>
-          )}
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 id="support-actions-heading" className="text-sm font-medium">
+                  {t('Действия')}
+                </h3>
 
-          <p className="text-xs text-muted-foreground">
-            {t(
-              'Закрытое обращение не принимает сообщения. Переоткройте, чтобы ответить, или клиент начнёт новое.'
-            )}
-          </p>
-        </section>
+                {isClosed ? (
+                  <Button
+                    variant="outline"
+                    className="h-11 sm:h-9"
+                    disabled={isBusy}
+                    aria-busy={actionPending === 'reopen'}
+                    onClick={() => {
+                      void runAction('reopen')
+                    }}
+                  >
+                    {t('Переоткрыть')}
+                  </Button>
+                ) : (
+                  <Button
+                    variant="outline"
+                    className="h-11 sm:h-9"
+                    disabled={isBusy}
+                    aria-busy={actionPending === 'close'}
+                    onClick={() => {
+                      void runAction('close')
+                    }}
+                  >
+                    {t('Закрыть обращение')}
+                  </Button>
+                )}
+              </div>
+
+              {actionError !== null && (
+                <p
+                  role="alert"
+                  className="flex items-start gap-2 text-sm text-destructive"
+                >
+                  <TriangleAlert
+                    className="mt-0.5 size-4 shrink-0"
+                    aria-hidden
+                  />
+                  {actionError}
+                </p>
+              )}
+
+              <p className="text-xs text-muted-foreground">
+                {t(
+                  'Закрытое обращение не принимает сообщения. Переоткройте, чтобы ответить, или клиент начнёт новое.'
+                )}
+              </p>
+            </section>
+          </div>
+        </div>
       </div>
     </section>
   )
@@ -499,7 +511,7 @@ function Thread({
       aria-live="polite"
       aria-label={t('Переписка с поддержкой')}
       tabIndex={0}
-      className="flex h-80 flex-col gap-3 overflow-y-auto rounded-lg border bg-muted/20 px-3 py-3 outline-none focus-visible:ring-3 focus-visible:ring-ring/50 sm:h-96"
+      className="flex h-64 flex-col gap-3 overflow-y-auto rounded-lg border bg-muted/20 px-3 py-3 outline-none focus-visible:ring-3 focus-visible:ring-ring/50 sm:h-72 lg:h-[clamp(12rem,calc(100svh-31rem),34rem)]"
     >
       {request.messages.length === 0 ? (
         <p className="text-sm text-muted-foreground">

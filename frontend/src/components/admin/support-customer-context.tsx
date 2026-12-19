@@ -33,7 +33,7 @@ export function SupportCustomerContext({
   return (
     <section
       aria-labelledby="support-customer-heading"
-      className="space-y-3 border-t pt-4"
+      className="space-y-3 border-t pt-4 lg:border-t-0 lg:pt-0"
     >
       <h3 id="support-customer-heading" className="text-sm font-medium">
         {t('Клиент')}
@@ -97,7 +97,25 @@ function RecentBookingItem({
 
   return (
     <li className="min-w-0 rounded-lg border p-3 text-sm">
-      <p className="font-medium break-words">{booking.serviceName}</p>
+      <div className="flex items-start justify-between gap-2">
+        <p className="min-w-0 font-medium break-words">
+          {booking.serviceName}
+        </p>
+        <a
+          href={path}
+          className="inline-flex min-h-11 shrink-0 items-center rounded-md text-sm font-medium underline-offset-4 hover:underline focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none sm:min-h-8"
+          onClick={(event: MouseEvent<HTMLAnchorElement>) => {
+            if (!isPlainClick(event)) {
+              return
+            }
+
+            event.preventDefault()
+            navigate(path)
+          }}
+        >
+          {t('Открыть бронь')}
+        </a>
+      </div>
       <p className="mt-0.5 text-xs break-words text-muted-foreground">
         {t('{barber} · {salon}', {
           barber: booking.barberName,
@@ -112,20 +130,6 @@ function RecentBookingItem({
           {bookingStatusLabel(booking.status)}
         </span>
       </p>
-      <a
-        href={path}
-        className="mt-1 inline-flex min-h-11 items-center rounded-md text-sm font-medium underline-offset-4 hover:underline focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none sm:min-h-8"
-        onClick={(event: MouseEvent<HTMLAnchorElement>) => {
-          if (!isPlainClick(event)) {
-            return
-          }
-
-          event.preventDefault()
-          navigate(path)
-        }}
-      >
-        {t('Открыть бронь')}
-      </a>
     </li>
   )
 }

@@ -276,13 +276,13 @@ export function SupportScreen({
                 ? trigger
                 : headingRef.current
             }}
-            className="max-h-[calc(100svh-2rem)] w-[calc(100%-2rem)] max-w-[calc(100%-2rem)] overflow-hidden p-0 sm:max-w-2xl"
+            className="flex max-h-[calc(100svh-2rem)] w-[calc(100%-2rem)] max-w-[calc(100%-2rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-4xl lg:max-w-5xl xl:max-w-6xl"
           >
             {selectedRequest === null && (
               <DialogTitle className="sr-only">{t('Обращения')}</DialogTitle>
             )}
 
-            <div className="max-h-[calc(100svh-2rem)] overflow-y-auto overscroll-contain">
+            <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
               {detail.refreshError && (
                 <p
                   role="alert"
