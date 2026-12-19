@@ -201,7 +201,7 @@ describe('AccountShell: неподтверждённый email', () => {
 })
 
 describe('AccountShell: навигация кабинета', () => {
-  it('показывает пять разделов по порядку и подсвечивает «Избранное»', async () => {
+  it('показывает шесть разделов по порядку и подсвечивает «Избранное»', async () => {
     const value = profile('88888888-8888-4888-8888-888888888888', true)
 
     server.use(http.get('/api/v1/users/me', () => HttpResponse.json(value)))
@@ -218,6 +218,7 @@ describe('AccountShell: навигация кабинета', () => {
       'Избранное',
       'Отзывы',
       'Профиль',
+      'Сообщения',
       'Безопасность',
     ])
     expect(links.map((link) => link.getAttribute('href'))).toStrictEqual([
@@ -225,6 +226,7 @@ describe('AccountShell: навигация кабинета', () => {
       '/account/favorites',
       '/account/reviews',
       '/account/profile',
+      '/account/messages',
       '/account/security',
     ])
 

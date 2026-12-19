@@ -258,5 +258,12 @@
   "Найти мастера": "Find a barber",
   "Избранное недоступно": "Favorites unavailable",
   "Войдите снова, чтобы увидеть избранное: cookie-сессия закончилась, пока страница была открыта.": "Sign in again to see your favorites: the cookie session ended while the page was open.",
-  "{name} удалён из избранного.": "{name} removed from favorites."
+  "{name} удалён из избранного.": "{name} removed from favorites.",
+  "Сообщения": "Messages",
+  "Сообщения — Klipp": "Messages — Klipp",
+  "Войдите, чтобы открыть сообщения": "Sign in to open your messages",
+  "Личной переписки пока нет, а уведомления о записях доступны в «Записях» после входа. Вход по email и паролю.": "Direct messages aren't available yet, and booking notifications are in “Bookings” after you sign in. Sign in with your email and password.",
+  "Личные сообщения появятся здесь, когда переписка станет доступна. Уведомления о записях остаются в «Записях».": "Direct messages will appear here when messaging becomes available. Booking notifications stay in “Bookings”.",
+  "Сообщений пока нет": "No messages yet",
+  "Личной переписки в Klipp пока нет. Уведомления о записях и их изменениях остаются в «Записях».": "Direct messaging isn't available in Klipp yet. Notifications about bookings and their changes stay in “Bookings”."
 }

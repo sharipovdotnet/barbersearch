@@ -7,6 +7,7 @@ import {
   CalendarDays,
   Heart,
   MailWarning,
+  MessageCircle,
   MessageSquare,
   Scissors,
   ShieldCheck,
@@ -23,6 +24,7 @@ import { useMyProfile } from '@/hooks/use-my-profile'
 import { useI18n } from '@/i18n'
 import {
   ACCOUNT_FAVORITES_PATH,
+  ACCOUNT_MESSAGES_PATH,
   ACCOUNT_PATH,
   ACCOUNT_PROFILE_PATH,
   ACCOUNT_REVIEWS_PATH,
@@ -46,9 +48,8 @@ import { cn } from '@/lib/utils'
  * Каркас личного кабинета.
  *
  * Слева — кто вошёл и разделы, справа — экран. Один и тот же каркас у записей,
- * избранного, отзывов, профиля и безопасности; на мобильном рейл становится
- * сеткой из двух колонок, а последняя, пятая плитка занимает обе, чтобы в ряду
- * не оставался одинокий «хвост». Роль не закрывает кабинет: клиент, барбер и
+ * избранного, отзывов, профиля, сообщений и безопасности; на мобильном рейл
+ * становится сеткой из двух колонок. Роль не закрывает кабинет: клиент, барбер и
  * администратор видят здесь свои данные, а рабочие зоны открываются отдельной
  * ссылкой.
  */
@@ -82,6 +83,12 @@ const SECTIONS: readonly {
     href: ACCOUNT_PROFILE_PATH,
     label: 'Профиль',
     icon: UserRound,
+  },
+  {
+    section: 'messages',
+    href: ACCOUNT_MESSAGES_PATH,
+    label: 'Сообщения',
+    icon: MessageCircle,
   },
   {
     section: 'security',
@@ -229,18 +236,12 @@ function AccountNav({ section }: { section: AccountSection }) {
   return (
     <nav aria-label={t('Разделы кабинета')} className="mt-4">
       <ul className="grid grid-cols-2 gap-1 lg:grid-cols-1">
-        {SECTIONS.map((item, index) => {
+        {SECTIONS.map((item) => {
           const Icon = item.icon
           const isCurrent = item.section === section
-          // Пять плиток в двух колонках оставили бы одинокую пятую: последняя
-          // растягивается на обе колонки только ниже `lg`.
-          const isLast = index === SECTIONS.length - 1
 
           return (
-            <li
-              key={item.section}
-              className={cn(isLast && 'col-span-2 lg:col-span-1')}
-            >
+            <li key={item.section}>
               <a
                 href={item.href}
                 aria-current={isCurrent ? 'page' : undefined}
