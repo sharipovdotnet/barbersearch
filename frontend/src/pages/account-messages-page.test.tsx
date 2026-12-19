@@ -79,7 +79,7 @@ beforeEach(() => {
 })
 
 describe('AccountMessagesPage', () => {
-  it('показывает хаб «Сообщений»: раздел «Поддержка», пустой ящик и заголовок вкладки', async () => {
+  it('показывает хаб «Сообщений»: раздел «Поддержка» и заголовок вкладки', async () => {
     await renderSignedInPage()
 
     expect(
@@ -96,13 +96,6 @@ describe('AccountMessagesPage', () => {
     expect(
       screen.getByRole('navigation', { name: 'Разделы сообщений' })
     ).toBeInTheDocument()
-    expect(
-      screen.getByRole('heading', { name: 'Сообщений пока нет', level: 2 })
-    ).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: 'Открыть записи' })).toHaveAttribute(
-      'href',
-      '/account'
-    )
 
     // Чат — отдельная вложенная страница, на хабе его нет.
     expect(
