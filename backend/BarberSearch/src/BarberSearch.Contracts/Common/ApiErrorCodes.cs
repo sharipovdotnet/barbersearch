@@ -1838,6 +1838,96 @@ public static class ApiErrorCodes
     }
 
     /// <summary>
+    /// Обращения в поддержку: клиентский чат и очередь операторов.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Единый префикс <c>support.</c> для клиентских и админских чтений: админских кодов
+    /// <c>admin.support.*</c> нет, чтобы клиент ветвился по одной семье. Коды валидации полей
+    /// (<c>support.topic.invalid</c>, <c>support.message.empty</c>, <c>support.message.tooLong</c>,
+    /// <c>support.message.clientMessageId.invalid</c>) родились в домене и продублированы здесь
+    /// как публичный контракт: имена закреплены тестами.
+    /// </para>
+    /// <para>
+    /// <c>support.request.invalidStatus</c> используется дважды: как <c>400</c> для неизвестного
+    /// фильтра очереди <c>status</c> и как <c>409</c> для недопустимого перехода закрытия или
+    /// переоткрытия. Статус определяет <c>ErrorType</c>, а не код.
+    /// </para>
+    /// <para>
+    /// Проигранная оптимистическая блокировка <c>xmin</c> — <c>409 support.request.conflict</c>,
+    /// а не <c>500</c>: строка обращения изменена параллельным запросом.
+    /// </para>
+    /// </remarks>
+    public static class Support
+    {
+        /// <summary>Тема обращения не является значением <c>SupportTopic</c>; <c>400</c>.</summary>
+        public const string TopicInvalid = "support.topic.invalid";
+
+        /// <summary>Текст сообщения пуст или состоит из пробелов; <c>400</c>.</summary>
+        public const string MessageEmpty = "support.message.empty";
+
+        /// <summary>Текст сообщения длиннее 2000 символов; <c>400</c>.</summary>
+        public const string MessageTooLong = "support.message.tooLong";
+
+        /// <summary>
+        /// <c>clientMessageId</c> пуст, состоит из пробелов или длиннее 64 символов; <c>400</c>.
+        /// </summary>
+        public const string ClientMessageIdInvalid =
+            "support.message.clientMessageId.invalid";
+
+        /// <summary>Размер страницы вне диапазона <c>1..100</c>; <c>400</c>.</summary>
+        public const string PageSizeInvalid = "support.pageSize";
+
+        /// <summary>Лимит keyset-страницы не положительный; <c>400</c>.</summary>
+        public const string PageLimitInvalid = "support.page.limit";
+
+        /// <summary>Курсор не разбирается или принадлежит другому фильтру; <c>400</c>.</summary>
+        public const string CursorInvalid = "support.cursor.invalid";
+
+        /// <summary>
+        /// Обращения нет либо оно чужое; <c>404</c>. Чужое и несуществующее неразличимы.
+        /// </summary>
+        public const string NotFound = "support.request.notFound";
+
+        /// <summary>У пользователя уже есть активное обращение; <c>409</c>.</summary>
+        public const string AlreadyActive = "support.request.alreadyActive";
+
+        /// <summary>Обращение закрыто, новые сообщения запрещены обеим сторонам; <c>409</c>.</summary>
+        public const string Closed = "support.request.closed";
+
+        /// <summary>
+        /// Недопустимый статус: неизвестный фильтр очереди (<c>400</c>) либо закрытие уже
+        /// закрытого / переоткрытие активного обращения (<c>409</c>).
+        /// </summary>
+        public const string InvalidStatus = "support.request.invalidStatus";
+
+        /// <summary>
+        /// Строку изменил или удалил параллельный запрос (<c>xmin</c>); <c>409</c>.
+        /// </summary>
+        public const string Conflict = "support.request.conflict";
+
+        /// <summary>Префикс кодов создания обращения; к нему добавляется суффикс из фабрик.</summary>
+        public const string AddPrefix = "support.add";
+
+        /// <summary>Префикс кодов обновления обращения; к нему добавляется суффикс из фабрик.</summary>
+        public const string UpdatePrefix = "support.update";
+
+        /// <summary>
+        /// Гонка двух созданий на частичном уникальном индексе активного обращения; <c>409</c>.
+        /// </summary>
+        public const string AddUniqueViolation = AddPrefix + ".uniqueViolation";
+
+        /// <summary>
+        /// Гонка двух сообщений с одним <c>clientMessageId</c>; <c>409</c> до перечитывания
+        /// существующего сообщения обработчиком.
+        /// </summary>
+        public const string UpdateUniqueViolation = UpdatePrefix + ".uniqueViolation";
+
+        /// <summary>Проигранная оптимистическая блокировка обновления; <c>409</c>.</summary>
+        public const string UpdateConcurrencyConflict = UpdatePrefix + ".concurrencyConflict";
+    }
+
+    /// <summary>
     /// Суффикс нарушения уникальности; <c>409</c>.
     /// </summary>
     /// <param name="codePrefix">Префикс операции, например <c>booking.add</c>.</param>

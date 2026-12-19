@@ -17,6 +17,7 @@ import { PhotosScreen } from '@/components/admin/photos-screen'
 import { ReviewsScreen } from '@/components/admin/reviews-screen'
 import { StatisticsScreen } from '@/components/admin/statistics-screen'
 import { SummaryScreen } from '@/components/admin/summary-screen'
+import { SupportScreen } from '@/components/admin/support-screen'
 import { UsersScreen } from '@/components/admin/users-screen'
 import { SessionUnavailable } from '@/components/session-unavailable'
 import { useSession } from '@/hooks/use-session'
@@ -39,6 +40,7 @@ const ADMIN_TITLES = {
   users: 'Пользователи — администрирование Klipp',
   barberRequests: 'Заявки — администрирование Klipp',
   bookings: 'Брони — администрирование Klipp',
+  support: 'Обращения — администрирование Klipp',
   audit: 'Журнал — администрирование Klipp',
 } as const
 
@@ -61,6 +63,8 @@ function titleFor(route: AdminRoute): string {
       return ADMIN_TITLES.photos
     case 'bookings':
       return ADMIN_TITLES.bookings
+    case 'support':
+      return ADMIN_TITLES.support
     case 'audit':
       return ADMIN_TITLES.audit
     default:
@@ -215,6 +219,14 @@ export function AdminPage() {
     return (
       <AdminShell hideRailOnMobile={route.bookingId !== null}>
         <BookingsScreen bookingId={route.bookingId} />
+      </AdminShell>
+    )
+  }
+
+  if (route.kind === 'support') {
+    return (
+      <AdminShell hideRailOnMobile={route.requestId !== null}>
+        <SupportScreen requestId={route.requestId} status={route.status} />
       </AdminShell>
     )
   }

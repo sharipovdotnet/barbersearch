@@ -149,6 +149,29 @@ test.describe('админка: сводка', () => {
     ).toBeVisible()
   })
 
+  test('блок «Обращения в поддержку»: честный ноль на чистом сиде', async ({
+    page,
+  }) => {
+    const summary = new AdminSummaryPage(page)
+
+    await summary.goto()
+
+    // Сид удаляет обращения фикстур, поэтому очередь «Ждут ответа» пуста:
+    // число названо честно, а ссылки в пустую очередь нет.
+    await expect(summary.supportBlock).toBeVisible()
+    await expect(summary.emptySupport).toBeVisible()
+    await expect(summary.supportBlock.getByRole('link')).toHaveCount(0)
+
+    // Пункт рейла без числа и бейджа: ноль не озвучивается как работа.
+    const rail = page.getByRole('navigation', {
+      name: 'Разделы администрирования',
+    })
+
+    await expect(
+      rail.getByRole('link', { name: 'Обращения', exact: true })
+    ).toBeVisible()
+  })
+
   test('«самый старый» — первая строка очереди и открывает её карточку', async ({
     page,
   }) => {

@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -36,16 +36,12 @@ const user: SessionUser = {
   isEmailVerified: profile.isEmailVerified,
 }
 
-const GREETING =
-  'Здравствуйте! Я поддержка Klipp. Расскажите, что случилось: помогу с записями, оплатой и входом в аккаунт.'
-const BOOKING_REPLY =
-  'Записи, перенос и отмена доступны в разделе «Записи». Откройте нужный визит и выберите действие; если кнопки отмены нет, до визита осталось слишком мало времени.'
-const ACCOUNT_REPLY =
-  'Для входа нужны email и пароль. Если пароль забыт, восстановите его на странице входа, а подтверждение адреса — в разделе «Безопасность».'
-const THANKS_REPLY =
-  'Пожалуйста! Если появятся ещё вопросы — напишите здесь.'
-const GENERAL_REPLY =
-  'Спасибо, сообщение принято. Опишите ситуацию подробнее — например, что вы делали и что пошло не так, — и я помогу разобраться.'
+const CLIENT_MESSAGE = {
+  id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+  sender: 'Customer',
+  body: 'Не могу отменить запись',
+  createdAt: '2026-12-10T10:05:00Z',
+}
 
 function sessionValue(
   status: SessionContextValue['status'],
@@ -90,28 +86,73 @@ beforeEach(() => {
 })
 
 describe('AccountSupportPage', () => {
-  it('показывает поддержку с чатом, приветствием и заголовком вкладки', async () => {
+  it('показывает поддержку с честным экраном и заголовком вкладки', async () => {
     await renderSignedInPage()
 
+    expect(
+      await screen.findByRole('radio', { name: 'Оплата' })
+    ).toBeInTheDocument()
     expect(
       screen.getByRole('heading', { name: 'Поддержка', level: 1 })
     ).toBeInTheDocument()
     expect(
+      screen.getByText(
+        'Обращения в поддержку: опишите вопрос — переписка сохранится здесь.'
+      )
+    ).toBeInTheDocument()
+    expect(
       screen.getByRole('heading', { name: 'Чат с поддержкой', level: 2 })
     ).toBeInTheDocument()
-
-    const log = screen.getByRole('log', { name: 'Переписка с поддержкой' })
-
-    expect(within(log).getByText(GREETING)).toBeInTheDocument()
+    expect(
+      screen.getByText('Опишите вопрос — ответ появится здесь.')
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText(
+        'Поддержка никогда не просит пароль или код из письма. Не отправляйте их в чат.'
+      )
+    ).toBeInTheDocument()
     expect(
       screen.getByRole('textbox', { name: 'Ваше сообщение' })
     ).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Отправить' })).toBeInTheDocument()
-    expect(screen.getByText('Опишите вопрос — ответ появится здесь.')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Отправить' })).toBeDisabled()
+
+    expect(screen.queryByText(/Я поддержка Klipp/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/печатает/)).not.toBeInTheDocument()
 
     await waitFor(() => {
       expect(document.title).toBe('Поддержка — Klipp')
     })
+  })
+
+  it('показывает переписку активного обращения из API', async () => {
+    server.use(
+      http.get('/api/v1/support/active', () =>
+        HttpResponse.json({
+          request: {
+            id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+            topic: 'Booking',
+            status: 'AwaitingSupport',
+            hasUnread: false,
+            createdAt: '2026-12-10T10:00:00Z',
+            lastMessageAt: '2026-12-10T10:05:00Z',
+            closedAt: null,
+            messages: [CLIENT_MESSAGE],
+          },
+        })
+      )
+    )
+
+    await renderSignedInPage()
+
+    const log = await screen.findByRole('log', {
+      name: 'Переписка с поддержкой',
+    })
+
+    expect(log).toHaveTextContent('Не могу отменить запись')
+    expect(screen.getByText('Ожидает ответа поддержки')).toBeInTheDocument()
+    expect(
+      screen.getByRole('textbox', { name: 'Ваше сообщение' })
+    ).toBeInTheDocument()
   })
 
   it('показывает ссылку назад к хабу «Сообщений» и переходит по ней без перезагрузки', async () => {
@@ -149,116 +190,5 @@ describe('AccountSupportPage', () => {
     expect(
       screen.queryByRole('textbox', { name: 'Ваше сообщение' })
     ).not.toBeInTheDocument()
-  })
-
-  it('отправляет сообщение, очищает поле и получает ответ по теме записи', async () => {
-    const userEvents = userEvent.setup()
-
-    await renderSignedInPage()
-
-    const textarea = screen.getByRole('textbox', { name: 'Ваше сообщение' })
-    const log = screen.getByRole('log', { name: 'Переписка с поддержкой' })
-
-    await userEvents.type(textarea, 'Не могу отменить запись')
-    await userEvents.click(screen.getByRole('button', { name: 'Отправить' }))
-
-    expect(textarea).toHaveValue('')
-    expect(within(log).getByText('Не могу отменить запись')).toBeInTheDocument()
-    expect(screen.getByText('Поддержка печатает…')).toBeInTheDocument()
-
-    await waitFor(
-      () => {
-        expect(within(log).getByText(BOOKING_REPLY)).toBeInTheDocument()
-      },
-      { timeout: 4000 }
-    )
-
-    expect(screen.queryByText('Поддержка печатает…')).not.toBeInTheDocument()
-  })
-
-  it('не отправляет пустое и пробельное сообщение', async () => {
-    const userEvents = userEvent.setup()
-
-    await renderSignedInPage()
-
-    const textarea = screen.getByRole('textbox', { name: 'Ваше сообщение' })
-    const log = screen.getByRole('log', { name: 'Переписка с поддержкой' })
-    const sendButton = screen.getByRole('button', { name: 'Отправить' })
-
-    expect(sendButton).toBeDisabled()
-
-    await userEvents.type(textarea, '   ')
-
-    expect(sendButton).toBeDisabled()
-
-    await userEvents.keyboard('{Enter}')
-
-    expect(textarea).toHaveValue('   ')
-    expect(within(log).getAllByRole('listitem')).toHaveLength(1)
-    expect(screen.queryByText('Поддержка печатает…')).not.toBeInTheDocument()
-  })
-
-  it('Shift+Enter добавляет перенос строки и не отправляет сообщение', async () => {
-    const userEvents = userEvent.setup()
-
-    await renderSignedInPage()
-
-    const textarea = screen.getByRole('textbox', { name: 'Ваше сообщение' })
-    const log = screen.getByRole('log', { name: 'Переписка с поддержкой' })
-
-    await userEvents.type(textarea, 'Привет')
-    await userEvents.keyboard('{Shift>}{Enter}{/Shift}')
-
-    expect(textarea).toHaveValue('Привет\n')
-    expect(within(log).getAllByRole('listitem')).toHaveLength(1)
-    expect(within(log).queryByText('Привет')).not.toBeInTheDocument()
-  })
-
-  it('быстрая подсказка отправляет сообщение и получает ответ по теме аккаунта', async () => {
-    const userEvents = userEvent.setup()
-
-    await renderSignedInPage()
-
-    const log = screen.getByRole('log', { name: 'Переписка с поддержкой' })
-
-    await userEvents.click(
-      screen.getByRole('button', { name: 'Как изменить пароль' })
-    )
-
-    expect(within(log).getByText('Как изменить пароль')).toBeInTheDocument()
-
-    await waitFor(
-      () => {
-        expect(within(log).getByText(ACCOUNT_REPLY)).toBeInTheDocument()
-      },
-      { timeout: 4000 }
-    )
-  })
-
-  it('на два сообщения подряд приходят оба ответа: благодарность и общий', async () => {
-    const userEvents = userEvent.setup()
-
-    await renderSignedInPage()
-
-    const textarea = screen.getByRole('textbox', { name: 'Ваше сообщение' })
-    const log = screen.getByRole('log', { name: 'Переписка с поддержкой' })
-
-    await userEvents.type(textarea, 'Спасибо!')
-    await userEvents.keyboard('{Enter}')
-    await userEvents.type(textarea, 'У меня проблема')
-    await userEvents.keyboard('{Enter}')
-
-    expect(within(log).getAllByRole('listitem')).toHaveLength(3)
-
-    await waitFor(
-      () => {
-        expect(within(log).getByText(THANKS_REPLY)).toBeInTheDocument()
-        expect(within(log).getByText(GENERAL_REPLY)).toBeInTheDocument()
-      },
-      { timeout: 4000 }
-    )
-
-    expect(within(log).getAllByRole('listitem')).toHaveLength(5)
-    expect(screen.queryByText('Поддержка печатает…')).not.toBeInTheDocument()
   })
 })

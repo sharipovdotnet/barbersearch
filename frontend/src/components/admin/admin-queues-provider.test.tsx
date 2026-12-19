@@ -29,6 +29,7 @@ const COUNTS = {
   users: { unverifiedCount: 8 },
   barberRequests: { pendingCount: 3 },
   bookings: { confirmedCount: 140 },
+  support: { awaitingCount: 9 },
 }
 
 function renderQueues() {

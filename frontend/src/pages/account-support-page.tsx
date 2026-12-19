@@ -15,10 +15,10 @@ import { cn } from '@/lib/utils'
  * (`/account/messages/support`).
  *
  * Чат остаётся отдельным экраном, а не блоком хаба: у раздела «Сообщения»
- * будут и другие внутренние страницы. Сам чат живёт в `SupportChat` и хранит
- * переписку только в состоянии, поэтому смена аккаунта сбрасывает её вместе с
- * пересборкой тела `AccountShell` по id пользователя. Ссылка назад ведёт на хаб
- * `/account/messages`.
+ * будут и другие внутренние страницы. Переписка живёт на сервере, а `SupportChat`
+ * получает id пользователя: при смене аккаунта тело `AccountShell`
+ * пересобирается по id, поэтому чужая переписка не остаётся на экране. Ссылка
+ * назад ведёт на хаб `/account/messages`.
  */
 export function AccountSupportPage() {
   const { locale, t } = useI18n()
@@ -40,7 +40,7 @@ export function AccountSupportPage() {
           section="messages"
           title={t('Поддержка')}
           description={t(
-            'Задайте вопрос о записях, оплате или аккаунте — поддержка ответит в этом окне.'
+            'Обращения в поддержку: опишите вопрос — переписка сохранится здесь.'
           )}
         >
           <div className="flex flex-col gap-4">
@@ -64,7 +64,7 @@ export function AccountSupportPage() {
               {t('Назад к сообщениям')}
             </a>
 
-            <SupportChat />
+            <SupportChat userId={user.id} />
           </div>
         </AccountShell>
       )}

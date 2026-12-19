@@ -14,9 +14,11 @@ import { AdminPhotosPage } from '../pages/admin-photos-page'
 import { AdminReviewsPage } from '../pages/admin-reviews-page'
 import { AdminStatisticsPage } from '../pages/admin-statistics-page'
 import { AdminSummaryPage } from '../pages/admin-summary-page'
+import { AdminSupportPage } from '../pages/admin-support-page'
 import { AdminUsersPage } from '../pages/admin-users-page'
 import { AccountProfilePage } from '../pages/account-profile-page'
 import { AccountSecurityPage } from '../pages/account-security-page'
+import { AccountSupportPage } from '../pages/account-support-page'
 import { BarberNotificationsPage } from '../pages/barber-notifications-page'
 import { BarberProfilePage } from '../pages/barber-profile-page'
 import { CabinetPage } from '../pages/cabinet-page'
@@ -217,6 +219,22 @@ test.describe('axe: кабинет клиента', () => {
     await security.waitForReady()
 
     await expectNoBlockingViolations(page, '/account/security', test.info())
+  })
+
+  test('/account/messages/support: пустой чат и история', async ({ page }) => {
+    const support = new AccountSupportPage(page)
+
+    await support.goto()
+    await expect(support.heading).toBeVisible()
+    await expect(support.topicGroup).toBeVisible()
+    await expect(support.messageField).toBeVisible()
+    await support.expectEmptyHistory()
+
+    await expectNoBlockingViolations(
+      page,
+      '/account/messages/support',
+      test.info()
+    )
   })
 })
 
@@ -504,7 +522,7 @@ test.describe('axe: админка', () => {
     )
   })
 
-  test('/admin/summary: три блока со счётчиками и ссылками', async ({ page }) => {
+  test('/admin/summary: блоки со счётчиками и ссылками', async ({ page }) => {
     const summary = new AdminSummaryPage(page)
 
     await summary.goto()
@@ -513,8 +531,23 @@ test.describe('axe: админка', () => {
     await expect(summary.barbersBlock).toBeVisible()
     await expect(summary.salonsBlock).toBeVisible()
     await expect(summary.photosBlock).toBeVisible()
+    await expect(summary.supportBlock).toBeVisible()
 
     await expectNoBlockingViolations(page, '/admin/summary', test.info())
+  })
+
+  // Очередь обращений на чистом сиде пуста: скан покрывает фильтры и пустое
+  // состояние. Заполненную карточку с перепиской и контекстом сканирует
+  // мутирующая сцена поддержки в двух ширинах.
+  test('/admin/support: пустая очередь', async ({ page }) => {
+    const support = new AdminSupportPage(page)
+
+    await support.goto()
+    await expect(support.heading).toBeVisible()
+    await expect(support.filters).toBeVisible()
+    await expect(support.emptyAwaiting).toBeVisible()
+
+    await expectNoBlockingViolations(page, '/admin/support', test.info())
   })
 
   // Очередь премодерации фото (#89): на пересеянной базе она пуста, поэтому скан

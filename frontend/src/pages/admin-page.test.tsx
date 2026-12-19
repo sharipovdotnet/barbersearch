@@ -106,3 +106,33 @@ describe('AdminPage: очередь фото', () => {
     })
   })
 })
+
+describe('AdminPage: обращения в поддержку', () => {
+  it('открывает /admin/support, ставит заголовок вкладки и пункт рейла после «Брони»', async () => {
+    window.history.replaceState(null, '', '/admin/support')
+
+    renderAdminPage()
+
+    expect(
+      await screen.findByRole('heading', { name: 'Обращения', level: 1 })
+    ).toBeInTheDocument()
+
+    await waitFor(() => {
+      expect(document.title).toBe('Обращения — администрирование Klipp')
+    })
+
+    const rail = screen.getByRole('navigation', {
+      name: 'Разделы администрирования',
+    })
+    const supportLink = within(rail).getByRole('link', { name: 'Обращения' })
+    const links = within(rail)
+      .getAllByRole('link')
+      .map((link) => link.textContent)
+
+    expect(supportLink).toHaveAttribute('href', '/admin/support')
+    expect(supportLink).toHaveAttribute('aria-current', 'page')
+    // Пункт «Обращения» стоит после «Брони» и перед «Журналом».
+    expect(links.indexOf('Обращения')).toBe(links.indexOf('Брони') + 1)
+    expect(links.indexOf('Журнал')).toBe(links.indexOf('Обращения') + 1)
+  })
+})

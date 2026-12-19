@@ -28,6 +28,7 @@ type SectionCountKey =
   | 'barberRequests'
   | 'salons'
   | 'bookings'
+  | 'support'
 
 /** Пункт рейла: подпись и, у очередей, поле снимка сводки. */
 type Section = {
@@ -47,6 +48,7 @@ const SECTIONS: readonly Section[] = [
   { href: '/admin/barber-requests', label: 'Заявки', count: 'barberRequests' },
   { href: '/admin/catalogue', label: 'Каталог', count: 'salons' },
   { href: '/admin/bookings', label: 'Брони', count: 'bookings' },
+  { href: '/admin/support', label: 'Обращения', count: 'support' },
   { href: '/admin/audit', label: 'Журнал' },
 ]
 
@@ -207,6 +209,8 @@ function sectionHint(
       return t('Салоны на проверке — до одобрения их нет в поиске')
     case 'bookings':
       return t('Брони в статусе «Подтверждена», включая прошедшие')
+    case 'support':
+      return t('Обращения ждут ответа поддержки')
   }
 }
 
@@ -245,5 +249,7 @@ function sectionLabel(
       return t('Каталог, салоны на проверке: {count}', { count })
     case 'bookings':
       return t('Брони, подтверждённые: {count}', { count })
+    case 'support':
+      return t('Обращения, ждут ответа: {count}', { count })
   }
 }

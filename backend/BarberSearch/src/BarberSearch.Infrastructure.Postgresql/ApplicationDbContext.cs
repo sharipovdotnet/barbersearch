@@ -18,6 +18,7 @@ using BarberSearch.Domain.RefreshTokens;
 using BarberSearch.Domain.Reviews;
 using BarberSearch.Domain.Salons;
 using BarberSearch.Domain.Specializations;
+using BarberSearch.Domain.SupportRequests;
 using BarberSearch.Domain.TimeOffs;
 using BarberSearch.Domain.Users;
 using BarberSearch.Domain.WorkingSchedules;
@@ -53,6 +54,8 @@ public class ApplicationDbContext : DbContext
     public DbSet<Booking> Bookings => Set<Booking>();
     public DbSet<Review> Reviews => Set<Review>();
     public DbSet<BarberRequest> BarberRequests => Set<BarberRequest>();
+    public DbSet<SupportRequest> SupportRequests => Set<SupportRequest>();
+    public DbSet<SupportMessage> SupportMessages => Set<SupportMessage>();
 
     // Аутентификация
     public DbSet<RefreshToken> RefreshTokens => Set<RefreshToken>();

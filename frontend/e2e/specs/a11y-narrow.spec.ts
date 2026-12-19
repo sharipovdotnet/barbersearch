@@ -14,8 +14,10 @@ import { AdminPhotosPage } from '../pages/admin-photos-page'
 import { AdminReviewsPage } from '../pages/admin-reviews-page'
 import { AdminStatisticsPage } from '../pages/admin-statistics-page'
 import { AdminSummaryPage } from '../pages/admin-summary-page'
+import { AdminSupportPage } from '../pages/admin-support-page'
 import { AdminUsersPage } from '../pages/admin-users-page'
 import { AccountProfilePage } from '../pages/account-profile-page'
+import { AccountSupportPage } from '../pages/account-support-page'
 import { BarberNotificationsPage } from '../pages/barber-notifications-page'
 import { BarberProfilePage } from '../pages/barber-profile-page'
 import { CabinetPage } from '../pages/cabinet-page'
@@ -652,7 +654,7 @@ test.describe('axe: 320 px, админка без выбранной строк�
     await expectNoBlockingViolations(page, '/admin/bookings @320', test.info())
   })
 
-  test('сводка: три блока одним столбцом, без горизонтального скролла', async ({
+  test('сводка: блоки одним столбцом, без горизонтального скролла', async ({
     page,
   }) => {
     const summary = new AdminSummaryPage(page)
@@ -660,6 +662,7 @@ test.describe('axe: 320 px, админка без выбранной строк�
     await summary.goto()
     await expect(summary.heading).toBeVisible()
     await expect(summary.reviewsBlock).toBeVisible()
+    await expect(summary.supportBlock).toBeVisible()
 
     // Длинные имена клиента и барбера переносятся, а не расширяют страницу.
     const overflow = await page.evaluate(
@@ -671,6 +674,29 @@ test.describe('axe: 320 px, админка без выбранной строк�
     expect(overflow).toBeLessThanOrEqual(0)
 
     await expectNoBlockingViolations(page, '/admin/summary @320', test.info())
+  })
+
+  test('поддержка: пустая очередь на 320', async ({ page }) => {
+    const support = new AdminSupportPage(page)
+
+    await support.goto()
+    await expect(support.heading).toBeVisible()
+    await expect(support.filters).toBeVisible()
+    await expect(support.emptyAwaiting).toBeVisible()
+
+    const overflow = await page.evaluate(
+      () =>
+        document.documentElement.scrollWidth -
+        document.documentElement.clientWidth
+    )
+
+    expect(overflow).toBeLessThanOrEqual(0)
+
+    await expectNoBlockingViolations(
+      page,
+      '/admin/support @320',
+      test.info()
+    )
   })
 
   test('статистика: плитки стопкой, без горизонтального скролла', async ({
@@ -776,6 +802,30 @@ test.describe('axe: 320 px, админка без выбранной строк�
 
 test.describe('axe: 320 px, кабинет', () => {
   test.use({ storageState: storageStatePath('customer') })
+
+  test('поддержка: пустой чат на 320', async ({ page }) => {
+    const support = new AccountSupportPage(page)
+
+    await support.goto()
+    await expect(support.heading).toBeVisible()
+    await expect(support.topicGroup).toBeVisible()
+    await expect(support.messageField).toBeVisible()
+
+    // Чипы темы, поле и история не должны расширять страницу.
+    const overflow = await page.evaluate(
+      () =>
+        document.documentElement.scrollWidth -
+        document.documentElement.clientWidth
+    )
+
+    expect(overflow).toBeLessThanOrEqual(0)
+
+    await expectNoBlockingViolations(
+      page,
+      '/account/messages/support @320',
+      test.info()
+    )
+  })
 
   test('профиль: рейл, форма и email без горизонтального скролла', async ({
     page,

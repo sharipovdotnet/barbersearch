@@ -23,6 +23,12 @@ export type AdminBarberStatusFilter = 'all' | 'pending' | 'hidden'
 export type AdminBarberRequestFilter = 'pending' | 'all'
 
 /**
+ * Фильтр очереди обращений в поддержку. Живёт в `?status=`, по умолчанию —
+ * «Ждут ответа» (`awaiting`): очередь, которую оператор разбирает первой.
+ */
+export type AdminSupportFilter = 'awaiting' | 'waiting' | 'closed' | 'all'
+
+/**
  * Вкладка очереди фотографий: аватары или работы портфолио. Живёт в `?tab=`,
  * по умолчанию аватары.
  */
@@ -46,6 +52,11 @@ export type AdminRoute =
   | { kind: 'catalogue'; tab: CatalogueTab }
   | { kind: 'photos'; tab: PhotosTab }
   | { kind: 'bookings'; bookingId: string | null }
+  | {
+      kind: 'support'
+      requestId: string | null
+      status: AdminSupportFilter
+    }
   | { kind: 'audit' }
   | { kind: 'notFound' }
 
@@ -54,6 +65,7 @@ const BARBER_PATH = /^\/admin\/barbers\/([^/]+)$/
 const USER_PATH = /^\/admin\/users\/([^/]+)$/
 const BARBER_REQUEST_PATH = /^\/admin\/barber-requests\/([^/]+)$/
 const BOOKING_PATH = /^\/admin\/bookings\/([^/]+)$/
+const SUPPORT_PATH = /^\/admin\/support\/([^/]+)$/
 
 const CATALOGUE_TABS: readonly CatalogueTab[] = [
   'services',
@@ -71,6 +83,13 @@ const BARBER_STATUSES: readonly AdminBarberStatusFilter[] = [
 
 const BARBER_REQUEST_STATUSES: readonly AdminBarberRequestFilter[] = [
   'pending',
+  'all',
+]
+
+const SUPPORT_STATUSES: readonly AdminSupportFilter[] = [
+  'awaiting',
+  'waiting',
+  'closed',
   'all',
 ]
 
@@ -143,6 +162,16 @@ export function parseAdminPath(pathname: string, search: string): AdminRoute {
     return { kind: 'bookings', bookingId: null }
   }
 
+  // Обращения в поддержку: очередь и карточка по id. Фильтр — в `?status=`,
+  // карточка — в пути, как у заявок в барберы: перезагрузка не теряет ни то, ни другое.
+  if (pathname === '/admin/support') {
+    return {
+      kind: 'support',
+      requestId: null,
+      status: parseSupportStatus(search),
+    }
+  }
+
   // Журнал — точный адрес: карточки записи нет, вложенных путей у раздела тоже.
   // Builder'а нет намеренно: фильтры живут в состоянии и в ссылку не попадают.
   if (pathname === '/admin/audit') {
@@ -179,6 +208,16 @@ export function parseAdminPath(pathname: string, search: string): AdminRoute {
 
   if (bookingMatch?.[1]) {
     return { kind: 'bookings', bookingId: bookingMatch[1] }
+  }
+
+  const supportMatch = SUPPORT_PATH.exec(pathname)
+
+  if (supportMatch?.[1]) {
+    return {
+      kind: 'support',
+      requestId: supportMatch[1],
+      status: parseSupportStatus(search),
+    }
   }
 
   const match = REVIEW_PATH.exec(pathname)
@@ -282,6 +321,39 @@ export function bookingsPath(bookingId: string | null = null): string {
 
 /** Идентификатор брони должен быть GUID: иначе запрос заведомо не найдёт запись. */
 export function isBookingId(value: string): boolean {
+  return GUID_PATTERN.test(value)
+}
+
+/**
+ * Разбирает `?status=` обращений в поддержку: неизвестное значение — очередь
+ * «Ждут ответа». Ссылка с опечаткой не должна давать «Раздел не найден».
+ */
+export function parseSupportStatus(search: string): AdminSupportFilter {
+  const value = new URLSearchParams(search).get('status')
+
+  return SUPPORT_STATUSES.find((status) => status === value) ?? 'awaiting'
+}
+
+/**
+ * Адрес раздела обращений: выбранное обращение — в пути, фильтр — в `?status=`.
+ *
+ * Значение по умолчанию (`awaiting`) в ссылку не попадает: `/admin/support`
+ * остаётся коротким адресом очереди «Ждут ответа». Фильтр едет вместе с
+ * карточкой, иначе перезагрузка открывала бы карточку в чужой выборке.
+ */
+export function supportPath(
+  requestId: string | null = null,
+  status: AdminSupportFilter = 'awaiting'
+): string {
+  const base = requestId
+    ? `/admin/support/${encodeURIComponent(requestId)}`
+    : '/admin/support'
+
+  return status === 'awaiting' ? base : `${base}?status=${status}`
+}
+
+/** Идентификатор обращения должен быть GUID: иначе запрос заведомо не найдёт запись. */
+export function isSupportRequestId(value: string): boolean {
   return GUID_PATTERN.test(value)
 }
 

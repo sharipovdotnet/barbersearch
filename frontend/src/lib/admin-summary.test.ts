@@ -16,7 +16,7 @@ import { server } from '@/test/msw/server'
  *
  * Контракт `GET /api/v1/admin/summary`: параметров нет вообще — ни `status`, ни
  * `pageSize`, ни `cursor`. Сводка — единственное агрегатное чтение админки, и её
- * тело проверяется строго: неотрицательные целые счётчики, семь обязательных
+ * тело проверяется строго: неотрицательные целые счётчики, восемь обязательных
  * блоков и `oldest` либо `null`, либо компактная строка очереди.
  */
 
@@ -38,6 +38,7 @@ const SUMMARY = {
   users: { unverifiedCount: 4 },
   barberRequests: { pendingCount: 5 },
   bookings: { confirmedCount: 6 },
+  support: { awaitingCount: 7 },
 }
 
 /** Тело ответа, которое должно собирать ошибку строгого guard'а. */
@@ -57,6 +58,7 @@ const INVALID_SUMMARIES: readonly [string, JsonBodyType][] = [
     users: { unverifiedCount: 0 },
     barberRequests: { pendingCount: 0 },
     bookings: { confirmedCount: 0 },
+    support: { awaitingCount: 0 },
   }],
   ['отсутствующий блок photos', {
     reviews: { pendingCount: 0, oldest: null },
@@ -65,6 +67,7 @@ const INVALID_SUMMARIES: readonly [string, JsonBodyType][] = [
     users: { unverifiedCount: 0 },
     barberRequests: { pendingCount: 0 },
     bookings: { confirmedCount: 0 },
+    support: { awaitingCount: 0 },
   }],
   ['отсутствующий блок users', {
     reviews: { pendingCount: 0, oldest: null },
@@ -73,6 +76,7 @@ const INVALID_SUMMARIES: readonly [string, JsonBodyType][] = [
     photos: { pendingAvatarsCount: 0, pendingPortfolioCount: 0 },
     barberRequests: { pendingCount: 0 },
     bookings: { confirmedCount: 0 },
+    support: { awaitingCount: 0 },
   }],
   ['отсутствующий блок barberRequests', {
     reviews: { pendingCount: 0, oldest: null },
@@ -81,6 +85,7 @@ const INVALID_SUMMARIES: readonly [string, JsonBodyType][] = [
     photos: { pendingAvatarsCount: 0, pendingPortfolioCount: 0 },
     users: { unverifiedCount: 0 },
     bookings: { confirmedCount: 0 },
+    support: { awaitingCount: 0 },
   }],
   ['отсутствующий блок bookings', {
     reviews: { pendingCount: 0, oldest: null },
@@ -89,6 +94,24 @@ const INVALID_SUMMARIES: readonly [string, JsonBodyType][] = [
     photos: { pendingAvatarsCount: 0, pendingPortfolioCount: 0 },
     users: { unverifiedCount: 0 },
     barberRequests: { pendingCount: 0 },
+    support: { awaitingCount: 0 },
+  }],
+  ['отсутствующий блок support', {
+    reviews: { pendingCount: 0, oldest: null },
+    barbers: { unverifiedCount: 0 },
+    salons: { inactiveCount: 0, pendingModerationCount: 0 },
+    photos: { pendingAvatarsCount: 0, pendingPortfolioCount: 0 },
+    users: { unverifiedCount: 0 },
+    barberRequests: { pendingCount: 0 },
+    bookings: { confirmedCount: 0 },
+  }],
+  ['отрицательный счётчик обращений', {
+    ...SUMMARY,
+    support: { awaitingCount: -1 },
+  }],
+  ['дробный счётчик обращений', {
+    ...SUMMARY,
+    support: { awaitingCount: 1.5 },
   }],
   ['салоны без pendingModerationCount', {
     ...SUMMARY,
@@ -175,6 +198,7 @@ describe('selectSectionCounts', () => {
       barberRequests: 5,
       salons: 2,
       bookings: 6,
+      support: 7,
     })
   })
 
@@ -195,6 +219,7 @@ describe('selectSectionCounts', () => {
       barberRequests: 5,
       salons: 0,
       bookings: 6,
+      support: 7,
     })
   })
 })
