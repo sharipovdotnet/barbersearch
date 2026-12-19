@@ -1,7 +1,7 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it } from 'vitest'
 
 import { ProfileProvider } from '@/components/profile-provider'
 import { SessionContext, type SessionContextValue } from '@/hooks/use-session'
@@ -36,6 +36,17 @@ const user: SessionUser = {
   isEmailVerified: profile.isEmailVerified,
 }
 
+const GREETING =
+  'Здравствуйте! Я поддержка Klipp. Расскажите, что случилось: помогу с записями, оплатой и входом в аккаунт.'
+const BOOKING_REPLY =
+  'Записи, перенос и отмена доступны в разделе «Записи». Откройте нужный визит и выберите действие; если кнопки отмены нет, до визита осталось слишком мало времени.'
+const ACCOUNT_REPLY =
+  'Для входа нужны email и пароль. Если пароль забыт, восстановите его на странице входа, а подтверждение адреса — в разделе «Безопасность».'
+const THANKS_REPLY =
+  'Пожалуйста! Если появятся ещё вопросы — напишите здесь.'
+const GENERAL_REPLY =
+  'Спасибо, сообщение принято. Опишите ситуацию подробнее — например, что вы делали и что пошло не так, — и я помогу разобраться.'
+
 function sessionValue(
   status: SessionContextValue['status'],
   currentUser: SessionContextValue['user']
@@ -62,68 +73,175 @@ function renderPage(
   )
 }
 
+/** Поднимает кабинет с профилем из MSW и ждёт, пока каркас его подтянет. */
+async function renderSignedInPage() {
+  server.use(http.get('/api/v1/users/me', () => HttpResponse.json(profile)))
+
+  const view = renderPage()
+
+  await screen.findByText('Мария Кузнецова')
+
+  return view
+}
+
 beforeEach(() => {
   document.title = ''
   window.history.replaceState(null, '', '/account/messages')
 })
 
 describe('AccountMessagesPage', () => {
-  it('показывает пустой ящик, заголовок вкладки и ссылку на записи', async () => {
-    server.use(http.get('/api/v1/users/me', () => HttpResponse.json(profile)))
+  it('показывает поддержку с чатом, приветствием и заголовком вкладки', async () => {
+    await renderSignedInPage()
 
-    renderPage()
+    expect(
+      screen.getByRole('heading', { name: 'Поддержка', level: 1 })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole('heading', { name: 'Чат с поддержкой', level: 2 })
+    ).toBeInTheDocument()
 
-    expect(await screen.findByText('Мария Кузнецова')).toBeInTheDocument()
+    const log = screen.getByRole('log', { name: 'Переписка с поддержкой' })
+
+    expect(within(log).getByText(GREETING)).toBeInTheDocument()
     expect(
-      screen.getByRole('heading', { name: 'Сообщения', level: 1 })
+      screen.getByRole('textbox', { name: 'Ваше сообщение' })
     ).toBeInTheDocument()
-    expect(
-      screen.getByRole('heading', { name: 'Сообщений пока нет', level: 2 })
-    ).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: 'Открыть записи' })).toHaveAttribute(
-      'href',
-      '/account'
-    )
-    expect(
-      screen.getByText(
-        'Личной переписки в Klipp пока нет. Уведомления о записях и их изменениях остаются в «Записях».'
-      )
-    ).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Отправить' })).toBeInTheDocument()
+    expect(screen.getByText('Опишите вопрос — ответ появится здесь.')).toBeInTheDocument()
 
     await waitFor(() => {
-      expect(document.title).toBe('Сообщения — Klipp')
+      expect(document.title).toBe('Поддержка — Klipp')
     })
   })
 
-  it('аноним видит гейт входа и не видит пустой ящик', () => {
+  it('аноним видит гейт входа и не видит чат', () => {
     renderPage('anonymous', null)
 
     expect(
-      screen.getByText('Войдите, чтобы открыть сообщения')
+      screen.getByText('Войдите, чтобы открыть поддержку')
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText(
+        'Чат с поддержкой доступен после входа. Вход по email и паролю.'
+      )
     ).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Войти' })).toBeInTheDocument()
     expect(
-      screen.queryByRole('heading', { name: 'Сообщений пока нет' })
+      screen.queryByRole('heading', { name: 'Чат с поддержкой' })
     ).not.toBeInTheDocument()
     expect(
-      screen.queryByRole('link', { name: 'Открыть записи' })
+      screen.queryByRole('textbox', { name: 'Ваше сообщение' })
     ).not.toBeInTheDocument()
   })
 
-  it('кнопка «Открыть записи» переходит на /account без перезагрузки', async () => {
+  it('отправляет сообщение, очищает поле и получает ответ по теме записи', async () => {
     const userEvents = userEvent.setup()
-    const pushState = vi.spyOn(window.history, 'pushState')
 
-    server.use(http.get('/api/v1/users/me', () => HttpResponse.json(profile)))
+    await renderSignedInPage()
 
-    renderPage()
+    const textarea = screen.getByRole('textbox', { name: 'Ваше сообщение' })
+    const log = screen.getByRole('log', { name: 'Переписка с поддержкой' })
 
-    const link = await screen.findByRole('link', { name: 'Открыть записи' })
+    await userEvents.type(textarea, 'Не могу отменить запись')
+    await userEvents.click(screen.getByRole('button', { name: 'Отправить' }))
 
-    await userEvents.click(link)
+    expect(textarea).toHaveValue('')
+    expect(within(log).getByText('Не могу отменить запись')).toBeInTheDocument()
+    expect(screen.getByText('Поддержка печатает…')).toBeInTheDocument()
 
-    expect(window.location.pathname).toBe('/account')
-    expect(window.location.search).toBe('')
-    expect(pushState).toHaveBeenCalled()
+    await waitFor(
+      () => {
+        expect(within(log).getByText(BOOKING_REPLY)).toBeInTheDocument()
+      },
+      { timeout: 4000 }
+    )
+
+    expect(screen.queryByText('Поддержка печатает…')).not.toBeInTheDocument()
+  })
+
+  it('не отправляет пустое и пробельное сообщение', async () => {
+    const userEvents = userEvent.setup()
+
+    await renderSignedInPage()
+
+    const textarea = screen.getByRole('textbox', { name: 'Ваше сообщение' })
+    const log = screen.getByRole('log', { name: 'Переписка с поддержкой' })
+    const sendButton = screen.getByRole('button', { name: 'Отправить' })
+
+    expect(sendButton).toBeDisabled()
+
+    await userEvents.type(textarea, '   ')
+
+    expect(sendButton).toBeDisabled()
+
+    await userEvents.keyboard('{Enter}')
+
+    expect(textarea).toHaveValue('   ')
+    expect(within(log).getAllByRole('listitem')).toHaveLength(1)
+    expect(screen.queryByText('Поддержка печатает…')).not.toBeInTheDocument()
+  })
+
+  it('Shift+Enter добавляет перенос строки и не отправляет сообщение', async () => {
+    const userEvents = userEvent.setup()
+
+    await renderSignedInPage()
+
+    const textarea = screen.getByRole('textbox', { name: 'Ваше сообщение' })
+    const log = screen.getByRole('log', { name: 'Переписка с поддержкой' })
+
+    await userEvents.type(textarea, 'Привет')
+    await userEvents.keyboard('{Shift>}{Enter}{/Shift}')
+
+    expect(textarea).toHaveValue('Привет\n')
+    expect(within(log).getAllByRole('listitem')).toHaveLength(1)
+    expect(within(log).queryByText('Привет')).not.toBeInTheDocument()
+  })
+
+  it('быстрая подсказка отправляет сообщение и получает ответ по теме аккаунта', async () => {
+    const userEvents = userEvent.setup()
+
+    await renderSignedInPage()
+
+    const log = screen.getByRole('log', { name: 'Переписка с поддержкой' })
+
+    await userEvents.click(
+      screen.getByRole('button', { name: 'Как изменить пароль' })
+    )
+
+    expect(within(log).getByText('Как изменить пароль')).toBeInTheDocument()
+
+    await waitFor(
+      () => {
+        expect(within(log).getByText(ACCOUNT_REPLY)).toBeInTheDocument()
+      },
+      { timeout: 4000 }
+    )
+  })
+
+  it('на два сообщения подряд приходят оба ответа: благодарность и общий', async () => {
+    const userEvents = userEvent.setup()
+
+    await renderSignedInPage()
+
+    const textarea = screen.getByRole('textbox', { name: 'Ваше сообщение' })
+    const log = screen.getByRole('log', { name: 'Переписка с поддержкой' })
+
+    await userEvents.type(textarea, 'Спасибо!')
+    await userEvents.keyboard('{Enter}')
+    await userEvents.type(textarea, 'У меня проблема')
+    await userEvents.keyboard('{Enter}')
+
+    expect(within(log).getAllByRole('listitem')).toHaveLength(3)
+
+    await waitFor(
+      () => {
+        expect(within(log).getByText(THANKS_REPLY)).toBeInTheDocument()
+        expect(within(log).getByText(GENERAL_REPLY)).toBeInTheDocument()
+      },
+      { timeout: 4000 }
+    )
+
+    expect(within(log).getAllByRole('listitem')).toHaveLength(5)
+    expect(screen.queryByText('Поддержка печатает…')).not.toBeInTheDocument()
   })
 })
