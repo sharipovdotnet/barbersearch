@@ -6,6 +6,8 @@ import { expect, type Locator, type Page } from '@playwright/test'
  * Основная карточка и история — две `<section aria-labelledby>`, поэтому
  * опознаются ролью `region` по заголовку. Лента — `role="log"` с доступным
  * именем «Переписка с поддержкой»; тема — нативные radio в `<fieldset>`.
+ * История по умолчанию свёрнута: заголовок — кнопка с `aria-expanded` и
+ * `aria-controls`, содержимое панели остаётся в DOM с `hidden`.
  * Страница не принимает id обращения в адресе, поэтому чужие обращения
  * проверяются через API, а не через URL.
  */
@@ -67,6 +69,26 @@ export class AccountSupportPage {
     })
   }
 
+  /**
+   * Кнопка-заголовок истории: нативная кнопка внутри `h2`, раскрывает панель
+   * закрытых обращений.
+   */
+  get historyToggle(): Locator {
+    return this.page.getByRole('button', { name: 'История обращений' })
+  }
+
+  /**
+   * Раскрывает историю. Повторный вызов безопасен: уже открытую панель не
+   * сворачивает, а лишь проверяет `aria-expanded="true"`.
+   */
+  async openHistory(): Promise<void> {
+    if ((await this.historyToggle.getAttribute('aria-expanded')) !== 'true') {
+      await this.historyToggle.click()
+    }
+
+    await expect(this.historyToggle).toHaveAttribute('aria-expanded', 'true')
+  }
+
   get history(): Locator {
     return this.page.getByRole('region', { name: 'История обращений' })
   }
@@ -77,6 +99,7 @@ export class AccountSupportPage {
   }
 
   async expectEmptyHistory(): Promise<void> {
+    await this.openHistory()
     await expect(
       this.history.getByText('Закрытых обращений пока нет.', { exact: true })
     ).toBeVisible()

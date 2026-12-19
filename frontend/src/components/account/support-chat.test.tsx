@@ -99,6 +99,8 @@ afterEach(() => {
 
 describe('SupportChat: нет активного обращения', () => {
   it('показывает вводное объяснение, тему по умолчанию «Другое» и предупреждение', async () => {
+    const userEvents = userEvent.setup()
+
     render(<SupportChat userId={USER_ID} />)
 
     expect(
@@ -129,7 +131,14 @@ describe('SupportChat: нет активного обращения', () => {
     expect(
       screen.getByRole('heading', { name: 'История обращений', level: 2 })
     ).toBeInTheDocument()
-    expect(screen.getByText('Закрытых обращений пока нет.')).toBeInTheDocument()
+
+    await userEvents.click(
+      screen.getByRole('button', { name: 'История обращений' })
+    )
+
+    expect(
+      await screen.findByText('Закрытых обращений пока нет.')
+    ).toBeVisible()
   })
 
   it('создаёт обращение с выбранной темой, показывает первое сообщение и возвращает фокус', async () => {
@@ -634,6 +643,10 @@ describe('SupportChat: история закрытых обращений', () =
 
     await screen.findByRole('log', { name: 'Переписка с поддержкой' })
 
+    await userEvents.click(
+      screen.getByRole('button', { name: 'История обращений' })
+    )
+
     const row = await screen.findByRole('button', {
       name: /Обращение закрыто/,
     })
@@ -692,6 +705,10 @@ describe('SupportChat: история закрытых обращений', () =
 
     render(<SupportChat userId={USER_ID} />)
 
+    await userEvents.click(
+      screen.getByRole('button', { name: 'История обращений' })
+    )
+
     await screen.findByRole('button', { name: /Показать ещё/ })
     await userEvents.click(
       screen.getByRole('button', { name: /Показать ещё/ })
@@ -727,6 +744,10 @@ describe('SupportChat: история закрытых обращений', () =
 
     render(<SupportChat userId={USER_ID} />)
 
+    await userEvents.click(
+      screen.getByRole('button', { name: 'История обращений' })
+    )
+
     const row = await screen.findByRole('button', {
       name: /Обращение закрыто/,
     })
@@ -746,6 +767,110 @@ describe('SupportChat: история закрытых обращений', () =
 
     expect(
       await screen.findByRole('radio', { name: 'Оплата' })
+    ).toBeInTheDocument()
+  })
+})
+
+describe('SupportChat: сворачиваемая история обращений', () => {
+  it('по умолчанию свёрнута, разворачивается по клику и сворачивается обратно', async () => {
+    const userEvents = userEvent.setup()
+
+    render(<SupportChat userId={USER_ID} />)
+
+    const toggle = await screen.findByRole('button', {
+      name: 'История обращений',
+    })
+    const panelId = toggle.getAttribute('aria-controls')
+    const panel = panelId === null ? null : document.getElementById(panelId)
+    const heading = screen.getByRole('heading', {
+      name: 'История обращений',
+      level: 2,
+    })
+
+    expect(
+      within(heading).getByRole('button', { name: 'История обращений' })
+    ).toBe(toggle)
+    expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    expect(panel).not.toBeNull()
+    expect(panel).toHaveAttribute('hidden')
+    expect(
+      screen.getByRole('region', { name: 'История обращений' })
+    ).toBeInTheDocument()
+    expect(
+      await screen.findByText('Закрытых обращений пока нет.')
+    ).not.toBeVisible()
+
+    await userEvents.click(toggle)
+
+    expect(toggle).toHaveAttribute('aria-expanded', 'true')
+    expect(panel).not.toHaveAttribute('hidden')
+    expect(screen.getByText('Закрытых обращений пока нет.')).toBeVisible()
+
+    await userEvents.click(toggle)
+
+    expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    expect(panel).toHaveAttribute('hidden')
+    expect(
+      screen.getByText('Закрытых обращений пока нет.')
+    ).not.toBeVisible()
+  })
+
+  it('активируется клавиатурой как нативная кнопка', async () => {
+    const userEvents = userEvent.setup()
+
+    server.use(
+      http.get('/api/v1/support/active', () => activeResponse(ACTIVE)),
+      http.get('/api/v1/support/requests', () =>
+        historyResponse([SUMMARY])
+      )
+    )
+
+    render(<SupportChat userId={USER_ID} />)
+
+    const toggle = await screen.findByRole('button', {
+      name: 'История обращений',
+    })
+
+    toggle.focus()
+    expect(toggle).toHaveFocus()
+
+    await userEvents.keyboard('{Enter}')
+
+    expect(toggle).toHaveAttribute('aria-expanded', 'true')
+    expect(
+      await screen.findByRole('button', { name: /Обращение закрыто/ })
+    ).toBeVisible()
+
+    await userEvents.keyboard(' ')
+
+    expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    expect(
+      screen.queryByRole('button', { name: /Обращение закрыто/ })
+    ).not.toBeInTheDocument()
+  })
+
+  it('показывает счётчик с «+» как aria-hidden и не меняет имена заголовка и региона', async () => {
+    server.use(
+      http.get('/api/v1/support/requests', () =>
+        historyResponse([SUMMARY], 'cursor-2')
+      )
+    )
+
+    render(<SupportChat userId={USER_ID} />)
+
+    const toggle = await screen.findByRole('button', {
+      name: 'История обращений',
+    })
+    const count = await screen.findByText('1+')
+
+    expect(count).toHaveAttribute('data-slot', 'badge')
+    expect(count).toHaveAttribute('aria-hidden', 'true')
+    expect(toggle).toHaveAccessibleName('История обращений')
+    expect(
+      screen.getByRole('heading', { name: 'История обращений', level: 2 })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole('region', { name: 'История обращений' })
     ).toBeInTheDocument()
   })
 })

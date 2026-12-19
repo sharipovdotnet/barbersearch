@@ -1,11 +1,20 @@
 import {
   useEffect,
+  useId,
   useRef,
+  useState,
   type FormEvent,
   type KeyboardEvent,
   type RefObject,
 } from 'react'
-import { LifeBuoy, Loader2, Send, ShieldAlert, TriangleAlert } from 'lucide-react'
+import {
+  ChevronDown,
+  LifeBuoy,
+  Loader2,
+  Send,
+  ShieldAlert,
+  TriangleAlert,
+} from 'lucide-react'
 
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -517,22 +526,61 @@ function MessageForm({
 /** История закрытых обращений с догрузкой по курсору. */
 function SupportHistory({ chat }: { chat: SupportChatController }) {
   const { t } = useI18n()
+  const [isExpanded, setIsExpanded] = useState(false)
+  const historyId = useId()
+  const hasHistory =
+    !chat.isHistoryLoading &&
+    chat.historyError === null &&
+    chat.history.length > 0
 
   return (
     <section
       aria-labelledby="support-history-title"
-      className="rounded-xl border bg-card text-card-foreground"
+      className="overflow-hidden rounded-xl border bg-card text-card-foreground"
     >
-      <div className="border-b px-4 py-3 sm:px-5">
-        <h2
-          id="support-history-title"
-          className="font-heading text-base font-semibold tracking-tight"
+      <h2
+        id="support-history-title"
+        className="min-w-0 font-heading text-base font-semibold tracking-tight"
+      >
+        <button
+          type="button"
+          aria-expanded={isExpanded}
+          aria-controls={historyId}
+          className="flex min-h-11 w-full items-center gap-2 px-4 py-3 text-left transition-colors outline-none hover:bg-muted/50 focus-visible:ring-3 focus-visible:ring-inset focus-visible:ring-ring/50 sm:px-5"
+          onClick={() => {
+            setIsExpanded((previous) => !previous)
+          }}
         >
-          {t('История обращений')}
-        </h2>
-      </div>
+          <span className="min-w-0 truncate">{t('История обращений')}</span>
+          {hasHistory && (
+            <Badge variant="secondary" aria-hidden>
+              {chat.history.length}
+              {chat.historyNextCursor !== null ? '+' : ''}
+            </Badge>
+          )}
+          <span
+            aria-hidden
+            className="ml-auto flex size-8 shrink-0 items-center justify-center rounded-lg border bg-muted/40 text-muted-foreground"
+          >
+            <ChevronDown
+              aria-hidden
+              className={cn(
+                'size-4 transition-transform duration-200 motion-reduce:transition-none',
+                isExpanded && 'rotate-180'
+              )}
+            />
+          </span>
+        </button>
+      </h2>
 
-      <div className="flex flex-col gap-3 px-4 py-4 sm:px-5">
+      {/* Панель остаётся в DOM и скрыта атрибутом `hidden`: `aria-controls`
+          всегда ссылается на существующий элемент, а `aria-expanded` сообщает
+          состояние (тот же приём, что в `AuditEntry`). */}
+      <div
+        id={historyId}
+        hidden={!isExpanded}
+        className="flex flex-col gap-3 border-t px-4 py-4 sm:px-5"
+      >
         {chat.isHistoryLoading ? (
           <div aria-busy="true" className="flex flex-col gap-2">
             <p role="status" className="sr-only">

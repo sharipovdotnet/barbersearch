@@ -385,6 +385,17 @@ test.describe.serial('чат с поддержкой', () => {
       ).toBeVisible({ timeout: 15_000 })
       await expect(client.messageField).toHaveCount(0)
       await expect(client.newRequestButton).toBeVisible()
+      // История по умолчанию свёрнута: раскрываем её кнопкой-заголовком,
+      // и строка закрытого обращения становится видимой.
+      await expect(client.historyToggle).toHaveAttribute(
+        'aria-expanded',
+        'false'
+      )
+      await client.openHistory()
+      await expect(client.historyToggle).toHaveAttribute(
+        'aria-expanded',
+        'true'
+      )
       await expect(client.historyRow(REPLY_LINE_1)).toBeVisible()
 
       // 8. Клиент начинает новое обращение. Сначала доказываем ветку 404:
@@ -410,6 +421,7 @@ test.describe.serial('чат с поддержкой', () => {
 
       // Внедрение сбоя: доказательство ветки «Обращение не найдено» в экране.
       await page.route(detailPattern, notFoundDetail)
+      await client.openHistory()
       await client.historyRow(REPLY_LINE_1).click()
       await expect(
         client.chat.getByText('Обращение не найдено.')
