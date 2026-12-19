@@ -163,12 +163,6 @@ test.describe.serial('чат с поддержкой', () => {
       })
       const adminPage = await adminContext.newPage()
       const admin = new AdminSupportPage(adminPage)
-      const readMarked = adminPage.waitForResponse(
-        (response) =>
-          new URL(response.url()).pathname ===
-            `${ADMIN_PATH}/${requestId}/read` &&
-          response.status() === 204
-      )
 
       await adminPage.goto('/admin/support')
       await expect(admin.heading).toBeVisible()
@@ -191,11 +185,27 @@ test.describe.serial('чат с поддержкой', () => {
       await expect(row).toContainText('Оплата')
       await expect(row).toContainText(FIRST_MESSAGE)
 
-      // На широком экране первая строка открывается сама.
-      await expect(adminPage).toHaveURL(
-        new RegExp(`/admin/support/${requestId}$`)
+      // Список занимает всю ширину: первая строка сама не открывается,
+      // диалога и заглушки «Выберите обращение» на странице нет.
+      await expect(adminPage).toHaveURL(/\/admin\/support$/)
+      await expect(admin.dialog).toHaveCount(0)
+      await expect(admin.detail).toHaveCount(0)
+      await expect(adminPage.getByText('Выберите обращение')).toHaveCount(0)
+
+      const readMarked = adminPage.waitForResponse(
+        (response) =>
+          new URL(response.url()).pathname ===
+            `${ADMIN_PATH}/${requestId}/read` &&
+          response.status() === 204
       )
+
+      // Открытие карточки — клик по строке: диалог поверх списка, id в адресе.
+      await row.click()
+      await expect(admin.dialog).toBeVisible()
       await expect(admin.detail).toBeVisible()
+      await expect(adminPage).toHaveURL(
+        new RegExp(`/admin/support/${requestId}(\\?status=awaiting)?$`)
+      )
       await readMarked
       await expect(row).not.toContainText('Есть непрочитанные сообщения.')
 
@@ -238,21 +248,37 @@ test.describe.serial('чат с поддержкой', () => {
       await expect(
         customerContext.getByRole('link', { name: 'Открыть бронь' })
       ).toHaveCount(3)
+      // Переходы в пользователя и общий список броней из контекста убраны:
+      // карточка поддержки не должна уводить из обращения.
       await expect(
         customerContext.getByRole('link', { name: 'Открыть пользователя' })
-      ).toHaveAttribute('href', `/admin/users/${fixtures.mutationsUserId}`)
+      ).toHaveCount(0)
       await expect(
         customerContext.getByRole('link', { name: 'Открыть брони' })
-      ).toHaveAttribute('href', '/admin/bookings')
+      ).toHaveCount(0)
+      await expect(
+        customerContext.locator(
+          `a[href="/admin/users/${fixtures.mutationsUserId}"]`
+        )
+      ).toHaveCount(0)
+      await expect(
+        customerContext.locator('a[href="/admin/bookings"]')
+      ).toHaveCount(0)
 
-      // Заполненная карточка — отдельная ветка разметки для axe в двух ширинах.
+      // Заполненный диалог поверх списка — отдельная ветка разметки для axe
+      // в двух ширинах; на 320 px диалог не даёт горизонтального скролла.
+      // Скан ограничен диалогом: фон под затемнением — намеренное состояние
+      // модального окна, а не текст, который читают (см. `e2e/fixtures/axe.ts`).
       await expectNoBlockingViolations(
         adminPage,
-        '/admin/support (карточка обращения)',
-        testInfo
+        '/admin/support (диалог обращения)',
+        testInfo,
+        '[role="dialog"]'
       )
 
       await adminPage.setViewportSize({ width: 320, height: 800 })
+      await expect(admin.dialog).toBeVisible()
+      await expect(admin.list).toBeVisible()
 
       const adminOverflow = await adminPage.evaluate(
         () =>
@@ -266,10 +292,32 @@ test.describe.serial('чат с поддержкой', () => {
       ).toBeLessThanOrEqual(0)
       await expectNoBlockingViolations(
         adminPage,
-        '/admin/support (карточка обращения) @320',
-        testInfo
+        '/admin/support (диалог обращения) @320',
+        testInfo,
+        '[role="dialog"]'
       )
       await adminPage.setViewportSize({ width: 1280, height: 900 })
+
+      // Перезагрузка сохраняет id в адресе и снова открывает диалог поверх
+      // списка; закрытие возвращает к очереди без id.
+      await adminPage.reload()
+      await expect(admin.detail).toBeVisible()
+      await expect(adminPage).toHaveURL(
+        new RegExp(`/admin/support/${requestId}$`)
+      )
+      await expect(admin.list).toBeVisible()
+
+      await admin.closeDetail()
+      await expect(adminPage).toHaveURL(/\/admin\/support$/)
+      await expect(admin.list).toBeVisible()
+      await expect(admin.detail).toHaveCount(0)
+
+      // Возвращаемся в ту же карточку, чтобы продолжить ответ.
+      await row.click()
+      await expect(admin.detail).toBeVisible()
+      await expect(adminPage).toHaveURL(
+        new RegExp(`/admin/support/${requestId}$`)
+      )
 
       // 5. Ответ с переносом строки: Shift+Enter, затем Enter отправляет.
       const replyField = admin.replyField

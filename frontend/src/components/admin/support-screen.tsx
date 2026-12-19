@@ -5,16 +5,15 @@ import { AdminSignInGate } from '@/components/admin/admin-gate'
 import { AdminPageHeader } from '@/components/admin/admin-page-header'
 import {
   SupportDetail,
-  SupportDetailPlaceholder,
   SupportDetailState,
 } from '@/components/admin/support-detail'
 import { SupportList } from '@/components/admin/support-list'
 import { Button } from '@/components/ui/button'
+import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useAdminSupportList } from '@/hooks/use-admin-support-list'
 import { useAdminSupportRequest } from '@/hooks/use-admin-support-request'
 import { useAutoRefresh } from '@/hooks/use-auto-refresh'
-import { useMediaQuery } from '@/hooks/use-media-query'
 import { useI18n } from '@/i18n'
 import {
   ADMIN_SUPPORT_FILTER_LABELS,
@@ -33,8 +32,9 @@ import { cn } from '@/lib/utils'
  *
  * Фильтр живёт в `?status=` («Ждут ответа» по умолчанию), выбранное обращение —
  * в пути: перезагрузка не теряет ни фильтр, ни карточку, а карточка не может
- * принадлежать чужой выборке. На широком экране список и карточка стоят рядом,
- * на телефоне карточка заменяет список.
+ * принадлежать чужой выборке. Список занимает всю ширину, а карточка открывается
+ * поверх него модальным диалогом на любой ширине; закрытие диалога убирает id из
+ * адреса и возвращает к списку с тем же фильтром.
  *
  * Счётчика «всего» нет: API отдаёт курсорную страницу без `total`. После ответа,
  * закрытия или переоткрытия карточка и список тихо перечитываются, а событие
@@ -52,7 +52,6 @@ export function SupportScreen({
 }) {
   const { t } = useI18n()
   const list = useAdminSupportList(status)
-  const isWide = useMediaQuery('(min-width: 1024px)')
   const [requiresSignIn, setRequiresSignIn] = useState(false)
   const [isActing, setIsActing] = useState(false)
   const detail = useAdminSupportRequest(requestId, !isActing)
@@ -62,6 +61,8 @@ export function SupportScreen({
   const refreshDetail = detail.refresh
   const headingRef = useRef<HTMLHeadingElement | null>(null)
   const detailHeadingRef = useRef<HTMLHeadingElement | null>(null)
+  // Строка, открывшая диалог: на неё возвращается фокус после закрытия.
+  const triggerRef = useRef<HTMLElement | null>(null)
   const readAttemptedRef = useRef<string | null>(null)
 
   // Очередь обновляется тихо раз в 30 с и при возврате на вкладку; карточка
@@ -81,30 +82,6 @@ export function SupportScreen({
       }
     },
   })
-
-  // На телефоне карточка заменяет список — переход должен начинаться сверху.
-  useEffect(() => {
-    if (!requestId || isWide) {
-      return
-    }
-
-    window.scrollTo({ top: 0 })
-  }, [requestId, isWide])
-
-  // На широком экране первая строка открывается сразу: пустая правая колонка
-  // выглядит как ошибка загрузки. Автооткрытие — то же открытие карточки.
-  useEffect(() => {
-    if (
-      !isWide ||
-      requestId ||
-      list.status !== 'ready' ||
-      list.items.length === 0
-    ) {
-      return
-    }
-
-    navigate(supportPath(list.items[0].id, status), { replace: true })
-  }, [isWide, requestId, list.status, list.items, status])
 
   // Прочитано: только при открытии карточки с непрочитанным, один раз на
   // обращение за сессию экрана. Опрос с `hasUnread = false` запросов не делает.
@@ -150,9 +127,6 @@ export function SupportScreen({
 
   const isEmpty =
     list.status === 'ready' && list.items.length === 0 && requestId === null
-  const isMobileDetail = !isWide && requestId !== null
-  const showGrid =
-    list.status === 'ready' && (list.items.length > 0 || requestId !== null)
   // Локальная константа, а не `detail.request` в JSX: замыкания обработчиков
   // должны видеть уже сужённый тип, а не «может быть null».
   const selectedRequest = detail.request
@@ -163,22 +137,22 @@ export function SupportScreen({
     }
 
     // Фильтр — часть выборки: переход в адрес без id закрывает карточку прошлой
-    // выборки, а на широком экране автовыбор откроет первую строку новой.
+    // выборки.
+    triggerRef.current = null
     navigate(supportPath(null, next))
   }
 
   function handleSelect(id: string) {
+    // Запоминаем строку-триггер: после закрытия диалога фокус вернётся на неё,
+    // а не в <body> (при прямом заходе — на заголовок страницы).
+    const active = document.activeElement
+    triggerRef.current =
+      active instanceof HTMLElement && active !== document.body ? active : null
     navigate(supportPath(id, status))
   }
 
-  function handleBack() {
+  function handleClose() {
     navigate(supportPath(null, status))
-
-    // Фокус возвращается на заголовок, а не в <body>: на телефоне списка ещё нет,
-    // пока страница не перерисовалась.
-    window.requestAnimationFrame(() => {
-      window.requestAnimationFrame(() => headingRef.current?.focus())
-    })
   }
 
   function handleReload() {
@@ -203,25 +177,17 @@ export function SupportScreen({
 
   return (
     <div className="space-y-5">
-      {isMobileDetail && (
-        <h1 ref={headingRef} tabIndex={-1} className="sr-only">
-          {t('Обращения')}
-        </h1>
-      )}
-
-      {!isMobileDetail && (
-        <AdminPageHeader
-          title={t('Обращения')}
-          description={t(
-            'Очередь обращений клиентов: ответьте, закройте или переоткройте обращение. Сначала самые давно ждущие.'
-          )}
-          headingRef={headingRef}
-          updatedAt={list.updatedAt}
-          isRefreshing={list.isRefreshing}
-          refreshDisabled={list.isLoadingPage || list.status === 'loading'}
-          onRefresh={list.refresh}
-        />
-      )}
+      <AdminPageHeader
+        title={t('Обращения')}
+        description={t(
+          'Очередь обращений клиентов: ответьте, закройте или переоткройте обращение. Сначала самые давно ждущие.'
+        )}
+        headingRef={headingRef}
+        updatedAt={list.updatedAt}
+        isRefreshing={list.isRefreshing}
+        refreshDisabled={list.isLoadingPage || list.status === 'loading'}
+        onRefresh={list.refresh}
+      />
 
       {list.refreshError && (
         <p role="alert" className="text-sm text-destructive">
@@ -229,40 +195,32 @@ export function SupportScreen({
         </p>
       )}
 
-      {detail.refreshError && (
-        <p role="alert" className="text-sm text-destructive">
-          {detail.refreshError}
-        </p>
-      )}
+      <div
+        role="group"
+        aria-label={t('Какие обращения показать')}
+        className="inline-flex max-w-full flex-wrap items-center gap-0.5 self-start rounded-lg bg-muted p-0.5"
+      >
+        {ADMIN_SUPPORT_FILTERS.map((item) => {
+          const isSelected = item === status
 
-      {!isMobileDetail && (
-        <div
-          role="group"
-          aria-label={t('Какие обращения показать')}
-          className="inline-flex max-w-full flex-wrap items-center gap-0.5 self-start rounded-lg bg-muted p-0.5"
-        >
-          {ADMIN_SUPPORT_FILTERS.map((item) => {
-            const isSelected = item === status
-
-            return (
-              <button
-                key={item}
-                type="button"
-                aria-pressed={isSelected}
-                onClick={() => handleFilterChange(item)}
-                className={cn(
-                  'inline-flex h-11 items-center rounded-md px-3 text-sm transition-colors outline-none focus-visible:ring-3 focus-visible:ring-ring/50 sm:h-7',
-                  isSelected
-                    ? 'bg-background font-medium text-foreground shadow-sm ring-1 ring-foreground/10'
-                    : 'text-muted-foreground hover:text-foreground'
-                )}
-              >
-                {t(ADMIN_SUPPORT_FILTER_LABELS[item])}
-              </button>
-            )
-          })}
-        </div>
-      )}
+          return (
+            <button
+              key={item}
+              type="button"
+              aria-pressed={isSelected}
+              onClick={() => handleFilterChange(item)}
+              className={cn(
+                'inline-flex h-11 items-center rounded-md px-3 text-sm transition-colors outline-none focus-visible:ring-3 focus-visible:ring-ring/50 sm:h-7',
+                isSelected
+                  ? 'bg-background font-medium text-foreground shadow-sm ring-1 ring-foreground/10'
+                  : 'text-muted-foreground hover:text-foreground'
+              )}
+            >
+              {t(ADMIN_SUPPORT_FILTER_LABELS[item])}
+            </button>
+          )
+        })}
+      </div>
 
       {list.status === 'loading' && <SupportSkeleton />}
 
@@ -275,55 +233,87 @@ export function SupportScreen({
 
       {isEmpty && <SupportEmpty status={status} />}
 
-      {showGrid && (
-        <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_22rem] lg:items-start xl:grid-cols-[minmax(0,1fr)_26rem]">
-          <div className={cn('min-w-0', requestId ? 'hidden lg:block' : 'block')}>
-            {list.items.length > 0 ? (
-              <SupportList
-                items={list.items}
-                status={status}
-                selectedId={requestId}
-                offset={list.offset}
-                pageIndex={list.pageIndex}
-                hasPrev={list.hasPrev}
-                hasNext={list.hasNext}
-                isLoadingPage={list.isLoadingPage}
-                pageError={list.pageError}
-                focusTargetRef={headingRef}
-                onSelect={handleSelect}
-                onPrev={list.goPrev}
-                onNext={list.goNext}
-              />
-            ) : (
-              <p className="text-sm text-muted-foreground">
-                {t('В загруженной странице нет обращений.')}
-              </p>
-            )}
-          </div>
+      {list.status === 'ready' && list.items.length > 0 && (
+        <SupportList
+          items={list.items}
+          status={status}
+          selectedId={requestId}
+          offset={list.offset}
+          pageIndex={list.pageIndex}
+          hasPrev={list.hasPrev}
+          hasNext={list.hasNext}
+          isLoadingPage={list.isLoadingPage}
+          pageError={list.pageError}
+          focusTargetRef={headingRef}
+          onSelect={handleSelect}
+          onPrev={list.goPrev}
+          onNext={list.goNext}
+        />
+      )}
 
-          <div className={cn('min-w-0', requestId ? 'block' : 'hidden lg:block')}>
-            {selectedRequest ? (
-              <SupportDetail
-                key={selectedRequest.id}
-                request={selectedRequest}
-                headingRef={detailHeadingRef}
-                onReload={handleReload}
-                onRequiresSignIn={() => setRequiresSignIn(true)}
-                onActingChange={setIsActing}
-                onBack={handleBack}
-              />
-            ) : requestId ? (
-              <SupportDetailState
-                status={detail.status}
-                error={detail.error}
-                onRetry={detail.reload}
-                onBack={handleBack}
-              />
-            ) : (
-              <SupportDetailPlaceholder />
+      {list.status === 'ready' &&
+        list.items.length === 0 &&
+        requestId !== null && (
+          <p className="text-sm text-muted-foreground">
+            {t('В загруженной странице нет обращений.')}
+          </p>
+        )}
+
+      {requestId !== null && (
+        <Dialog
+          open
+          onOpenChange={(open) => {
+            if (!open) {
+              handleClose()
+            }
+          }}
+        >
+          <DialogContent
+            finalFocus={() => {
+              const trigger = triggerRef.current
+
+              return trigger !== null && trigger.isConnected
+                ? trigger
+                : headingRef.current
+            }}
+            className="max-h-[calc(100svh-2rem)] w-[calc(100%-2rem)] max-w-[calc(100%-2rem)] overflow-hidden p-0 sm:max-w-2xl"
+          >
+            {selectedRequest === null && (
+              <DialogTitle className="sr-only">{t('Обращения')}</DialogTitle>
             )}
-          </div>
-        </div>
+
+            <div className="max-h-[calc(100svh-2rem)] overflow-y-auto overscroll-contain">
+              {detail.refreshError && (
+                <p
+                  role="alert"
+                  className="border-b px-4 py-3 text-sm text-destructive sm:px-5"
+                >
+                  {detail.refreshError}
+                </p>
+              )}
+
+              {selectedRequest ? (
+                <SupportDetail
+                  key={selectedRequest.id}
+                  request={selectedRequest}
+                  headingRef={detailHeadingRef}
+                  onReload={handleReload}
+                  onRequiresSignIn={() => setRequiresSignIn(true)}
+                  onActingChange={setIsActing}
+                />
+              ) : (
+                <div className="p-4 sm:p-5">
+                  <SupportDetailState
+                    status={detail.status}
+                    error={detail.error}
+                    onRetry={detail.reload}
+                    onBack={handleClose}
+                  />
+                </div>
+              )}
+            </div>
+          </DialogContent>
+        </Dialog>
       )}
     </div>
   )

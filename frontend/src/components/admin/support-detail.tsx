@@ -6,18 +6,12 @@ import {
   type KeyboardEvent,
   type RefObject,
 } from 'react'
-import {
-  ArrowLeft,
-  Circle,
-  Loader2,
-  MessageSquare,
-  Send,
-  TriangleAlert,
-} from 'lucide-react'
+import { Circle, Loader2, Send, TriangleAlert } from 'lucide-react'
 
 import { SupportCustomerContext } from '@/components/admin/support-customer-context'
 import { SupportStatusBadge } from '@/components/admin/support-list'
 import { Button } from '@/components/ui/button'
+import { DialogTitle } from '@/components/ui/dialog'
 import { Label } from '@/components/ui/label'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Textarea } from '@/components/ui/textarea'
@@ -62,7 +56,6 @@ export function SupportDetail({
   onReload,
   onRequiresSignIn,
   onActingChange,
-  onBack,
 }: {
   request: AdminSupportRequestDetail
   headingRef: RefObject<HTMLHeadingElement | null>
@@ -71,7 +64,6 @@ export function SupportDetail({
   onRequiresSignIn: () => void
   /** Экран приостанавливает опрос, пока идёт ответ или закрытие. */
   onActingChange?: (isActing: boolean) => void
-  onBack: () => void
 }) {
   const { t } = useI18n()
   const textareaRef = useRef<HTMLTextAreaElement>(null)
@@ -266,34 +258,23 @@ export function SupportDetail({
       id="support-detail"
       aria-labelledby="support-detail-title"
       aria-busy={isBusy}
-      className="overflow-hidden rounded-xl bg-card ring-1 ring-foreground/10"
+      className="overflow-hidden"
     >
       <div className="space-y-5 p-4 sm:p-5">
-        <div className="flex items-center justify-between gap-3">
-          <Button
-            variant="ghost"
-            size="sm"
-            className="h-11 sm:h-7 lg:hidden"
-            onClick={onBack}
-          >
-            <ArrowLeft data-icon="inline-start" aria-hidden />
-            {t('Назад')}
-          </Button>
-          <SupportStatusBadge
-            status={request.status}
-            className="ml-auto"
-          />
+        {/* Справа место под крестик диалога: он лежит поверх содержимого. */}
+        <div className="flex items-center justify-end pr-8">
+          <SupportStatusBadge status={request.status} />
         </div>
 
         <div className="min-w-0 space-y-1.5">
-          <h2
+          <DialogTitle
             id="support-detail-title"
             ref={headingRef}
             tabIndex={-1}
             className="scroll-mt-20 font-heading text-xl leading-tight font-semibold tracking-tight break-words"
           >
             {customerName}
-          </h2>
+          </DialogTitle>
           <p className="text-sm break-all text-muted-foreground">
             {request.customer.email}
           </p>
@@ -598,28 +579,7 @@ function MessageBubble({
   )
 }
 
-/** Заглушка правой колонки, пока обращение не выбрано. */
-export function SupportDetailPlaceholder() {
-  const { t } = useI18n()
-
-  return (
-    <div className="flex min-h-64 flex-col items-center justify-center gap-3 rounded-xl border border-dashed px-6 py-10 text-center">
-      <div className="flex size-10 items-center justify-center rounded-full bg-muted">
-        <MessageSquare className="size-4 text-muted-foreground" aria-hidden />
-      </div>
-      <div className="space-y-1">
-        <p className="font-medium">{t('Выберите обращение')}</p>
-        <p className="mx-auto max-w-sm text-sm text-muted-foreground">
-          {t(
-            'Слева очередь: откройте строку, чтобы прочитать переписку и ответить клиенту.'
-          )}
-        </p>
-      </div>
-    </div>
-  )
-}
-
-/** Состояние правой колонки: загрузка, ошибка или потерянное обращение. */
+/** Состояние карточки в диалоге: загрузка, ошибка или потерянное обращение. */
 export function SupportDetailState({
   status,
   error,

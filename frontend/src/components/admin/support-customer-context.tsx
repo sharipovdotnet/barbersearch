@@ -1,4 +1,3 @@
-import { ExternalLink } from 'lucide-react'
 import type { MouseEvent, ReactNode } from 'react'
 
 import { useI18n } from '@/i18n'
@@ -8,11 +7,10 @@ import {
   type AdminSupportRecentBooking,
 } from '@/lib/admin-support'
 import { ADMIN_USER_ROLE_LABELS } from '@/lib/admin-users'
-import { bookingsPath, usersPath } from '@/lib/admin-path'
+import { bookingsPath } from '@/lib/admin-path'
 import { bookingStatusLabel } from '@/lib/booking-status'
 import { formatDateTime, formatShortDateTime } from '@/lib/format'
 import { isPlainClick, navigate } from '@/lib/router'
-import { cn } from '@/lib/utils'
 
 /**
  * Контекст клиента в карточке обращения.
@@ -31,8 +29,6 @@ export function SupportCustomerContext({
 }) {
   const { t } = useI18n()
   const customerName = getAdminSupportCustomerName(customer)
-  const userLink = usersPath(customer.id)
-  const bookingsLink = bookingsPath()
 
   return (
     <section
@@ -70,11 +66,6 @@ export function SupportCustomerContext({
           {customer.isActive ? t('Активен') : t('Заблокирован')}
         </ContextItem>
       </dl>
-
-      <div className="flex flex-wrap gap-x-4 gap-y-1">
-        <AdminLink href={userLink} label={t('Открыть пользователя')} />
-        <AdminLink href={bookingsLink} label={t('Открыть брони')} />
-      </div>
 
       <div className="space-y-2">
         <h4 className="text-sm font-medium">{t('Последние брони')}</h4>
@@ -136,30 +127,6 @@ function RecentBookingItem({
         {t('Открыть бронь')}
       </a>
     </li>
-  )
-}
-
-/** Внутренняя ссылка админки: настоящий `href`, SPA-переход только на левый клик. */
-function AdminLink({ href, label }: { href: string; label: string }) {
-  return (
-    <a
-      href={href}
-      className={cn(
-        'inline-flex min-h-11 items-center gap-1 rounded-md text-sm font-medium',
-        'underline-offset-4 hover:underline focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none sm:min-h-8'
-      )}
-      onClick={(event: MouseEvent<HTMLAnchorElement>) => {
-        if (!isPlainClick(event)) {
-          return
-        }
-
-        event.preventDefault()
-        navigate(href)
-      }}
-    >
-      {label}
-      <ExternalLink className="size-3.5" aria-hidden />
-    </a>
   )
 }
 

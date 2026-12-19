@@ -4,8 +4,11 @@ import { expect, type Locator, type Page } from '@playwright/test'
  * `/admin/support` — очередь обращений в поддержку и карточка обращения.
  *
  * Список — `<section aria-label="Обращения">` со ссылками `/admin/support/{id}`;
- * карточка — `#support-detail`, контекст клиента — вложенный `region «Клиент»`.
- * Широкий экран открывает первую строку сам, поэтому сценарий ждёт id в адресе.
+ * карточка открывается кликом по строке в модальном диалоге (`role="dialog"`)
+ * и остаётся `#support-detail` внутри него; контекст клиента — вложенный
+ * `region «Клиент»`. Адрес хранит id (`/admin/support/{id}`), поэтому прямой
+ * заход и перезагрузка открывают тот же диалог поверх списка, а закрытие
+ * возвращает к `/admin/support` (с `?status=...` для не-дефолтного фильтра).
  */
 export class AdminSupportPage {
   readonly page: Page
@@ -56,8 +59,17 @@ export class AdminSupportPage {
     return this.rows.filter({ hasText: email })
   }
 
+  /** Модальный диалог карточки обращения (Base UI Popup). */
+  get dialog(): Locator {
+    return this.page.getByRole('dialog')
+  }
+
   get detail(): Locator {
-    return this.page.locator('#support-detail')
+    // `#support-detail` и `#support-detail-title` — стабильные id карточки;
+    // любой из них внутри dialog отличает карточку от прочих диалогов.
+    return this.dialog.filter({
+      has: this.page.locator('#support-detail, #support-detail-title'),
+    })
   }
 
   get detailHeading(): Locator {
@@ -93,6 +105,11 @@ export class AdminSupportPage {
     return this.detail.getByRole('button', { name: 'Переоткрыть', exact: true })
   }
 
+  /** Крестик диалога: закрывает карточку, не меняя статус обращения. */
+  get dialogCloseButton(): Locator {
+    return this.dialog.getByRole('button', { name: 'Закрыть', exact: true })
+  }
+
   /** Пустое состояние очереди «Ждут ответа» на чистом сиде. */
   get emptyAwaiting(): Locator {
     return this.page.getByText('Нет обращений, ждущих ответа', {
@@ -102,5 +119,11 @@ export class AdminSupportPage {
 
   async waitForDetail(): Promise<void> {
     await expect(this.detail).toBeVisible()
+  }
+
+  /** Закрывает диалог Escape и ждёт, пока он исчезнет из DOM. */
+  async closeDetail(): Promise<void> {
+    await this.page.keyboard.press('Escape')
+    await expect(this.dialog).toHaveCount(0)
   }
 }

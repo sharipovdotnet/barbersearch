@@ -424,7 +424,7 @@ describe('SupportScreen', () => {
     Reflect.deleteProperty(document, 'visibilityState')
   })
 
-  it('показывает очередь, фильтры и открывает карточку по клику', async () => {
+  it('показывает очередь, фильтры и открывает карточку в диалоге по клику', async () => {
     const user = userEvent.setup()
     const state = mockSupport()
 
@@ -455,7 +455,8 @@ describe('SupportScreen', () => {
 
     await user.click(row)
 
-    const detail = await screen.findByRole('region', {
+    const dialog = await screen.findByRole('dialog', { name: 'Иван Петров' })
+    const detail = within(dialog).getByRole('region', {
       name: 'Иван Петров',
     })
 
@@ -463,7 +464,21 @@ describe('SupportScreen', () => {
       within(detail).getByRole('heading', { name: 'Иван Петров', level: 2 })
     ).toBeInTheDocument()
     expect(window.location.pathname).toBe(`/admin/support/${REQUEST_ID}`)
+    expect(window.location.search).toBe('')
     expect(state.detailRequests).toContain(REQUEST_ID)
+
+    // Список занимает всю ширину и остаётся на странице под модальным
+    // диалогом. Base UI прячет фон от скринридера (`aria-hidden`), поэтому
+    // проверяем присутствие в DOM через `hidden: true`, а не видимость в дереве.
+    expect(
+      screen.getByRole('heading', { name: 'Обращения', level: 1, hidden: true })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole('list', { name: 'Список обращений', hidden: true })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole('link', { name: /Иван Петров/, hidden: true })
+    ).toHaveAttribute('href', `/admin/support/${REQUEST_ID}`)
 
     // Карточка: лента, автор клиента и оператора, контекст, бронь.
     expect(
@@ -490,14 +505,21 @@ describe('SupportScreen', () => {
     ).toBeInTheDocument()
     expect(within(detail).getByText('Подтверждена')).toBeInTheDocument()
     expect(
-      within(detail).getByRole('link', { name: 'Открыть пользователя' })
-    ).toHaveAttribute('href', `/admin/users/${CUSTOMER.id}`)
-    expect(
-      within(detail).getByRole('link', { name: 'Открыть брони' })
-    ).toHaveAttribute('href', '/admin/bookings')
-    expect(
       within(detail).getByRole('link', { name: 'Открыть бронь' })
     ).toHaveAttribute('href', `/admin/bookings/${BOOKING.id}`)
+    // Переходы в пользователя и общий список броней из контекста убраны.
+    expect(
+      within(detail).queryByRole('link', { name: 'Открыть пользователя' })
+    ).not.toBeInTheDocument()
+    expect(
+      within(detail).queryByRole('link', { name: 'Открыть брони' })
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('link', { name: 'Открыть пользователя' })
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('link', { name: 'Открыть брони' })
+    ).not.toBeInTheDocument()
 
     // Открытие карточки с hasUnread отправило read; опрос и refresh не повторяют.
     await waitFor(() => {
@@ -526,11 +548,20 @@ describe('SupportScreen', () => {
     openAt(`/admin/support/${OTHER_ID}`)
     renderScreen()
 
+    const dialog = await screen.findByRole('dialog', {
+      name: 'Пётр Сидоров',
+    })
+
     expect(
-      await screen.findByRole('heading', { name: 'Пётр Сидоров', level: 2 })
+      await within(dialog).findByRole('heading', {
+        name: 'Пётр Сидоров',
+        level: 2,
+      })
     ).toBeInTheDocument()
-    expect(screen.getByText('Оператор: Администратор Пётр')).toBeInTheDocument()
-    expect(screen.getByText('Оператор')).toBeInTheDocument()
+    expect(
+      within(dialog).getByText('Оператор: Администратор Пётр')
+    ).toBeInTheDocument()
+    expect(within(dialog).getByText('Оператор')).toBeInTheDocument()
   })
 
   it('не отправляет read, если обращение уже прочитано', async () => {
@@ -539,8 +570,13 @@ describe('SupportScreen', () => {
     openAt(`/admin/support/${REQUEST_ID}`)
     renderScreen()
 
+    const dialog = await screen.findByRole('dialog', { name: 'Иван Петров' })
+
     expect(
-      await screen.findByRole('heading', { name: 'Иван Петров', level: 2 })
+      await within(dialog).findByRole('heading', {
+        name: 'Иван Петров',
+        level: 2,
+      })
     ).toBeInTheDocument()
     expect(state.readCalls).toStrictEqual([])
   })
@@ -590,9 +626,12 @@ describe('SupportScreen', () => {
     openAt(`/admin/support/${REQUEST_ID}`)
     renderScreen()
 
-    const textarea = await screen.findByLabelText('Ваш ответ')
+    const dialog = await screen.findByRole('dialog', { name: 'Иван Петров' })
+    const textarea = await within(dialog).findByLabelText('Ваш ответ')
 
-    await user.click(screen.getByRole('button', { name: 'Приветствие' }))
+    await user.click(
+      within(dialog).getByRole('button', { name: 'Приветствие' })
+    )
 
     expect(textarea).toHaveValue(
       'Здравствуйте! Уточните, пожалуйста, детали вопроса — проверим и вернёмся с ответом.'
@@ -602,7 +641,7 @@ describe('SupportScreen', () => {
     })
     expect(state.sent).toStrictEqual([])
 
-    await user.click(screen.getByRole('button', { name: 'Проверяю' }))
+    await user.click(within(dialog).getByRole('button', { name: 'Проверяю' }))
 
     expect(textarea).toHaveValue(
       'Здравствуйте! Уточните, пожалуйста, детали вопроса — проверим и вернёмся с ответом.\nПроверяю информацию по вашему вопросу. Вернусь с ответом в этом чате.'
@@ -617,7 +656,8 @@ describe('SupportScreen', () => {
     openAt(`/admin/support/${REQUEST_ID}`)
     renderScreen()
 
-    const textarea = await screen.findByLabelText('Ваш ответ')
+    const dialog = await screen.findByRole('dialog', { name: 'Иван Петров' })
+    const textarea = await within(dialog).findByLabelText('Ваш ответ')
 
     await user.click(textarea)
     await user.keyboard('Первая{Shift>}{Enter}{/Shift}Вторая')
@@ -635,7 +675,7 @@ describe('SupportScreen', () => {
     expect(state.sent[0].clientMessageId).toMatch(/\S/)
     expect(state.sent[0].csrf).toBe('csrf-token')
     expect(textarea).toHaveValue('')
-    expect(await screen.findByRole('status')).toHaveTextContent(
+    expect(await within(dialog).findByRole('status')).toHaveTextContent(
       'Ответ отправлен.'
     )
 
@@ -650,7 +690,8 @@ describe('SupportScreen', () => {
     openAt(`/admin/support/${REQUEST_ID}`)
     renderScreen()
 
-    const textarea = await screen.findByLabelText('Ваш ответ')
+    const dialog = await screen.findByRole('dialog', { name: 'Иван Петров' })
+    const textarea = await within(dialog).findByLabelText('Ваш ответ')
 
     fireEvent.change(textarea, { target: { value: 'Текст в составе' } })
     fireEvent.keyDown(textarea, { key: 'Enter', isComposing: true })
@@ -687,25 +728,26 @@ describe('SupportScreen', () => {
     openAt(`/admin/support/${REQUEST_ID}`)
     renderScreen()
 
-    const textarea = await screen.findByLabelText('Ваш ответ')
+    const dialog = await screen.findByRole('dialog', { name: 'Иван Петров' })
+    const textarea = await within(dialog).findByLabelText('Ваш ответ')
 
     await user.type(textarea, 'Ответ')
-    await user.click(screen.getByRole('button', { name: 'Отправить' }))
+    await user.click(within(dialog).getByRole('button', { name: 'Отправить' }))
 
-    expect(await screen.findByRole('alert')).toHaveTextContent(
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
       'Слишком много запросов. Подождите минуту и повторите.'
     )
     expect(textarea).toHaveValue('Ответ')
     expect(state.sent).toStrictEqual([])
 
-    await user.click(screen.getByRole('button', { name: 'Отправить' }))
+    await user.click(within(dialog).getByRole('button', { name: 'Отправить' }))
 
     await waitFor(() => {
       expect(attempts).toHaveLength(2)
     })
     expect(attempts[0]).not.toBe('')
     expect(attempts[1]).toBe(attempts[0])
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(within(dialog).queryByRole('alert')).not.toBeInTheDocument()
     expect(textarea).toHaveValue('')
   })
 
@@ -716,46 +758,55 @@ describe('SupportScreen', () => {
     openAt(`/admin/support/${REQUEST_ID}`)
     renderScreen()
 
-    const heading = await screen.findByRole('heading', {
+    const dialog = await screen.findByRole('dialog', { name: 'Иван Петров' })
+    const heading = await within(dialog).findByRole('heading', {
       name: 'Иван Петров',
       level: 2,
     })
-    const textarea = screen.getByLabelText('Ваш ответ')
+    const textarea = within(dialog).getByLabelText('Ваш ответ')
 
     expect(textarea).toBeEnabled()
     await user.type(textarea, 'Черновик')
-    await user.click(screen.getByRole('button', { name: 'Закрыть обращение' }))
+    await user.click(
+      within(dialog).getByRole('button', { name: 'Закрыть обращение' })
+    )
 
-    expect(await screen.findByRole('status')).toHaveTextContent(
+    expect(await within(dialog).findByRole('status')).toHaveTextContent(
       'Обращение закрыто.'
     )
     expect(state.closeCalls).toStrictEqual([REQUEST_ID])
 
     await waitFor(() => {
-      expect(screen.getByLabelText('Ваш ответ')).toBeDisabled()
+      expect(within(dialog).getByLabelText('Ваш ответ')).toBeDisabled()
     })
     expect(
-      screen.getByText('Обращение закрыто. Переоткройте, чтобы ответить.')
+      within(dialog).getByText(
+        'Обращение закрыто. Переоткройте, чтобы ответить.'
+      )
     ).toBeInTheDocument()
-    expect(screen.getByText('Закрыто', { selector: 'span' })).toBeInTheDocument()
     expect(
-      screen.getByRole('button', { name: 'Отправить' })
+      within(dialog).getByText('Закрыто', { selector: 'span' })
+    ).toBeInTheDocument()
+    expect(
+      within(dialog).getByRole('button', { name: 'Отправить' })
     ).toBeDisabled()
     await waitFor(() => {
       expect(heading).toHaveFocus()
     })
 
-    await user.click(screen.getByRole('button', { name: 'Переоткрыть' }))
+    await user.click(
+      within(dialog).getByRole('button', { name: 'Переоткрыть' })
+    )
 
-    expect(await screen.findByRole('status')).toHaveTextContent(
+    expect(await within(dialog).findByRole('status')).toHaveTextContent(
       'Обращение переоткрыто.'
     )
     expect(state.reopenCalls).toStrictEqual([REQUEST_ID])
     await waitFor(() => {
-      expect(screen.getByLabelText('Ваш ответ')).toBeEnabled()
+      expect(within(dialog).getByLabelText('Ваш ответ')).toBeEnabled()
     })
     // Черновик не потерян ни закрытием, ни переоткрытием.
-    expect(screen.getByLabelText('Ваш ответ')).toHaveValue('Черновик')
+    expect(within(dialog).getByLabelText('Ваш ответ')).toHaveValue('Черновик')
   })
 
   it('409 на закрытие: понятный текст, обновление карточки и фокус на заголовке', async () => {
@@ -774,19 +825,25 @@ describe('SupportScreen', () => {
     openAt(`/admin/support/${REQUEST_ID}`)
     renderScreen()
 
-    await screen.findByRole('heading', { name: 'Иван Петров', level: 2 })
+    const dialog = await screen.findByRole('dialog', { name: 'Иван Петров' })
+    await within(dialog).findByRole('heading', {
+      name: 'Иван Петров',
+      level: 2,
+    })
 
     const before = state.detailRequests.length
 
-    await user.click(screen.getByRole('button', { name: 'Закрыть обращение' }))
+    await user.click(
+      within(dialog).getByRole('button', { name: 'Закрыть обращение' })
+    )
 
-    expect(await screen.findByRole('alert')).toHaveTextContent(
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
       'Обращение уже изменилось. Обновите карточку.'
     )
     await waitFor(() => {
       expect(state.detailRequests.length).toBeGreaterThan(before)
     })
-    expect(screen.queryByRole('status')).not.toBeInTheDocument()
+    expect(within(dialog).queryByRole('status')).not.toBeInTheDocument()
   })
 
   it('опрос сохраняет черновик ответа и не повторяет read', async () => {
@@ -800,7 +857,8 @@ describe('SupportScreen', () => {
       await vi.advanceTimersByTimeAsync(0)
     })
 
-    const textarea = screen.getByLabelText('Ваш ответ')
+    const dialog = screen.getByRole('dialog')
+    const textarea = within(dialog).getByLabelText('Ваш ответ')
     const beforeDetail = state.detailRequests.length
 
     fireEvent.change(textarea, { target: { value: 'Черновик ответа' } })
@@ -810,7 +868,9 @@ describe('SupportScreen', () => {
     })
 
     expect(state.detailRequests.length).toBeGreaterThan(beforeDetail)
-    expect(screen.getByLabelText('Ваш ответ')).toHaveValue('Черновик ответа')
+    expect(within(dialog).getByLabelText('Ваш ответ')).toHaveValue(
+      'Черновик ответа'
+    )
     expect(state.readCalls).toStrictEqual([REQUEST_ID])
   })
 
@@ -824,8 +884,9 @@ describe('SupportScreen', () => {
     await act(async () => {
       await vi.advanceTimersByTimeAsync(0)
     })
+    const dialog = screen.getByRole('dialog')
     expect(
-      screen.getByRole('heading', { name: 'Иван Петров', level: 2 })
+      within(dialog).getByRole('heading', { name: 'Иван Петров', level: 2 })
     ).toBeInTheDocument()
 
     const before = state.detailRequests.length
@@ -854,16 +915,141 @@ describe('SupportScreen', () => {
     expect(state.detailRequests.length).toBeGreaterThan(before)
   })
 
-  it('404 на карточке показывает «Обращение не найдено.» и возврат к списку', async () => {
+  it('404 на карточке показывает «Обращение не найдено.» внутри диалога и возвращает к списку', async () => {
+    const user = userEvent.setup()
     mockSupport({ rows: [], detail: null })
 
     openAt(`/admin/support/${REQUEST_ID}`)
     renderScreen()
 
+    const dialog = await screen.findByRole('dialog')
+
     expect(
-      await screen.findByText('Обращение не найдено.')
+      await within(dialog).findByText('Обращение не найдено.')
     ).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'К списку' })).toBeInTheDocument()
+    expect(
+      within(dialog).getByText(
+        'Возможно, ссылка устарела. Вернитесь к списку — он покажет актуальные обращения.'
+      )
+    ).toBeInTheDocument()
+
+    await user.click(within(dialog).getByRole('button', { name: 'К списку' }))
+
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    })
+    expect(window.location.pathname).toBe('/admin/support')
+    expect(window.location.search).toBe('')
+    expect(await screen.findByText('Нет обращений, ждущих ответа')).toBeInTheDocument()
+  })
+
+  it('прямой заход открывает диалог: загрузка и карточка рендерятся внутри него', async () => {
+    const user = userEvent.setup()
+    let releaseDetail: (() => void) | undefined
+    const detailGate = new Promise<void>((resolve) => {
+      releaseDetail = resolve
+    })
+
+    mockSupport()
+    server.use(
+      http.get(`${LIST_URL}/:id`, async () => {
+        await detailGate
+
+        return HttpResponse.json({ ...DETAIL, hasUnread: false })
+      })
+    )
+
+    openAt(`/admin/support/${REQUEST_ID}`)
+    renderScreen()
+
+    // Диалог появляется сразу по id из пути, ещё до ответа карточки.
+    const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).getByRole('status')).toHaveTextContent(
+      'Загружаем обращение…'
+    )
+    expect(
+      within(dialog).queryByRole('heading', { name: 'Иван Петров', level: 2 })
+    ).not.toBeInTheDocument()
+
+    // Список остаётся в DOM под модальным диалогом.
+    expect(
+      await screen.findByRole('link', {
+        name: /Иван Петров/,
+        hidden: true,
+      })
+    ).toHaveAttribute('href', `/admin/support/${REQUEST_ID}`)
+
+    releaseDetail?.()
+
+    expect(
+      await within(dialog).findByRole('heading', {
+        name: 'Иван Петров',
+        level: 2,
+      })
+    ).toBeInTheDocument()
+    expect(within(dialog).getByLabelText('Ваш ответ')).toBeInTheDocument()
+
+    // Без строки-триггера закрытие возвращает фокус на заголовок страницы.
+    const pageHeading = screen.getByRole('heading', {
+      name: 'Обращения',
+      level: 1,
+      hidden: true,
+    })
+    await user.click(
+      within(dialog).getByRole('button', { name: 'Закрыть' })
+    )
+
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    })
+    expect(window.location.pathname).toBe('/admin/support')
+    await waitFor(() => {
+      expect(pageHeading).toHaveFocus()
+    })
+  })
+
+  it('ошибка карточки показывается внутри диалога, «Повторить» перечитывает её', async () => {
+    const user = userEvent.setup()
+    mockSupport({ detail: { ...DETAIL, hasUnread: false } })
+    let failed = false
+
+    server.use(
+      http.get(`${LIST_URL}/:id`, () => {
+        if (!failed) {
+          failed = true
+
+          return HttpResponse.json(problemDetails(500), { status: 500 })
+        }
+
+        return HttpResponse.json({ ...DETAIL, hasUnread: false })
+      })
+    )
+
+    openAt(`/admin/support/${REQUEST_ID}`)
+    renderScreen()
+
+    const dialog = await screen.findByRole('dialog')
+
+    expect(
+      await within(dialog).findByText('Не удалось загрузить обращение')
+    ).toBeInTheDocument()
+    expect(within(dialog).getByRole('alert')).toHaveTextContent(
+      'Не удалось загрузить обращение.'
+    )
+    expect(
+      screen.getByRole('link', { name: /Иван Петров/, hidden: true })
+    ).toBeInTheDocument()
+
+    await user.click(within(dialog).getByRole('button', { name: 'Повторить' }))
+
+    expect(
+      await within(dialog).findByRole('heading', {
+        name: 'Иван Петров',
+        level: 2,
+      })
+    ).toBeInTheDocument()
+    expect(within(dialog).getByLabelText('Ваш ответ')).toBeInTheDocument()
+    expect(within(dialog).queryByText('Не удалось загрузить обращение')).not.toBeInTheDocument()
   })
 
   it('429 на очереди показывает понятный текст и «Повторить»', async () => {
@@ -908,25 +1094,91 @@ describe('SupportScreen', () => {
     ).toBeInTheDocument()
   })
 
-  it('на широком экране сразу открывает первую строку и отправляет read', async () => {
+  it('на широком экране первая строка сама не открывается: нет диалога, запроса карточки и заглушки', async () => {
     const state = mockSupport()
 
     openAt('/admin/support')
     stubWideScreen()
     renderScreen()
 
-    await waitFor(() => {
-      expect(window.location.pathname).toBe(`/admin/support/${REQUEST_ID}`)
+    expect(
+      await screen.findByRole('link', { name: /Иван Петров/ })
+    ).toHaveAttribute('href', `/admin/support/${REQUEST_ID}`)
+    // Даём эффектам экрана шанс сработать после загрузки списка.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20))
     })
+
+    expect(window.location.pathname).toBe('/admin/support')
+    expect(window.location.search).toBe('')
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     expect(
-      await screen.findByRole('heading', { name: 'Иван Петров', level: 2 })
-    ).toBeInTheDocument()
-    // Список остаётся в разметке split-view.
+      screen.queryByRole('heading', { name: 'Иван Петров', level: 2 })
+    ).not.toBeInTheDocument()
+    expect(screen.queryByText('Выберите обращение')).not.toBeInTheDocument()
     expect(
-      screen.getByRole('link', { name: /Иван Петров/ })
-    ).toBeInTheDocument()
+      screen.queryByText(
+        'Слева очередь: откройте строку, чтобы прочитать переписку и ответить клиенту.'
+      )
+    ).not.toBeInTheDocument()
+    expect(state.detailRequests).toStrictEqual([])
+    expect(state.readCalls).toStrictEqual([])
+  })
+
+  it('«Закрыть» и Escape убирают id, сохраняют фильтр и возвращают фокус на строку', async () => {
+    const user = userEvent.setup()
+    mockSupport({
+      rows: [AWAITING_SUMMARY],
+      detail: { ...DETAIL, hasUnread: false },
+    })
+
+    openAt('/admin/support?status=all')
+    renderScreen()
+
+    const row = await screen.findByRole('link', { name: /Иван Петров/ })
+
+    expect(row).toHaveAttribute(
+      'href',
+      `/admin/support/${REQUEST_ID}?status=all`
+    )
+
+    await user.click(row)
+
+    const firstDialog = await screen.findByRole('dialog', {
+      name: 'Иван Петров',
+    })
+    expect(window.location.pathname).toBe(`/admin/support/${REQUEST_ID}`)
+    expect(window.location.search).toBe('?status=all')
+
+    await user.click(
+      within(firstDialog).getByRole('button', { name: 'Закрыть' })
+    )
+
     await waitFor(() => {
-      expect(state.readCalls).toStrictEqual([REQUEST_ID])
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    })
+    expect(window.location.pathname).toBe('/admin/support')
+    expect(window.location.search).toBe('?status=all')
+    await waitFor(() => {
+      expect(row).toHaveFocus()
+    })
+
+    // Второе открытие закрываем с клавиатуры: результат тот же.
+    await user.click(row)
+
+    await screen.findByRole('dialog', { name: 'Иван Петров' })
+    expect(window.location.pathname).toBe(`/admin/support/${REQUEST_ID}`)
+    expect(window.location.search).toBe('?status=all')
+
+    await user.keyboard('{Escape}')
+
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    })
+    expect(window.location.pathname).toBe('/admin/support')
+    expect(window.location.search).toBe('?status=all')
+    await waitFor(() => {
+      expect(row).toHaveFocus()
     })
   })
 
@@ -947,7 +1199,8 @@ describe('SupportScreen', () => {
     openAt(`/admin/support/${REQUEST_ID}`)
     renderScreen()
 
-    const context = await screen.findByRole('region', {
+    const dialog = await screen.findByRole('dialog', { name: 'Иван Петров' })
+    const context = within(dialog).getByRole('region', {
       name: 'Клиент',
     })
 
@@ -958,6 +1211,12 @@ describe('SupportScreen', () => {
     expect(within(context).getAllByText('Клиент').length).toBeGreaterThan(0)
     expect(
       within(context).queryByRole('link', { name: /Открыть бронь/ })
+    ).not.toBeInTheDocument()
+    expect(
+      within(dialog).queryByRole('link', { name: 'Открыть пользователя' })
+    ).not.toBeInTheDocument()
+    expect(
+      within(dialog).queryByRole('link', { name: 'Открыть брони' })
     ).not.toBeInTheDocument()
   })
 })
