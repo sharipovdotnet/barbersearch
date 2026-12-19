@@ -62,68 +62,85 @@ function renderPage(
   )
 }
 
+/** Поднимает кабинет с профилем из MSW и ждёт, пока каркас его подтянет. */
+async function renderSignedInPage() {
+  server.use(http.get('/api/v1/users/me', () => HttpResponse.json(profile)))
+
+  const view = renderPage()
+
+  await screen.findByText('Мария Кузнецова')
+
+  return view
+}
+
 beforeEach(() => {
   document.title = ''
   window.history.replaceState(null, '', '/account/messages')
 })
 
 describe('AccountMessagesPage', () => {
-  it('показывает пустой ящик, заголовок вкладки и ссылку на записи', async () => {
-    server.use(http.get('/api/v1/users/me', () => HttpResponse.json(profile)))
+  it('показывает хаб «Сообщений»: раздел «Поддержка» и заголовок вкладки', async () => {
+    await renderSignedInPage()
 
-    renderPage()
-
-    expect(await screen.findByText('Мария Кузнецова')).toBeInTheDocument()
     expect(
       screen.getByRole('heading', { name: 'Сообщения', level: 1 })
     ).toBeInTheDocument()
+
+    const supportLink = screen.getByRole('link', { name: /Поддержка/ })
+
+    expect(supportLink).toHaveAttribute('href', '/account/messages/support')
+    expect(supportLink).toHaveAccessibleName(/Поддержка/)
     expect(
-      screen.getByRole('heading', { name: 'Сообщений пока нет', level: 2 })
+      screen.getByText('Чат с поддержкой: записи, оплата и аккаунт.')
     ).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: 'Открыть записи' })).toHaveAttribute(
-      'href',
-      '/account'
-    )
     expect(
-      screen.getByText(
-        'Личной переписки в Klipp пока нет. Уведомления о записях и их изменениях остаются в «Записях».'
-      )
+      screen.getByRole('navigation', { name: 'Разделы сообщений' })
     ).toBeInTheDocument()
+
+    // Чат — отдельная вложенная страница, на хабе его нет.
+    expect(
+      screen.queryByRole('heading', { name: 'Чат с поддержкой' })
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('textbox', { name: 'Ваше сообщение' })
+    ).not.toBeInTheDocument()
 
     await waitFor(() => {
       expect(document.title).toBe('Сообщения — Klipp')
     })
   })
 
-  it('аноним видит гейт входа и не видит пустой ящик', () => {
+  it('аноним видит гейт входа и не видит ссылку на поддержку', () => {
     renderPage('anonymous', null)
 
     expect(
       screen.getByText('Войдите, чтобы открыть сообщения')
     ).toBeInTheDocument()
+    expect(
+      screen.getByText(
+        'Личные сообщения и обращения в поддержку. Выберите раздел, чтобы открыть его. Вход по email и паролю.'
+      )
+    ).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Войти' })).toBeInTheDocument()
     expect(
-      screen.queryByRole('heading', { name: 'Сообщений пока нет' })
-    ).not.toBeInTheDocument()
-    expect(
-      screen.queryByRole('link', { name: 'Открыть записи' })
+      screen.queryByRole('link', { name: /Поддержка/ })
     ).not.toBeInTheDocument()
   })
 
-  it('кнопка «Открыть записи» переходит на /account без перезагрузки', async () => {
+  it('ссылка на поддержку переводит внутри приложения без перезагрузки', async () => {
     const userEvents = userEvent.setup()
     const pushState = vi.spyOn(window.history, 'pushState')
 
-    server.use(http.get('/api/v1/users/me', () => HttpResponse.json(profile)))
+    await renderSignedInPage()
 
-    renderPage()
+    await userEvents.click(screen.getByRole('link', { name: /Поддержка/ }))
 
-    const link = await screen.findByRole('link', { name: 'Открыть записи' })
-
-    await userEvents.click(link)
-
-    expect(window.location.pathname).toBe('/account')
-    expect(window.location.search).toBe('')
-    expect(pushState).toHaveBeenCalled()
+    // pushState вместо перезагрузки: SPA-переход по настоящей ссылке.
+    expect(pushState).toHaveBeenCalledWith(
+      null,
+      '',
+      '/account/messages/support'
+    )
+    expect(window.location.pathname).toBe('/account/messages/support')
   })
 })

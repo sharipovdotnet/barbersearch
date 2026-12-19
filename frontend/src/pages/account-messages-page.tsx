@@ -1,22 +1,35 @@
-import { useEffect } from 'react'
-import { MessageCircle } from 'lucide-react'
+import { useEffect, type MouseEvent } from 'react'
+import { ChevronRight, LifeBuoy, type LucideIcon } from 'lucide-react'
 
 import { AccountAccess } from '@/components/account/account-gates'
 import { AccountShell } from '@/components/account/account-shell'
-import { buttonVariants } from '@/components/ui/button'
 import { useI18n } from '@/i18n'
-import { ACCOUNT_PATH } from '@/lib/account-path'
+import { ACCOUNT_SUPPORT_PATH } from '@/lib/account-path'
 import { isPlainClick, navigate } from '@/lib/router'
-import { cn } from '@/lib/utils'
 
 /**
- * «Сообщения» личного кабинета.
+ * «Сообщения» личного кабинета — хаб раздела (`/account/messages`).
  *
- * Страница — честный пустой ящик: API личных сообщений и пользовательских
- * уведомлений нет, поэтому экран не делает запросов и не рисует фальшивые
- * строки. Уведомления о записях остаются в «Записях», куда ведёт единственное
- * действие пустого состояния.
+ * Сам чат с поддержкой живёт на отдельной вложенной странице
+ * `/account/messages/support`: у раздела будут и другие внутренние экраны,
+ * поэтому хаб только перечисляет внутренние страницы (сейчас — «Поддержка»)
+ * и остаётся расширяемым для будущих разделов.
  */
+
+const MESSAGE_SECTIONS: readonly {
+  href: string
+  title: string
+  description: string
+  icon: LucideIcon
+}[] = [
+  {
+    href: ACCOUNT_SUPPORT_PATH,
+    title: 'Поддержка',
+    description: 'Чат с поддержкой: записи, оплата и аккаунт.',
+    icon: LifeBuoy,
+  },
+]
+
 export function AccountMessagesPage() {
   const { locale, t } = useI18n()
 
@@ -28,7 +41,7 @@ export function AccountMessagesPage() {
     <AccountAccess
       title={t('Войдите, чтобы открыть сообщения')}
       description={t(
-        'Личной переписки пока нет, а уведомления о записях доступны в «Записях» после входа. Вход по email и паролю.'
+        'Личные сообщения и обращения в поддержку. Выберите раздел, чтобы открыть его. Вход по email и паролю.'
       )}
     >
       {(user) => (
@@ -37,42 +50,50 @@ export function AccountMessagesPage() {
           section="messages"
           title={t('Сообщения')}
           description={t(
-            'Личные сообщения появятся здесь, когда переписка станет доступна. Уведомления о записях остаются в «Записях».'
+            'Личные сообщения и обращения в поддержку. Выберите раздел, чтобы открыть его.'
           )}
         >
-          <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed px-6 py-10 text-center">
-            <div className="flex size-10 items-center justify-center rounded-full bg-muted">
-              <MessageCircle className="size-4 text-muted-foreground" aria-hidden />
-            </div>
-            <div className="space-y-1">
-              <h2 className="font-heading text-lg font-semibold tracking-tight">
-                {t('Сообщений пока нет')}
-              </h2>
-              <p className="mx-auto max-w-sm text-sm text-muted-foreground">
-                {t(
-                  'Личной переписки в Klipp пока нет. Уведомления о записях и их изменениях остаются в «Записях».'
-                )}
-              </p>
-            </div>
-            <a
-              href={ACCOUNT_PATH}
-              className={cn(
-                buttonVariants({ variant: 'outline', size: 'sm' }),
-                'h-11 px-4 sm:h-9'
-              )}
-              onClick={(event) => {
-                // Ctrl/Cmd-клик не перехватываем: ссылка должна открываться в новой вкладке.
-                if (!isPlainClick(event)) {
-                  return
-                }
+          <nav aria-label={t('Разделы сообщений')}>
+            <ul className="flex flex-col gap-3">
+              {MESSAGE_SECTIONS.map((item) => {
+                const Icon = item.icon
 
-                event.preventDefault()
-                navigate(ACCOUNT_PATH)
-              }}
-            >
-              {t('Открыть записи')}
-            </a>
-          </div>
+                return (
+                  <li key={item.href}>
+                    <a
+                      href={item.href}
+                      className="group flex items-center gap-3 rounded-xl border bg-card p-4 text-card-foreground transition-colors outline-none hover:bg-muted/50 focus-visible:ring-3 focus-visible:ring-ring/50"
+                      onClick={(event: MouseEvent<HTMLAnchorElement>) => {
+                        if (isPlainClick(event)) {
+                          event.preventDefault()
+                          navigate(item.href)
+                        }
+                      }}
+                    >
+                      <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-muted">
+                        <Icon
+                          className="size-5 text-muted-foreground"
+                          aria-hidden
+                        />
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block font-medium break-words">
+                          {t(item.title)}
+                        </span>
+                        <span className="mt-0.5 block text-sm break-words text-muted-foreground">
+                          {t(item.description)}
+                        </span>
+                      </span>
+                      <ChevronRight
+                        className="size-4 shrink-0 text-muted-foreground"
+                        aria-hidden
+                      />
+                    </a>
+                  </li>
+                )
+              })}
+            </ul>
+          </nav>
         </AccountShell>
       )}
     </AccountAccess>

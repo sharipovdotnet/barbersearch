@@ -11,6 +11,7 @@ import {
   isAccountProfilePath,
   isAccountReviewsPath,
   isAccountSecurityPath,
+  isAccountSupportPath,
 } from '@/lib/account-path'
 import { isAdminPath } from '@/lib/admin-path'
 import { isBecomeABarberPath } from '@/lib/barber-request-path'
@@ -72,6 +73,12 @@ const AccountProfilePage = lazy(() =>
 const AccountMessagesPage = lazy(() =>
   import('@/pages/account-messages-page').then((module) => ({
     default: module.AccountMessagesPage,
+  })),
+)
+
+const AccountSupportPage = lazy(() =>
+  import('@/pages/account-support-page').then((module) => ({
+    default: module.AccountSupportPage,
   })),
 )
 
@@ -206,6 +213,7 @@ function App() {
   const isAccountReviews = isAccountReviewsPath(pathname)
   const isAccountProfile = isAccountProfilePath(pathname)
   const isAccountMessages = isAccountMessagesPath(pathname)
+  const isAccountSupport = isAccountSupportPath(pathname)
   const isAccountSecurity = isAccountSecurityPath(pathname)
   const isBarberCabinet = isBarberCabinetPath(pathname)
   const isBarberSchedule = isBarberSchedulePath(pathname)
@@ -227,41 +235,43 @@ function App() {
             ? 'account-reviews'
             : isAccountProfile
               ? 'account-profile'
-              : isAccountMessages
-                ? 'account-messages'
-                : isAccountSecurity
-                  ? 'account-security'
-                  : isBarberOnboarding
-                    ? 'barber-onboarding'
-                    : isBarberImport
-                      ? 'barber-import'
-                      : isBarberNotifications
-                        ? 'barber-notifications'
-                        : isBarberStatistics
-                          ? 'barber-statistics'
-                          : isBarberSchedule
-                            ? 'barber-schedule'
-                            : isBarberSalons
-                              ? 'barber-salons'
-                              : isBarberProfile
-                                ? 'barber-profile'
-                                : isBarberCabinet
-                                  ? 'barber-cabinet'
-                                  : isVerifyEmail
-                                    ? 'verify-email'
-                                    : isForgotPassword
-                                      ? 'forgot-password'
-                                      : isResetPassword
-                                        ? 'reset-password'
-                                        : isConfirmEmailChange
-                                          ? 'confirm-email-change'
-                                          : isAccountFavorites
-                                            ? 'account-favorites'
-                                            : pathname === '/account'
-                                              ? 'account'
-                                              : barberId !== null
-                                                ? `barber:${barberId}`
-                                                : 'home'
+              : isAccountSupport
+                ? 'account-support'
+                : isAccountMessages
+                  ? 'account-messages'
+                  : isAccountSecurity
+                    ? 'account-security'
+                    : isBarberOnboarding
+                      ? 'barber-onboarding'
+                      : isBarberImport
+                        ? 'barber-import'
+                        : isBarberNotifications
+                          ? 'barber-notifications'
+                          : isBarberStatistics
+                            ? 'barber-statistics'
+                            : isBarberSchedule
+                              ? 'barber-schedule'
+                              : isBarberSalons
+                                ? 'barber-salons'
+                                : isBarberProfile
+                                  ? 'barber-profile'
+                                  : isBarberCabinet
+                                    ? 'barber-cabinet'
+                                    : isVerifyEmail
+                                      ? 'verify-email'
+                                      : isForgotPassword
+                                        ? 'forgot-password'
+                                        : isResetPassword
+                                          ? 'reset-password'
+                                          : isConfirmEmailChange
+                                            ? 'confirm-email-change'
+                                            : isAccountFavorites
+                                              ? 'account-favorites'
+                                              : pathname === '/account'
+                                                ? 'account'
+                                                : barberId !== null
+                                                  ? `barber:${barberId}`
+                                                  : 'home'
 
   useEffect(() => {
     // Смена верхнеуровневой страницы начинается сверху; выбор отзыва в админке
@@ -312,6 +322,8 @@ function App() {
               <AccountFavoritesPage />
             ) : isAccountProfile ? (
               <AccountProfilePage />
+            ) : isAccountSupport ? (
+              <AccountSupportPage />
             ) : isAccountMessages ? (
               <AccountMessagesPage />
             ) : isAccountSecurity ? (
