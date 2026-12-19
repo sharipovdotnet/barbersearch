@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
 import { describe, expect, it } from 'vitest'
 
@@ -11,6 +11,7 @@ import type { MyProfile } from '@/lib/my-profile'
 import type { PhotoModerationStatus } from '@/lib/photo-moderation'
 import { server } from '@/test/msw/server'
 import { stubImageLoading } from '@/test/image'
+import { problemDetails } from '@/test/msw/handlers'
 
 function profile(
   id: string,
@@ -237,5 +238,122 @@ describe('AccountShell: навигация кабинета', () => {
         expect(link).not.toHaveAttribute('aria-current')
       }
     }
+  })
+})
+
+describe('AccountShell: бейдж непрочитанных в «Сообщениях»', () => {
+  function prepareProfile() {
+    const value = profile('88888888-8888-4888-8888-888888888888', true)
+
+    server.use(http.get('/api/v1/users/me', () => HttpResponse.json(value)))
+
+    renderShell(value, 'messages')
+  }
+
+  it('при нуле не показывает бейдж, имя ссылки остаётся «Сообщения»', async () => {
+    prepareProfile()
+
+    expect(await screen.findByText('Мария Кузнецова')).toBeInTheDocument()
+
+    const link = await screen.findByRole('link', { name: 'Сообщения' })
+
+    expect(link).toHaveAccessibleName('Сообщения')
+    expect(link.textContent).toBe('Сообщения')
+  })
+
+  it('показывает число и доступное имя со счётчиком', async () => {
+    server.use(
+      http.get('/api/v1/support/unread-count', () =>
+        HttpResponse.json({ unreadCount: 3 })
+      )
+    )
+
+    prepareProfile()
+
+    const link = await screen.findByRole('link', {
+      name: 'Сообщения, непрочитанных: 3',
+    })
+
+    expect(within(link).getByText('3')).toBeInTheDocument()
+  })
+
+  it('при числе больше 99 показывает «99+», а имя хранит точное число', async () => {
+    server.use(
+      http.get('/api/v1/support/unread-count', () =>
+        HttpResponse.json({ unreadCount: 150 })
+      )
+    )
+
+    prepareProfile()
+
+    const link = await screen.findByRole('link', {
+      name: 'Сообщения, непрочитанных: 150',
+    })
+
+    expect(within(link).getByText('99+')).toBeInTheDocument()
+  })
+
+  it('при ошибке счётчика молча скрывает бейдж и не ломает каркас', async () => {
+    server.use(
+      http.get('/api/v1/support/unread-count', () =>
+        HttpResponse.json(problemDetails(500), { status: 500 })
+      )
+    )
+
+    prepareProfile()
+
+    expect(await screen.findByText('Мария Кузнецова')).toBeInTheDocument()
+
+    const link = await screen.findByRole('link', { name: 'Сообщения' })
+
+    expect(link).toHaveAccessibleName('Сообщения')
+    expect(within(link).queryByText('99+')).not.toBeInTheDocument()
+  })
+
+  it('при 401 счётчика молча скрывает бейдж', async () => {
+    server.use(
+      http.get('/api/v1/support/unread-count', () =>
+        HttpResponse.json(
+          problemDetails(401, { errorCodes: ['auth.required'] }),
+          { status: 401 }
+        )
+      )
+    )
+
+    prepareProfile()
+
+    expect(await screen.findByText('Мария Кузнецова')).toBeInTheDocument()
+
+    const link = await screen.findByRole('link', { name: 'Сообщения' })
+
+    expect(link).toHaveAccessibleName('Сообщения')
+  })
+
+  it('обновляет бейдж при возврате фокуса в окно', async () => {
+    let count = 2
+
+    server.use(
+      http.get('/api/v1/support/unread-count', () =>
+        HttpResponse.json({ unreadCount: count })
+      )
+    )
+
+    prepareProfile()
+
+    await screen.findByRole('link', {
+      name: 'Сообщения, непрочитанных: 2',
+    })
+
+    count = 5
+
+    act(() => {
+      window.dispatchEvent(new Event('focus'))
+    })
+
+    expect(
+      await screen.findByRole('link', {
+        name: 'Сообщения, непрочитанных: 5',
+      })
+    ).toBeInTheDocument()
   })
 })

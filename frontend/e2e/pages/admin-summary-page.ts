@@ -1,7 +1,7 @@
 import { expect, type Locator, type Page } from '@playwright/test'
 
 /**
- * `/admin/summary` — «Что требует внимания»: четыре блока очередей.
+ * `/admin/summary` — «Что требует внимания»: блоки очередей.
  *
  * Блоки — `<section aria-labelledby>`, поэтому опознаются ролью `region` и именем
  * заголовка. Ссылки внутри блока — настоящие `href`, поэтому спека сравнивает адрес
@@ -81,6 +81,18 @@ export class AdminSummaryPage {
   /** Ссылка в очередь портфолио: вкладка живёт в `?tab=portfolio`. */
   get photosPortfolioLink(): Locator {
     return this.photosBlock.getByRole('link', { name: 'Открыть портфолио' })
+  }
+
+  /** Пятый блок: очередь поддержки, `support.awaitingCount` из сводки. */
+  get supportBlock(): Locator {
+    return this.region('Обращения в поддержку')
+  }
+
+  /** «Обращений, ожидающих ответа, нет.» — честный ноль на чистом сиде. */
+  get emptySupport(): Locator {
+    return this.supportBlock.getByText('Обращений, ожидающих ответа, нет.', {
+      exact: true,
+    })
   }
 
   get oldestReviewLink(): Locator {

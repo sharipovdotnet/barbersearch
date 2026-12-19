@@ -86,6 +86,14 @@ WHERE user_id IS NULL
 DELETE FROM barber_requests
 WHERE user_id IN (SELECT id FROM users WHERE email LIKE '%@barbersearch.test');
 
+-- Обращения в поддержку: мутирующий спек создаёт их и закрывает, но упавший
+-- прогон не должен оставлять активное обращение. Иначе следующий прогон увидел бы
+-- чужой чат в кабинете клиента, а сводка `/admin/summary` — `awaitingCount > 0`.
+-- Сообщения уходят каскадом (`support_messages.request_id ON DELETE CASCADE`),
+-- поэтому достаточно удалить сами обращения. Трогаем только пользователей фикстур.
+DELETE FROM support_requests
+WHERE user_id IN (SELECT id FROM users WHERE email LIKE '%@barbersearch.test');
+
 DELETE FROM refresh_tokens
 WHERE user_id IN (SELECT id FROM users WHERE email LIKE '%@barbersearch.test');
 

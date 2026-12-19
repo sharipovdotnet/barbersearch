@@ -33,6 +33,7 @@ namespace BarberSearch.Contracts.Admin;
 /// <param name="Users">Пользователи без подтверждения email.</param>
 /// <param name="BarberRequests">Заявки на роль барбера в очереди.</param>
 /// <param name="Bookings">Брони в статусе «Подтверждена».</param>
+/// <param name="Support">Обращения в поддержку, ожидающие ответа.</param>
 public record AdminSummaryResponse(
     AdminSummaryReviewsResponse Reviews,
     AdminSummaryBarbersResponse Barbers,
@@ -40,4 +41,5 @@ public record AdminSummaryResponse(
     AdminSummaryPhotosResponse Photos,
     AdminSummaryUsersResponse Users,
     AdminSummaryBarberRequestsResponse BarberRequests,
-    AdminSummaryBookingsResponse Bookings);
+    AdminSummaryBookingsResponse Bookings,
+    AdminSummarySupportResponse Support);

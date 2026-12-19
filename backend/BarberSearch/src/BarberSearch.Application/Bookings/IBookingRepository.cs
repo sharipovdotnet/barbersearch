@@ -4,6 +4,7 @@ using BarberSearch.Application.Common;
 using BarberSearch.Contracts.Bookings.Admin;
 using BarberSearch.Contracts.Bookings.Barber;
 using BarberSearch.Contracts.Bookings.GetBookings;
+using BarberSearch.Contracts.SupportRequests.Admin;
 using BarberSearch.Domain.Bookings;
 using CSharpFunctionalExtensions;
 using Shared;
@@ -161,6 +162,24 @@ public interface IBookingRepository
     /// <param name="cancellationToken">Токен отмены.</param>
     Task<Result<AdminBookingResponse, Failure>> GetAdminByIdAsync(
         Guid id,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Последние брони клиента для админской карточки поддержки: до <paramref name="limit"/>
+    /// записей, свежие сверху (<c>start_at DESC, id DESC</c>).
+    /// </summary>
+    /// <remarks>
+    /// Фильтр строго по <c>bookings.user_id</c>: поиск по подстроке email недопустим — он
+    /// захватил бы чужие визиты и был бы oracle'ом существования адресов. Проекция содержит
+    /// только контекст визита (услуга, мастер, салон с часовым поясом, статус) без телефона и
+    /// заметок. Отсутствие броней — пустой список, а не ошибка.
+    /// </remarks>
+    /// <param name="userId">Клиент — владелец броней.</param>
+    /// <param name="limit">Сколько записей вернуть; должно быть положительным.</param>
+    /// <param name="cancellationToken">Токен отмены.</param>
+    Task<Result<IReadOnlyList<AdminSupportRecentBookingResponse>, Failure>> GetRecentByUserAsync(
+        Guid userId,
+        int limit,
         CancellationToken cancellationToken = default);
 
     /// <summary>

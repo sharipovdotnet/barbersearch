@@ -28,6 +28,7 @@ export type PluralKey =
   | 'rows'
   | 'shownBarbers'
   | 'leadMinutes'
+  | 'supportRequests'
 
 type PluralMessage = {
   one: string
@@ -127,6 +128,11 @@ const RU: Record<PluralKey, PluralMessage> = {
     few: 'за {count} минуты',
     many: 'за {count} минут',
   },
+  supportRequests: {
+    one: '{count} обращение',
+    few: '{count} обращения',
+    many: '{count} обращений',
+  },
 }
 
 const EN: Record<PluralKey, PluralMessage> = {
@@ -201,6 +207,10 @@ const EN: Record<PluralKey, PluralMessage> = {
   leadMinutes: {
     one: 'in {count} minute',
     other: 'in {count} minutes',
+  },
+  supportRequests: {
+    one: '{count} support request',
+    other: '{count} support requests',
   },
 }
 

@@ -2,6 +2,7 @@ using System.Globalization;
 using BarberSearch.Application.Addresses;
 using BarberSearch.Application.Emails;
 using BarberSearch.Application.Push;
+using BarberSearch.Application.SupportRequests;
 using BarberSearch.Domain;
 using BarberSearch.Web.Auth;
 
@@ -49,6 +50,9 @@ public sealed record StartupSettings
         "AddressSuggestions:MinCityQueryLength";
     private const string ADDRESS_SUGGESTIONS_MAX_SUGGESTIONS_KEY = "AddressSuggestions:MaxSuggestions";
     private const string ADDRESS_SUGGESTIONS_CACHE_TTL_SECONDS_KEY = "AddressSuggestions:CacheTtlSeconds";
+    private const string SUPPORT_TELEGRAM_CHAT_ID_KEY = "Support:TelegramChatId";
+    private const string SUPPORT_RETENTION_DAYS_KEY = "Support:RetentionDays";
+    private const string SUPPORT_CLEANUP_INTERVAL_MINUTES_KEY = "Support:CleanupIntervalMinutes";
     private const string PIN_PEPPER_KEY = "App:PinPepper";
 
     /// <summary>
@@ -129,6 +133,16 @@ public sealed record StartupSettings
     /// и не попадает ни в одно сообщение: при включённой фиче требуется лишь непустой ключ.
     /// </remarks>
     public required AddressSuggestionsOptions AddressSuggestions { get; init; }
+
+    /// <summary>
+    /// Проверенные настройки поддержки: чат Telegram для пинга, ретенция и интервал очистки.
+    /// </summary>
+    /// <remarks>
+    /// <c>Support:TelegramChatId</c> пустой или <c>0</c> — пинг выключен (штатное состояние),
+    /// отрицательные значения — id групп Telegram. <c>Support:RetentionDays</c> — 1..3650,
+    /// <c>Support:CleanupIntervalMinutes</c> — 1..1440; значения вне диапазона роняют старт.
+    /// </remarks>
+    public required SupportOptions Support { get; init; }
 
     /// <summary>
     /// Перец к 4-значному коду входа по <c>App:PinPepper</c>.
@@ -245,7 +259,53 @@ public sealed record StartupSettings
             },
             Push = ReadPushOptions(configuration),
             AddressSuggestions = ReadAddressSuggestions(configuration, environment),
+            Support = ReadSupportOptions(configuration),
             PinPepper = ReadPinPepper(configuration)
+        };
+    }
+
+    /// <summary>
+    /// Читает и проверяет секцию <c>Support</c>.
+    /// </summary>
+    /// <remarks>
+    /// Диапазоны ретенции и интервала проверяются всегда. <c>TelegramChatId</c> не проверяется
+    /// на положительность: <c>0</c>, пустое и отсутствующее значение выключают пинг, а
+    /// отрицательные id — штатные идентификаторы групп Telegram. Нечисловое значение — ошибка
+    /// конфигурации с именем ключа, без вывода самого значения.
+    /// </remarks>
+    /// <param name="configuration">Конфигурация приложения.</param>
+    /// <exception cref="InvalidOperationException">Значение вне диапазона или не число.</exception>
+    private static SupportOptions ReadSupportOptions(IConfiguration configuration)
+    {
+        var rawChatId = configuration[SUPPORT_TELEGRAM_CHAT_ID_KEY];
+        long telegramChatId = 0;
+
+        if (!string.IsNullOrWhiteSpace(rawChatId)
+            && !long.TryParse(
+                rawChatId,
+                NumberStyles.Integer,
+                CultureInfo.InvariantCulture,
+                out telegramChatId))
+        {
+            throw new InvalidOperationException(
+                $"{SUPPORT_TELEGRAM_CHAT_ID_KEY} must be an integer or empty; the configured value is not printed.");
+        }
+
+        return new SupportOptions
+        {
+            TelegramChatId = telegramChatId,
+            RetentionDays = ReadInt(
+                configuration,
+                SUPPORT_RETENTION_DAYS_KEY,
+                SupportOptions.DEFAULT_RETENTION_DAYS,
+                min: 1,
+                max: 3650),
+            CleanupIntervalMinutes = ReadInt(
+                configuration,
+                SUPPORT_CLEANUP_INTERVAL_MINUTES_KEY,
+                SupportOptions.DEFAULT_CLEANUP_INTERVAL_MINUTES,
+                min: 1,
+                max: 1440)
         };
     }
 

@@ -5,6 +5,8 @@ using BarberSearch.Application.Push.BarberRequest;
 using BarberSearch.Application.Push.BookingCreated;
 using BarberSearch.Application.Push.BookingStatus;
 using BarberSearch.Application.Reviews;
+using BarberSearch.Application.SupportRequests;
+using BarberSearch.Application.SupportRequests.Admin;
 using BarberSearch.Application.Users.Passwords;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -65,6 +67,14 @@ public static class DependencyInjection
         // запроса и читает снимок каталога тем же scope. Push и письмо — два канала одного
         // решения «молчим или информируем», поэтому у них одинаковое время жизни.
         services.AddScoped<IBookingChangeEmailNotifier, BookingChangeEmailNotifier>();
+
+        // Telegram-пинг операторам поддержки — application-сервис, а не обработчик: его
+        // вызывают создание обращения и отправка сообщения клиентом после успешного коммита.
+        services.AddScoped<ISupportTelegramNotifier, SupportTelegramNotifier>();
+
+        // Сборка админской карточки обращения: чтение клиента, авторов и последних броней.
+        // Scoped: работает через scoped-репозитории того же запроса.
+        services.AddScoped<AdminSupportRequestDetailBuilder>();
 
         services.Scan(scan => scan.FromAssemblies([assembly])
             .AddClasses(classes => classes

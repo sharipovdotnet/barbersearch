@@ -53,6 +53,11 @@ export type AdminSummary = {
    * раздела броней, а не «предстоящие».
    */
   bookings: { confirmedCount: number }
+  /**
+   * Очередь «Ждут ответа» раздела «Обращения»: ровно `status = AwaitingSupport`,
+   * а не число непрочитанных. Открытое, но не отвеченное обращение входит в счётчик.
+   */
+  support: { awaitingCount: number }
 }
 
 /**
@@ -72,6 +77,7 @@ export type AdminSectionCounts = {
   barberRequests: number
   salons: number
   bookings: number
+  support: number
 }
 
 /**
@@ -97,6 +103,7 @@ export function selectSectionCounts(
     barberRequests: summary.barberRequests.pendingCount,
     salons: summary.salons.pendingModerationCount,
     bookings: summary.bookings.confirmedCount,
+    support: summary.support.awaitingCount,
   }
 }
 

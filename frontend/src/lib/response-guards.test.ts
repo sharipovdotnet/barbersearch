@@ -12,6 +12,10 @@ import {
   isAdminPortfolioPhoto,
   isAdminSalonRow,
   isAdminSpecializationRow,
+  isAdminSupportMessage,
+  isAdminSupportRequestDetail,
+  isAdminSupportRequestSummary,
+  isAdminSupportRequestSummaryPage,
   isAdminSummary,
   isAdminUser,
   isAdminUserRow,
@@ -1147,6 +1151,7 @@ describe('поля премодерации в контрактах #89', () => 
     users: { unverifiedCount: 0 },
     barberRequests: { pendingCount: 0 },
     bookings: { confirmedCount: 0 },
+    support: { awaitingCount: 2 },
   }
 
   const ADMIN_AVATAR_PHOTO = {
@@ -1332,23 +1337,27 @@ describe('счётчики разделов в админской сводке #
     users: { unverifiedCount: 7 },
     barberRequests: { pendingCount: 8 },
     bookings: { confirmedCount: 9 },
+    support: { awaitingCount: 10 },
   }
 
   it('принимает полный снимок', () => {
     expect(isAdminSummary(SUMMARY)).toBe(true)
   })
 
-  it('требует блоки users, barberRequests и bookings', () => {
+  it('требует блоки users, barberRequests, bookings и support', () => {
     const { users, ...withoutUsers } = SUMMARY
     const { barberRequests, ...withoutRequests } = SUMMARY
     const { bookings, ...withoutBookings } = SUMMARY
+    const { support, ...withoutSupport } = SUMMARY
 
     expect(users.unverifiedCount).toBe(7)
     expect(barberRequests.pendingCount).toBe(8)
     expect(bookings.confirmedCount).toBe(9)
+    expect(support.awaitingCount).toBe(10)
     expect(isAdminSummary(withoutUsers)).toBe(false)
     expect(isAdminSummary(withoutRequests)).toBe(false)
     expect(isAdminSummary(withoutBookings)).toBe(false)
+    expect(isAdminSummary(withoutSupport)).toBe(false)
   })
 
   it('требует pendingModerationCount у салонов', () => {
@@ -1382,6 +1391,19 @@ describe('счётчики разделов в админской сводке #
         'bookings без confirmedCount',
         { ...SUMMARY, bookings: {} },
       ],
+      [
+        'support отрицательный',
+        { ...SUMMARY, support: { awaitingCount: -1 } },
+      ],
+      [
+        'support дробный',
+        { ...SUMMARY, support: { awaitingCount: 1.5 } },
+      ],
+      [
+        'support строкой',
+        { ...SUMMARY, support: { awaitingCount: '10' } },
+      ],
+      ['support без awaitingCount', { ...SUMMARY, support: {} }],
     ]
 
     for (const [name, body] of broken) {
@@ -1944,3 +1966,194 @@ describe('isBarberStatistics', () => {
   })
 })
 
+/**
+ * Админские guard'ы обращений в поддержку: строгие DTO очереди и карточки.
+ *
+ * Guard обязан отвергать битый ответ, а не рисовать сломанную строку: неизвестная
+ * тема/статус/роль, отсутствие автора у сообщения (ключ есть, значение `null` —
+ * легально при удалённом администраторе), пустой пояс салона у последней брони.
+ */
+describe('админские обращения в поддержку: guard\'ы', () => {
+  const CUSTOMER_SUMMARY = {
+    id: '9ec00000-0000-4000-8000-000000000001',
+    email: 'client@barbersearch.test',
+    fullName: 'Иван Петров',
+    role: 'Customer',
+  }
+
+  const CUSTOMER = {
+    ...CUSTOMER_SUMMARY,
+    isActive: true,
+    isEmailVerified: true,
+    createdAt: '2026-01-10T10:00:00Z',
+  }
+
+  const AUTHOR = {
+    id: '9ec00000-0000-4000-8000-000000000002',
+    email: 'admin@barbersearch.test',
+    fullName: 'Администратор Пётр',
+    role: 'Admin',
+  }
+
+  const MESSAGE = {
+    id: '9ec00000-0000-4000-8000-000000000003',
+    sender: 'Operator',
+    body: 'Здравствуйте! Проверяю ваш вопрос.',
+    createdAt: '2026-12-10T10:05:00Z',
+    author: AUTHOR,
+  }
+
+  const BOOKING = {
+    id: '9ec00000-0000-4000-8000-000000000004',
+    startAt: '2026-12-11T15:00:00Z',
+    status: 'Confirmed',
+    serviceName: 'Стрижка',
+    barberName: 'Артём Соколов',
+    salonName: 'Klipp Центр',
+    salonTimeZoneId: 'Europe/Moscow',
+  }
+
+  const SUMMARY = {
+    id: '9ec00000-0000-4000-8000-000000000005',
+    topic: 'Booking',
+    status: 'AwaitingSupport',
+    createdAt: '2026-12-10T10:00:00Z',
+    lastMessageAt: '2026-12-10T10:05:00Z',
+    hasUnread: true,
+    lastMessagePreview: 'Не могу отменить запись',
+    lastMessageSender: 'Customer',
+    customer: CUSTOMER_SUMMARY,
+  }
+
+  const DETAIL = {
+    id: SUMMARY.id,
+    topic: 'Booking',
+    status: 'AwaitingSupport',
+    hasUnread: true,
+    createdAt: '2026-12-10T10:00:00Z',
+    lastMessageAt: '2026-12-10T10:05:00Z',
+    closedAt: null,
+    customer: CUSTOMER,
+    recentBookings: [BOOKING],
+    messages: [MESSAGE],
+  }
+
+  it('принимает полные ответы очереди, карточки и сообщения', () => {
+    expect(isAdminSupportRequestSummary(SUMMARY)).toBe(true)
+    expect(isAdminSupportRequestSummaryPage({
+      items: [SUMMARY],
+      nextCursor: null,
+    })).toBe(true)
+    expect(isAdminSupportRequestDetail(DETAIL)).toBe(true)
+    expect(isAdminSupportMessage(MESSAGE)).toBe(true)
+  })
+
+  it('принимает удалённого автора как null и пустые списки', () => {
+    expect(isAdminSupportMessage({ ...MESSAGE, author: null })).toBe(true)
+    expect(
+      isAdminSupportRequestDetail({
+        ...DETAIL,
+        recentBookings: [],
+        messages: [],
+        closedAt: '2026-12-10T11:00:00Z',
+      })
+    ).toBe(true)
+  })
+
+  it('отвергает сообщение без автора или с чужим отправителем', () => {
+    const { author: _author, ...withoutAuthor } = MESSAGE
+
+    expect(isAdminSupportMessage(withoutAuthor)).toBe(false)
+    expect(isAdminSupportMessage({ ...MESSAGE, author: 'Админ' })).toBe(false)
+    expect(isAdminSupportMessage({ ...MESSAGE, sender: 'System' })).toBe(false)
+    expect(
+      isAdminSupportMessage({
+        ...MESSAGE,
+        author: { ...AUTHOR, role: 'Support' },
+      })
+    ).toBe(false)
+    expect(isAdminSupportMessage({ ...MESSAGE, createdAt: 42 })).toBe(false)
+  })
+
+  it('отвергает строку очереди с битой темой, статусом или клиентом', () => {
+    expect(
+      isAdminSupportRequestSummary({ ...SUMMARY, topic: 'Refund' })
+    ).toBe(false)
+    expect(
+      isAdminSupportRequestSummary({ ...SUMMARY, status: 'Open' })
+    ).toBe(false)
+    expect(
+      isAdminSupportRequestSummary({
+        ...SUMMARY,
+        lastMessageSender: 'Bot',
+      })
+    ).toBe(false)
+    expect(
+      isAdminSupportRequestSummary({ ...SUMMARY, hasUnread: 'yes' })
+    ).toBe(false)
+    expect(
+      isAdminSupportRequestSummary({
+        ...SUMMARY,
+        customer: { ...CUSTOMER_SUMMARY, role: 'Support' },
+      })
+    ).toBe(false)
+    expect(
+      isAdminSupportRequestSummary({ ...SUMMARY, customer: { ...CUSTOMER_SUMMARY, id: '' } })
+    ).toBe(false)
+  })
+
+  it('отвергает карточку без клиента, броней или ленты', () => {
+    const { customer: _customer, ...withoutCustomer } = DETAIL
+    const { recentBookings: _bookings, ...withoutBookings } = DETAIL
+    const { messages: _messages, ...withoutMessages } = DETAIL
+
+    expect(isAdminSupportRequestDetail(withoutCustomer)).toBe(false)
+    expect(isAdminSupportRequestDetail(withoutBookings)).toBe(false)
+    expect(isAdminSupportRequestDetail(withoutMessages)).toBe(false)
+    expect(
+      isAdminSupportRequestDetail({
+        ...DETAIL,
+        customer: { ...CUSTOMER, isActive: 'true' },
+      })
+    ).toBe(false)
+    expect(
+      isAdminSupportRequestDetail({
+        ...DETAIL,
+        recentBookings: [{ ...BOOKING, salonTimeZoneId: '' }],
+      })
+    ).toBe(false)
+    expect(
+      isAdminSupportRequestDetail({
+        ...DETAIL,
+        recentBookings: [{ ...BOOKING, status: 'Unknown' }],
+      })
+    ).toBe(false)
+    expect(
+      isAdminSupportRequestDetail({
+        ...DETAIL,
+        messages: [{ ...MESSAGE, author: null }],
+      })
+    ).toBe(true)
+  })
+
+  it('отвергает битую страницу и не-объекты', () => {
+    expect(
+      isAdminSupportRequestSummaryPage({
+        items: [SUMMARY],
+        nextCursor: 42,
+      })
+    ).toBe(false)
+    expect(
+      isAdminSupportRequestSummaryPage({ items: [SUMMARY] })
+    ).toBe(false)
+    expect(
+      isAdminSupportRequestSummaryPage({ items: [{ ...SUMMARY, id: '' }] })
+    ).toBe(false)
+
+    for (const value of [null, [], 'x', 42, undefined]) {
+      expect(isAdminSupportRequestSummary(value)).toBe(false)
+      expect(isAdminSupportRequestDetail(value)).toBe(false)
+      expect(isAdminSupportMessage(value)).toBe(false)
+    }
+  })
+})

@@ -6,6 +6,7 @@ using BarberSearch.Contracts.Bookings.Admin;
 using BarberSearch.Contracts.Bookings.Barber;
 using BarberSearch.Contracts.Bookings.GetBookings;
 using BarberSearch.Contracts.Common;
+using BarberSearch.Contracts.SupportRequests.Admin;
 using BarberSearch.Domain;
 using BarberSearch.Domain.Bookings;
 using BarberSearch.Domain.Common;
@@ -550,6 +551,111 @@ public sealed class BookingRepository : RepositoryBase<Booking>, IBookingReposit
         }
 
         return ToAdminResponse(row);
+    }
+
+    /// <inheritdoc />
+    public async Task<Result<IReadOnlyList<AdminSupportRecentBookingResponse>, Failure>>
+        GetRecentByUserAsync(
+            Guid userId,
+            int limit,
+            CancellationToken cancellationToken = default)
+    {
+        if (limit <= 0)
+        {
+            return new Failure(Error.Validation(
+                ApiErrorCodes.Support.PageLimitInvalid,
+                Messages.PAGE_LIMIT_NOT_POSITIVE,
+                nameof(limit)));
+        }
+
+        var rows = await BuildRecentSupportBookingsQuery(Context, userId, limit)
+            .ToListAsync(cancellationToken);
+
+        return rows
+            .Select(row => new AdminSupportRecentBookingResponse(
+                row.Id,
+                row.StartAt,
+                row.Status,
+                row.ServiceName,
+                row.BarberName,
+                row.SalonName,
+                row.SalonTimeZoneId))
+            .ToList();
+    }
+
+    /// <summary>
+    /// Узкая проекция последних броней клиента по <c>user_id</c>: без поиска по email и без
+    /// контактов. Свежие визиты сверху (<c>start_at DESC, id DESC</c>), не больше
+    /// <paramref name="limit"/> строк.
+    /// </summary>
+    /// <remarks>
+    /// Вынесено, чтобы unit-тест мог проверить трансляцию через <c>ToQueryString()</c> без базы
+    /// (backend/AGENT.md §5.4). Индекс <c>ix_bookings_user_id_start_at</c> обслуживает фильтр
+    /// и порядок; join'ы услуги, мастера и салона — внутренние: строка без контекста визита
+    /// для карточки поддержки бесполезна.
+    /// </remarks>
+    internal static IQueryable<RecentSupportBookingRow> BuildRecentSupportBookingsQuery(
+        ApplicationDbContext context,
+        Guid userId,
+        int limit)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+
+        var barberProfiles = context.BarberProfiles
+            .AsNoTracking()
+            .Select(profile => new
+            {
+                profile.Id,
+                DisplayName = profile.DisplayName.Value
+            });
+
+        var barberServices = context.BarberServices
+            .AsNoTracking()
+            .Select(service => new
+            {
+                service.Id,
+                service.HairServiceId
+            });
+
+        var hairServices = context.HairServices
+            .AsNoTracking()
+            .Select(hairService => new
+            {
+                hairService.Id,
+                hairService.Name
+            });
+
+        var salons = context.Salons
+            .AsNoTracking()
+            .Select(salon => new
+            {
+                salon.Id,
+                salon.Name,
+                salon.TimeZoneId
+            });
+
+        var bookings = context.Bookings
+            .AsNoTracking()
+            .Where(booking => booking.UserId == userId);
+
+        var joined = from booking in bookings
+                     join barberProfile in barberProfiles
+                         on booking.BarberProfileId equals barberProfile.Id
+                     join service in barberServices on booking.BarberServiceId equals service.Id
+                     join hairService in hairServices
+                         on service.HairServiceId equals hairService.Id
+                     join salon in salons on booking.SalonId equals salon.Id
+                     orderby booking.StartAt descending, booking.Id descending
+                     select new RecentSupportBookingRow(
+                         booking.Id,
+                         booking.StartAt,
+                         booking.Status,
+                         hairService.Name,
+                         barberProfile.DisplayName,
+                         salon.Name,
+                         salon.TimeZoneId);
+
+        return joined.Take(limit);
     }
 
     /// <summary>
@@ -1220,4 +1326,16 @@ public sealed class BookingRepository : RepositoryBase<Booking>, IBookingReposit
         string SalonAddress,
         string SalonCity,
         string TimeZoneId);
+
+    /// <summary>
+    /// Плоская строка последней брони клиента для карточки поддержки до сборки контракта.
+    /// </summary>
+    internal sealed record RecentSupportBookingRow(
+        Guid Id,
+        DateTimeOffset StartAt,
+        BookingStatus Status,
+        string ServiceName,
+        string BarberName,
+        string SalonName,
+        string SalonTimeZoneId);
 }

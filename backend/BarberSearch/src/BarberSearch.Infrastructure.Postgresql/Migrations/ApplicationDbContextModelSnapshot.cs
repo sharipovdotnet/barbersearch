@@ -1812,6 +1812,142 @@ namespace BarberSearch.Infrastructure.Postgresql.Migrations
                         });
                 });
 
+            modelBuilder.Entity("BarberSearch.Domain.SupportRequests.SupportMessage", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid?>("AuthorUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("author_user_id");
+
+                    b.Property<string>("Body")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
+                        .HasColumnName("body");
+
+                    b.Property<string>("ClientMessageId")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("client_message_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("RequestId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("request_id");
+
+                    b.Property<string>("Sender")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("sender");
+
+                    b.HasKey("Id")
+                        .HasName("pk_support_messages");
+
+                    b.HasIndex("AuthorUserId")
+                        .HasDatabaseName("ix_support_messages_author_user_id");
+
+                    b.HasIndex("RequestId", "ClientMessageId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_support_messages_request_client_message_id");
+
+                    b.HasIndex("RequestId", "CreatedAt", "Id")
+                        .HasDatabaseName("ix_support_messages_request_created_at_id");
+
+                    b.ToTable("support_messages", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_support_messages_body", "char_length(body) BETWEEN 1 AND 2000");
+
+                            t.HasCheckConstraint("ck_support_messages_client_message_id", "char_length(client_message_id) BETWEEN 1 AND 64");
+
+                            t.HasCheckConstraint("ck_support_messages_sender", "sender IN ('Customer', 'Operator')");
+                        });
+                });
+
+            modelBuilder.Entity("BarberSearch.Domain.SupportRequests.SupportRequest", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset?>("ClosedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("closed_at");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<DateTimeOffset?>("CustomerLastReadAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("customer_last_read_at");
+
+                    b.Property<DateTimeOffset>("LastMessageAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("last_message_at");
+
+                    b.Property<DateTimeOffset?>("OperatorLastReadAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("operator_last_read_at");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("status");
+
+                    b.Property<string>("Topic")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("topic");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.Property<uint>("xmin")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id")
+                        .HasName("pk_support_requests");
+
+                    b.HasIndex("UserId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_support_requests_active_user")
+                        .HasFilter("status <> 'Closed'");
+
+                    b.HasIndex("LastMessageAt", "Id")
+                        .HasDatabaseName("ix_support_requests_last_message_at_id");
+
+                    b.HasIndex("Status", "LastMessageAt", "Id")
+                        .HasDatabaseName("ix_support_requests_status_last_message_at_id");
+
+                    b.HasIndex("UserId", "LastMessageAt", "Id")
+                        .IsDescending(false, true, true)
+                        .HasDatabaseName("ix_support_requests_user_id_last_message_at");
+
+                    b.ToTable("support_requests", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_support_requests_closed_at", "((status = 'Closed' AND closed_at IS NOT NULL) OR (status <> 'Closed' AND closed_at IS NULL))");
+
+                            t.HasCheckConstraint("ck_support_requests_status", "status IN ('AwaitingSupport', 'AwaitingCustomer', 'Closed')");
+
+                            t.HasCheckConstraint("ck_support_requests_topic", "topic IN ('Booking', 'Payment', 'Account', 'Other')");
+                        });
+                });
+
             modelBuilder.Entity("BarberSearch.Domain.TimeOffs.TimeOff", b =>
                 {
                     b.Property<Guid>("Id")
@@ -2572,6 +2708,34 @@ namespace BarberSearch.Infrastructure.Postgresql.Migrations
                     b.Navigation("Salon");
                 });
 
+            modelBuilder.Entity("BarberSearch.Domain.SupportRequests.SupportMessage", b =>
+                {
+                    b.HasOne("BarberSearch.Domain.Users.User", null)
+                        .WithMany()
+                        .HasForeignKey("AuthorUserId")
+                        .OnDelete(DeleteBehavior.SetNull)
+                        .HasConstraintName("fk_support_messages_users_author_user_id");
+
+                    b.HasOne("BarberSearch.Domain.SupportRequests.SupportRequest", "Request")
+                        .WithMany("Messages")
+                        .HasForeignKey("RequestId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_support_messages_support_requests_request_id");
+
+                    b.Navigation("Request");
+                });
+
+            modelBuilder.Entity("BarberSearch.Domain.SupportRequests.SupportRequest", b =>
+                {
+                    b.HasOne("BarberSearch.Domain.Users.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_support_requests_users_user_id");
+                });
+
             modelBuilder.Entity("BarberSearch.Domain.TimeOffs.TimeOff", b =>
                 {
                     b.HasOne("BarberSearch.Domain.BarberProfiles.BarberProfile", "BarberProfile")
@@ -2666,6 +2830,11 @@ namespace BarberSearch.Infrastructure.Postgresql.Migrations
             modelBuilder.Entity("BarberSearch.Domain.Salons.Salon", b =>
                 {
                     b.Navigation("WorkingHours");
+                });
+
+            modelBuilder.Entity("BarberSearch.Domain.SupportRequests.SupportRequest", b =>
+                {
+                    b.Navigation("Messages");
                 });
 
             modelBuilder.Entity("BarberSearch.Domain.Users.User", b =>

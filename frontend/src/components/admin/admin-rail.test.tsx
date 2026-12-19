@@ -18,7 +18,7 @@ import { server } from '@/test/msw/server'
 
 const SUMMARY_URL = '/api/v1/admin/summary'
 
-/** Семь пунктов со счётчиками: 12 / 5 / 4 / 8 / 3 / 2 / 99+. */
+/** Восемь пунктов со счётчиками: 12 / 5 / 4 / 8 / 3 / 2 / 99+ / 9. */
 const COUNTS = {
   reviews: { pendingCount: 12, oldest: null },
   barbers: { unverifiedCount: 4 },
@@ -27,6 +27,7 @@ const COUNTS = {
   users: { unverifiedCount: 8 },
   barberRequests: { pendingCount: 3 },
   bookings: { confirmedCount: 140 },
+  support: { awaitingCount: 9 },
 }
 
 const EMPTY = {
@@ -37,6 +38,7 @@ const EMPTY = {
   users: { unverifiedCount: 0 },
   barberRequests: { pendingCount: 0 },
   bookings: { confirmedCount: 0 },
+  support: { awaitingCount: 0 },
 }
 
 function serveSummary(body: JsonBodyType) {
@@ -125,7 +127,7 @@ beforeEach(() => {
 })
 
 describe('AdminRail: счётчики очередей', () => {
-  it('рисует цифру внутри круга у семи пунктов', async () => {
+  it('рисует цифру внутри круга у восьми пунктов', async () => {
     serveSummary(COUNTS)
 
     renderRail()
@@ -138,6 +140,7 @@ describe('AdminRail: счётчики очередей', () => {
       ['Заявки', '3'],
       ['Каталог', '2'],
       ['Брони', '99+'],
+      ['Обращения', '9'],
     ]
 
     for (const [name, value] of expected) {
@@ -195,6 +198,10 @@ describe('AdminRail: счётчики очередей', () => {
     expect(await exactLink('Каталог, салоны на проверке: 2')).toBeInTheDocument()
     // Точное число остаётся в имени, даже когда бейдж показывает «99+».
     expect(await exactLink('Брони, подтверждённые: 140')).toBeInTheDocument()
+    expect(await exactLink('Обращения, ждут ответа: 9')).toHaveAttribute(
+      'href',
+      '/admin/support'
+    )
   })
 
   it('активный пункт сохраняет бейдж и aria-current', async () => {
@@ -244,6 +251,7 @@ describe('AdminRail: счётчики очередей', () => {
       '/admin/barber-requests',
       '/admin/catalogue',
       '/admin/bookings',
+      '/admin/support',
       '/admin/audit',
     ])
   })
@@ -311,6 +319,20 @@ describe('AdminRail: подсказка к бейджу', () => {
 
     expect(await screen.findByRole('tooltip')).toHaveTextContent(
       'На модерации: аватары — 2, портфолио — 3'
+    )
+  })
+
+  it('объясняет, что «Обращения» ждут ответа поддержки', async () => {
+    const user = userEvent.setup()
+    serveSummary(COUNTS)
+
+    renderRail()
+
+    await waitForSummary('Обращения')
+    await user.hover(await link('Обращения'))
+
+    expect(await screen.findByRole('tooltip')).toHaveTextContent(
+      'Обращения ждут ответа поддержки'
     )
   })
 

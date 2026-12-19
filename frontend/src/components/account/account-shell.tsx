@@ -21,6 +21,7 @@ import {
 } from '@/components/account/account-profile-context'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { useMyProfile } from '@/hooks/use-my-profile'
+import { useSupportUnread } from '@/hooks/use-support-unread'
 import { useI18n } from '@/i18n'
 import {
   ACCOUNT_FAVORITES_PATH,
@@ -146,7 +147,7 @@ function AccountShellBody({
         <div className="grid gap-6 lg:grid-cols-[14rem_minmax(0,1fr)] lg:items-start">
           <aside className="min-w-0 lg:sticky lg:top-20">
             <AccountIdentity user={user} profile={profile.profile} />
-            <AccountNav section={section} />
+            <AccountNav section={section} userId={user.id} />
             <AccountWorkLink role={user.role} />
           </aside>
 
@@ -230,8 +231,15 @@ function AccountIdentity({
   )
 }
 
-function AccountNav({ section }: { section: AccountSection }) {
+function AccountNav({
+  section,
+  userId,
+}: {
+  section: AccountSection
+  userId: string
+}) {
   const { t } = useI18n()
+  const supportUnread = useSupportUnread(userId)
 
   return (
     <nav aria-label={t('Разделы кабинета')} className="mt-4">
@@ -239,14 +247,25 @@ function AccountNav({ section }: { section: AccountSection }) {
         {SECTIONS.map((item) => {
           const Icon = item.icon
           const isCurrent = item.section === section
+          const unreadCount =
+            item.section === 'messages' ? supportUnread.count : null
+          const hasUnread = unreadCount !== null && unreadCount > 0
+          const label = t(item.label)
 
           return (
             <li key={item.section}>
               <a
                 href={item.href}
                 aria-current={isCurrent ? 'page' : undefined}
+                aria-label={
+                  hasUnread
+                    ? t('Сообщения, непрочитанных: {count}', {
+                        count: unreadCount,
+                      })
+                    : undefined
+                }
                 className={cn(
-                  'flex h-14 flex-col items-center justify-center gap-1 rounded-lg px-2 text-xs transition-colors outline-none focus-visible:ring-3 focus-visible:ring-ring/50 lg:h-9 lg:flex-row lg:justify-start lg:gap-2 lg:px-3 lg:text-sm',
+                  'relative flex h-14 flex-col items-center justify-center gap-1 rounded-lg px-2 text-xs transition-colors outline-none focus-visible:ring-3 focus-visible:ring-ring/50 lg:h-9 lg:flex-row lg:justify-start lg:gap-2 lg:px-3 lg:text-sm',
                   isCurrent
                     ? 'bg-muted font-medium text-foreground'
                     : 'text-muted-foreground hover:text-foreground'
@@ -257,12 +276,20 @@ function AccountNav({ section }: { section: AccountSection }) {
                     navigate(item.href)
                   }
                 }}
-              >
-                <Icon className="size-4 shrink-0" aria-hidden />
-                {t(item.label)}
-              </a>
-            </li>
-          )
+                >
+                  <Icon className="size-4 shrink-0" aria-hidden />
+                  {label}
+                  {hasUnread && (
+                    <span
+                      aria-hidden
+                      className="absolute top-1 right-1.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-xs leading-none font-medium text-primary-foreground tabular-nums lg:static lg:ml-auto"
+                    >
+                      {unreadCount > 99 ? '99+' : unreadCount}
+                    </span>
+                  )}
+                </a>
+              </li>
+            )
         })}
       </ul>
     </nav>

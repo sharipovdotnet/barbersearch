@@ -1,4 +1,14 @@
 import type {
+  AdminSupportCustomer,
+  AdminSupportCustomerSummary,
+  AdminSupportMessage,
+  AdminSupportMessageAuthor,
+  AdminSupportRecentBooking,
+  AdminSupportRequestDetail,
+  AdminSupportRequestSummary,
+  AdminSupportRequestSummaryPage,
+} from '@/lib/admin-support'
+import type {
   AdminBarber,
   AdminBarberDetail,
   AdminBarberReadiness,
@@ -115,6 +125,14 @@ import { isSalonModerationStatus } from '@/lib/salon-moderation'
 import { isSalonType } from '@/lib/salon-type'
 import type { SalonDirectoryItem } from '@/lib/salons'
 import type { SpecializationOption } from '@/lib/specializations'
+import type {
+  SupportMessage,
+  SupportMessageSender,
+  SupportRequestDetail,
+  SupportRequestStatus,
+  SupportRequestSummary,
+  SupportTopic,
+} from '@/lib/support'
 
 /**
  * Ручные guard'ы успешных ответов API.
@@ -1411,12 +1429,14 @@ function isAdminSummaryOldestReview(
 }
 
 /**
- * Тело админской сводки: семь обязательных блоков и неотрицательные целые счётчики.
+ * Тело админской сводки: восемь обязательных блоков и неотрицательные целые счётчики.
  *
  * `oldest` — `null` (очередь пуста) или компактная строка. Блок `photos` — две
  * очереди премодерации; число считает сервер, клиент его не пересчитывает.
  * Блоки `users`, `barberRequests` и `bookings` — счётчики соответствующих пунктов
- * рейла: без них рейл молча показал бы меньше чисел, чем обещает раздел.
+ * рейла: без них рейл молча показал бы меньше чисел, чем обещает раздел. Блок
+ * `support` — очередь «Ждут ответа» раздела «Обращения»: ровно
+ * `status = AwaitingSupport`, а не число непрочитанных.
  * Guard строгий: пропуск или битое значение — ошибка экрана, а не «0».
  * Лишние поля игнорируются: `total`/`nextCursor` контракт не обещает, но и не
  * запрещает; guard их не требует.
@@ -1430,7 +1450,8 @@ export function isAdminSummary(value: unknown): value is AdminSummary {
     !isRecord(value.photos) ||
     !isRecord(value.users) ||
     !isRecord(value.barberRequests) ||
-    !isRecord(value.bookings)
+    !isRecord(value.bookings) ||
+    !isRecord(value.support)
   ) {
     return false
   }
@@ -1443,6 +1464,7 @@ export function isAdminSummary(value: unknown): value is AdminSummary {
     users,
     barberRequests,
     bookings,
+    support,
   } = value
 
   return (
@@ -1455,7 +1477,8 @@ export function isAdminSummary(value: unknown): value is AdminSummary {
     isNonNegativeInteger(photos.pendingPortfolioCount) &&
     isNonNegativeInteger(users.unverifiedCount) &&
     isNonNegativeInteger(barberRequests.pendingCount) &&
-    isNonNegativeInteger(bookings.confirmedCount)
+    isNonNegativeInteger(bookings.confirmedCount) &&
+    isNonNegativeInteger(support.awaitingCount)
   )
 }
 
@@ -2159,6 +2182,233 @@ export function isTelegramLink(value: unknown): value is TelegramLink {
   )
 }
 
+/**
+ * Чат поддержки: темы, статусы и автор сообщения — только известные значения.
+ *
+ * Новый серверный enum должен стать ошибкой экрана, а не сломанной строкой:
+ * иначе клиент нарисует непонятный статус или чужую подпись автора.
+ */
+const SUPPORT_TOPICS: readonly SupportTopic[] = [
+  'Booking',
+  'Payment',
+  'Account',
+  'Other',
+]
 
+const SUPPORT_REQUEST_STATUSES: readonly SupportRequestStatus[] = [
+  'AwaitingSupport',
+  'AwaitingCustomer',
+  'Closed',
+]
 
+const SUPPORT_MESSAGE_SENDERS: readonly SupportMessageSender[] = [
+  'Customer',
+  'Operator',
+]
 
+const isSupportTopic = isOneOf(SUPPORT_TOPICS)
+const isSupportRequestStatus = isOneOf(SUPPORT_REQUEST_STATUSES)
+const isSupportMessageSender = isOneOf(SUPPORT_MESSAGE_SENDERS)
+
+/** `SupportMessageResponse`: id, автор, текст и момент создания. */
+export function isSupportMessage(value: unknown): value is SupportMessage {
+  return (
+    isRecord(value) &&
+    isNonEmptyString(value.id) &&
+    isSupportMessageSender(value.sender) &&
+    isString(value.body) &&
+    isString(value.createdAt)
+  )
+}
+
+/**
+ * `SupportRequestDetailResponse`: поля детали и лента сообщений.
+ *
+ * `closedAt` — `null` у активного обращения; `hasUnread` обязателен, потому что
+ * экран решает по нему, отправлять ли `read`. Даты остаются строками.
+ */
+export function isSupportRequestDetail(
+  value: unknown
+): value is SupportRequestDetail {
+  return (
+    isRecord(value) &&
+    isNonEmptyString(value.id) &&
+    isSupportTopic(value.topic) &&
+    isSupportRequestStatus(value.status) &&
+    isBoolean(value.hasUnread) &&
+    isString(value.createdAt) &&
+    isString(value.lastMessageAt) &&
+    isNullableString(value.closedAt) &&
+    isArrayOf(isSupportMessage)(value.messages)
+  )
+}
+
+/** `SupportRequestSummaryResponse`: строка истории закрытых обращений. */
+export function isSupportRequestSummary(
+  value: unknown
+): value is SupportRequestSummary {
+  return (
+    isRecord(value) &&
+    isNonEmptyString(value.id) &&
+    isSupportTopic(value.topic) &&
+    isSupportRequestStatus(value.status) &&
+    isString(value.createdAt) &&
+    isString(value.lastMessageAt) &&
+    isNullableString(value.closedAt) &&
+    isString(value.lastMessagePreview) &&
+    isSupportMessageSender(value.lastMessageSender)
+  )
+}
+
+/** `GET api/v1/support/requests`: страница истории без `total` в контракте. */
+export const isSupportRequestSummaryPage =
+  isPageOf(isSupportRequestSummary)
+
+/** `GET api/v1/support/active`: активное обращение с лентой или `null`. */
+export function isSupportActiveResponse(
+  value: unknown
+): value is { request: SupportRequestDetail | null } {
+  return (
+    isRecord(value) &&
+    (value.request === null || isSupportRequestDetail(value.request))
+  )
+}
+
+/** `GET api/v1/support/unread-count`: число непрочитанных, целое ≥ 0. */
+export function isSupportUnreadCountPayload(
+  value: unknown
+): value is { unreadCount: number } {
+  return isRecord(value) && isNonNegativeInteger(value.unreadCount)
+}
+
+/**
+ * Клиент в админской строке очереди поддержки: id, имя, email и роль.
+ *
+ * Email и имя допустимы только в админском контракте — клиентский ответ их не
+ * несёт. Роль — одно из трёх значений домена, как и в остальных админских DTO.
+ */
+export function isAdminSupportCustomerSummary(
+  value: unknown
+): value is AdminSupportCustomerSummary {
+  return (
+    isRecord(value) &&
+    isNonEmptyString(value.id) &&
+    isString(value.email) &&
+    isString(value.fullName) &&
+    isUserRole(value.role)
+  )
+}
+
+/** Клиент в карточке: контакты и роль плюс доступ, подтверждение и дата регистрации. */
+export function isAdminSupportCustomer(
+  value: unknown
+): value is AdminSupportCustomer {
+  return (
+    isRecord(value) &&
+    isBoolean(value.isActive) &&
+    isBoolean(value.isEmailVerified) &&
+    isString(value.createdAt) &&
+    isAdminSupportCustomerSummary(value)
+  )
+}
+
+/** Автор сообщения в админской ленте. */
+export function isAdminSupportMessageAuthor(
+  value: unknown
+): value is AdminSupportMessageAuthor {
+  return (
+    isRecord(value) &&
+    isNonEmptyString(value.id) &&
+    isString(value.email) &&
+    isString(value.fullName) &&
+    isUserRole(value.role)
+  )
+}
+
+/**
+ * Сообщение админской ленты: поля клиентского сообщения плюс автор.
+ *
+ * `author: null` — администратор удалён (`ON DELETE SET NULL`), а не битый
+ * ответ; отсутствие ключа или чужая форма — ошибка экрана.
+ */
+export function isAdminSupportMessage(
+  value: unknown
+): value is AdminSupportMessage {
+  return (
+    isRecord(value) &&
+    isNonEmptyString(value.id) &&
+    isSupportMessageSender(value.sender) &&
+    isString(value.body) &&
+    isString(value.createdAt) &&
+    isNullable(isAdminSupportMessageAuthor)(value.author)
+  )
+}
+
+/**
+ * Последняя бронь клиента: услуга, мастер, салон, статус и пояс салона.
+ *
+ * Время приходит в UTC; пояс обязателен и непуст, иначе карточка показала бы пояс
+ * браузера вместо салона. Телефона и заметок здесь нет по контракту.
+ */
+export function isAdminSupportRecentBooking(
+  value: unknown
+): value is AdminSupportRecentBooking {
+  return (
+    isRecord(value) &&
+    isNonEmptyString(value.id) &&
+    isString(value.startAt) &&
+    isBookingStatus(value.status) &&
+    isString(value.serviceName) &&
+    isString(value.barberName) &&
+    isString(value.salonName) &&
+    isNonEmptyString(value.salonTimeZoneId)
+  )
+}
+
+/** Строка админской очереди обращений в поддержку. */
+export function isAdminSupportRequestSummary(
+  value: unknown
+): value is AdminSupportRequestSummary {
+  return (
+    isRecord(value) &&
+    isNonEmptyString(value.id) &&
+    isSupportTopic(value.topic) &&
+    isSupportRequestStatus(value.status) &&
+    isString(value.createdAt) &&
+    isString(value.lastMessageAt) &&
+    isBoolean(value.hasUnread) &&
+    isString(value.lastMessagePreview) &&
+    isSupportMessageSender(value.lastMessageSender) &&
+    isAdminSupportCustomerSummary(value.customer)
+  )
+}
+
+/** `GET api/v1/admin/support/requests`: страница очереди без `total` в контракте. */
+export function isAdminSupportRequestSummaryPage(
+  value: unknown
+): value is AdminSupportRequestSummaryPage {
+  return isPageOf(isAdminSupportRequestSummary)(value)
+}
+
+/**
+ * Админская карточка обращения: поля детали, клиент, последние брони и лента
+ * с авторами. `closedAt` — `null` у активного обращения; `hasUnread` обязателен,
+ * потому что экран по нему решает, отправлять ли `read`.
+ */
+export function isAdminSupportRequestDetail(
+  value: unknown
+): value is AdminSupportRequestDetail {
+  return (
+    isRecord(value) &&
+    isNonEmptyString(value.id) &&
+    isSupportTopic(value.topic) &&
+    isSupportRequestStatus(value.status) &&
+    isBoolean(value.hasUnread) &&
+    isString(value.createdAt) &&
+    isString(value.lastMessageAt) &&
+    isNullableString(value.closedAt) &&
+    isAdminSupportCustomer(value.customer) &&
+    isArrayOf(isAdminSupportRecentBooking)(value.recentBookings) &&
+    isArrayOf(isAdminSupportMessage)(value.messages)
+  )
+}

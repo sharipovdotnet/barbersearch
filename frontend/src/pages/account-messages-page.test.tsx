@@ -91,8 +91,16 @@ describe('AccountMessagesPage', () => {
     expect(supportLink).toHaveAttribute('href', '/account/messages/support')
     expect(supportLink).toHaveAccessibleName(/Поддержка/)
     expect(
-      screen.getByText('Чат с поддержкой: записи, оплата и аккаунт.')
+      screen.getByText(
+        'Обращения в поддержку: напишите о записи, оплате или аккаунте.'
+      )
     ).toBeInTheDocument()
+    expect(
+      screen.getByText(
+        'Обращения в поддержку: переписка и история. Выберите раздел, чтобы открыть его.'
+      )
+    ).toBeInTheDocument()
+    expect(screen.queryByText(/Личные сообщения/)).not.toBeInTheDocument()
     expect(
       screen.getByRole('navigation', { name: 'Разделы сообщений' })
     ).toBeInTheDocument()
@@ -118,7 +126,7 @@ describe('AccountMessagesPage', () => {
     ).toBeInTheDocument()
     expect(
       screen.getByText(
-        'Личные сообщения и обращения в поддержку. Выберите раздел, чтобы открыть его. Вход по email и паролю.'
+        'Обращения в поддержку. Выберите раздел, чтобы открыть его. Вход по email и паролю.'
       )
     ).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Войти' })).toBeInTheDocument()

@@ -26,7 +26,8 @@
 [§18. Logging: Serilog](#18-logging-serilog-file-sink-added-2026-11-05) ·
 [§19. Email outbox](#19-email-outbox-added-2026-11-09) ·
 [§20. Push notifications: reminders and booking events](#20-push-notifications-reminders-and-booking-events-added-2026-11-15) ·
-[§21. Версионирование API](#21-версионирование-api-added-2026-12-11-r-55)
+[§21. Версионирование API](#21-версионирование-api-added-2026-12-11-r-55) ·
+[§22. Чат с поддержкой](#22-чат-с-поддержкой-обращения-и-очередь-оператора-added-2026-12-19)
 
 ---
 
@@ -122,7 +123,9 @@ backend/                                  ← workspace root
         │   ├── BarberSalons/BarberSalon.cs                       (child of BarberProfile)
         │   ├── WorkingSchedules/WorkingSchedule.cs               (child of BarberSalon)
         │   ├── BarberServices/BarberService.cs                   (child of BarberProfile)
-        │   └── BarberSpecializations/BarberSpecialization.cs     (child of BarberProfile)
+        │   ├── BarberSpecializations/BarberSpecialization.cs     (child of BarberProfile)
+        │   └── SupportRequests/{SupportRequest, SupportMessage, SupportRequestStatus,
+        │                       SupportMessageSender, SupportTopic}.cs  (AR + immutable child; §22)
         │
         ├── BarberSearch.Contracts/       ← BarberSearch.Contracts.csproj → Domain (ради enum'ов)
         │   ├── Salons/CreateSalon/CreateSalonRequest.cs
@@ -130,21 +133,26 @@ backend/                                  ← workspace root
         │   └── BarberProfiles/
         │       ├── CreateBarberProfile/BarberProfileCreateRequest.cs   ← пришли из домена
         │       └── UpdateBarberProfile/BarberProfileUpdateRequest.cs   ← (были *Data)
-        │   └── Photos/RejectPhotoRequest.cs  ← причина отказа для аватара и портфолио
+        │   ├── Photos/RejectPhotoRequest.cs  ← причина отказа для аватара и портфолио
+        │   └── SupportRequests/              ← CreateSupportRequest/SendSupportMessage + клиентские
+        │                                       и админские response-DTO (§22)
         │
         ├── BarberSearch.Application/     ← BarberSearch.Application.csproj → Contracts, Domain, Shared
         │   ├── Abstractions/             ← ICommand / ICommandHandler<> / IQuery / IQueryHandler<,>
         │   ├── DependencyInjection.cs    ← AddApplication (Scrutor assembly scan)
-        │   └── {Entity}/                 ← one folder per domain entity (Users/, BarberProfiles/, …)
+        │   ├── {Entity}/                 ← one folder per domain entity (Users/, BarberProfiles/, …)
         │       ├── I{Entity}Repository.cs  ← repository abstraction of that entity (10 in total;
         │       │                             Reviews/ also holds ReviewRatingSummary)
         │       └── {Operation}/          ← XxxCommand/XxxQuery + XxxHandler per operation (145)
+        │   └── SupportRequests/          ← клиентские/админские handlers, SupportOptions,
+        │                                   SupportRequestCursor, ISupportRequestRepository,
+        │                                   SupportTelegramNotifier, очистка (§22)
         │
         ├── BarberSearch.Infrastructure.Postgresql/   ← Npgsql provider, DbContext, configs, repositories
-        │   ├── Configurations/           ← 27 × IEntityTypeConfiguration<T>
-        │   ├── Migrations/               ← 44 migrations + ApplicationDbContextModelSnapshot
-        │   ├── Repositories/             ← RepositoryBase<T> + 22 repository implementations
-        │   ├── ApplicationDbContext.cs   ← 27 DbSet + ApplyConfigurationsFromAssembly + extensions
+        │   ├── Configurations/           ← 31 × IEntityTypeConfiguration<T>
+        │   ├── Migrations/               ← 53 migrations + ApplicationDbContextModelSnapshot
+        │   ├── Repositories/             ← RepositoryBase<T> + 25 repository implementations
+        │   ├── ApplicationDbContext.cs   ← 31 DbSet + ApplyConfigurationsFromAssembly + extensions
         │   ├── DependencyInjection.cs    ← AddPostgresInfrastructure / AddRepositories
         │   └── BarberSearch.Infrastructure.Postgresql.csproj → Application, Domain
         │
@@ -193,17 +201,19 @@ backend/                                  ← workspace root
             ├── Emails/                   ← EmailDispatchService (воркер outbox) + EmailTickResult (§19)
             ├── Notifications/            ← ReminderDispatchService (воркер напоминаний барберу)
             ├── Push/                     ← PushDispatchService (воркер push) + PushTickResult (§20)
+            ├── Support/                  ← SupportRequestCleanupService (воркер ретенции, §22)
             ├── OpenApi/                  ← Bearer security scheme для Swagger UI
             ├── Common/                   ← ApiController (Result → HTTP) + FailureProblemDetails (ErrorType → status)
             │                               + MediaDelivery (разбор ?size, ETag/304, политика кэша)
-            ├── Controllers/              ← 36 контроллеров: 35 доменных (160 endpoints) + AuthController (14 actions)
+            ├── Controllers/              ← 38 контроллеров: 37 доменных (173 endpoints) + AuthController (14 actions)
             ├── Deployment/               ← StartupSettings, DataProtection, ForwardedHeaders, CORS,
             │                               rate limit, health checks + Serilog wiring (§18):
             │                               SerilogExtensions, LoggingLevels, FileLoggingSettings
             ├── appsettings.json          ← empty ConnectionStrings:Postgres (user secrets/env, R-46) +
             │                               Storage:Provider/RootPath (issue-84; avatars — issue-85; S3 — issue-92) +
             │                               Logging:LogLevel / Logging:File (§18) +
-            │                               EmailOutbox (§19) + Push (§20; Enabled=false) + AllowedHosts
+            │                               EmailOutbox (§19) + Push (§20; Enabled=false) +
+            │                               Support (§22; TelegramChatId=0) + AllowedHosts
             ├── appsettings.Development.json
             ├── Properties/launchSettings.json   ← http:5243, https:7175
             └── BarberSearch.Web.http     ← requests for the main flows
@@ -653,8 +663,10 @@ User (AR)
  │                                     as Ids only; a guest booking has UserId = null
  │                                     and a contact snapshot in GuestFirstName /
  │                                     GuestLastName / GuestPhone
- └─ 1..* Review (AR)                    Review stores UserId / BookingId /
-                                        BarberProfileId (derived from the booking)
+ ├─ 1..* Review (AR)                    Review stores UserId / BookingId /
+ │                                     BarberProfileId (derived from the booking)
+ └─ 1..* SupportRequest (AR)            at most one active (not Closed); owned child
+                                        SupportMessage; UserId is a plain Id
 
 BarberProfile (AR)   ← owns everything below
  ├─ * PortfolioPhoto                    (child; capped at Constants.MAX_PHOTOS_COUNT = 10)
@@ -679,6 +691,8 @@ PushDeviceToken (Entity)     — токен устройства клиента 
 PushNotification (Entity)    — строка очереди push-уведомлений о брони (§20); не агрегат:
                                снимок визита + состояние доставки, уникальна по тройке
                                (booking_id, kind, start_at); получатель — клиент или мастер
+SupportRequest (AR)          — * SupportMessage (immutable child; sender, author, body,
+                               clientMessageId, createdAt; §22); не путать с BarberRequest
 ```
 
 AR = `AggregateRoot`, which derives from `Entity`.
@@ -762,6 +776,8 @@ parent id themselves — so "attach someone else's child" is not expressible:
 | `EmailOutboxMessage` | `Create`: непустые `DeduplicationKey` (≤128) и тела, получатель — валидный адрес (≤254), тема 1..256, `now` не `default`, `NextAttemptAt = now`; `IsReady(now)` — не обработана и `NextAttemptAt <= now`; `RecordFailure` увеличивает `Attempts`, пишет код ошибки (≤200) и не раньше «сейчас», на `MaxAttempts`-й неудаче ставит `FailedAt`; `MarkSent` идемпотентен и сбрасывает `LastError` (§19) |
 | `PushDeviceToken` | `Register`: непустой `UserId`, токен после `Trim()` 1..512 (`pushDeviceToken.token.invalid` / `.token.tooLong`), `Platform` — определённое значение `PushPlatform` (`pushDeviceToken.platform.unknown`), `now` не `default`; `Touch` не откатывает `LastSeenAt` назад и идемпотентен; `TransferTo` требует непустые user/now. Уникальность токена и предел пяти устройств на пользователя держат БД/репозиторий, не агрегат (§20.3) |
 | `PushNotification` | `Create`: непустые `UserId`/`BookingId`, не `default` `StartAt`; снимки после `Trim()` — салон/услуга ≤200, мастер ≤120, IANA-пояс ≤100, имя клиента ≤200 (`Constants.MAX_NOTIFICATION_CUSTOMER_NAME_LENGTH`; пустое — `null`) (`pushNotification.create.*`); новое напоминание всегда `Pending`; `MarkSent`/`MarkSkipped`/`MarkFailed` — только из `Pending`, иначе `409`; `MarkFailed` увеличивает `DeliveryAttempts`, на пределе (по умолчанию 5, жёсткий максимум `Constants.MAX_NOTIFICATION_DELIVERY_ATTEMPTS`) ставит `Failed`, иначе — `NextAttemptAt` аргументом; `LastError` — код первой ошибки (≤500), не текст сервиса и не ПДн (§20) |
+| `SupportRequest` | одно активное (не `Closed`) обращение на пользователя — частичный уникальный индекс и предпроверка; `Topic` после создания не меняется; `ClosedAt != null` ⟺ `Status == Closed`; `Create` → `AwaitingSupport` с первым сообщением клиента, `CustomerLastReadAt = now`, `OperatorLastReadAt = null`; сообщение клиента → `AwaitingSupport`, `LastMessageAt`/`CustomerLastReadAt = now`, маркер оператора не меняется; сообщение оператора → `AwaitingCustomer`, `LastMessageAt`/`OperatorLastReadAt = now`, маркер клиента не меняется; в `Closed` сообщения запрещены обеим сторонам (`support.request.closed`), причём закрытость проверяется раньше идемпотентности; `Close`/`Reopen` — только из противоположного состояния (`support.request.invalidStatus`), `Reopen` восстанавливает `AwaitingCustomer`, если последнее сообщение оператора, иначе `AwaitingSupport`; `MarkReadByCustomer`/`MarkReadByOperator` двигают только свой маркер, статус не меняют и разрешены в закрытом обращении; `clientMessageId` после `Trim()` 1..64 и уникален в пределах обращения — повтор возвращает существующее сообщение без изменения маркеров/статуса/времён (доменная проверка + уникальный индекс), но только у активного обращения; тело после `Trim()` 1..2000; автор клиентского сообщения — владелец, операторского — администратор; `HasUnreadForCustomer`/`HasUnreadForOperator` выводятся из отправителя и маркеров; ошибки — `support.topic.invalid`, `support.message.empty`, `support.message.tooLong`, `support.message.clientMessageId.invalid`, `support.request.userId` |
+| `SupportMessage` | неизменяемый ребёнок: создаётся только `SupportRequest`, публичного конструктора нет; `Body` 1..2000 и `ClientMessageId` 1..64 продублированы check-ограничениями; автор — `UserId` владельца у клиентского сообщения и администратор у операторского, `AuthorUserId` становится `null` только после удаления администратора (`ON DELETE SET NULL`); собственного `updated_at` и `xmin` нет; в `audit_log` не входит (§22) |
 
 **Портфолио: внешняя ссылка и загруженный файл (2026-11-11, issue-84).** У фотографии два
 доменных пути создания, и они не взаимозаменяемы. `AddPhoto` по-прежнему принимает только
@@ -948,6 +964,17 @@ declared with `HasConversion<string>()`, and enum arrays (`barber_profiles.langu
   `ck_users_avatar_moderation_status`. Публичность дополнительно требует
   `IsPublished`/`IsBlocked` (портфолио) или `IsAvatarBlocked` (аватар). JSON — только имена.
 - `UserRole`: `Customer=1, Barber=2, Admin=3`.
+- `SupportRequestStatus`: `AwaitingSupport=1, AwaitingCustomer=2, Closed=3` — статус обращения
+  поддержки (§22): `AwaitingSupport` — последним писал клиент и ждёт ответа, `AwaitingCustomer` —
+  ответил оператор, `Closed` — закрыто оператором. Клиент не закрывает обращение; в `Closed`
+  сообщения запрещены обеим сторонам. Имена закреплены check-ограничением
+  `ck_support_requests_status`.
+- `SupportMessageSender`: `Customer=1, Operator=2` — автор сообщения поддержки; в базе хранится
+  именем, check `ck_support_messages_sender`.
+- `SupportTopic`: `Booking=1, Payment=2, Account=3, Other=4` — тема обращения, выбирается клиентом
+  при создании и после этого не меняется; JSON принимает только имена (`allowIntegerValues: false`,
+  R-23), неизвестное значение, дошедшее до домена, — `400 support.topic.invalid`; check
+  `ck_support_requests_topic` в БД.
 - `Language`/`PaymentMethod` in `BarberProfile.Languages`/`PaymentMethods` are checked element by
   element with `Enum.IsDefined` in `Create`/`UpdateProfile`: an unknown number is rejected
   (`barberProfile.languages.unknown` / `barberProfile.paymentMethods.unknown`) even when it reaches
@@ -1080,14 +1107,14 @@ The rules below were pushed to the application layer because the aggregate canno
 | Solution | ✅ 15 проектов; Debug/Release — 0 ошибок, 0 предупреждений |
 | Domain | ✅ 31 тип; бизнес-правила без исключений (§7.5); domain events открыты (§12.6) |
 | Tests | ✅ 754 domain + 1291 application + 488 infrastructure + 380 integration (2913 total); unit-проекты зелёные локально (2026-12-03), integration — локально на PostgreSQL (`BARBERSEARCH_TEST_POSTGRES`) или в CI |
-| Application | ✅ 174 обработчика (126 command + 48 query), 23 абстракции репозиториев, `AddApplication()`; валидация в домене, кроме `IPasswordPolicy` (R-10) |
-| Contracts | ✅ 55 request-записей; response-DTO и `PagedResponse<T>`; публичные коды — `ApiErrorCodes` (R-28) |
-| Infrastructure | ✅ 28 конфигураций, 23 репозитория, `IUnitOfWork`, 28 таблиц; 5 FK `NOT VALID`, `ex_bookings_no_overlap`, `ex_barber_salons_primary_per_profile`, `citext`/`ux_specializations_name`, `xmin` у 16 сущностей, `audit_log` (R-34) с allowlist из девяти типов — `User`, `BarberProfile`, `PortfolioPhoto` (`portfolio_photo`), `BarberService` (`barber_service`), `Review`, `Salon`, `HairService`, `Specialization`, `Booking` (у брони `Status`/`BarberNote`/`CancellationReason`/`StartAt`/`EndAt`/`Price`, создание не пишется; у фото портфолио — профиль, `url`, подпись, порядок, публикация, блокировка и `moderationStatus`, создание пишется, до десяти кадров на профиль; у `User` — `Email` (скалярное свойство с конвертером `Email.Value ↔ string`, а не owned-тип: иначе EF теряет снимок старого адреса при замене инстанса, D4) и `AvatarUrl`/`AvatarModerationStatus` вместе с прежним `IsAvatarBlocked`; у салона пишутся `ModerationStatus`, а также `Kind`/`IsListed` — они задаются при создании и попадают в `values` строки `salon.created`, но не `OwnerUserId`/`RejectionReason`; у профиля — `Bio`/`LatePolicy` (#96; `displayName` не пишется: owned-тип, EF теряет снимок старого значения при замене инстанса), у прайса — профиль, услуга каталога, цена, длительность и `isActive`, создание пишется); `barber_requests` в allowlist **не входит** (смена роли уже пишется как `user.updated`, а город/«о себе» — PII); `bookings.*` без FK сознательно; `email_outbox` (§19) без FK и без аудита; `push_device_tokens` и `push_notifications` — обе с FK на `users` `ON DELETE CASCADE`, без аудита (§20) |
-| Web | ✅ 36 контроллеров / 174 endpoint (160 доменных + 14 auth); `ApiController` + `FailureProblemDetails`; cookie + JWT, security stamp, политики, rate limiting (§17); сжатие и таймаут 30 с (R-14); `RefreshTokenCleanupService` (R-50), `EmailVerificationTokenCleanupService`, `PasswordResetTokenCleanupService`, `ReminderDispatchService` (воркер напоминаний барберу), `EmailDispatchService` (воркер outbox, §19) и `PushDispatchService` (воркер push, §20); Serilog — единственный провайдер логирования, консоль + файл `logs/barbersearch-.log` (§18) |
+| Application | ✅ 194 обработчика (137 command + 57 query), 25 абстракций репозиториев, `AddApplication()`; валидация в домене, кроме `IPasswordPolicy` (R-10) |
+| Contracts | ✅ 63 request-записи; response-DTO и `PagedResponse<T>`; публичные коды — `ApiErrorCodes` (R-28) |
+| Infrastructure | ✅ 31 конфигурация, 25 репозиториев, `IUnitOfWork`, 31 таблица; 5 FK `NOT VALID`, `ex_bookings_no_overlap`, `ex_barber_salons_primary_per_profile`, `citext`/`ux_specializations_name`, `xmin` у 16 сущностей, `audit_log` (R-34) с allowlist из девяти типов — `User`, `BarberProfile`, `PortfolioPhoto` (`portfolio_photo`), `BarberService` (`barber_service`), `Review`, `Salon`, `HairService`, `Specialization`, `Booking` (у брони `Status`/`BarberNote`/`CancellationReason`/`StartAt`/`EndAt`/`Price`, создание не пишется; у фото портфолио — профиль, `url`, подпись, порядок, публикация, блокировка и `moderationStatus`, создание пишется, до десяти кадров на профиль; у `User` — `Email` (скалярное свойство с конвертером `Email.Value ↔ string`, а не owned-тип: иначе EF теряет снимок старого адреса при замене инстанса, D4) и `AvatarUrl`/`AvatarModerationStatus` вместе с прежним `IsAvatarBlocked`; у салона пишутся `ModerationStatus`, а также `Kind`/`IsListed` — они задаются при создании и попадают в `values` строки `salon.created`, но не `OwnerUserId`/`RejectionReason`; у профиля — `Bio`/`LatePolicy` (#96; `displayName` не пишется: owned-тип, EF теряет снимок старого значения при замене инстанса), у прайса — профиль, услуга каталога, цена, длительность и `isActive`, создание пишется); `barber_requests` в allowlist **не входит** (смена роли уже пишется как `user.updated`, а город/«о себе» — PII); `bookings.*` без FK сознательно; `email_outbox` (§19) без FK и без аудита; `push_device_tokens` и `push_notifications` — обе с FK на `users` `ON DELETE CASCADE`, без аудита (§20); `support_requests`/`support_messages` — FK на `users` с `ON DELETE CASCADE`/`SET NULL` и без аудита (§22) |
+| Web | ✅ 38 контроллеров / 187 endpoint (173 доменных + 14 auth); `ApiController` + `FailureProblemDetails`; cookie + JWT, security stamp, политики, rate limiting (§17); сжатие и таймаут 30 с (R-14); `RefreshTokenCleanupService` (R-50), `EmailVerificationTokenCleanupService`, `PasswordResetTokenCleanupService`, `ReminderDispatchService` (воркер напоминаний барберу), `EmailDispatchService` (воркер outbox, §19), `PushDispatchService` (воркер push, §20) и `SupportRequestCleanupService` (воркер ретенции поддержки, §22); Serilog — единственный провайдер логирования, консоль + файл `logs/barbersearch-.log` (§18) |
 | Swagger / health | ✅ `AddOpenApi` + `UseSwaggerUI`; `/health/live`, `/health/ready` |
 | Ops | ✅ `Dockerfile`/`Dockerfile.migrations`, `docker-compose.yml`, `Directory.Build.props`, `global.json`, `.editorconfig`, CI (`.github/workflows/backend-ci.yml`: build, tests, migrations model check, образы `barbersearch-api`/`barbersearch-migrations` в GHCR + efbundle на main), deploy workflow (`.github/workflows/deploy.yml` — Environment с approval, `deploy/release.sh`); фактический выкат — отдельный шаг оператора (`DEPLOY.md`) |
 
-**Миграции (38):** `InitialCreate`, `AddRefreshTokens`, `AddSecurityStamp`,
+**Миграции (53):** `InitialCreate`, `AddRefreshTokens`, `AddSecurityStamp`,
 `AddReadIndexes`, `AddSearchKeysetIndex`, `AddCrossAggregateForeignKeys`, `NormalizeUserEmail`,
 `AddOptimisticConcurrency`, `DeferrablePrimarySalonConstraint`, `AddUrlLengthLimits`,
 `AddUserLockout`, `AddAuditLog`, `AddReviewModerationIndex`,
@@ -1098,8 +1125,13 @@ The rules below were pushed to the application layer because the aggregate canno
 `AddBarberAdditionalServices`, `AddSalonPlaceKind`, `AddBarberNotifications`,
 `AddEmailVerificationTokens`, `AddPasswordResetTokens`, `AddEmailOutbox`,
 `AddReviewModerationUpdatedAtIndex`, `AddPortfolioPhotoBlocked`, `AddUserAvatarBlocked`,
-`AddEmailChangeTokens`, `AddPhotoModeration`, `AddPushNotifications`,
-`AddSalonWorkingHours`.
+`AddEmailChangeTokens`, `AddPhotoModeration`, `AddPushNotifications`, `AddPushNotificationKind`,
+`AddPushBookingStatusEvents`, `AddCustomerBookingPushEvents`, `AddUserPhoneNumberValueObject`,
+`AddUserEmailValueObject`, `AddBarberBookingPushNotifications`,
+`AddSpecializationCategoryAndHairServiceSpecialization`, `AddBarberProfileBuffer`, `AddSalonType`,
+`AddSalonWorkingHours`, `AddQuickSignInDevices`, `AddStringLengthLimits`,
+`ConvertEnumColumnsToNames`, `AddBarberWorkPhone`,
+`AddBarberRequestDecisionPushNotifications`, `AddSupportRequests`.
 
 **`AddSalonWorkingHours` (2026-12-03).** Adds `salon_working_hours` — the salon's weekly hours, a
 child table of `salons` (`day_of_week`, `start_time`, `end_time`, `is_day_off`, `created_at`,
@@ -1363,6 +1395,23 @@ max-age=0, must-revalidate` и сильный `ETag` (issue-90, §17.15), все
 коды ошибок и поведение регистрации/смены адреса не изменились. `EmailChangeToken.NewEmail` остаётся
 строкой (`new_email`). В запросах `ILIKE` по адресу — через `(string)user.Email`, равенство — через
 `Email.FromStorage` (сравнение по `citext`, R-03).
+
+**`AddSupportRequests` (2026-12-19, поддержка).** Две новые таблицы: `support_requests`
+(агрегат: `user_id` FK → `users` `ON DELETE CASCADE`, `topic`/`status` именами с check'ами
+`ck_support_requests_topic`/`ck_support_requests_status`, `last_message_at`, `closed_at?`,
+`customer_last_read_at?`, `operator_last_read_at?`, `created_at`, `updated_at`, `xmin`) и
+`support_messages` (`request_id` FK → `support_requests` `ON DELETE CASCADE`, `sender` с check,
+`author_user_id?` FK → `users` `ON DELETE SET NULL`, `body varchar(2000)`,
+`client_message_id varchar(64)`, `created_at`; без `updated_at` и `xmin`). Checks:
+`ck_support_requests_closed_at` (`Closed` ⟺ `closed_at IS NOT NULL`),
+`ck_support_messages_body`, `ck_support_messages_client_message_id`. Индексы:
+`ux_support_requests_active_user` (partial unique по `user_id` `WHERE status <> 'Closed'`),
+`ix_support_requests_status_last_message_at_id`, `ix_support_requests_last_message_at_id`,
+`ix_support_requests_user_id_last_message_at`, `ux_support_messages_request_client_message_id`,
+`ix_support_messages_request_created_at_id`, `ix_support_messages_author_user_id` (§15.2).
+Backfill не нужен: таблицы новые, существующие таблицы не меняются; `Down` удаляет
+`support_messages`, затем `support_requests`. Обращения и сообщения в `audit_log` не входят;
+подробности модели, API, Telegram-пинга и ретенции — §22.
 
 **Границы слоёв:** `Domain` не знает EF Core, ASP.NET и JSON; `Application` — команды, запросы
 и абстракции репозиториев; `Infrastructure` — EF-конфигурации, миграции и реализации;
@@ -1736,6 +1785,22 @@ Suggested order:
     `ETag`: после блокировки, отклонения или замены перезагрузка перепроверяет файл и получает
     `304` либо `404`, суточного окна устаревания больше нет.
 
+13. **Support chat (2026-12-19, срез «обращения в поддержку»).** Реализовано (детали — §22):
+    роль `Support` не вводится, операторы — существующие `Admin` (эндпоинты `AdminOnly`);
+    источник истины — PostgreSQL и очередь в админке, Telegram — только пинг операторам;
+    одно активное обращение на пользователя и история закрытых; закрытие и переоткрытие — только
+    оператором; переписка не пишется в `audit_log`, а текст/превью/email/имя не попадают ни в
+    Serilog, ни в ProblemDetails, ни в Telegram; ретенция закрытых обращений
+    `Support:RetentionDays` (365) с фоновой очисткой. **Не реализовано в этом срезе:** вложения,
+    email/push клиенту, ответы из Telegram, WebSocket/SSE, личные сообщения, назначение на
+    оператора, персональные read-маркеры (маркер `operator_last_read_at` общий для всех
+    администраторов), SLA/статистика, внешний helpdesk, роль/allowlist не-админских операторов.
+    **Открыто:** архивирование переписки при удалении аккаунта (сейчас FK `ON DELETE CASCADE`
+    удаляет обращения и сообщения), настройка отдельной Telegram-группы и вступления в неё бота
+    (чат задаётся `Support:TelegramChatId`; при пустом `App:PublicUrl` пинг пропускается),
+    подтверждение владельцем срока ретенции и текста политики, не-админские операторы,
+    email/push и вложения — отдельные срезы.
+
 ---
 
 ## 13. Working rules for this repo
@@ -1943,6 +2008,13 @@ private constructor (§9.3), and `Entity.Id` is UUIDv7 (§7.2).
 | `salons` | `(city, is_active)` | City filter |
 | `salons` | GiST on `geography(Point,4326)` | Radius / nearest-first search. `Latitude`/`Longitude` are already `double` (§9.13 fixed) |
 | `barber_profiles` | `(((rating IS NULL)), rating DESC, id) WHERE is_active AND is_verified` — partial, `ix_barber_profiles_search_keyset` | Search order `(rating IS NULL), rating DESC, id`; the expression matches `ORDER BY` term for term and the partial predicate matches the visibility filter. Since R-38 it is the **only** search index on the table |
+| `support_requests` | `UNIQUE (user_id) WHERE status <> 'Closed'` — `ux_support_requests_active_user`, migration `AddSupportRequests` | One active support request per user, same pattern as `barber_requests`: the precheck covers the common case, the partial index closes the race; both surface as `409 support.request.alreadyActive`, never `500` |
+| `support_requests` | `(status, last_message_at, id)` — `ix_support_requests_status_last_message_at_id` | Admin queue with a status filter: equality on `status`, then the exact keyset order. One btree is read forward for `awaiting` (`ASC`) and backward for `waiting`/`closed` (`DESC`) |
+| `support_requests` | `(last_message_at, id)` — `ix_support_requests_last_message_at_id` | Admin queue `all` with no status filter, same keyset order |
+| `support_requests` | `(user_id, last_message_at DESC, id DESC)` — `ix_support_requests_user_id_last_message_at` | Client active request and closed history in the history order; the leading `user_id` also serves the FK cascade on account deletion |
+| `support_messages` | `UNIQUE (request_id, client_message_id)` — `ux_support_messages_request_client_message_id` | Idempotency last line: a repeat with the same `clientMessageId` in one request cannot create a duplicate; the losing race is re-read by the handler |
+| `support_messages` | `(request_id, created_at, id)` — `ix_support_messages_request_created_at_id` | Message feed in `(created_at ASC, id ASC)` order, and the last-message preview/last-sender subqueries |
+| `support_messages` | `(author_user_id)` — `ix_support_messages_author_user_id` | FK `support_messages → users` with `ON DELETE SET NULL`: deleting an administrator must not scan the whole messages table |
 
 `AddReadIndexes` (2026-10-19) creates the last three indexes with raw SQL: EF Core's `HasIndex`
 cannot express `NULLS LAST` or an expression, and the partial predicates keep the indexes small.
@@ -2622,7 +2694,7 @@ Caching before measuring is how a system becomes fast and wrong at the same time
 
 ## 16. Web / API layer (added 2026-10-16)
 
-**35 domain controllers (+ `AuthController`), 174 endpoints: 160 domain + 14 auth** — one endpoint
+**37 domain controllers (+ `AuthController`), 187 endpoints: 173 domain + 14 auth** — one endpoint
 per Application operation, plus the fourteen `AuthController` actions (§17). The route always names
 the aggregate that owns the child entity:
 
@@ -2663,6 +2735,8 @@ the aggregate that owns the child entity:
 | `AdminBarberRequestsController` | `api/admin/barber-requests` | 4 (list + by id + approve + reject, admin only) |
 | `PushDevicesController` | `api/push/devices` | 2 (register + unregister an FCM device; any authenticated role, `204`, §20.4) |
 | `AddressesController` | `api/addresses` | 2 (city suggestions anonymous, address suggestions any authenticated role, `addresses` limiter, §12) |
+| `SupportRequestsController` | `api/support` | 7 (active request, closed history, create, by id, message, read, unread-count; any authenticated role, §22) |
+| `AdminSupportRequestsController` | `api/admin/support` | 6 (queue, card, reply, read, close, reopen; admin only, §22) |
 
 Since 2026-12-11 (R-55) every client-facing prefix in the table is served under the version segment
 — `api/v1/users` for `api/users` — except the three neutral ones, which keep their path (§21):
@@ -3821,6 +3895,18 @@ auth.register.consentVersion`; это отдельный юридический 
   The pair is unique per profile and hair service
   (`ux_barber_services_barber_profile_id_hair_service_id`), and the slots query projects the id and
   duration from one row, so `barberServiceId` and `durationMinutes` cannot disagree.
+- **Чат с поддержкой (2026-12-19, §22).** `SupportRequestsController` (`api/support`, `[Authorize]`) —
+  7 действий: активное обращение, история закрытых, создание, чтение по id, сообщение, прочтение,
+  счётчик непрочитанных. `AdminSupportRequestsController` (`api/admin/support`, `AdminOnly`) —
+  6 действий: очередь с фильтром `awaiting|waiting|closed|all`, карточка, ответ, прочтение,
+  закрытие, переоткрытие. Владелец берётся из `sub`; чужое обращение неотличимо от
+  несуществующего и даёт `404 support.request.notFound`; `POST` — cookie-мутации с общим
+  antiforgery, отдельных политик лимитера нет. Сообщения идемпотентны по `clientMessageId`
+  (`201` для нового, `200` для повтора), создание — `201` с телом `SupportRequestDetailResponse`
+  (без `Location`; в `ApiController` для этого появились `ToCreatedActionResult` и
+  `ToSendMessageResult`). `AdminSummaryResponse` получил последнее поле
+  `support: { awaitingCount }` — ровно число `AwaitingSupport`. Схема, контракты, коды и
+  ограничения — §22.
 
 Deliberately absent:
 
@@ -4291,6 +4377,7 @@ ProblemDetails (без 302), старый refresh `401`, `login` с новым �
 | `Booking` | клиент, `UserId = sub` | `Confirm`/`Complete`/`NoShow`/`BarberNote` — барбер; `Cancel` — клиент, барбер или admin (барбер обязан передать причину) | — (admin обходит) |
 | `Review` | клиент по своей завершённой брони | автор; удаление — только автор, без admin-обхода | `Publish`/`Hide` |
 | `BarberRequest` | клиент (`Customer`), сам; одна активная `Pending` на пользователя | — (решение принимает только admin) | список, карточка, `Approve`/`Reject` |
+| `SupportRequest` | любая аутентифицированная роль, владелец = `sub`; не более одного активного | сообщение и прочтение — только владелец; чужое → `404`, а не `403` | очередь, карточка, ответ, прочтение, закрытие и переоткрытие (`AdminOnly`); оператор — существующий `Admin`, не новая роль |
 | `User` | `register` публично / admin | сам | роль, активация, верификация |
 
 Правила: `404` — ресурса нет; `403` — ресурс есть, но чужой. `admin` обходит проверку через
@@ -4332,6 +4419,14 @@ salon.activation.notApproved`). Это сознательно: «включит�
 одобрении уже пишется как `user.updated` с полем `role`, а `city` и «о себе» — персональные
 данные, которым не место в журнале. История решения не теряется: сама заявка хранит
 `reviewedAt`, `reviewedByUserId` и `rejectionReason`, а отказ роль не меняет и сессии не трогает.
+
+Чат поддержки (2026-12-19) — владение строгое: клиентский обработчик сравнивает
+`SupportRequest.UserId` с `sub` и на чужое обращение отвечает `404 support.request.notFound`,
+а не `403` (то же для несуществующего — без oracle). Админские действия закрыты политикой
+`AdminOnly` на контроллере; клиент и барбер получают `403`, аноним — `401`. Четвёртой роли и
+отдельной политики нет: оператор — существующий `Admin`, вошедший под своим аккаунтом;
+`OperatorLastReadAt` — общий маркер, персональных read-маркеров и назначения на оператора в этом
+срезе нет (§22).
 
 Чтение броней барбером (`GET api/barber/bookings`, 2026-10-30) — исключение из схемы «сначала
 ресурс, потом владение»: список не загружает ни одной брони до проверки, поэтому профиль берётся
@@ -6134,3 +6229,328 @@ infrastructure **514**, integration **425** (в том числе новый `Ap
 неизвестную версию и версионно-нейтральные media-URL проверены против живого хоста, а не только
 юнит-тестами. Миграций нет: схема не менялась, `has-pending-model-changes` не затронут.
 
+---
+
+## 22. Чат с поддержкой: обращения и очередь оператора (added 2026-12-19)
+
+> Роль `Support` **не вводится**: поддержка — функция существующего `Admin`, а не четвёртая роль
+> `UserRole` (по-прежнему `Customer`, `Barber`, `Admin`). Все админские эндпоинты закрыты
+> `AdminOnly`, каждый оператор входит под своим аккаунтом; общая учётка не предусмотрена.
+> Источник истины — PostgreSQL и очередь в админке; Telegram — только канал оповещения.
+> Отдельного каталога `docs/adr` в репозитории нет, поэтому решение зафиксировано здесь.
+> Клиентский UI и E2E в этот документ не входят; их описание — `frontend/AGENT.md`.
+
+### 22.1 Домен
+
+`SupportRequest` (`AggregateRoot`) — обращение с одной темой и неизменяемыми сообщениями
+`SupportMessage` (дочерняя сущность, как `PortfolioPhoto` у профиля). Списки читаются
+проекциями без переписок; деталь и админская карточка загружают сообщения.
+
+Поля `SupportRequest`: `Id`, `UserId`, `Topic`, `Status`, `LastMessageAt`, `ClosedAt?`,
+`CustomerLastReadAt?`, `OperatorLastReadAt?`, `CreatedAt`, `UpdatedAt`, `Messages`.
+Поля `SupportMessage`: `Id`, `RequestId`, `Sender`, `AuthorUserId?`, `Body`, `ClientMessageId`,
+`CreatedAt`, навигация `Request` (только внутри агрегата). `UserId` — обычный `Guid`, навигации
+на `User` нет. `SupportMessage` неизменяемо: публичного конструктора нет, `UpdatedAt` не
+хранится, `xmin` не используется.
+
+- `Create(userId, topic, message, clientMessageId, now)` создаёт обращение в `AwaitingSupport`
+  с первым сообщением клиента (`Sender = Customer`, `AuthorUserId = UserId`),
+  `CustomerLastReadAt = now`, `OperatorLastReadAt = null`, `LastMessageAt = now`,
+  `ClosedAt = null`, `CreatedAt = UpdatedAt = now`. Проверяются непустой `userId`, известная
+  тема, непустое тело после `Trim()` (1..2000) и `clientMessageId` 1..64; все ошибки
+  собираются сразу (`support.topic.invalid`, `support.message.empty`,
+  `support.message.tooLong`, `support.message.clientMessageId.invalid`, `support.request.userId`).
+- `AddCustomerMessage(body, clientMessageId, now)` — в `Closed` возвращает
+  `409 support.request.closed`; иначе валидирует поля, при повторе `clientMessageId` возвращает
+  уже существующее сообщение без изменений, иначе добавляет сообщение, ставит
+  `AwaitingSupport`, `LastMessageAt = now`, `CustomerLastReadAt = now`; маркер оператора не
+  меняется. Автор — `UserId` обращения.
+- `AddOperatorMessage(operatorUserId, body, clientMessageId, now)` — в `Closed` возвращает
+  `409 support.request.closed`; иначе проверяет поля и непустой автор, при повторе возвращает
+  существующее сообщение, иначе добавляет сообщение, ставит `AwaitingCustomer`,
+  `LastMessageAt = now`, `OperatorLastReadAt = now`; маркер клиента не меняется. Автор —
+  администратор.
+- `MarkReadByCustomer(now)` / `MarkReadByOperator(now)` двигают только соответствующий маркер
+  (и `UpdatedAt`), статус не меняют; разрешены и в закрытом обращении (историю можно читать).
+- `Close(now)` — только из не-`Closed`: `Closed`, `ClosedAt = now`. Повторное закрытие —
+  `409 support.request.invalidStatus`.
+- `Reopen(now)` — только из `Closed`: `ClosedAt = null`, статус `AwaitingCustomer`, если
+  последнее сообщение ленты написано `Operator`, иначе `AwaitingSupport`. Повторное
+  переоткрытие — `409 support.request.invalidStatus`.
+- `Topic` после создания не меняется; `ClosedAt != null` тогда и только тогда, когда
+  `Status == Closed`. Тело обрезается по краям; `clientMessageId` обрезается и уникален в
+  пределах обращения (доменная проверка `FindMessage` + уникальный индекс БД).
+- `HasUnreadForCustomer` — есть сообщения `Operator` с `CreatedAt` позже
+  `CustomerLastReadAt`; `HasUnreadForOperator` — есть сообщения `Customer` с `CreatedAt`
+  позже `OperatorLastReadAt`. Маркер оператора **общий** для всех администраторов:
+  прочтение одним снимает непрочитанное у всех. Это осознанное упрощение MVP.
+- В закрытое обращение нельзя писать ни одной стороне; закрытость проверяется раньше
+  идемпотентности, поэтому повтор уже отправленного `clientMessageId` в закрытом обращении
+  получает `409 support.request.closed`. Клиент не закрывает и не переоткрывает обращение.
+- Время приходит аргументом из Application (`TimeProvider`), домен системные часы не читает;
+  `CreatedAt`/`UpdatedAt` обращения и `CreatedAt` сообщения — бизнес-метки из переданного `now`.
+
+Статусы и маркеры:
+
+| Действие | `Status` после | Маркеры и время |
+|---|---|---|
+| `Create` (первое сообщение клиента) | `AwaitingSupport` | `LastMessageAt = now`, `CustomerLastReadAt = now`, `OperatorLastReadAt = null`, `ClosedAt = null` |
+| Клиентское сообщение | `AwaitingSupport` | `LastMessageAt = now`, `CustomerLastReadAt = now`; маркер оператора не меняется |
+| Сообщение оператора | `AwaitingCustomer` | `LastMessageAt = now`, `OperatorLastReadAt = now`; маркер клиента не меняется |
+| `MarkReadByCustomer` | без изменений | `CustomerLastReadAt = now` |
+| `MarkReadByOperator` | без изменений | `OperatorLastReadAt = now` |
+| `Close` | `Closed` | `ClosedAt = now` |
+| `Reopen` | `AwaitingCustomer` или `AwaitingSupport` | `ClosedAt = null`; статус — по автору последнего сообщения |
+
+Перечисления (§7.4): `SupportRequestStatus` (`AwaitingSupport=1`, `AwaitingCustomer=2`,
+`Closed=3`), `SupportMessageSender` (`Customer=1`, `Operator=2`), `SupportTopic`
+(`Booking=1`, `Payment=2`, `Account=3`, `Other=4`). В базе — именами; тема неизменяема.
+
+### 22.2 Схема БД
+
+Миграция `20261219110621_AddSupportRequests` (после `AddBarberRequestDecisionPushNotifications`);
+backfill не нужен, существующие таблицы не меняются. `Down` удаляет `support_messages`, затем
+`support_requests`.
+
+**`support_requests`** — агрегат:
+
+- `id uuid PK` (`pk_support_requests`, UUIDv7), `user_id uuid NOT NULL` FK →
+  `users(id)` `ON DELETE CASCADE` (`fk_support_requests_users_user_id`);
+- `topic text NOT NULL` (`ck_support_requests_topic`: `Booking|Payment|Account|Other`),
+  `status text NOT NULL` (`ck_support_requests_status`:
+  `AwaitingSupport|AwaitingCustomer|Closed`), значения хранятся именами
+  (`HasConversion<string>`);
+- `last_message_at timestamptz NOT NULL`, `closed_at timestamptz NULL`,
+  `customer_last_read_at timestamptz NULL`, `operator_last_read_at timestamptz NULL`,
+  `created_at`/`updated_at timestamptz NOT NULL`;
+- `ck_support_requests_closed_at`: `(status = 'Closed' AND closed_at IS NOT NULL) OR
+  (status <> 'Closed' AND closed_at IS NULL)`;
+- `xmin` — оптимистическая блокировка (`UseXminConcurrencyToken()`): параллельные ответы,
+  прочтения, закрытия и переоткрытия не затирают друг друга;
+- `ux_support_requests_active_user` — partial unique `(user_id) WHERE status <> 'Closed'`:
+  одно активное обращение на пользователя; гонка двух `POST` ловится индексом;
+- `ix_support_requests_status_last_message_at_id (status, last_message_at, id)` — очереди по
+  статусу; `ix_support_requests_last_message_at_id (last_message_at, id)` — список «Все»;
+  `ix_support_requests_user_id_last_message_at (user_id, last_message_at DESC, id DESC)` —
+  активное обращение и история клиента (ведущий `user_id` обслуживает и каскад FK).
+
+**`support_messages`** — неизменяемый ребёнок:
+
+- `id uuid PK` (`pk_support_messages`), `request_id uuid NOT NULL` FK →
+  `support_requests(id)` `ON DELETE CASCADE` (`fk_support_messages_support_requests_request_id`);
+- `sender text NOT NULL` (`ck_support_messages_sender`: `Customer|Operator`),
+  `author_user_id uuid NULL` FK → `users(id)` `ON DELETE SET NULL`
+  (`fk_support_messages_users_author_user_id`) — у нового сообщения заполнен всегда, `NULL`
+  только после удаления администратора; `body varchar(2000) NOT NULL`
+  (`ck_support_messages_body`: `char_length(body) BETWEEN 1 AND 2000`);
+  `client_message_id varchar(64) NOT NULL` (`ck_support_messages_client_message_id`:
+  `char_length BETWEEN 1 AND 64`); `created_at timestamptz NOT NULL`;
+  `updated_at` и `xmin` отсутствуют;
+- `ux_support_messages_request_client_message_id` — unique `(request_id, client_message_id)`:
+  последняя линия идемпотентности; `ix_support_messages_request_created_at_id
+  (request_id, created_at, id)` — лента; `ix_support_messages_author_user_id (author_user_id)` —
+  FK `SET NULL` при удалении администратора.
+
+Удаление пользователя каскадом уносит его обращения и сообщения (`users → support_requests →
+support_messages`). Архивирование переписки при удалении аккаунта в этом срезе не
+реализовано — открытый вопрос (§12.13).
+
+### 22.3 HTTP API
+
+Все пути ниже — под `/api/v1` (R-55, §21); легаси-путь без версии работает по общему
+middleware. `SupportRequestsController` — `[Authorize]`, маршрут
+`api/v{version:apiVersion}/support`; `AdminSupportRequestsController` —
+`[Authorize(Policy = AdminOnly)]`, маршрут `api/v{version:apiVersion}/admin/support`.
+Новых политик лимитера нет: `POST` попадают под общий write-лимитер, cookie-мутации требуют
+`X-CSRF-TOKEN` (глобальный antiforgery), Bearer-клиент — нет.
+
+Клиентские (любая аутентифицированная роль; владелец — из `sub`, `userId`/роль в теле не
+принимаются):
+
+| Метод | Маршрут | Ответ |
+|---|---|---|
+| GET | `api/support/active` | `200 { request: SupportRequestDetailResponse \| null }` — активное (не `Closed`) обращение |
+| GET | `api/support/requests?cursor=&pageSize=` | `PagedResponse<SupportRequestSummaryResponse>` — только закрытые, свежие сверху; `pageSize` по умолчанию 10, 1..100 |
+| POST | `api/support/requests` | тело `{ topic, message, clientMessageId }` → `201 SupportRequestDetailResponse` (без `Location`); уже есть активное → `409 support.request.alreadyActive` |
+| GET | `api/support/requests/{requestId:guid}` | `200 SupportRequestDetailResponse` — активное или закрытое; чужое/несуществующее → `404 support.request.notFound` |
+| POST | `api/support/requests/{requestId:guid}/messages` | тело `{ body, clientMessageId }` → `201 SupportMessageResponse` для нового, `200` с тем же сообщением для повтора |
+| POST | `api/support/requests/{requestId:guid}/read` | `204` — клиентский маркер прочтения; чужое → `404` |
+| GET | `api/support/unread-count` | `200 { unreadCount }` — число сообщений операторов с `CreatedAt` позже `CustomerLastReadAt` по всем своим обращениям, включая закрытые |
+
+Админские (`AdminOnly`):
+
+| Метод | Маршрут | Ответ |
+|---|---|---|
+| GET | `api/admin/support/requests?status=&cursor=&pageSize=` | `PagedResponse<AdminSupportRequestSummaryResponse>`; `status=awaiting` (по умолчанию) `\| waiting \| closed \| all`; `pageSize` по умолчанию 20, 1..100 |
+| GET | `api/admin/support/requests/{requestId:guid}` | `200 AdminSupportRequestDetailResponse` — переписка с авторами, клиент и до 3 последних броней |
+| POST | `api/admin/support/requests/{requestId:guid}/messages` | тело `{ body, clientMessageId }` → `201 AdminSupportMessageResponse` для нового, `200` для повтора; в `Closed` — `409 support.request.closed` |
+| POST | `api/admin/support/requests/{requestId:guid}/read` | `204` — общий маркер операторов (`OperatorLastReadAt`); статус не меняется |
+| POST | `api/admin/support/requests/{requestId:guid}/close` | `200 AdminSupportRequestDetailResponse`; уже закрыто → `409 support.request.invalidStatus` |
+| POST | `api/admin/support/requests/{requestId:guid}/reopen` | `200 AdminSupportRequestDetailResponse`; не закрыто → `409 support.request.invalidStatus` |
+
+Порядок и пагинация:
+
+- `awaiting` — `last_message_at ASC, id ASC` (FIFO, самые давно ждущие сверху);
+  `waiting`, `closed`, `all` — `last_message_at DESC, id DESC` (свежие сверху); клиентская
+  история — `last_message_at DESC, id DESC`; лента сообщений — `created_at ASC, id ASC`;
+- `SupportRequestCursor` кодирует `version|lastMessageAt|id|scope` через `CursorCodec`; scope —
+  `client`, `awaiting`, `waiting`, `closed`, `all`. Курсор из другой очереди или битый —
+  `400 support.cursor.invalid`; `total` в `PagedResponse` не добавляется;
+- `status` разбирается без учёта регистра после `Trim()`; пустой — `awaiting`; неизвестный —
+  `400 support.request.invalidStatus` (тот же публичный код, что у недопустимого перехода
+  статуса, но с другим HTTP-статусом).
+
+Контракты:
+
+- `SupportRequestDetailResponse`: `id`, `topic`, `status`, `hasUnread` (для клиента),
+  `createdAt`, `lastMessageAt`, `closedAt`, `messages`. `userId`, email и данные
+  администратора-автора клиенту **не** отдаются; автор поддержки для клиента — всегда
+  «Поддержка».
+- `SupportMessageResponse`: `id`, `sender` (`Customer`/`Operator`), `body`, `createdAt`.
+- `SupportRequestSummaryResponse`: `id`, `topic`, `status`, `createdAt`, `lastMessageAt`,
+  `closedAt`, `lastMessagePreview` (до 200 символов), `lastMessageSender`; `hasUnread` нет —
+  непрочитанные считает отдельный `unread-count`.
+- `AdminSupportRequestSummaryResponse`: те же поля строки + `hasUnread` (для оператора) и
+  `customer: { id, email, fullName, role }`; `fullName` — «Имя Фамилия» либо email, если имя
+  пустое.
+- `AdminSupportRequestDetailResponse`: `id`, `topic`, `status`, `hasUnread` (для оператора), `createdAt`,
+  `lastMessageAt`, `closedAt`, `customer: { id, email, fullName, role, isActive,
+  isEmailVerified, createdAt }`, `recentBookings` и `messages`. У сообщения —
+  `id`, `sender`, `body`, `createdAt`, `author: { id, email, fullName, role } | null`;
+  `author = null` только если аккаунт администратора удалён. У клиентского сообщения автор —
+  клиент, у операторского — администратор. `recentBookings` — до 3 записей
+  (`id`, `startAt`, `status`, `serviceName`, `barberName`, `salonName`, `salonTimeZoneId`)
+  по `user_id`, `start_at DESC, id DESC`, без поиска по email; телефона и заметок нет. Время
+  показывается в поясе салона.
+- `AdminSummarySupportResponse(int AwaitingCount)`; в `AdminSummaryResponse` поле `Support`
+  добавлено **последним**, JSON — `support: { awaitingCount }`. Счётчик — ровно число
+  обращений `AwaitingSupport` (очередь «Ждут ответа»), а не `hasUnread`; PII в сводке нет.
+- Значения enum сериализуются именами; переписка и внутренние детали в `ProblemDetails` не
+  попадают.
+
+Идемпотентность и ошибки:
+
+- `clientMessageId` обязателен для каждого сообщения (включая первое), после `Trim()` 1..64.
+  Повтор отправки сообщения возвращает существующее сообщение (`200`) и не пингует Telegram;
+  новый `clientMessageId` — `201`. Гонка двух одинаковых отправок ловится уникальным индексом
+  `(request_id, client_message_id)`; проигравший перечитывает обращение и возвращает сообщение
+  победителя. Уникальность проверяется в пределах обращения.
+- Повторное создание обращения (в том числе с тем же первым `clientMessageId`) **не**
+  идемпотентно: при уже существующем активном обращении возвращается
+  `409 support.request.alreadyActive`, клиент загружает активное через `GET api/support/active`.
+- `400`: `support.topic.invalid`, `support.message.empty`, `support.message.tooLong`,
+  `support.message.clientMessageId.invalid`, `support.pageSize`, `support.cursor.invalid`,
+  `support.request.invalidStatus` (неизвестный фильтр очереди).
+- `404`: `support.request.notFound` — для чужого и несуществующего одинаково (без oracle);
+  админский `GET`/`POST` по неизвестному id даёт тот же код.
+- `409`: `support.request.alreadyActive`, `support.request.closed`,
+  `support.request.invalidStatus`, `support.request.conflict`.
+- Служебные коды сохранения (не основной контракт): `support.add.uniqueViolation`
+  переводится в `support.request.alreadyActive`; `support.update.uniqueViolation` — гонка
+  `clientMessageId`, обрабатывается перечитыванием; `support.update.concurrencyConflict` —
+  проигранный `xmin`, переводится в `409 support.request.conflict`. Домен также возвращает
+  `support.request.userId` при пустом владельце/авторе и `support.topic.invalid` для значения
+  вне enum (неизвестное имя в JSON отсекается десериализацией раньше), а репозиторий —
+  `support.page.limit` при неположительном лимите (через обычный API эти пути недостижимы:
+  десериализация и обработчик проверяют поля и `pageSize` раньше).
+- `401`/`403` — существующие аутентификация и политики (`AdminOnly` для админских
+  эндпоинтов); `429` — существующий write-лимитер. `GET` ничего не мутирует: прочтение —
+  отдельный `POST .../read`; `hasUnread` в детали после него становится `false`.
+
+Права и приватность:
+
+- Владение проверяется в Application по `sub` сессии: чужое обращение — `404`, а не `403`.
+  Админская очередь и карточка доступны только `AdminOnly`; `Customer`/`Barber` получают
+  `403`, аноним — `401`. Роль в домене не проверяется.
+- Email, имя, роль, последние брони и автор-администратор есть только в админских
+  контрактах; клиентские контракты их не содержат, сводка — только число.
+- `Support:TelegramChatId` не является секретом, но в API не выводится; `Telegram:BotToken`
+  остаётся в секции `Telegram` и не логируется. Новых CORS/публичных маршрутов нет.
+
+### 22.4 Telegram-пинг оператору
+
+Настройка — `Support:TelegramChatId` (`long`): `0`, пустое или отсутствующее значение
+выключает пинг (штатное состояние, `appsettings.json` — `0`); отрицательные значения — штатные
+id групп Telegram; нечисловое значение — ошибка старта с именем ключа, без вывода значения.
+Отдельный бот не нужен: транспорт — существующий `ITelegramSender` и `Telegram:BotToken`;
+чат поддержки задаётся явно (отдельная группа, бот должен быть её участником). Привязка
+барберов (`/start {code}`, `barber_notification_settings`) не меняется.
+
+`SupportTelegramNotifier.NotifyNewCustomerMessageAsync` вызывается только после успешного
+коммита нового сообщения клиента: при создании обращения (`isNewRequest = true`) и при новом
+клиентском сообщении (`isNewRequest = false`). На сообщения оператора, прочтение,
+закрытие/переоткрытие и идемпотентный повтор пинг не отправляется.
+
+Текст — «Новое обращение в поддержку» / «Новое сообщение в обращении поддержки», русская
+подпись темы (`Запись`/`Оплата`/`Аккаунт`/`Другое`) и абсолютная ссылка
+`{App:PublicUrl}/admin/support/{requestId:D}`. Текст сообщения, email, имя, телефон и другие
+ПДн в пинг не передаются даже параметром (`SupportMessages.TelegramPing`).
+
+- Пустой `App:PublicUrl` — штатный отказ от отправки: пишется предупреждение с id обращения,
+  команда завершается успешно (битая относительная ссылка хуже пропущенного пинга).
+- Отправка выполняется после коммита и ожидается в обработчике с таймаутом 10 секунд
+  (таймаут существующего Telegram-клиента), поэтому ответ может ждать до этого предела.
+- Ошибка отправки, таймаут или отмена не откатывают сообщение и не превращают ответ клиенту
+  в ошибку: логируется предупреждение с id обращения и кодами/типом ошибки, без текста
+  сообщения, email, имени и тела ошибки Telegram. Пинг best-effort; потерю компенсируют
+  очередь и бейдж. Отдельного outbox в этом срезе нет.
+
+### 22.5 Ретенция и фоновая очистка
+
+Конфигурация (секция `Support`; в окружении — `Support__...`):
+
+| Ключ | По умолчанию | Проверка и смысл |
+|---|---|---|
+| `Support:TelegramChatId` | `0` | `long`; пусто/`0` — пинг выключен; отрицательный id группы допустим; не число — ошибка старта |
+| `Support:RetentionDays` | `365` | int `1..3650`; закрытые обращения старше срока удаляются, активные не трогаются |
+| `Support:CleanupIntervalMinutes` | `60` | int `1..1440`; интервал фоновой очистки |
+
+Проверки выполняются в `StartupSettings.Load` всегда (диапазоны; нечисловое/вне диапазона —
+`InvalidOperationException` с именем ключа и без значения), `SupportOptions` регистрируется
+синглтоном в `Program.cs`. `appsettings.json` содержит секцию `Support` с `0/365/60`,
+`backend/.env.example` — блок `Support__TelegramChatId`/`Support__RetentionDays`/
+`Support__CleanupIntervalMinutes`.
+
+`Web/Support/SupportRequestCleanupService` (`BackgroundService`, singleton + hosted service):
+первый прогон сразу на старте, затем `PeriodicTimer` с интервалом
+`CleanupIntervalMinutes`. `CleanupOnceAsync` — публичный, для интеграционного теста; в каждом
+scope берётся `ISupportRequestRepository`. Удаляются только обращения
+`status = Closed AND closed_at IS NOT NULL AND closed_at < TimeProvider.GetUtcNow() - RetentionDays`
+через `ExecuteDeleteAsync`; сообщения уходят каскадом на уровне БД. Активные и переоткрытые
+обращения не удаляются никогда; повторный тик безопасен, несколько инстансов могут убирать
+одновременно. Пустая таблица — штатный ноль. `DbException`/`TimeoutException` логируются
+предупреждением без ПДн, следующий тик повторяет попытку; при удалении пишется только число
+(`Deleted {Count} expired support requests.`). `InitialCleanupCompleted` позволяет тесту
+дождаться стартового прогона.
+
+### 22.6 Аудит, логи и границы среза
+
+- В `audit_log` переписка **не** пишется: `SupportRequest`/`SupportMessage` не входят в
+  allowlist, строк поддержки в журнале нет. Автор и время уже есть в сообщении, факт
+  закрытия — в `closed_at`; дублировать PII в журнал нельзя (152-ФЗ).
+- В Serilog не пишутся текст/превью сообщений, email, имя, телефон и тело ошибки Telegram;
+  допустимы id обращения, статус, счётчики и коды ошибок. В `ProblemDetails` нет содержимого
+  переписки и внутренних деталей. Ретенционный воркер логирует только число удалённых
+  обращений и тип ошибки.
+- Не реализовано в этом срезе: вложения/скриншоты, email/push-уведомления клиенту,
+  ответы из Telegram и команды боту, WebSocket/SSE, личные сообщения, онлайн-статус и
+  «печатает…», read-receipts по каждому сообщению, редактирование/удаление сообщений,
+  назначение на оператора, SLA/статистика/оценка ответа, автоответы/AI, внешний helpdesk,
+  мобильное приложение, роль/allowlist не-админских операторов.
+- Ограничения: маркер `OperatorLastReadAt` общий (персональных read-маркеров нет);
+  `hasUnread` админской строки — по последнему клиентскому сообщению относительно маркера;
+  счётчик «ждут ответа» — по статусу, а не по непрочитанности; создание обращения не
+  идемпотентно (повтор → `409 alreadyActive`); `total` в `PagedResponse` не добавлен.
+- Удаление пользователя каскадом удаляет его обращения и сообщения; архивирование переписки
+  при удалении аккаунта — открытый вопрос (§12.13).
+
+### 22.7 Файлы
+
+| Слой | Файлы |
+|---|---|
+| Domain | `SupportRequests/SupportRequest.cs`, `SupportMessage.cs`, `SupportRequestStatus.cs`, `SupportMessageSender.cs`, `SupportTopic.cs`; константы `Constants.MAX_SUPPORT_MESSAGE_LENGTH` (2000) и `MAX_SUPPORT_CLIENT_MESSAGE_ID_LENGTH` (64) |
+| Application | `SupportRequests/` — `SupportOptions`, `ISupportRequestRepository`, `SupportRequestCursor`, `SupportRequestFailures`, `SupportRequestMapper`, `SupportMessages`, `SupportMessageSendResult`, `ISupportTelegramNotifier`, `SupportTelegramNotifier`, `AdminSupportRequestStatus`, `GetActiveSupportRequest`, `GetSupportRequests`, `GetSupportRequest`, `CreateSupportRequest`, `SendSupportMessage`, `MarkSupportRequestRead`, `GetSupportUnreadCount`; `Admin/` — `GetAdminSupportRequests`, `GetAdminSupportRequest`, `SendAdminSupportMessage`, `MarkAdminSupportRequestRead`, `CloseSupportRequest`, `ReopenSupportRequest`, `AdminSupportRequestDetailBuilder`, `SupportRequestAdminMapper`; `Admin/GetAdminSummary` считает `awaitingCount`; `Bookings/IBookingRepository.GetRecentByUserAsync` |
+| Contracts | `SupportRequests/**` (клиентские detail/message/summary/active/unread-count и запросы; `Admin/` — summary/detail/message/author/customer/recent booking), `Admin/AdminSummarySupportResponse.cs`, поле `Support` в `AdminSummaryResponse`, секция `Support` в `ApiErrorCodes` |
+| Infrastructure | `Configurations/SupportRequestConfiguration.cs`, `SupportMessageConfiguration.cs`, `Repositories/SupportRequestRepository.cs` (включая `GetRecentByUserAsync` в `BookingRepository`), `ApplicationDbContext` (`SupportRequests`, `SupportMessages`), миграция `20261219110621_AddSupportRequests` |
+| Web | `Controllers/SupportRequestsController.cs`, `AdminSupportRequestsController.cs`, `Support/SupportRequestCleanupService.cs`, `Deployment/StartupSettings.cs` (чтение/проверка `Support`), `Program.cs` (регистрация опций и воркера), `Common/ApiController.cs` (`ToCreatedActionResult`, `ToSendMessageResult`), `appsettings.json`; тесты — Domain/Application/Infrastructure/Integration |
+| Deploy | `deploy/.env.production.example` (блок `Support`), `DEPLOY.md` §4.8; локальный шаблон — `backend/.env.example` |
