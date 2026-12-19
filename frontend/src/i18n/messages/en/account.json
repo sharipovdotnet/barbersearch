@@ -288,5 +288,10 @@
   "Оплата проходит в салоне после визита. Цена и длительность услуги видны в карточке мастера и в «Записях».": "Payment is made at the salon after the visit. The service price and duration are shown on the barber's card and in “Bookings”.",
   "Для входа нужны email и пароль. Если пароль забыт, восстановите его на странице входа, а подтверждение адреса — в разделе «Безопасность».": "You need your email and password to sign in. If you've forgotten your password, reset it on the sign-in page, and confirm your address in the “Security” section.",
   "Пожалуйста! Если появятся ещё вопросы — напишите здесь.": "You're welcome! If you have more questions, write here.",
-  "Спасибо, сообщение принято. Опишите ситуацию подробнее — например, что вы делали и что пошло не так, — и я помогу разобраться.": "Thank you, your message has been received. Describe the situation in more detail — for example, what you did and what went wrong — and I'll help you sort it out."
+  "Спасибо, сообщение принято. Опишите ситуацию подробнее — например, что вы делали и что пошло не так, — и я помогу разобраться.": "Thank you, your message has been received. Describe the situation in more detail — for example, what you did and what went wrong — and I'll help you sort it out.",
+  "Личные сообщения и обращения в поддержку. Выберите раздел, чтобы открыть его. Вход по email и паролю.": "Direct messages and support requests. Choose a section to open it. Sign in with your email and password.",
+  "Личные сообщения и обращения в поддержку. Выберите раздел, чтобы открыть его.": "Direct messages and support requests. Choose a section to open it.",
+  "Чат с поддержкой: записи, оплата и аккаунт.": "Chat with support: bookings, payment and your account.",
+  "Разделы сообщений": "Message sections",
+  "Назад к сообщениям": "Back to messages"
 }
