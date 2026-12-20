@@ -40,9 +40,10 @@
                     VerticalOptions="Center" />
                 <!--
                     Отклик на нажатие: пока Shell создаёт историю, поверх кнопки
-                    крутится индикатор, а сама кнопка гаснет и блокируется, но
-                    остаётся в раскладке — поэтому шапка не прыгает. Видимость
-                    всей группы, как и раньше, привязана к входу.
+                    проявляется слой в цвете кнопки с вращающимся индикатором.
+                    Кнопка остаётся видимой и в раскладке, поэтому шапка не
+                    прыгает. Видимость всей группы, как и раньше, привязана
+                    к входу.
                 -->
                 <Grid
                     Grid.Column="1"
@@ -56,15 +57,30 @@
                         Text="{loc:Translate Key='История'}"
                         TextColor="{AppThemeBinding Light={StaticResource SecondaryForeground}, Dark={StaticResource SecondaryForegroundDark}}"
                         VerticalOptions="Center" />
-                    <ActivityIndicator
-                        x:Name="HistorySpinner"
-                        HeightRequest="20"
-                        HorizontalOptions="Center"
+                    <!--
+                        Слой повторяет вид кнопки и проявляется анимацией поверх неё:
+                        кнопка остаётся источником размера ячейки, а индикатор крутится
+                        по центру. InputTransparent пропускает повторный тап к кнопке —
+                        его закрывает флаг перехода.
+                    -->
+                    <Border
+                        x:Name="HistoryLoading"
+                        BackgroundColor="{AppThemeBinding Light={StaticResource Secondary}, Dark={StaticResource SecondaryDark}}"
                         InputTransparent="True"
-                        IsRunning="False"
                         IsVisible="False"
-                        VerticalOptions="Center"
-                        WidthRequest="20" />
+                        Opacity="0"
+                        Stroke="Transparent"
+                        StrokeShape="RoundRectangle 8"
+                        StrokeThickness="0">
+                        <ActivityIndicator
+                            x:Name="HistorySpinner"
+                            HeightRequest="20"
+                            HorizontalOptions="Center"
+                            IsRunning="False"
+                            IsVisible="True"
+                            VerticalOptions="Center"
+                            WidthRequest="20" />
+                    </Border>
                 </Grid>
             </Grid>
 
