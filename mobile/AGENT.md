@@ -21,6 +21,8 @@
 The Klipp client mobile app for iOS and Android on .NET MAUI (.NET 10).
 The user searches for a barber, opens the card and the free slots, books an appointment, sees
 their bookings, and — on Android — receives a push reminder an hour before a confirmed visit.
+The «Сообщения» tab carries the customer's support chat, its history and the read-only closed
+requests.
 
 An administrator opens the moderation queues and decides from the phone (§5): reviews, photos,
 profiles awaiting verification and requests to become a professional.
@@ -194,7 +196,7 @@ base addresses, `ProductionEndpoints` the production one.
   keeps its «Позвонить»/«Оставить отзыв» pair untouched. «На карте» appears only once the salon
   address is known (`BookingListItem.HasSalonAddress`, raised when the card arrives), because a
   route to an unknown point would open a different city. The public card exposes the salon without
-  coordinates — public geo points are still a backend prerequisite for the «Карта» tab, §6 — so
+  coordinates — public geo points are still a backend prerequisite for a future map screen, §6 — so
   `IAddressGeocoder`, a Core interface with a `MauiAddressGeocoder` platform implementation,
   translates the row's «Город, адрес» into a point at tap time, capped at five seconds and
   treating `0, 0` as no answer. `TwoGisRoute` builds the links as pure, tested strings: the app
@@ -309,18 +311,18 @@ base addresses, `ProductionEndpoints` the production one.
   a second `BindingContext`.
 - **The tab bar carries the web's own lucide icons.** Four tabs need four marks, and the web has
   no tab bar to copy; so each tab takes the icon of the section it stands for — `search` for
-  «Поиск», `map-pin` for «Карта» (the web's own mark for a place; the map screen itself has no
-  counterpart), `calendar-check` for «Записи» and `user-round` for «Профиль» (the last two are the
-  barber cabinet nav's own icons). The files are stroke-only SVGs at 24 in `Resources/Images`:
+  «Поиск», `message-square` for «Сообщения», `calendar-check` for «Записи» and `user-round` for
+  «Профиль» (the last two are the barber cabinet nav's own icons). The files are stroke-only SVGs
+  at 24 in `Resources/Images`:
   the colour is written as `#171717` but nothing depends on it, because Shell tints the icons
   through `TabBarForegroundColor` and `TabBarUnselectedColor` — selected and unselected states
   follow `Primary` / `MutedForeground` in both themes, and no new colour, font or package enters
   the app.
 - **A long press on a tab names the section in full; the tab label stays short.** Android draws the
   Material tooltip from the menu item's title, so the hint repeated the visible label («Поиск»).
-  Four full names do not fit a phone tab bar, so the labels stay «Поиск», «Карта», «Записи»,
-  «Профиль» while the tooltip says «Поиск мастера», «Карта с мастерами», «Мои записи», «Мой
-  профиль» (English: «Find a barber», «Barbers on the map», «My bookings», «My profile»).
+  Four full names do not fit a phone tab bar, so the labels stay «Поиск», «Сообщения», «Записи»,
+  «Профиль» while the tooltip says «Поиск мастера», «Чат с поддержкой», «Мои записи», «Мой
+  профиль» (English: «Find a barber», «Support chat», «My bookings», «My profile»).
   `Navigation/TabHints.cs` owns the route → hint mapping, and
   `Platforms/Android/TabHintShellRenderer.cs` — a `ShellRenderer` that returns its own
   `ShellItemRenderer` — writes the hint to the menu items and item views of the bar. The renderer
@@ -1982,15 +1984,46 @@ base addresses, `ProductionEndpoints` the production one.
   half-width, as in the cabinet, because stretching it would make the same button a different size
   per status. No new colour, font, radius, package or localization key enters the app.
 
+- **The «Сообщения» tab is the support chat; the map placeholder is gone.** The tab now carries
+  the web `/account/messages/support` slice, adapted to a phone: `MessagesPage` shows the active
+  request, a just-closed request read-only, or the intro with four topic chips (Booking, Payment,
+  Account, Other; default Other) and a pinned composer; «История» opens `SupportHistoryPage`
+  (closed requests, opaque cursor, «Показать ещё» with a retry that keeps the cursor) and a row
+  opens `SupportRequestPage` read-only with the safety warning and no input. The safety warning is
+  always visible, the operator is always «Поддержка», and the app invents no greeting, auto-reply,
+  typing indicator or optimistic message: only server messages are shown. History is a page
+  instead of the web's inline disclosure because on a phone the chat owns the screen and the back
+  stack is the return path. The tab route moved from `map` to `messages`, the icon from
+  `tab_map.png` to `tab_messages.png` (the web's `message-square`) and the Android long-press hint
+  to «Чат с поддержкой».
+  Polling is a page-owned 7-second timer, active only while the tab is visible and an open chat is
+  shown; it stops in the background and on the history/detail pages, and the ViewModel also
+  accepts a visibility flag, so a load that finishes after the user leaves never marks a reply
+  read. A reply that closes the active request is detected by `/active` returning nothing followed
+  by reading the previous request; the closed thread stays on screen read-only with «Начать новое
+  обращение». A `hasUnread` detail sends one `POST …/read`, failures are silent. A
+  `clientMessageId` is generated per attempt and reused across retry while the target, topic and
+  text are unchanged; the draft survives failures, `409` and `404` and clears only after server
+  success. `409 alreadyActive` / `closed` / `invalidStatus` / `conflict` show a notice and quietly
+  reload the active request; `401` returns the sign-in gate; an account switch clears the chat and
+  draft through `SessionGeneration`. A mutation epoch drops a load that started after a send began,
+  so a pre-commit snapshot cannot overwrite a just-sent message. The tab bar carries no unread
+  badge: MAUI Shell has no cross-platform badge API, so this slice keeps the read marker and the
+  `unread-count` endpoint in the API client for a later platform badge; the web hub badge is the
+  recorded deviation. The suite adds 126 cases (2701 total) for the API client, errors, text, all
+  three ViewModels and the conflict/race paths. No new package, colour or font enters the app.
+
 ## 6. What the backend still lacks
 
-The mobile MVP is blocked by two backend changes (`backend/`) that do not exist yet:
+The mobile MVP is blocked by one backend change (`backend/`) that does not exist yet (item 2). The
+map endpoint is listed for the record: the «Сообщения» tab replaced the map placeholder, so nothing
+on the phone needs it today.
 
-1. **Geo points for the map.** `Salon` has coordinates and the public search now ranks by the
+1. **Geo points for a future map.** `Salon` has coordinates and the public search now ranks by the
    distance to the nearest one, but there is still no public endpoint of points within a radius or
    bbox for the map screen, and the search response exposes the distance rather than the
    coordinates. Needed: a points endpoint (and coordinates in the public projection) before the
-   «Карта» tab can draw anything.
+   map screen can return.
 
 2. **The quick-sign-in server slice.** The phone now carries a complete 4-digit sign-in mode
    against a contract that no controller implements yet: table `quick_sign_in_devices` (globally
@@ -2013,7 +2046,8 @@ tap on any of them to «Записи». A per-booking deep link is still impossi
 **Reading favourites is no longer blocked either:** `GET api/users/me/favorites` returns the whole
 list (newest first, an empty array when there is none), the phone reads it for the «Избранное»
 account screen and for the heart on the barber card, and the writes it already had complete the
-slice. Both items above are still open.
+slice. The quick-sign-in item is still open; the geo endpoint is open but no longer blocks a
+screen.
 
 ## 7. Working rules
 
@@ -2184,7 +2218,3 @@ The port is done: this is the state to keep, not a plan.
 4. Port principles, not markup: no Tailwind classes, no shadcn/Base UI components, no `data-*`
    state attributes, no hover-only affordances. Touch instead: targets ≥ 44 pt, no hover, primary
    actions within thumb reach rather than pinned to the top edge.
-5. The map screen has no web counterpart — the web renders no map. It keeps the same tokens, the
-   same card anatomy and the wording of the web barber card; the layout itself is a mobile
-   decision, recorded in §5.
-

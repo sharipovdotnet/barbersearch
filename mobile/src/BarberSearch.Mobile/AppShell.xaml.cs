@@ -19,7 +19,7 @@ public partial class AppShell : Shell
 		InitializeComponent();
 
 		SearchTab.Content = services.GetRequiredService<SearchPage>();
-		MapTab.Content = services.GetRequiredService<MapPage>();
+		MessagesTab.Content = services.GetRequiredService<MessagesPage>();
 		BookingsTab.Content = services.GetRequiredService<BookingsPage>();
 		ProfileTab.Content = services.GetRequiredService<ProfilePage>();
 
@@ -64,6 +64,15 @@ public partial class AppShell : Shell
 		Routing.RegisterRoute(
 			ReviewBookingPage.Route,
 			new PageRouteFactory<ReviewBookingPage>(services));
+
+		// История и деталь обращения живут поверх стека «Сообщений»: возврат оставляет
+		// чат с его черновиком на месте, а дочерние страницы прячут полосу вкладок.
+		Routing.RegisterRoute(
+			SupportHistoryPage.Route,
+			new PageRouteFactory<SupportHistoryPage>(services));
+		Routing.RegisterRoute(
+			SupportRequestPage.Route,
+			new PageRouteFactory<SupportRequestPage>(services));
 
 		// Разделы кабинета открываются поверх стека «Профиля»: вкладка остаётся хабом,
 		// а возврат не теряет ни вход, ни загруженный профиль.

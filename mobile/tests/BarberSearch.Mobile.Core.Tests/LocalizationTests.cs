@@ -258,6 +258,37 @@ public sealed class LocalizationTests
     }
 
     [Fact]
+    public void SupportChatTexts_English_UseWebWording()
+    {
+        using var _ = UseLocale(Locale.En);
+
+        Assert.Equal("Support chat", Loc.T("Чат с поддержкой"));
+        Assert.Equal(
+            "Describe your question — the reply will appear here.",
+            Loc.T("Опишите вопрос — ответ появится здесь."));
+        Assert.Equal(
+            "Support never asks for your password or a code from an email. Do not send them in chat.",
+            Loc.T("Поддержка никогда не просит пароль или код из письма. Не отправляйте их в чат."));
+        Assert.Equal("Support", Loc.T("Поддержка"));
+        Assert.Equal("You", Loc.T("Вы"));
+        Assert.Equal("Awaiting support reply", Loc.T("Ожидает ответа поддержки"));
+        Assert.Equal("Awaiting customer reply", Loc.T("Ожидает ответа клиента"));
+        Assert.Equal("Closed", Loc.T("Закрыто"));
+        Assert.Equal("Request history", Loc.T("История обращений"));
+        Assert.Equal("Show more", Loc.T("Показать ещё"));
+        Assert.Equal("No messages yet.", Loc.T("Сообщений пока нет."));
+        Assert.Equal("Request not found.", Loc.T("Обращение не найдено."));
+        Assert.Equal(
+            "The message is too long: 2000 characters maximum.",
+            Loc.T("Слишком длинное сообщение: максимум {0} символов.", 2000));
+        Assert.Equal("Created 10 Dec 10:05", Loc.T("Создано {0}", "10 Dec 10:05"));
+        Assert.Equal("Messages, unread: 3", Loc.T("Сообщения, непрочитанных: {0}", 3));
+        Assert.Equal("Back to the current request", Loc.T("Вернуться к текущему обращению"));
+        Assert.Equal("Start a new request", Loc.T("Начать новое обращение"));
+        Assert.Equal("Sign in to open support", Loc.T("Войдите, чтобы открыть поддержку"));
+    }
+
+    [Fact]
     public void SalonClock_English_FormatsCalendarDate()
     {
         using var _ = UseLocale(Locale.En);

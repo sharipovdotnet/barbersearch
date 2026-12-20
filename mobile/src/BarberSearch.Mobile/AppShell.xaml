@@ -11,11 +11,10 @@
         Четыре раздела клиентского приложения. Содержимое табам назначается в code-behind
         из контейнера зависимостей: так страница получает ViewModel конструктором.
 
-        Иконки — те же lucide, что в вебе (search, map-pin, calendar-check, user-round):
+        Иконки — те же lucide, что в вебе (search, message-square, calendar-check, user-round):
         контур 24×24, штрих 2, без заливки, поэтому цвет задают Shell.TabBarForegroundColor
-        и TabBarUnselectedColor из Styles.xaml, а не сам файл. Своей иконки «Карты»
-        в вебе нет — он карту не рисует; взят его же знак места (map-pin), как у раздела
-        «Салоны».
+        и TabBarUnselectedColor из Styles.xaml, а не сам файл. Своей вкладки «Сообщения»
+        в вебе нет — взят его же знак переписки (message-square), как у раздела «Мои отзывы».
     -->
     <TabBar>
         <ShellContent
@@ -24,10 +23,10 @@
             Icon="tab_search.png"
             Route="search" />
         <ShellContent
-            x:Name="MapTab"
+            x:Name="MessagesTab"
             Title="{loc:Translate Key='Сообщения'}"
-            Icon="tab_map.png"
-            Route="map" />
+            Icon="tab_messages.png"
+            Route="messages" />
         <ShellContent
             x:Name="BookingsTab"
             Title="{loc:Translate Key='Записи'}"

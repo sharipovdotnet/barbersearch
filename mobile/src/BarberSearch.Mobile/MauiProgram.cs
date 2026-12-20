@@ -13,6 +13,7 @@ using BarberSearch.Mobile.Core.Api.Push;
 using BarberSearch.Mobile.Core.Api.QuickSignIn;
 using BarberSearch.Mobile.Core.Api.Reviews;
 using BarberSearch.Mobile.Core.Api.Salons;
+using BarberSearch.Mobile.Core.Api.Support;
 using BarberSearch.Mobile.Core.Auth;
 using BarberSearch.Mobile.Core.Auth.QuickSignIn;
 using BarberSearch.Mobile.Core.Configuration;
@@ -26,6 +27,7 @@ using BarberSearch.Mobile.Core.Theming;
 using BarberSearch.Mobile.Core.ViewModels;
 using BarberSearch.Mobile.Core.ViewModels.Admin;
 using BarberSearch.Mobile.Core.ViewModels.Barber;
+using BarberSearch.Mobile.Core.ViewModels.Support;
 using BarberSearch.Mobile.Devices;
 using BarberSearch.Mobile.Localization;
 using BarberSearch.Mobile.Navigation;
@@ -247,6 +249,11 @@ public static class MauiProgram
         builder.Services.AddHttpClient<IReviewsApi, ReviewsApi>(ConfigureHttpClient)
             .AddHttpMessageHandler<AuthenticatedHttpHandler>();
 
+        // Чат поддержки — чтение и запись с Bearer: владельца обращения сервер берёт из
+        // токена, а чужое обращение неотличимо от несуществующего и отвечает 404.
+        builder.Services.AddHttpClient<ISupportApi, SupportApi>(ConfigureHttpClient)
+            .AddHttpMessageHandler<AuthenticatedHttpHandler>();
+
         // Заявка на роль мастера — чтение и запись с Bearer: роль сервер берёт из токена,
         // а antiforgery-фильтр пропускает такой запрос без X-CSRF-TOKEN.
         builder.Services.AddHttpClient<IBarberRequestsApi, BarberRequestsApi>(ConfigureHttpClient)
@@ -347,6 +354,12 @@ public static class MauiProgram
         // Экран «Записи» — singleton, поэтому его ViewModel создаётся ровно один раз и живёт
         // столько же: состояние вкладки переживает переключения между разделами.
         builder.Services.AddTransient<BookingsViewModel>();
+
+        // «Сообщения» — вкладка, её ViewModel живёт один визит Shell; история и деталь
+        // обращения открываются поверх неё и перечитывают себя при каждом появлении.
+        builder.Services.AddTransient<MessagesViewModel>();
+        builder.Services.AddTransient<SupportHistoryViewModel>();
+        builder.Services.AddTransient<SupportRequestViewModel>();
 
         // Вспомогательные экраны открываются поверх стека и живут один визит.
         builder.Services.AddTransient<RescheduleBookingViewModel>();
@@ -452,6 +465,8 @@ public static class MauiProgram
         builder.Services.AddTransient<AdminMasterPage>();
         builder.Services.AddTransient<AdminRequestsPage>();
         builder.Services.AddTransient<AdminRequestPage>();
+        builder.Services.AddTransient<SupportHistoryPage>();
+        builder.Services.AddTransient<SupportRequestPage>();
 
         // Кабинет мастера открывается строкой из «Профиля» и живёт поверх его стека:
         // возврат оставляет вкладку и загруженный профиль на месте. Его дочерние экраны
@@ -464,7 +479,7 @@ public static class MauiProgram
         // получить ViewModel с новым языком. Состояние вкладки сохраняется между визитами,
         // пока Shell один; после смены языка экран начинается заново, как после перезагрузки
         // страницы в вебе.
-        builder.Services.AddTransient<MapPage>();
+        builder.Services.AddTransient<MessagesPage>();
         builder.Services.AddTransient<BookingsPage>();
         builder.Services.AddTransient<ProfilePage>();
 

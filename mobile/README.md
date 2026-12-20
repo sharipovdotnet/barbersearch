@@ -3,12 +3,12 @@
 .NET MAUI client for iOS and Android (`.NET 10`, `net10.0-android` / `net10.0-ios`).
 
 The app is the **client** half of the product: search for a barber, the public card, the slot
-grid, booking, the customer's bookings, favourites and — on Android — push reminders about a
-confirmed visit. An administrator also gets the moderation queues on the phone (see «Admin
-queues» below), and a barber gets the cabinet — bookings, schedule, salons and the public card
-(see «Кабинет мастера» below). The web keeps the professional surface that is not a phone job:
-importing old bookings, managing its barbers, and the
-notification settings; the rest of the admin section stays there too.
+grid, booking, the customer's bookings, favourites, the support chat under «Сообщения» and — on
+Android — push reminders about a confirmed visit. An administrator also gets the moderation queues
+on the phone (see «Admin queues» below), and a barber gets the cabinet — bookings, schedule, salons
+and the public card (see «Кабинет мастера» below). The web keeps the professional surface that is
+not a phone job: importing old bookings, managing its barbers, and the notification settings; the
+rest of the admin section stays there too.
 
 ## Layout
 
@@ -21,7 +21,7 @@ mobile/
 ├─ NuGet.config                     nuget.org for everything under mobile/
 ├─ src/
 │  ├─ BarberSearch.Mobile/          MAUI app
-│  │  ├─ Pages/                     Shell tabs: Поиск · Карта · Записи · Профиль
+│  │  ├─ Pages/                     Shell tabs: Поиск · Сообщения · Записи · Профиль
 │  │  ├─ AppShell.xaml              tab bar; tab content is assigned from DI
 │  │  ├─ MauiProgram.cs             composition root: API address, HttpClient, ViewModels, pages
 │  │  └─ Platforms/                 Android and iOS only
