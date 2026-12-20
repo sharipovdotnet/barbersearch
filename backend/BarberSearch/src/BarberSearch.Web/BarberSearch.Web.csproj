@@ -25,9 +25,15 @@
           <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
         </PackageReference>
         <PackageReference Include="Swashbuckle.AspNetCore.SwaggerUI" Version="10.2.3" />
-        <!-- Serilog — единственный логгер приложения: консоль и файл (см. Deployment/SerilogExtensions.cs). -->
+        <!--
+            S3-транспорт журнала: в Web используется напрямую (S3LogObjectStore), поэтому
+            пакет объявлен здесь; версия та же, что у BarberSearch.Infrastructure.Storage.
+        -->
+        <PackageReference Include="AWSSDK.S3" Version="4.1.0" />
+        <!-- Serilog — единственный логгер приложения: консоль, файл и S3 (см. Deployment/SerilogExtensions.cs). -->
         <PackageReference Include="Serilog" Version="3.1.1" />
         <PackageReference Include="Serilog.AspNetCore" Version="8.0.3" />
+        <PackageReference Include="Serilog.Formatting.Compact" Version="2.0.0" />
         <PackageReference Include="Serilog.Sinks.Console" Version="5.0.0" />
         <PackageReference Include="Serilog.Sinks.File" Version="5.0.0" />
     </ItemGroup>

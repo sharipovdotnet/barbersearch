@@ -74,7 +74,7 @@
 |---|---|---|
 | CPU | 4 vCPU | API + PostgreSQL + Caddy на одном хосте; сборка образа на сервере тоже ест CPU |
 | RAM | 8 GB | `mem_limit` из compose: db 3500 MB + api 2048 MB + Caddy; остальное — page cache и запас |
-| Диск | 160 GB NVMe | образы, `pgdata`, WAL, журналы Docker. Фото и бэкапы на диске **не** лежат — они в S3 |
+| Диск | 160 GB NVMe | образы, `pgdata`, WAL, json-логи `db`/`caddy`. Фото, бэкапы и логи API на диске **не** лежат — они в S3 |
 | Виртуализация | KVM | Docker нужен настоящий kernel; OpenVZ и подобное не подходят |
 | Канал | 100 Mbit/s | трафик сайта, выгрузка дампов в S3, загрузка образов |
 | ОС | Ubuntu 24.04 LTS | инструкции §2 написаны под неё |
@@ -115,6 +115,10 @@ NVMe важен не «для скорости вообще»: `deploy/postgresq
 Смена подсети без смены переменной тихо превратит реальный IP клиента в адрес контейнера
 Caddy и сломает лимиты по IP.
 
+Журнала API на диске VPS нет: Serilog пишет его в отдельный S3-бакет, а у контейнера `api`
+logging driver `none` (§4.11). `docker logs barbersearch-api` и `$COMPOSE logs api` не
+работают; json-file остаются только у `db`, `caddy` и `migrate`.
+
 Публично опубликованы только 80/443 Caddy. У API и БД `ports` нет вообще, даже на
 loopback. Для отладки API есть отдельная форма запуска (не меняет файл):
 
@@ -134,6 +138,8 @@ docker compose -f deploy/compose.prod.yml --env-file deploy/.env.production \
 - применения миграций на старте: приложение **не** вызывает `Database.Migrate()`, миграции
   накатывает отдельный one-shot контейнер `migrate` (образ с `efbundle`) в составе релиза
   (§6a.6) или вручную (§5, §6);
+- локального журнала API: файловый sink выключен, а контейнер `api` использует Docker
+  logging driver `none`; постоянная копия журнала — только в S3 (§4.11);
 - edge rate limiting: лимиты живут в памяти приложения (auth 10/мин на IP, чтение 120/мин
   на IP, запись 30/мин на пользователя, подсказки адреса 60/мин на пользователя). Caddy
   ничего не ограничивает.
@@ -248,6 +254,8 @@ ls -ld /srv/barbersearch /srv/barbersearch/*
 `/srv/barbersearch/secrets` — только для файлов-секретов (FCM service account, при
 необходимости `.pfx` для Data Protection). В git они не попадают; в бэкап БД — тоже (§7).
 
+Каталога для логов API на хосте нет: журнал уходит в S3-бакет (§4.11), а не на диск VPS.
+
 ### 2.5 Firewall и fail2ban
 
 ```bash
@@ -288,9 +296,10 @@ docker compose -f deploy/compose.prod.yml --env-file deploy/.env.production.exam
   && echo 'compose и файл разбираются'
 ```
 
-Параметры логирования заданы в compose на каждый сервис (`json-file`, 50 MB × 5), поэтому
-править `/etc/docker/daemon.json` не нужно. Проверьте, что диск не занят посторонними
-образами:
+Для `db`, `caddy` и `migrate` логирование задано в compose (`json-file`, 50 MB × 5), поэтому
+править `/etc/docker/daemon.json` не нужно. У `api` logging driver `none`: Docker не хранит
+его stdout на диске, журнал API пишется приложением в S3 (§4.11). Проверьте, что диск не
+занят посторонними образами:
 
 ```bash
 docker system df
@@ -710,9 +719,163 @@ curl -sS -G --data-urlencode 'query=Москва' https://klipp.pro/api/v1/addre
 | `Logging__LogLevel__Microsoft.AspNetCore` | нет | `Warning` | `Information` — строка на каждый фреймворковый запрос |
 | `Logging__LogLevel__Microsoft.EntityFrameworkCore` | нет | `Warning` | `Information` пишет SQL-текст |
 | `Logging__LogLevel__Microsoft.EntityFrameworkCore.Database.Command` | нет | `Warning` | то же, отдельно для команд |
+| `Logging__S3__Enabled` | да в production | `true` | в `appsettings.json` по умолчанию `false`; `false` в Production — падение на старте: у `api` Docker driver `none`, и без S3 журнал пропал бы целиком; консольный sink при этом остаётся |
+| `Logging__S3__ServiceUrl` | да при Enabled | `https://storage.yandexcloud.net` | не абсолютный http/https URL — падение на старте; недоступный эндпоинт — батчи не уходят, после ретраев отбрасываются |
+| `Logging__S3__Bucket` | да при Enabled | `barbersearch-logs-prod` | отдельный бакет для логов (не бакет фото); приложение его не создаёт, без бакета объекты не пишутся |
+| `Logging__S3__Region` | да при Enabled | `ru-central1` | неверный регион — ошибки подписи запросов |
+| `Logging__S3__AccessKey` | да при Enabled | `<S3_LOGS_ACCESS_KEY>` | пусто — падение на старте; ключу достаточно `PutObject` на бакет/префикс (§4.11) |
+| `Logging__S3__SecretKey` | да при Enabled | `<S3_LOGS_SECRET_KEY>` | то же |
+| `Logging__S3__ForcePathStyle` | нет | `true` | `true` для S3-совместимых провайдеров и MinIO; `false` — только для virtual-hosted AWS |
+| `Logging__S3__Prefix` | нет | `logs/backend` | префикс ключей объектов (ведущий/замыкающий слэш отбрасывается, пустое значение → `logs/backend`); с ним должно совпадать lifecycle-правило бакета |
+| `Logging__S3__FlushIntervalSeconds` | нет | `30` | 1..3600; интервал отправки батча; больше — логи появляются в S3 позже, меньше — больше объектов |
+| `Logging__S3__MaxBatchBytes` | нет | `5242880` | 1024..104857600; предел несжатого батча (5 MiB); при достижении лимита батч уходит раньше интервала |
+| `Logging__S3__MaxQueueSize` | нет | `10000` | 10..1000000; сколько событий буфер держит в памяти; при переполнении новые события отбрасываются, запросы не блокируются |
+| `Logging__S3__MaxAttempts` | нет | `3` | 1..10; попытки на батч; после исчерпания батч отбрасывается |
+| `Logging__S3__RetryDelayMilliseconds` | нет | `1000` | 1..60000; базовая задержка ретраев (далее экспоненциально: ×2, ×4, …, но не больше 60 с) |
+| `Logging__S3__ShutdownFlushTimeoutSeconds` | нет | `10` | 1..60; сколько ждать финального сброса при остановке; держите меньше `stop_grace_period: 45s` |
 
-Файловый sink в production выключен (`Logging__File__Enabled=false` в compose): журнал один
-— stdout, Docker ротирует его (50 MB × 5 на контейнер).
+Файловый sink в production выключен (`Logging__File__Enabled=false` в compose), консольный
+sink остаётся. Но у контейнера `api` logging driver `none`, поэтому stdout никуда не
+сохраняется: `docker logs barbersearch-api` и `$COMPOSE logs api` журнал больше не показывают.
+Единственный постоянный sink — S3: Serilog отправляет батчи NDJSON + gzip в отдельный бакет;
+объекты лежат по ключу `{Prefix}/{yyyy}/{MM}/{dd}/{yyyyMMddTHHmmssfffZ}-{guid:N}.ndjson.gz`
+(время UTC, GUID — 32 hex-символа без дефисов). В Production при `Logging__S3__Enabled=false`
+приложение падает на старте.
+Ретенцию задаёт lifecycle-правило бакета, а не приложение. Настройка, проверка и чтение
+журнала — §4.11.
+
+### 4.11 Логи API в S3
+
+`docker logs barbersearch-api` и `$COMPOSE logs api` в production не работают: у сервиса `api`
+стоит `logging: driver: none`, Docker не пишет для него json-file на диск VPS. Консольный sink
+приложения остаётся, файловый выключен (`Logging__File__Enabled=false`), а постоянная копия
+журнала — только в S3 (`Logging:S3`). Журналы `db` и `caddy` по-прежнему видны через
+`docker logs`/`$COMPOSE logs`.
+
+Бакет и ключи для логов **отдельные** от `Storage__S3__*` (фото): потеря или компрометация
+ключа логов не должна давать доступ к фотографиям, и наоборот. Приложение пишет NDJSON-батчи
+в gzip; каждое событие — отдельная JSON-строка компактного формата Serilog: `@t` (время),
+`@l` (уровень; для `Information` не пишется), `@mt` (шаблон сообщения), `@x` (исключение) и
+свойства события (например, `StatusCode`, `Elapsed`, `SourceContext`); для токенов с форматом
+есть `@r`. Отрендеренного сообщения `@m` в этом формате нет, поэтому диагностика ищет по
+шаблону и свойствам. Объект — один батч, его имя содержит
+UTC-время и GUID (`{guid:N}`), поэтому два процесса/две попытки не перезапишут друг друга.
+
+**Что подготовить (один раз).**
+
+1. Создайте отдельный бакет у провайдера, например `barbersearch-logs-prod`. Приложение бакет
+   не создаёт, поэтому `Logging__S3__Bucket` должен указывать на существующий.
+2. Создайте ключ приложения с правом `s3:PutObject` на
+   `arn:aws:s3:::barbersearch-logs-prod/logs/backend/*` (или на весь бакет). Этого достаточно:
+   `GetObject`, `ListBucket` и `CreateBucket` приложению не нужны. Ключи `Storage__S3__*` не
+   переиспользуйте, даже если провайдер, endpoint и регион те же. У некоторых S3-совместимых
+   провайдеров синтаксис политики отличается — сверьтесь с их документацией.
+3. Для чтения логов оператором создайте отдельный read-only ключ с `s3:GetObject` и
+   `s3:ListBucket` на этот бакет/префикс: без них `rclone cat`/`lsf` объекты не увидят.
+4. Настройте на бакете lifecycle-правило: например, для префикса `logs/backend/` удалять
+   объекты старше 30 дней. 30 дней — пример, а не значение по умолчанию приложения: срок
+   выбирает владелец в панели/API провайдера. Приложение объекты не удаляет. Проверьте, что
+   фильтр правила совпадает с `Logging__S3__Prefix`.
+5. Впишите блок `Logging__S3__*` в `deploy/.env.production` (шаблон со всеми ключами —
+   [deploy/.env.production.example](deploy/.env.production.example), описание — §4.10).
+   Минимум в production:
+
+   ```
+   Logging__S3__Enabled=true
+   Logging__S3__ServiceUrl=https://storage.yandexcloud.net
+   Logging__S3__Bucket=barbersearch-logs-prod
+   Logging__S3__Region=ru-central1
+   Logging__S3__AccessKey=<S3_LOGS_ACCESS_KEY>
+   Logging__S3__SecretKey=<S3_LOGS_SECRET_KEY>
+   ```
+
+   Остальные ключи (`Prefix`, `ForcePathStyle`, параметры батча/ретраев) имеют значения по
+   умолчанию; `Enabled=false` в Production роняет старт с понятной ошибкой, потому что при
+   driver `none` это была бы потеря журнала. Эта ошибка проверки `Logging:S3` возникает до
+   создания S3-sink, поэтому в S3 её нет — смотрите консольный вывод foreground-запуска (§10,
+   «Контейнер в crash-loop»). Примените изменения:
+
+   ```bash
+   cd /opt/barbersearch/backend
+   docker compose -f deploy/compose.prod.yml --env-file deploy/.env.production \
+     up -d --no-deps api
+   ```
+
+**Проверка, что логи доходят.** Батч уходит раз в `FlushIntervalSeconds` (30 с), поэтому
+объекты появляются не мгновенно; при остановке контейнера остаток очереди сбрасывается в
+пределах `ShutdownFlushTimeoutSeconds` (10 с). Для чтения добавьте в `/etc/rclone/rclone.conf`
+(§7) отдельный remote с ключом оператора:
+
+```
+[s3logs]
+type = s3
+provider = Other
+access_key_id = <S3_LOGS_READ_KEY>
+secret_access_key = <S3_LOGS_READ_SECRET>
+endpoint = https://storage.yandexcloud.net
+region = ru-central1
+```
+
+Файл по-прежнему создаётся редактором и имеет права `600`; ключи не передавайте аргументами
+команд. Remote `[s3]` из §7 принадлежит бэкапам — не подменяйте его ключом логов. Проверка
+списком:
+
+```bash
+cd /opt/barbersearch/backend
+LOGS_BUCKET="$(grep -E '^Logging__S3__Bucket=' deploy/.env.production | cut -d= -f2-)"
+LOGS_PREFIX="$(grep -E '^Logging__S3__Prefix=' deploy/.env.production | cut -d= -f2-)"
+LOGS_PREFIX="${LOGS_PREFIX:-logs/backend}"
+LOGS_PREFIX="${LOGS_PREFIX#/}"
+LOGS_PREFIX="${LOGS_PREFIX%/}"
+docker run --rm -v /etc/rclone/rclone.conf:/config/rclone.conf:ro \
+  -e RCLONE_CONFIG=/config/rclone.conf rclone/rclone:1.71.2 \
+  lsf --max-age 15m "s3logs:$LOGS_BUCKET/$LOGS_PREFIX" | tail -n 10
+```
+
+Пустой вывод через 30–40 с после старта и хотя бы одного обычного запроса (health-пробы
+пишутся на уровне `Verbose` и в журнал не попадают) означает, что батчи не дошли: проверьте
+`Logging__S3__Enabled=true`, ключи/права (нужен `PutObject`), существование бакета, endpoint,
+регион и `ForcePathStyle`. Ошибки старта API ищите в §10, «Контейнер в crash-loop».
+
+**Чтение и grep.** Функция ниже для текущего shell разворачивает gzip и отдаёт NDJSON в
+stdout; `--max-age` фильтрует объекты по времени загрузки в S3 (батч загружается в пределах
+интервала сброса, поэтому «последние 30 минут» — это объекты, загруженные за 30 минут). Если
+S3 был недоступен и отправка задержалась, в свежем объекте могут оказаться более старые
+строки. В новом окне определите функцию заново (или добавьте её в `~/.bashrc`):
+
+```bash
+cd /opt/barbersearch/backend
+api_logs() {
+  local age="${1:-1h}" bucket prefix
+  bucket="$(grep -E '^Logging__S3__Bucket=' deploy/.env.production | cut -d= -f2-)"
+  prefix="$(grep -E '^Logging__S3__Prefix=' deploy/.env.production | cut -d= -f2-)"
+  bucket="${bucket:?Logging__S3__Bucket is not set in deploy/.env.production}"
+  prefix="${prefix:-logs/backend}"
+  prefix="${prefix#/}"
+  prefix="${prefix%/}"
+  docker run --rm -v /etc/rclone/rclone.conf:/config/rclone.conf:ro \
+    -e RCLONE_CONFIG=/config/rclone.conf rclone/rclone:1.71.2 \
+    cat --max-age "$age" "s3logs:${bucket}/${prefix}" | gzip -dc
+}
+```
+
+Примеры (подробнее — §9):
+
+```bash
+# последние строки журнала за 30 минут
+api_logs 30m | tail -n 20
+# число ответов 5xx за час: StatusCode — свойство строки журнала запросов
+api_logs 1h | grep -c '"StatusCode":5'
+# строки с ошибками БД за 15 минут
+api_logs 15m | grep -iE 'npgsql|postgres|connection' | tail -n 30
+```
+
+Объекты читаются и без `rclone` — через панель провайдера или `aws s3 cp`; важно помнить про
+gzip и NDJSON. `docker inspect` для `api` по-прежнему показывает состояние контейнера, но не
+журнал: локального файла журнала у него нет. При падении до того, как S3-sink успел
+сформировать батч, сообщение остаётся только в stdout; ошибки проверки самой секции
+`Logging:S3` (включая `Enabled=false` в Production) возникают до подключения S3-sink и в S3 не
+попадают вовсе — их видно только в консоли foreground-запуска (§10, «Контейнер в crash-loop»).
 
 ---
 
@@ -992,7 +1155,7 @@ docker compose -f deploy/compose.prod.yml --env-file deploy/.env.production exec
 cd /opt/barbersearch/backend
 docker compose -f deploy/compose.prod.yml --env-file deploy/.env.production up -d api
 docker compose -f deploy/compose.prod.yml --env-file deploy/.env.production ps
-docker compose -f deploy/compose.prod.yml --env-file deploy/.env.production logs --tail 100 api
+# журнал API — в S3 (§4.11): docker logs barbersearch-api не работает, у api driver none
 ```
 
 API стартует после `db: service_healthy`. Публичного порта у него нет, поэтому до запуска
@@ -1005,10 +1168,18 @@ docker run --rm --network barbersearch-prod curlimages/curl -fsS http://api:8080
 
 Альтернатива — дождаться шага 8 и запросить `https://$DOMAIN/health/ready` снаружи.
 
-Если процесс падает и контейнер в restart loop — сообщение в журнале называет переменную
-или путь (см. §10, «контейнер в crash-loop»). Типичные причины первого выката: пустой
-`AllowedHosts`, короткий `Auth__SigningKey`, недоступный `data-protection`, неверный
-`Storage__S3__*`.
+Если процесс падает и контейнер в restart loop, запустите его в foreground, чтобы увидеть
+консольный вывод:
+
+```bash
+cd /opt/barbersearch/backend
+docker compose -f deploy/compose.prod.yml --env-file deploy/.env.production \
+  run --rm --no-deps api
+```
+
+Сообщение называет переменную или путь (см. §10, «контейнер в crash-loop»). Типичные
+причины первого выката: пустой `AllowedHosts`, короткий `Auth__SigningKey`, недоступный
+`data-protection`, неверный `Storage__S3__*` или `Logging__S3__*`.
 
 ### Шаг 7. SPA
 
@@ -1165,7 +1336,7 @@ curl -sS -i -X POST "https://$DOMAIN/api/auth/login/cookie" \
 
 # 3. состояние стека
 $COMPOSE ps
-$COMPOSE logs --tail 20 api
+# журнал API — в S3 (§4.11): helper api_logs 15m | tail -n 20
 ```
 
 Что ещё проверить руками:
@@ -1280,7 +1451,7 @@ gunzip -c /tmp/barbersearch-api-2026-12-05.tar.gz | docker load
 cd /opt/barbersearch/backend
 docker compose -f deploy/compose.prod.yml --env-file deploy/.env.production up -d --no-deps api
 docker compose -f deploy/compose.prod.yml --env-file deploy/.env.production ps
-docker compose -f deploy/compose.prod.yml --env-file deploy/.env.production logs --tail 50 api
+# журнал API — в S3 (§4.11): api_logs 15m | tail -n 50
 ```
 
 `--no-deps` не даёт задеть `db` и `caddy` — именно так поднимает API `release.sh`. Если
@@ -1961,7 +2132,8 @@ Backend-релиз и SPA-релиз независимы: у них разны�
 - **Frontend-релиз отдельный и с ограниченным откатом.** SPA выкатывается `frontend-deploy`
   (§6a.10), ручной `rsync` — только запасной путь (§5, шаг 7). Автоматически доступен лишь
   `.release.previous`; старый артефакт — пока жив `frontend-dist` (90 дней). OTel, Sentry и
-  k8s — следующие срезы; наблюдаемость — `deploy.log`, `docker logs`, `verify.sh`.
+  k8s — следующие срезы; наблюдаемость — `deploy.log`, `verify.sh`, логи API в S3 (§4.11)
+  и `docker logs` для `db`/`caddy`.
 - **Rate limiter в памяти** привязан к одному процессу — соответствует одному экземпляру
   API; при масштабировании потребуется общий store.
 - **Секреты и `.env.production` вне pipeline**: workflow их не читает и не пишет; ротация —
@@ -1999,6 +2171,9 @@ Backend-релиз и SPA-релиз независимы: у них разны�
 
 - **фото** — они в S3; их сохранность обеспечивает провайдер (включите versioning/жизненный
   цикл в бакете и не удаляйте ключи доступа, пока живы ссылки);
+- **логи API** — они лежат в отдельном S3-бакете (§4.11) и в дамп БД не входят. Срок
+  хранения задаёт lifecycle-правило бакета (пример — 30 дней), а не `backup.sh`;
+  отдельный бэкап журнала не делается;
 - **`deploy/.env.production`** — единственная копия секретов; храните её в менеджере
   секретов/офлайн-хранилище;
 - **key ring Data Protection** (`/srv/barbersearch/data-protection`) — без него после
@@ -2066,6 +2241,9 @@ region = ru-central1
 sudo chmod 600 /etc/rclone/rclone.conf
 sudo ls -l /etc/rclone/rclone.conf
 ```
+
+Для чтения логов API в тот же файл добавляется отдельный remote `[s3logs]` с read-only
+ключом оператора (§4.11); он не участвует в бэкапах и не заменяет remote `[s3]`.
 
 Cron:
 
@@ -2207,7 +2385,7 @@ openssl rand -base64 48
 ```bash
 cd /opt/barbersearch/backend
 docker compose -f deploy/compose.prod.yml --env-file deploy/.env.production up -d --force-recreate api
-docker compose -f deploy/compose.prod.yml --env-file deploy/.env.production logs --tail 20 api
+# журнал API — в S3 (§4.11): api_logs 5m | tail -n 20
 ```
 
 4. подождите не меньше `AccessTokenMinutes + ClockSkewSeconds` (15 мин + 30 с), чтобы все
@@ -2329,7 +2507,7 @@ curl -fsS "https://$DOMAIN/health/ready"; echo
   found in the key ring` или сообщения о невозможности расшифровать ключ в журнале — признак
   того, что сертификат не тот.
 
-### 8.4 Ключи S3
+### 8.4 Ключи S3 (фото и логи)
 
 1. создайте новую пару ключей у провайдера с теми же правами на бакет;
 2. впишите её в `Storage__S3__AccessKey` / `Storage__S3__SecretKey`;
@@ -2347,13 +2525,19 @@ docker compose -f deploy/compose.prod.yml --env-file deploy/.env.production up -
 ключу нужны на существующий бакет, иначе старт упадёт на проверке
 (`... the configured bucket does not exist`).
 
+Ключи журнала (`Logging__S3__AccessKey` / `Logging__S3__SecretKey`) — отдельная пара с правом
+`PutObject` на лог-бакет; ротируется так же и независимо от ключей фото: новая пара → `up -d
+--force-recreate api` → убедиться, что новые объекты появились в лог-бакете (§4.11) → отозвать
+старую пару. Read-only ключ оператора для `rclone` (`[s3logs]`) ротируйте отдельно: его смена
+не требует перезапуска API.
+
 ---
 
 ## 9. Мониторинг и алерты
 
 Полноценного мониторинга в этом контуре нет: OpenTelemetry не подключён, метрик и трейсов
-приложение не отдаёт. Всё, что ниже, — либо внешняя проверка, либо `docker logs` и SQL. Это
-ограничение, а не «временная настройка» (§11).
+приложение не отдаёт. Всё, что ниже, — либо внешняя проверка, либо журнал API в S3 (§4.11),
+`docker logs` (для `db`/`caddy`) и SQL. Это ограничение, а не «временная настройка» (§11).
 
 Релизы сюда не относятся: образы, подтверждение выката и вход в GHCR — §6a. Если `release.sh`
 в подсказке про `401` ссылается на `DEPLOY.md §9`, имеется в виду именно вход в GHCR (§6a.4).
@@ -2364,15 +2548,15 @@ docker compose -f deploy/compose.prod.yml --env-file deploy/.env.production up -
 |---|---|---|
 | доступность | внешний uptime-checker на `https://<домен>/health/ready` | 503 → §10 «БД недоступна» |
 | процесс жив | тот же checker на `/health/live` | down → §10 «502/504» |
-| 5xx | журнал API, строки `responded 5xx` | рост → §10 |
-| p95 | журнал API (`... in N ms`) или access-логи Caddy | рост без 5xx → медленная БД или внешний сервис |
-| 429 | журнал API | всплеск → либо атака, либо клиент долбит; лимиты в памяти, edge-лимитов нет |
+| 5xx | журнал API в S3 (`api_logs`), строки `StatusCode` 5xx | рост → §10 |
+| p95 | журнал API в S3 (поле `Elapsed`) или access-логи Caddy | рост без 5xx → медленная БД или внешний сервис |
+| 429 | журнал API в S3 (`api_logs`) | всплеск → либо атака, либо клиент долбит; лимиты в памяти, edge-лимитов нет |
 | диск | `df -h`, `docker system df` | > 80% → §10 «диск заполнен» |
 | сертификат | `openssl s_client` / журнал Caddy | истекает → Caddy обновит сам, проверить за 14 дней |
 | бэкап | `/var/log/barbersearch-backup.log` | нет `done:` за сутки → инцидент |
 | outbox | SQL по `email_outbox` | `oldest_waiting` растёт → SMTP |
 | push | SQL по `push_notifications` | `pending` растёт → FCM |
-| напоминания | строка `Reminder tick finished` в журнале | нет строк > 5 мин → воркер встал |
+| напоминания | строка `Reminder tick finished` в `api_logs` | нет строк > 5 мин → воркер встал |
 
 ### Health
 
@@ -2380,27 +2564,41 @@ docker compose -f deploy/compose.prod.yml --env-file deploy/.env.production up -
 базе и 503 иначе. Внешний checker должен смотреть на **ready**: смысл проверки в том, что
 сайт не может работать без БД. Интервал — 1 минута, два подряд неуспеха — алерт.
 
+### Логи API из S3
+
+`docker logs barbersearch-api` и `$COMPOSE logs api` больше не работают: у `api` driver
+`none`, журнал пишет сам Serilog в S3 (§4.11). Функция `api_logs`, определённая в §4.11,
+отдаёт NDJSON за указанный интервал (в новом shell её нужно определить заново):
+
+```bash
+api_logs 15m | tail -n 50
+```
+
+`docker logs` по-прежнему работает для `barbersearch-caddy` и `barbersearch-db`.
+
 ### 5xx и p95 без OTel
 
 ```bash
 cd /opt/barbersearch/backend
-# число ответов 5xx за час
-docker logs --since 1h barbersearch-api 2>&1 | grep -c 'responded 5'
+# число ответов 5xx за час (StatusCode — свойство журнала запросов)
+api_logs 1h | grep -c '"StatusCode":5'
 # последние такие строки — с путями и кодами
-docker logs --since 1h barbersearch-api 2>&1 | grep 'responded 5' | tail -n 20
+api_logs 1h | grep '"StatusCode":5' | tail -n 20
 ```
 
-Строка запроса Serilog имеет вид `HTTP POST /api/... responded 500 in 123.4567 ms`.
-Грубая оценка p95 по журналу за последний час:
+В NDJSON событие журнала запроса хранит в `@mt` шаблон
+`HTTP {RequestMethod} {RequestPath} responded {StatusCode} in {Elapsed:0.0000} ms`; отрендеренного
+сообщения `@m` в `CompactJsonFormatter` нет, а метод, путь, статус и длительность лежат в
+свойствах `RequestMethod`, `RequestPath`, `StatusCode` и `Elapsed`. Грубая оценка p95 по
+журналу за последний час:
 
 ```bash
-docker logs --since 1h barbersearch-api 2>&1 \
-  | sed -n 's/.* responded [0-9][0-9][0-9] in \([0-9.]*\) ms.*/\1/p' \
+api_logs 1h | grep -o '"Elapsed":[0-9.]*' | cut -d: -f2 \
   | sort -n | awk '{a[NR]=$1} END {if (NR) print "p95 =", a[int(NR*0.95)], "ms of", NR, "requests"}'
 ```
 
-Формат журнала — часть диагностики, а не контракт: при смене шаблона Serilog парсер
-сломается. Access-логи Caddy (`docker logs barbersearch-caddy`, JSON с
+Формат журнала — часть диагностики, а не контракт: при смене форматера Serilog или имён
+свойств парсер сломается. Access-логи Caddy (`docker logs barbersearch-caddy`, JSON с
 `"logger":"http.log.access"`) дают то же поле `duration`, но включают и статику.
 
 Ориентиры для алертов: любой устойчивый 5xx — уже повод смотреть; p95 выше 500 мс на
@@ -2422,8 +2620,8 @@ docker system df
 docker images --format '{{.Repository}}:{{.Tag}} {{.Size}}' | head -n 20
 ```
 
-Ротация журналов уже ограничена (`50m × 5` на контейнер). Растёт обычно `pgdata`/WAL и
-старые образы; чистка — в §10.
+Ротация журналов `db`/`caddy` уже ограничена (`50m × 5`); у `api` локального журнала нет —
+он в S3 (§4.11). Растёт обычно `pgdata`/WAL и старые образы; чистка — в §10.
 
 ### Сертификат
 
@@ -2524,8 +2722,8 @@ docker compose -f deploy/compose.prod.yml --env-file deploy/.env.production exec
 Воркеры пишут по строке на тик (у напоминаний — раз в минуту):
 
 ```bash
-docker logs --since 15m barbersearch-api 2>&1 | grep -c 'Reminder tick finished'
-docker logs --since 15m barbersearch-api 2>&1 | grep -E 'Reminder tick finished|Push tick finished|Email outbox tick finished' | tail -n 5
+api_logs 15m | grep -c 'Reminder tick finished'
+api_logs 15m | grep -E 'Reminder tick finished|Push tick finished|Email outbox tick finished' | tail -n 5
 ```
 
 Если за 15 минут нет ни одной строки `Reminder tick finished` при `Reminders__Enabled=true` —
@@ -2560,6 +2758,9 @@ curl -sS -o /dev/null -w 'ready=%{http_code}\n' "https://$DOMAIN/health/ready"
 Дальше — по симптомам. Сбои самого выката (упавший `images`, GHCR `401`, провал `verify`,
 упавшая миграция, занятый `flock`) разобраны в §6a.9; здесь — состояние стека после них.
 
+Журнал API в примерах ниже берётся из S3: `api_logs` — helper из §4.11 (в новом shell
+определите его заново). `docker logs` в командах ниже относится к `db`/`caddy`, не к `api`.
+
 ### БД недоступна (readiness 503)
 
 Симптом: `/health/ready` отдаёт 503, `/health/live` — 200; API отвечает 5xx на всё, что
@@ -2570,7 +2771,7 @@ cd /opt/barbersearch/backend
 $COMPOSE ps
 $COMPOSE logs --since 15m db | tail -n 100
 $COMPOSE exec -T db pg_isready -U barbersearch -d barbersearch
-docker logs --since 15m barbersearch-api 2>&1 | grep -iE 'npgsql|postgres|connection' | tail -n 30
+api_logs 15m | grep -iE 'npgsql|postgres|connection' | tail -n 30
 df -h /
 ```
 
@@ -2617,7 +2818,8 @@ $COMPOSE exec -T db psql -U barbersearch -d barbersearch -c \
 cd /opt/barbersearch/backend
 $COMPOSE ps api
 docker inspect -f 'status={{.State.Status}} exit={{.State.ExitCode}} restarts={{.RestartCount}}' barbersearch-api
-docker logs --tail 200 barbersearch-api
+# журнал API — в S3 (§4.11); если падение было до сброса батча, смотрите foreground-запуск
+api_logs 30m | tail -n 200
 docker logs --since 15m barbersearch-caddy 2>&1 | grep -E 'dial|timeout|error' | tail -n 20
 ```
 
@@ -2651,8 +2853,9 @@ sudo du -sh /var/lib/docker/volumes/* 2>/dev/null | sort -h | tail
 
 1. старые образы: `docker image prune` (без `-a`, чтобы не потерять тег для отката!);
 2. строительный кэш: `docker builder prune`;
-3. журналы контейнеров: они уже ограничены 250 MB на контейнер; если места нет совсем —
-   `sudo truncate -s 0 $(docker inspect --format='{{.LogPath}}' barbersearch-api)`;
+3. журналы `db`/`caddy`/`migrate`: они уже ограничены 250 MB на контейнер; если места нет
+   совсем — `sudo truncate -s 0 $(docker inspect --format='{{.LogPath}}' barbersearch-db)`
+   (у `api` локального журнала нет — `LogPath` пуст, журнал в S3, §4.11);
 4. `pg_wal`: `$COMPOSE exec -T db sh -c 'du -sh "$PGDATA/pg_wal"'`. Ориентир —
    `max_wal_size = 4GB`; кратковременно WAL может его превышать, но устойчивый рост означает
    долгую транзакцию, мешающую checkpoint'у, или сбой архивации (архивации здесь нет).
@@ -2661,8 +2864,8 @@ sudo du -sh /var/lib/docker/volumes/* 2>/dev/null | sort -h | tail
 5. после освобождения места проверьте `$COMPOSE ps` и readiness: PostgreSQL мог перейти в
    read-only (`PANIC: could not write to file`), тогда нужен рестарт `db`.
 
-Профилактика: фото и бэкапы не на диске VPS (S3), логи ротируются, образы — по тегам, а не
-«все версии за год».
+Профилактика: фото, бэкапы и логи API не на диске VPS (S3), json-логи `db`/`caddy`
+ротируются, образы — по тегам, а не «все версии за год».
 
 ### S3 недоступен
 
@@ -2673,11 +2876,14 @@ sudo du -sh /var/lib/docker/volumes/* 2>/dev/null | sort -h | tail
 - API **не стартует** после рестарта: на старте выполняется проверка бакета, и недоступный
   S3 = падение с сообщением
   `Storage:Provider=S3 is selected, but the object storage is unavailable...`;
-- если бакет удалён, сообщение другое: `... the configured bucket does not exist`.
+- если бакет удалён, сообщение другое: `... the configured bucket does not exist`;
+- журнал API может не пополняться: батчи в лог-бакет ретраятся с backoff и после
+  `Logging__S3__MaxAttempts` отбрасываются, поэтому во время недоступности S3 часть
+  журнала теряется (локальной копии нет).
 
 ```bash
 cd /opt/barbersearch/backend
-docker logs --since 30m barbersearch-api 2>&1 | grep -iE 's3|storage|bucket' | tail -n 30
+api_logs 30m | grep -iE 's3|storage|bucket' | tail -n 30
 docker run --rm -v /etc/rclone/rclone.conf:/config/rclone.conf:ro \
   -e RCLONE_CONFIG=/config/rclone.conf rclone/rclone:1.71.2 \
   lsd s3: | head -n 10
@@ -2691,6 +2897,10 @@ docker run --rm -v /etc/rclone/rclone.conf:/config/rclone.conf:ro \
 - бакет удалён по ошибке → восстановите его у провайдера (versioning спасает объекты;
   без него фото потеряны), затем перезапустите API;
 - ошибки только на части запросов — проверьте регион и `ForcePathStyle` (§4.7).
+
+Если лог-бакет отдельный, проверьте его доступность списком, как в §4.11 (remote `s3logs` с
+ключом оператора). Недоступность лог-бакета не ломает загрузку фото, но журнал API в это
+время не пополняется; после восстановления S3 новые батчи пойдут снова.
 
 ### Почта не уходит
 
@@ -2708,7 +2918,7 @@ curl -sS -o /dev/null -w '%{http_code}\n' -X POST "https://$DOMAIN/api/auth/pass
 $COMPOSE exec -T db psql -U barbersearch -d barbersearch -c \
 "SELECT attempts, last_error, next_attempt_at, created_at
    FROM email_outbox WHERE sent_at IS NULL ORDER BY created_at DESC LIMIT 10;"
-docker logs --since 30m barbersearch-api 2>&1 | grep -iE 'outbox|smtp|mail' | tail -n 30
+api_logs 30m | grep -iE 'outbox|smtp|mail' | tail -n 30
 ```
 
 Диагностика:
@@ -2734,11 +2944,21 @@ docker logs --since 30m barbersearch-api 2>&1 | grep -iE 'outbox|smtp|mail' | ta
 cd /opt/barbersearch/backend
 $COMPOSE ps
 docker inspect -f 'status={{.State.Status}} exit={{.State.ExitCode}} restarts={{.RestartCount}} oom={{.State.OOMKilled}}' barbersearch-api
-docker logs --tail 100 barbersearch-api
+# журнал API — в S3 (§4.11); ошибки валидации на старте могут не успеть в батч:
+api_logs 15m | tail -n 100
+# консольный вывод (включая ошибки до сброса батча): foreground-запуск, Ctrl+C для выхода
+docker compose -f deploy/compose.prod.yml --env-file deploy/.env.production \
+  run --rm --no-deps api
 ```
 
 Приложение валидирует конфигурацию на старте и падает **до** открытия порта, поэтому текст
-исключения почти всегда называет виновника:
+исключения почти всегда называет виновника. Ошибки проверки самой секции `Logging:S3`
+(включая `Enabled=false` в Production, отсутствующие ключи, неверный URL или диапазон)
+возникают до создания S3-sink и видны **только** в консоли foreground-запуска — в S3 их нет.
+Остальные ошибки старта пишутся уже через bootstrap-логгер с S3-sink и сбрасываются в S3 при
+выходе (не дольше `ShutdownFlushTimeoutSeconds`); если S3 в этот момент недоступен, их тоже
+не будет — поэтому при пустом выводе `api_logs` используйте foreground-запуск выше. Типичные
+сообщения:
 
 | Сообщение (фрагмент) | Что чинить |
 |---|---|
@@ -2751,6 +2971,7 @@ docker logs --tail 100 barbersearch-api
 | `ForwardedHeaders is enabled, but no trusted proxy is configured` | не удаляйте `KnownNetworks` из compose |
 | `Storage:Provider=S3 requires ...` | блок `Storage__S3__*` |
 | `... the object storage is unavailable` / `bucket does not exist` | S3, §10 |
+| `Logging:S3 ...` / `Logging__S3__Enabled` | блок `Logging__S3__*` (§4.10–4.11); в Production `Enabled=false` недопустим |
 | `must be an integer between ...` | числовой диапазон (§4.10) |
 
 После исправления:
@@ -2758,13 +2979,15 @@ docker logs --tail 100 barbersearch-api
 ```bash
 cd /opt/barbersearch/backend
 docker compose -f deploy/compose.prod.yml --env-file deploy/.env.production up -d --force-recreate api
-docker compose -f deploy/compose.prod.yml --env-file deploy/.env.production logs --tail 50 api
+# журнал API — в S3 (§4.11); при ошибке старта — foreground-запуск выше
+api_logs 5m | tail -n 50
 curl -fsS "https://$DOMAIN/health/ready"; echo
 ```
 
-Если контейнер падает **после** успешного старта (в журнале видно `Now listening on:
-http://[::]:8080`), причина другая: OOM (`oom=true` → смотреть `docker stats`, снизить
-нагрузку/поднять `mem_limit`), паника в воркере или отзыв прав на смонтированный каталог.
+Если контейнер падает **после** успешного старта (в foreground-выводе или журнале S3 видно
+`Now listening on: http://[::]:8080`), причина другая: OOM (`oom=true` → смотреть `docker
+stats`, снизить нагрузку/поднять `mem_limit`), паника в воркере или отзыв прав на
+смонтированный каталог.
 
 ---
 
@@ -2786,8 +3009,8 @@ http://[::]:8080`), причина другая: OOM (`oom=true` → смотр�
    архивирование — отдельная задача. Пока объём небольшой, читается по индексам, но
    «удалить старьё по расписанию» не настроено.
 5. **OpenTelemetry не подключён.** Нет трейсов, метрик, p95 по срезам и алертов по
-   задержкам; мониторинг — внешняя проверка health, `docker logs` и SQL (§9). Пороги в §9 —
-   отправная точка, а не настроенный алертинг.
+   задержкам; мониторинг — внешняя проверка health, журнал API в S3, `docker logs` для
+   `db`/`caddy` и SQL (§9). Пороги в §9 — отправная точка, а не настроенный алертинг.
 6. **CI/CD покрывает не всё.** Pipeline (§6a) собирает и публикует образы `api` и
    `migrations`, накатывает миграции и выкатывает API после подтверждения; SPA собирает
    `frontend-ci` и выкатывает `frontend-deploy` (§6a.10). Вне pipeline остаются `db`, Caddy,
@@ -2801,7 +3024,8 @@ http://[::]:8080`), причина другая: OOM (`oom=true` → смотр�
    подтверждение email и сброс пароля отвечают 409.
 8. **Нет провижининга S3-бакета в коде.** Бакет создаётся владельцем один раз вручную;
    `EnsureBucket=false` в production. Нет и управления жизненным циклом объектов (versioning,
-   TTL) — это на стороне провайдера.
+   TTL) — это на стороне провайдера. То же для лог-бакета: отдельный бакет и lifecycle-правило
+   (пример — 30 дней) настраиваются владельцем вне приложения (§4.11).
 9. **Нет эндпоинта создания администратора.** Первый админ — ручной SQL-bootstrap
    ([deploy/bootstrap-admin.sql](deploy/bootstrap-admin.sql)) после обычной регистрации.
    Это осознанный шаг: «сделай меня админом» из интернета невозможно.
@@ -2814,6 +3038,10 @@ http://[::]:8080`), причина другая: OOM (`oom=true` → смотр�
 12. **`POSTGRES_USER` — суперпользователь кластера.** Официальный образ создаёт его таким
     при initdb; отдельная least-privilege роль для приложения — отдельный срез. Пока API и
     бэкап ходят одной ролью, компрометация API означает полный доступ к базе.
+13. **Журнал API в S3 — best-effort.** Батчи буферизуются в памяти; при недоступности S3,
+    переполнении очереди или исчерпании попыток часть строк теряется, локальной копии нет.
+    «Exactly once» доставки журнала нет; для аудита бизнес-событий есть `audit_log` (§15.8
+    AGENT.md), а не журнал.
 
 ---
 

@@ -23,7 +23,7 @@
 [§14. Tooling / skills](#14-tooling--skills) · [§15. High-load checklist](#15-high-load-checklist) ·
 [§16. Web / API layer](#16-web--api-layer-added-2026-10-16) ·
 [§17. Auth: cookie + JWT](#17-auth-cookie--jwt-added-2026-10-19) ·
-[§18. Logging: Serilog](#18-logging-serilog-file-sink-added-2026-11-05) ·
+[§18. Logging: Serilog](#18-logging-serilog-file-and-s3-sinks-added-2026-11-05) ·
 [§19. Email outbox](#19-email-outbox-added-2026-11-09) ·
 [§20. Push notifications: reminders and booking events](#20-push-notifications-reminders-and-booking-events-added-2026-11-15) ·
 [§21. Версионирование API](#21-версионирование-api-added-2026-12-11-r-55) ·
@@ -75,7 +75,7 @@ the repo; Application, Infrastructure and Web exist — current state in §8.
 | Microsoft.EntityFrameworkCore.Design | `10.0.11` (Design only, on Web; the provider now lives in Infrastructure) |
 | Npgsql.EntityFrameworkCore.PostgreSQL | `10.0.3` (`BarberSearch.Infrastructure.Postgresql` only) |
 | Swashbuckle.AspNetCore.SwaggerUI | `10.2.3` (wired up in `Program.cs`: the UI reads the `AddOpenApi` document) |
-| Serilog | `3.1.1` (+ `Serilog.AspNetCore` `8.0.3`, `Serilog.Sinks.Console` `5.0.0`, `Serilog.Sinks.File` `5.0.0`) — Web only; единственный провайдер логирования, журнал в файл (§18) |
+| Serilog | `3.1.1` (+ `Serilog.AspNetCore` `8.0.3`, `Serilog.Sinks.Console` `5.0.0`, `Serilog.Sinks.File` `5.0.0`, `Serilog.Formatting.Compact` `2.0.0`) — Web only; единственный провайдер логирования: консоль, файл и S3-батчи NDJSON (§18) |
 | xunit | `2.9.2` (+ `Microsoft.NET.Test.Sdk` 17.12.0, `xunit.runner.visualstudio` 2.8.2) |
 | IDE | JetBrains Rider (`.idea/` is gitignored) |
 
@@ -208,10 +208,12 @@ backend/                                  ← workspace root
             ├── Controllers/              ← 38 контроллеров: 37 доменных (173 endpoints) + AuthController (14 actions)
             ├── Deployment/               ← StartupSettings, DataProtection, ForwardedHeaders, CORS,
             │                               rate limit, health checks + Serilog wiring (§18):
-            │                               SerilogExtensions, LoggingLevels, FileLoggingSettings
+            │                               SerilogExtensions, LoggingLevels, FileLoggingSettings,
+            │                               S3LoggingSettings, S3LogSink, IS3LogObjectStore,
+            │                               S3LogObjectStore
             ├── appsettings.json          ← empty ConnectionStrings:Postgres (user secrets/env, R-46) +
             │                               Storage:Provider/RootPath (issue-84; avatars — issue-85; S3 — issue-92) +
-            │                               Logging:LogLevel / Logging:File (§18) +
+            │                               Logging:LogLevel / Logging:File / Logging:S3 (§18) +
             │                               EmailOutbox (§19) + Push (§20; Enabled=false) +
             │                               Support (§22; TelegramChatId=0) + AllowedHosts
             ├── appsettings.Development.json
@@ -229,7 +231,7 @@ backend/tests/BarberSearch.IntegrationTests/          ← xunit project (in the 
 > `IPhotoStorage` объявлен в `BarberSearch.Application/PortfolioPhotos`, а настройки и оба
 > адаптера живут в проекте `BarberSearch.Infrastructure.Storage` (файлы — прямо в корне проекта,
 > без вложенной папки `Storage/`): файловая система и object storage — забота хоста, как Data
-> Protection и файловый лог, поэтому Application не знает про ASP.NET и диск. Это обычный
+> Protection, файловый и S3-лог, поэтому Application не знает про ASP.NET и диск. Это обычный
 > SDK-проект `net10.0` (`Nullable`, `ImplicitUsings`), добавленный в `BarberSearch.sln`
 > **вручную**, потому что `dotnet sln add` здесь запрещён (§5.1). Web ссылается на него, а
 > `Program.cs` вызывает тот же вызов
@@ -1110,7 +1112,7 @@ The rules below were pushed to the application layer because the aggregate canno
 | Application | ✅ 194 обработчика (137 command + 57 query), 25 абстракций репозиториев, `AddApplication()`; валидация в домене, кроме `IPasswordPolicy` (R-10) |
 | Contracts | ✅ 63 request-записи; response-DTO и `PagedResponse<T>`; публичные коды — `ApiErrorCodes` (R-28) |
 | Infrastructure | ✅ 31 конфигурация, 25 репозиториев, `IUnitOfWork`, 31 таблица; 5 FK `NOT VALID`, `ex_bookings_no_overlap`, `ex_barber_salons_primary_per_profile`, `citext`/`ux_specializations_name`, `xmin` у 16 сущностей, `audit_log` (R-34) с allowlist из девяти типов — `User`, `BarberProfile`, `PortfolioPhoto` (`portfolio_photo`), `BarberService` (`barber_service`), `Review`, `Salon`, `HairService`, `Specialization`, `Booking` (у брони `Status`/`BarberNote`/`CancellationReason`/`StartAt`/`EndAt`/`Price`, создание не пишется; у фото портфолио — профиль, `url`, подпись, порядок, публикация, блокировка и `moderationStatus`, создание пишется, до десяти кадров на профиль; у `User` — `Email` (скалярное свойство с конвертером `Email.Value ↔ string`, а не owned-тип: иначе EF теряет снимок старого адреса при замене инстанса, D4) и `AvatarUrl`/`AvatarModerationStatus` вместе с прежним `IsAvatarBlocked`; у салона пишутся `ModerationStatus`, а также `Kind`/`IsListed` — они задаются при создании и попадают в `values` строки `salon.created`, но не `OwnerUserId`/`RejectionReason`; у профиля — `Bio`/`LatePolicy` (#96; `displayName` не пишется: owned-тип, EF теряет снимок старого значения при замене инстанса), у прайса — профиль, услуга каталога, цена, длительность и `isActive`, создание пишется); `barber_requests` в allowlist **не входит** (смена роли уже пишется как `user.updated`, а город/«о себе» — PII); `bookings.*` без FK сознательно; `email_outbox` (§19) без FK и без аудита; `push_device_tokens` и `push_notifications` — обе с FK на `users` `ON DELETE CASCADE`, без аудита (§20); `support_requests`/`support_messages` — FK на `users` с `ON DELETE CASCADE`/`SET NULL` и без аудита (§22) |
-| Web | ✅ 38 контроллеров / 187 endpoint (173 доменных + 14 auth); `ApiController` + `FailureProblemDetails`; cookie + JWT, security stamp, политики, rate limiting (§17); сжатие и таймаут 30 с (R-14); `RefreshTokenCleanupService` (R-50), `EmailVerificationTokenCleanupService`, `PasswordResetTokenCleanupService`, `ReminderDispatchService` (воркер напоминаний барберу), `EmailDispatchService` (воркер outbox, §19), `PushDispatchService` (воркер push, §20) и `SupportRequestCleanupService` (воркер ретенции поддержки, §22); Serilog — единственный провайдер логирования, консоль + файл `logs/barbersearch-.log` (§18) |
+| Web | ✅ 38 контроллеров / 187 endpoint (173 доменных + 14 auth); `ApiController` + `FailureProblemDetails`; cookie + JWT, security stamp, политики, rate limiting (§17); сжатие и таймаут 30 с (R-14); `RefreshTokenCleanupService` (R-50), `EmailVerificationTokenCleanupService`, `PasswordResetTokenCleanupService`, `ReminderDispatchService` (воркер напоминаний барберу), `EmailDispatchService` (воркер outbox, §19), `PushDispatchService` (воркер push, §20) и `SupportRequestCleanupService` (воркер ретенции поддержки, §22); Serilog — единственный провайдер логирования: консоль, файл (вне production) и S3-батчи NDJSON + gzip (§18) |
 | Swagger / health | ✅ `AddOpenApi` + `UseSwaggerUI`; `/health/live`, `/health/ready` |
 | Ops | ✅ `Dockerfile`/`Dockerfile.migrations`, `docker-compose.yml`, `Directory.Build.props`, `global.json`, `.editorconfig`, CI (`.github/workflows/backend-ci.yml`: build, tests, migrations model check, образы `barbersearch-api`/`barbersearch-migrations` в GHCR + efbundle на main), deploy workflow (`.github/workflows/deploy.yml` — Environment с approval, `deploy/release.sh`); фактический выкат — отдельный шаг оператора (`DEPLOY.md`) |
 
@@ -2578,8 +2580,10 @@ not by a query plan. Details, plans and the same-key SQL check: `LOADTEST.md`.
   5-second timeout before the command timeout can fire.
 - Graceful shutdown: Kestrel drains in-flight requests up to
   `Deployment:ShutdownTimeoutSeconds`; the orchestrator's termination grace period must be larger.
-- Structured logging: Serilog is the only provider since 2026-11-05 (§18) — console plus a rolling
-  file (`Logging:File`, default `logs/barbersearch-.log`), one line per HTTP request. Levels still
+- Structured logging: Serilog is the only provider since 2026-11-05 (§18) — console, a rolling
+  file outside production (`Logging:File`, default `logs/barbersearch-.log`), and NDJSON + gzip
+  batches in S3 in production (`Logging:S3`; the API container uses Docker logging driver `none`,
+  so `docker logs` no longer shows API logs). One line per HTTP request. Levels still
   live in `Logging:LogLevel`: `appsettings.json` keeps its own app logs at `Information`
   and silences `Microsoft.AspNetCore` and both EF categories
   (`Microsoft.EntityFrameworkCore` and `Microsoft.EntityFrameworkCore.Database.Command`) at
@@ -5141,17 +5145,20 @@ frontend `AGENT.md` §15.
 
 ---
 
-## 18. Logging: Serilog, file sink (added 2026-11-05)
+## 18. Logging: Serilog, file and S3 sinks (added 2026-11-05)
 
 Serilog — **единственный** провайдер логирования приложения (`builder.Host.UseSerilog` заменяет
 `ILoggerFactory`), поэтому встроенные Console/EventLog и их фильтры больше не участвуют.
-Точка входа — `Program.cs`; настройка — три типа в `Web/Deployment/`:
+Точка входа — `Program.cs`; настройка — типы в `Web/Deployment/`:
 
 | Тип | Зачем |
 |---|---|
-| `SerilogExtensions` | `UseAppSerilog`, `ConfigureLogger`, `UseAppRequestLogging`: sink'и, шаблон строки, request logging |
+| `SerilogExtensions` | `UseAppSerilog`, `ConfigureLogger`, `UseAppRequestLogging`: sink'и (консоль, файл, S3), шаблон строки, request logging |
 | `LoggingLevels` | читает `Logging:LogLevel` и переводит имена в `Serilog.Events.LogEventLevel` |
 | `FileLoggingSettings` | секция `Logging:File`: путь, ротация, размер; каталог проверяется на запись до старта |
+| `S3LoggingSettings` | секция `Logging:S3`: включение, endpoint, бакет, регион, ключи, префикс, батч, ретраи; при `Enabled=true` обязательны подключение и ключи, в Production `Enabled=false` запрещён |
+| `S3LogSink` | `ILogEventSink`: `CompactJsonFormatter` → JSON-строка в ограниченную очередь; батчи NDJSON + gzip, ключ объекта, ретраи с backoff, отбрасывание батча после `MaxAttempts` |
+| `IS3LogObjectStore`, `S3LogObjectStore` | шов и транспорт `PutObject` поверх `AWSSDK.S3` (отдельный бакет/клиент, `Content-Type: application/x-ndjson`, `Content-Encoding: gzip`) |
 
 **Уровни — там же, где раньше.** Источник истины остался `Logging:LogLevel` (R-13), а не
 `Serilog:MinimumLevel`: `LoggingConfigurationTests` проверяет боевые значения, а переменные
@@ -5162,11 +5169,11 @@ Serilog — **единственный** провайдер логировани
 `Microsoft.EntityFrameworkCore*` в Production остаются `Warning`, поэтому SQL с параметрами в
 журнал не попадает (§15.8).
 
-**Файл.** Секция `Logging:File` в `appsettings.json`:
+**Файл (вне production).** Секция `Logging:File` в `appsettings.json`:
 
 | Ключ | По умолчанию | Смысл |
 |---|---|---|
-| `Enabled` | `true` | выключает только файл, консоль остаётся |
+| `Enabled` | `true` | выключает только файл; консоль и S3 остаются |
 | `Path` | `logs/barbersearch-.log` | абсолютный или от content root; в образе — `/app/logs/barbersearch-.log` |
 | `RollingInterval` | `Day` | `Infinite` отклоняется: хранится ограниченное число файлов |
 | `RetainedFileCountLimit` | `14` | 1..365 |
@@ -5177,29 +5184,91 @@ Serilog — **единственный** провайдер логировани
 пробную запись в каталог — так же, как `DataProtectionSettings` для key ring: иначе недоступный
 путь всплыл бы только при первой записи и молча (Serilog не сообщает об ошибках sink'а).
 Каталог `logs/` в `.gitignore`; в образе `/app/logs` создаётся заранее и передаётся `$APP_UID`
-(см. `Dockerfile`), том для журналов подключается снаружи. Шаблон строки — один для консоли и
-файла: `[время +зона УРОВЕНЬ] SourceContext: сообщение` и исключение на следующих строках.
-Bootstrap-логгер в начале `Program.cs` пишет в консоль, пока хост не собран, — падение проверки
-конфигурации оставляет след в выводе; `Log.CloseAndFlush()` в `finally` сбрасывает файл.
+(см. `Dockerfile`); в production файл выключен (`Logging__File__Enabled=false` в
+`deploy/compose.prod.yml`), поэтому боевой приёмник — S3, а не файл. Шаблон строки — один для
+консоли и файла: `[время +зона УРОВЕНЬ] SourceContext: сообщение` и исключение на следующих
+строках. Bootstrap-логгер в начале `Program.cs` пишет в консоль, пока хост не собран; при
+включённом S3 он получает и S3-sink (см. ниже), поэтому падение проверки конфигурации (кроме
+ошибок самой секции `Logging:S3`) оставляет след и в S3. `Log.CloseAndFlush()` в `finally`
+сбрасывает файл и очередь S3.
+
+**S3.** Секция `Logging:S3`; в production её значения приходят из `.env.production`
+(`Logging__S3__*`, DEPLOY.md §4.11), `appsettings.json` держит `Enabled=false` и пустые
+подключения — ключи только из окружения/user secrets:
+
+| Ключ | По умолчанию | Смысл |
+|---|---|---|
+| `Enabled` | `false` | включает S3-sink; в Production `false` — ошибка старта (Docker driver `none`, иначе журнал потерян) |
+| `ServiceUrl` | — | абсолютный http(s) endpoint S3 API; обязателен при `Enabled=true` |
+| `Bucket` | — | отдельный бакет журналов (не бакет фото); приложение его не создаёт; обязателен |
+| `Region` | — | регион подписи запросов; обязателен |
+| `AccessKey` | — | ключ доступа с `PutObject` на бакет/префикс; обязателен |
+| `SecretKey` | — | секретный ключ; обязателен, в тексты ошибок не попадает |
+| `ForcePathStyle` | `true` | `true` для S3-совместимых провайдеров и MinIO; `false` — только virtual-hosted AWS |
+| `Prefix` | `logs/backend` | префикс ключей; слэши по краям отбрасываются, пустое значение → `logs/backend` |
+| `FlushIntervalSeconds` | `30` | 1..3600; как часто отправлять неполный батч |
+| `MaxBatchBytes` | `5242880` | 1024..104857600; предел несжатого батча NDJSON |
+| `MaxQueueSize` | `10000` | 10..1000000; предел очереди событий в памяти; при переполнении новые отбрасываются |
+| `MaxAttempts` | `3` | 1..10; попыток загрузки одного батча |
+| `RetryDelayMilliseconds` | `1000` | 1..60000; базовая задержка ретраев (далее ×2, ×4, …, но не больше 60 с) |
+| `ShutdownFlushTimeoutSeconds` | `10` | 1..60; предел ожидания остатка очереди при остановке |
+
+`S3LoggingSettings.FromConfiguration` проверяет обязательные ключи, абсолютный http(s)-адрес и
+диапазоны, нормализует префикс и в Production отвергает `Enabled=false`; секреты в тексты
+ошибок не попадают. `Program.cs` читает секцию до `StartupSettings.Load`: при `Enabled=true`
+bootstrap-логгер сразу получает S3-sink, поэтому ошибки остальной валидации старта тоже
+попадают в S3 (при доступном S3); ошибки самой секции `Logging:S3` возникают до этого и видны
+только в консоли — в production это foreground-запуск (DEPLOY.md §10).
+
+**Как это работает.** `S3LogSink.Emit` только форматирует событие `CompactJsonFormatter`
+(одна JSON-строка с `\n` в конце) и кладёт байты в ограниченную очередь; сетевых вызовов в
+потоке логирования нет. Фоновый воркер копит батч до `MaxBatchBytes` или
+`FlushIntervalSeconds`, сжимает его gzip и загружает объект
+`{Prefix}/{yyyy}/{MM}/{dd}/{yyyyMMddTHHmmssfffZ}-{guid:N}.ndjson.gz` (UTC, GUID — 32 hex без
+дефисов) через `S3LogObjectStore`. Каждый батч — отдельный объект, поэтому ретенцию задаёт
+S3 lifecycle по префиксу (пример — 30 дней, DEPLOY.md §4.11); приложение объекты не удаляет.
+Транспорт вынесен за `IS3LogObjectStore`, поэтому sink и его очередь тестируются без сети.
+Загрузка повторяется с экспоненциальной задержкой (с потолком 60 с) до `MaxAttempts`, затем батч
+отбрасывается (`FailedBatches`); переполнение очереди отбрасывает новые события (`DroppedEvents`).
+Диагностика sink'а идёт в `SelfLog` (логировать через Serilog внутри sink'а нельзя). `Dispose`
+(через `Log.CloseAndFlush`) дожидается отправки остатка не дольше
+`ShutdownFlushTimeoutSeconds`.
+
+**Production и Docker.** У сервиса `api` в `deploy/compose.prod.yml` стоит `logging: driver: none`:
+Docker не пишет для него json-file, stdout отбрасывается, и `docker logs barbersearch-api` /
+`$COMPOSE logs api` больше не работают. Консольный sink остаётся, но виден только при запуске
+контейнера в foreground (`docker compose ... run --rm --no-deps api`); файловый выключен.
+Поэтому единственная постоянная копия — S3, и в Production `Enabled=false` роняет старт. Бакет и
+ключи — отдельные от `Storage__S3__*`: ключу приложения достаточно `PutObject` на бакет/префикс,
+ключ оператора с `GetObject` + `ListBucket` нужен только для чтения (`rclone`). Бакет и
+lifecycle-правило создаёт владелец; приложение их не провижинит. Недоступность S3 не роняет
+запросы и не мешает старту (проверки бакета на старте нет): батчи ретраятся в фоне и после
+`MaxAttempts` теряются — журнал best-effort, а не аудит (для аудита есть `audit_log`, §15.8).
 
 **Журнал запросов.** `UseSerilogRequestLogging` ставится **до** `UseExceptionHandler`: обработчик
 исключений повторно выполняет конвейер, и middleware ниже него записал бы один запрос дважды.
 Одна строка на запрос (`HTTP GET /api/salons responded 401 in 44.2 ms`); `5xx` и исключения —
-`Error`, health-пробы — `Verbose`, поэтому при штатном `Information` их в журнале нет.
+`Error`, health-пробы — `Verbose`, поэтому при штатном `Information` их в журнале нет. В NDJSON
+шаблон сообщения лежит в `@mt`, а значения — в свойствах (`RequestMethod`, `RequestPath`,
+`StatusCode`, `Elapsed`); отрендеренного `@m` в `CompactJsonFormatter` нет.
 
 **Тестовый хост.** При `ASPNETCORE_ENVIRONMENT=Testing` Serilog не регистрируется: интеграционные
-тесты очищают провайдеры (§5.2) и не должны писать файлы. Проверено 2026-11-05:
+тесты очищают провайдеры (§5.2) и не должны писать ни файлы, ни объекты в S3. Проверено 2026-11-05:
 `ILoggerFactory` в `WebApplicationFactory` — стандартный
 `Microsoft.Extensions.Logging.LoggerFactory`, а окружение в `Program.cs` уже `Testing`.
 
 **Тесты.** `LoggingConfigurationTests` (секция `Logging:File` в поставляемых настройках),
-`LoggingLevelsTests` (маппинг уровней, `None`, неизвестное имя) и `FileLoggingSettingsTests`
-(разрешение пути, пробная запись, диапазоны, `Infinite`) — в
+`LoggingLevelsTests` (маппинг уровней, `None`, неизвестное имя), `FileLoggingSettingsTests`
+(разрешение пути, пробная запись, диапазоны, `Infinite`), `S3LoggingSettingsTests`
+(валидация секции: обязательные ключи, Production-запрет `Enabled=false`, URL и диапазоны) и
+`S3LogSinkTests` (формат и ключ объекта, ретраи и отбрасывание батча, очередь) — в
 `BarberSearch.Infrastructure.UnitTests`: у `BarberSearch.Web` нет своего unit-проекта, а этот
 уже ссылается на Web и на его `appsettings.json` (R-13).
 
-**Открыто:** структурный (JSON) формат для сборщика логов, ретенция по времени и OpenTelemetry —
-отдельные срезы (§15.8).
+**Открыто:** OpenTelemetry и отправка журнала во внешний сборщик (§15.8); постоянного
+локального spool'а нет — очередь в памяти, при переполнении или недоступности S3 часть строк
+теряется (best-effort); бакет и lifecycle-правило настраиваются вручную у провайдера; формат
+NDJSON (`CompactJsonFormatter`) — часть диагностики, а не стабильный контракт.
 
 ---
 
