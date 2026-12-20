@@ -173,8 +173,19 @@ public static class MauiProgram
         // Вход по 4-значному коду: настройки — в Preferences, привязка устройства — в
         // SecureStorage. Регистрация явная; настройки кода — ещё и зависимость SealedTokenStore
         // (см. выше), поэтому сервис кода и хранилище пары не образуют цикл: сервис зависит от
-        // хранилища, хранилище от настроек, а не от сервиса.
-        builder.Services.AddSingleton<IPinSignInSettingsStore, PreferencesPinSignInSettingsStore>();
+        // хранилища, хранилище от настроек, а не от сервиса. В эмуляторе и симуляторе режим не
+        // предлагается: сервис не регистрируется, ViewModels получают его необязательный параметр
+        // как null, а настройки кода читаются выключенными, чтобы обычная пара сохранялась.
+        var virtualDevice = DeviceInfo.Current.DeviceType == DeviceType.Virtual;
+        if (virtualDevice)
+        {
+            builder.Services.AddSingleton<IPinSignInSettingsStore, VirtualDevicePinSignInSettingsStore>();
+        }
+        else
+        {
+            builder.Services.AddSingleton<IPinSignInSettingsStore, PreferencesPinSignInSettingsStore>();
+        }
+
         builder.Services.AddSingleton<IPinDeviceStore, SecureStoragePinDeviceStore>();
 
         // Два клиента, а не один с флагом: проверка кода и отзыв идут без сессии (её ещё нет, а
@@ -183,7 +194,10 @@ public static class MauiProgram
         builder.Services.AddHttpClient<IPinSignInApi, PinSignInApi>(ConfigureHttpClient);
         builder.Services.AddHttpClient<IPinDeviceApi, PinSignInApi>(ConfigureHttpClient)
             .AddHttpMessageHandler<AuthenticatedHttpHandler>();
-        builder.Services.AddSingleton<PinSignInService>();
+        if (!virtualDevice)
+        {
+            builder.Services.AddSingleton<PinSignInService>();
+        }
 
         // Push настраивается один раз на старте: Android читает push.json и, если он есть,
         // инициализирует Firebase до первого обращения к токену. Без ресурса — Disabled:

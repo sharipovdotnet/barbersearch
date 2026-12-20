@@ -1877,6 +1877,13 @@ base addresses, `ProductionEndpoints` the production one.
   first calls `DisableAsync`. A password change forgets the binding locally with `ForgetAsync`
   — no network, because the server already revoked every binding in the same transaction as
   the refresh tokens — so the card cannot offer a code that opens nothing.
+- **The 4-digit code is not offered on emulators or simulators.** `MauiProgram` registers
+  `PinSignInService` only when `DeviceInfo.Current.DeviceType` is not `Virtual`, and on a
+  virtual device registers a disabled `IPinSignInSettingsStore`. `ProfileViewModel` and
+  `SecurityViewModel` already accept the service as an optional dependency, so the code card,
+  the keypad and the restore offer disappear and the profile falls back to the password form;
+  the disabled settings store keeps `SealedTokenStore` on the ordinary token pair instead of
+  honouring a PIN flag saved by an earlier emulator run. Physical devices are unchanged.
 - **The last sent search is saved on the device and restored after a restart.** Android (and, on
   an unlucky day, iOS) may kill a backgrounded process, and the person who went to the maps and
   came back expects their filters and results, not the splash screen and an empty form. Only the
