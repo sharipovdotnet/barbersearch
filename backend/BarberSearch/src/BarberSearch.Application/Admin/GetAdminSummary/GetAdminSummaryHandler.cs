@@ -4,6 +4,7 @@ using BarberSearch.Application.BarberRequests;
 using BarberSearch.Application.Bookings;
 using BarberSearch.Application.Reviews;
 using BarberSearch.Application.Salons;
+using BarberSearch.Application.SupportRequests;
 using BarberSearch.Application.Users;
 using BarberSearch.Contracts.Admin;
 using BarberSearch.Contracts.Reviews.Admin;
@@ -57,6 +58,7 @@ public sealed class GetAdminSummaryHandler
     private readonly IUserRepository _users;
     private readonly IBarberRequestRepository _barberRequests;
     private readonly IBookingRepository _bookings;
+    private readonly ISupportRequestRepository _supportRequests;
 
     public GetAdminSummaryHandler(
         IReviewRepository reviews,
@@ -64,7 +66,8 @@ public sealed class GetAdminSummaryHandler
         ISalonRepository salons,
         IUserRepository users,
         IBarberRequestRepository barberRequests,
-        IBookingRepository bookings)
+        IBookingRepository bookings,
+        ISupportRequestRepository supportRequests)
     {
         ArgumentNullException.ThrowIfNull(reviews);
         ArgumentNullException.ThrowIfNull(barbers);
@@ -72,6 +75,7 @@ public sealed class GetAdminSummaryHandler
         ArgumentNullException.ThrowIfNull(users);
         ArgumentNullException.ThrowIfNull(barberRequests);
         ArgumentNullException.ThrowIfNull(bookings);
+        ArgumentNullException.ThrowIfNull(supportRequests);
 
         _reviews = reviews;
         _barbers = barbers;
@@ -79,6 +83,7 @@ public sealed class GetAdminSummaryHandler
         _users = users;
         _barberRequests = barberRequests;
         _bookings = bookings;
+        _supportRequests = supportRequests;
     }
 
     /// <summary>
@@ -163,6 +168,14 @@ public sealed class GetAdminSummaryHandler
             return confirmedBookingsResult.Error;
         }
 
+        // Счётчик обращений поддержки — ровно статус AwaitingSupport («Ждут ответа»),
+        // а не число hasUnread. Последовательно: тот же DbContext.
+        var awaitingSupportResult = await _supportRequests.CountAwaitingAsync(cancellationToken);
+        if (awaitingSupportResult.IsFailure)
+        {
+            return awaitingSupportResult.Error;
+        }
+
         var oldest = pageResult.Value.Count > 0
             ? ToOldest(pageResult.Value[0])
             : null;
@@ -174,7 +187,8 @@ public sealed class GetAdminSummaryHandler
             new AdminSummaryPhotosResponse(avatarsResult.Value, portfolioResult.Value),
             new AdminSummaryUsersResponse(unverifiedUsersResult.Value),
             new AdminSummaryBarberRequestsResponse(pendingRequestsResult.Value),
-            new AdminSummaryBookingsResponse(confirmedBookingsResult.Value));
+            new AdminSummaryBookingsResponse(confirmedBookingsResult.Value),
+            new AdminSummarySupportResponse(awaitingSupportResult.Value));
     }
 
     /// <summary>

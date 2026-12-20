@@ -13,6 +13,7 @@ using BarberSearch.Web.Deployment;
 using BarberSearch.Web.Emails;
 using BarberSearch.Web.Notifications;
 using BarberSearch.Web.Push;
+using BarberSearch.Web.Support;
 using BarberSearch.Web.Versioning;
 using BarberSearch.Infrastructure.Storage;
 using Serilog;
@@ -155,6 +156,17 @@ try
     // Уборка токенов смены адреса email: та же ретенция 30 дней, что у подтверждения email.
     builder.Services.AddSingleton<EmailChangeTokenCleanupService>();
     builder.Services.AddHostedService(sp => sp.GetRequiredService<EmailChangeTokenCleanupService>());
+
+    // Поддержка: настройки уже проверены StartupSettings (RetentionDays 1..3650,
+    // CleanupIntervalMinutes 1..1440, TelegramChatId — 0/пусто выключает пинг). Настройки
+    // регистрируются синглтоном: их читают notifier и воркер очистки.
+    builder.Services.AddSingleton(startup.Support);
+
+    // Фоновая очистка закрытых обращений: первый прогон сразу на старте, далее по интервалу.
+    // Конкретный тип — синглтон, а хост получает его же через фабрику: интеграционный тест
+    // вызывает CleanupOnceAsync у того же экземпляра, не создавая второй фоновый сервис.
+    builder.Services.AddSingleton<SupportRequestCleanupService>();
+    builder.Services.AddHostedService(sp => sp.GetRequiredService<SupportRequestCleanupService>());
 
     // При остановке хоста Kestrel перестаёт принимать новые соединения и ждёт in-flight запросы
     // не дольше этого таймаута. Оркестратор должен давать pod'у не меньше времени.

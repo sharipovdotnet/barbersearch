@@ -32,7 +32,8 @@ domain text; the Russian interface calls the person «мастер» (see Мас
 _Avoid_: Master (as the role name), stylist, hairdresser, colourist
 
 **Admin**:
-A User who manages the catalogue and grants sensitive attributes.
+A User who manages the catalogue and grants sensitive attributes. An Admin may also handle Support
+Requests as a Support Operator; that is a function of the role, not a fourth role.
 
 **Barber Profile**:
 The public identity of a Barber: display name, experience, bio, ratings, portfolio, prices and
@@ -202,6 +203,31 @@ How many published Reviews the average Rating was computed from. Zero means ther
 **Favorite Barber**:
 The fact that one User marked one Barber Profile as a favourite.
 _Avoid_: Bookmark, saved barber
+
+## Support
+
+**Support Request**:
+A User's request to support (обращение в поддержку) with one chosen topic and the conversation it
+carries. A User has at most one active request and keeps the closed ones in history. The client
+interface calls the page «Поддержка» and the conversation «чат с поддержкой»; the admin section
+is «Обращения». Not a Barber Request, and not a personal message.
+_Avoid_: Ticket, chat (as a domain term)
+
+**Support Message**:
+One message in a Support Request (сообщение поддержки), written by the User who owns the request
+or by a Support Operator. Messages are never edited or deleted.
+_Avoid_: Notification, audit entry
+
+**Support Operator**:
+An Admin (оператор поддержки) who reads and answers Support Requests in the support queue. It is
+not a UserRole and not a separate account: any Admin may act as one under their own account.
+_Avoid_: Support role, support user, support agent
+
+**Support Topic**:
+What a Support Request is about (тема обращения) — Booking, Payment, Account or Other. The
+User chooses it when the request is created and it does not change afterwards. Not a Service
+Category.
+_Avoid_: Support category, ticket type
 
 ## Words on the screen
 

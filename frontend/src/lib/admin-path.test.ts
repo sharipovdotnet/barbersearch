@@ -6,9 +6,11 @@ import {
   bookingsPath,
   isBarberRequestId,
   isBookingId,
+  isSupportRequestId,
   parseAdminPath,
   parsePhotosTab,
   photosPath,
+  supportPath,
 } from '@/lib/admin-path'
 
 /**
@@ -282,5 +284,89 @@ describe('parseAdminPath: очередь фото', () => {
     expect(photosPath()).toBe('/admin/photos')
     expect(photosPath('avatars')).toBe('/admin/photos')
     expect(photosPath('portfolio')).toBe('/admin/photos?tab=portfolio')
+  })
+})
+
+/**
+ * Маршрут обращений в поддержку: `/admin/support` — очередь, `/admin/support/{id}` —
+ * карточка. Фильтр живёт в `?status=`, по умолчанию «Ждут ответа» (`awaiting`).
+ * Неизвестный статус не должен ломать раздел: он открывает очередь по умолчанию.
+ */
+describe('parseAdminPath: обращения в поддержку', () => {
+  const REQUEST_ID = '9eb00000-0000-4000-8000-000000000001'
+
+  it('по умолчанию открывает очередь «Ждут ответа»', () => {
+    expect(parseAdminPath('/admin/support', '')).toStrictEqual({
+      kind: 'support',
+      requestId: null,
+      status: 'awaiting',
+    })
+  })
+
+  it('читает фильтр из ?status=', () => {
+    for (const status of ['awaiting', 'waiting', 'closed', 'all']) {
+      expect(
+        parseAdminPath('/admin/support', `?status=${status}`)
+      ).toStrictEqual({ kind: 'support', requestId: null, status })
+    }
+  })
+
+  it('неизвестный фильтр возвращает очередь «Ждут ответа»', () => {
+    expect(
+      parseAdminPath('/admin/support', '?status=unread')
+    ).toStrictEqual({
+      kind: 'support',
+      requestId: null,
+      status: 'awaiting',
+    })
+  })
+
+  it('карточка сохраняет фильтр из адреса', () => {
+    expect(
+      parseAdminPath(`/admin/support/${REQUEST_ID}`, '?status=closed')
+    ).toStrictEqual({
+      kind: 'support',
+      requestId: REQUEST_ID,
+      status: 'closed',
+    })
+  })
+
+  it('лишний вложенный путь остаётся notFound', () => {
+    expect(parseAdminPath('/admin/support/a/b', '')).toStrictEqual({
+      kind: 'notFound',
+    })
+  })
+})
+
+describe('supportPath', () => {
+  const REQUEST_ID = '9eb00000-0000-4000-8000-000000000001'
+
+  it('без id и фильтра ведёт в очередь по умолчанию', () => {
+    expect(supportPath()).toBe('/admin/support')
+    expect(supportPath(null, 'awaiting')).toBe('/admin/support')
+  })
+
+  it('любой другой фильтр попадает в query', () => {
+    expect(supportPath(null, 'waiting')).toBe('/admin/support?status=waiting')
+    expect(supportPath(null, 'closed')).toBe('/admin/support?status=closed')
+    expect(supportPath(null, 'all')).toBe('/admin/support?status=all')
+  })
+
+  it('фильтр едет вместе с выбранной карточкой', () => {
+    expect(supportPath(REQUEST_ID, 'all')).toBe(
+      `/admin/support/${REQUEST_ID}?status=all`
+    )
+  })
+
+  it('кодирует id в пути', () => {
+    expect(supportPath('a b', 'awaiting')).toBe('/admin/support/a%20b')
+  })
+})
+
+describe('isSupportRequestId', () => {
+  it('принимает GUID и отвергает свободные строки', () => {
+    expect(isSupportRequestId('9eb00000-0000-4000-8000-000000000001')).toBe(true)
+    expect(isSupportRequestId('e2e-support')).toBe(false)
+    expect(isSupportRequestId('')).toBe(false)
   })
 })

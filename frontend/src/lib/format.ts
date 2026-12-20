@@ -352,6 +352,11 @@ export function formatSalonsCount(count: number): string {
   return tp('salons', count)
 }
 
+/** «2 обращения» / «2 support requests» — очередь «Ждут ответа» сводки. */
+export function formatSupportRequestsCount(count: number): string {
+  return tp('supportRequests', count)
+}
+
 /** «20 записей» / «20 bookings». */
 export function formatBookingsCount(count: number): string {
   return tp('bookings', count)

@@ -80,13 +80,99 @@ export async function fetchAllMyReviews(request: APIRequestContext): Promise<MyR
   return items
 }
 
-async function csrfToken(request: APIRequestContext): Promise<string> {
+/** CSRF-токен cookie-сессии: нужен для `POST` поддержки в сценариях. */
+export async function csrfToken(request: APIRequestContext): Promise<string> {
   const response = await request.get('/api/v1/auth/csrf')
   expect(response.status(), 'GET /api/v1/auth/csrf').toBe(200)
 
   const body = (await response.json()) as { token: string }
 
   return body.token
+}
+
+/**
+ * Создаёт обращение в поддержку через API от имени роли, чей `storageState`
+ * лежит в `request`. Возвращает id обращения.
+ *
+ * Нужен сценам изоляции: чужое обращение должно существовать, чтобы проверить
+ * `404` другого клиента. `clientMessageId` новый на каждый вызов.
+ */
+export async function createSupportRequestViaApi(
+  request: APIRequestContext,
+  input: {
+    topic: 'Booking' | 'Payment' | 'Account' | 'Other'
+    message: string
+  }
+): Promise<string> {
+  const token = await csrfToken(request)
+
+  const response = await request.post('/api/v1/support/requests', {
+    headers: { 'X-CSRF-TOKEN': token },
+    data: { ...input, clientMessageId: randomUUID() },
+  })
+
+  expect(response.status(), 'POST /api/v1/support/requests').toBe(201)
+
+  const body = (await response.json()) as { id: string }
+
+  return body.id
+}
+
+/**
+ * Закрывает активное обращение роли через админский API — уборка мутирующей
+ * сцены поддержки.
+ *
+ * `200` — закрыли, `404`/`409` — обращения уже нет или оно уже закрыто
+ * (например, сценарий упал после закрытия в интерфейсе). Вызывающий кладёт
+ * уборку в `finally`; ошибка уборки означает, что фикстуры не восстановлены.
+ */
+export async function closeActiveSupportRequest(
+  playwright: PlaywrightApi,
+  role: Role = 'mutations'
+): Promise<void> {
+  const client = await playwright.request.newContext({
+    baseURL,
+    storageState: storageStatePath(role),
+  })
+  let activeId: string | null = null
+
+  try {
+    const response = await client.get('/api/v1/support/active')
+
+    expect(response.status(), 'GET /api/v1/support/active').toBe(200)
+
+    const body = (await response.json()) as {
+      request: { id: string } | null
+    }
+
+    activeId = body.request?.id ?? null
+  } finally {
+    await client.dispose()
+  }
+
+  if (activeId === null) {
+    return
+  }
+
+  const admin = await playwright.request.newContext({
+    baseURL,
+    storageState: storageStatePath('admin'),
+  })
+
+  try {
+    const token = await csrfToken(admin)
+    const response = await admin.post(
+      `/api/v1/admin/support/requests/${activeId}/close`,
+      { headers: { 'X-CSRF-TOKEN': token } }
+    )
+
+    expect(
+      [200, 404, 409],
+      `POST /api/v1/admin/support/requests/${activeId}/close: ${response.status()}`
+    ).toContain(response.status())
+  } finally {
+    await admin.dispose()
+  }
 }
 
 /** Изменение одного поля в строке журнала: JSON-скаляр или `null`. */

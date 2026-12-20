@@ -1,4 +1,5 @@
 using BarberSearch.Contracts.Common;
+using BarberSearch.Application.SupportRequests;
 using CSharpFunctionalExtensions;
 using Microsoft.AspNetCore.Mvc;
 using Shared;
@@ -52,6 +53,41 @@ public abstract class ApiController : ControllerBase
         => result.IsSuccess
             ? StatusCode(StatusCodes.Status201Created, new CreatedResourceResponse(result.Value))
             : FailureProblemDetails.CreateResult(result.Error);
+
+    /// <summary>
+    /// Ответ на создание ресурса с телом ответа: <c>201</c> с переданным контрактом при успехе,
+    /// <see cref="ProblemDetails"/> при провале.
+    /// </summary>
+    /// <remarks>
+    /// Нужен там, где созданный ресурс сразу отдаётся целиком, а не только его идентификатор:
+    /// клиент получает ленту обращения сразу после создания и не делает лишний <c>GET</c>.
+    /// </remarks>
+    protected ActionResult<TResponse> ToCreatedActionResult<TResponse>(
+        Result<TResponse, Failure> result)
+        => result.IsSuccess
+            ? StatusCode(StatusCodes.Status201Created, result.Value)
+            : FailureProblemDetails.CreateResult(result.Error);
+
+    /// <summary>
+    /// Ответ на отправку сообщения поддержки: <c>201</c> для нового сообщения, <c>200</c> для
+    /// идемпотентного повтора по <c>clientMessageId</c>; в обоих случаях в теле — сообщение.
+    /// </summary>
+    /// <remarks>
+    /// Признак <see cref="SupportMessageSendResult{TResponse}.IsNew"/> в тело не попадает: он
+    /// существует только как код состояния ответа. Провал — <see cref="ProblemDetails"/>.
+    /// </remarks>
+    protected ActionResult<TResponse> ToSendMessageResult<TResponse>(
+        Result<SupportMessageSendResult<TResponse>, Failure> result)
+    {
+        if (result.IsFailure)
+        {
+            return FailureProblemDetails.CreateResult(result.Error);
+        }
+
+        return result.Value.IsNew
+            ? StatusCode(StatusCodes.Status201Created, result.Value.Message)
+            : Ok(result.Value.Message);
+    }
 
     /// <summary>
     /// Разбирает query-параметр <c>force</c> пишущих ручек расписания.

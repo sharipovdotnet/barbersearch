@@ -9,11 +9,17 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { useNow } from '@/hooks/use-now'
 import { useI18n } from '@/i18n'
 import type { AdminSummaryOldestReview } from '@/lib/admin-summary'
-import { cataloguePath, photosPath, reviewsPath } from '@/lib/admin-path'
+import {
+  cataloguePath,
+  photosPath,
+  reviewsPath,
+  supportPath,
+} from '@/lib/admin-path'
 import {
   formatProfilesCount,
   formatReviewsCount,
   formatSalonsCount,
+  formatSupportRequestsCount,
   formatWaitingSince,
 } from '@/lib/format'
 import { navigate } from '@/lib/router'
@@ -89,6 +95,7 @@ export function SummaryScreen() {
                 summary.summary.photos.pendingPortfolioCount
               }
             />
+            <SupportBlock count={summary.summary.support.awaitingCount} />
           </div>
         )}
       </div>
@@ -386,7 +393,66 @@ function PhotosBlock({
   )
 }
 
-/** Скелетон-силуэт четырёх блоков: только первая загрузка. */
+/**
+ * Очередь поддержки: сколько обращений ждёт ответа и ссылка в раздел.
+ *
+ * Число — ровно очередь «Ждут ответа» (`status = AwaitingSupport`), а не число
+ * непрочитанных: иначе открытое, но ещё не отвеченное обращение выпало бы из
+ * счётчика. Ноль называется честно, без выдуманной работы.
+ */
+function SupportBlock({ count }: { count: number }) {
+  const { t } = useI18n()
+  const path = supportPath()
+
+  return (
+    <section
+      aria-labelledby="summary-support-heading"
+      className="space-y-3 py-5 last:pb-4"
+    >
+      <div className="space-y-1">
+        <h2
+          id="summary-support-heading"
+          className="font-heading text-lg font-semibold tracking-tight"
+        >
+          {t('Обращения в поддержку')}
+        </h2>
+        <p className="max-w-2xl text-sm text-muted-foreground">
+          {t(
+            'Обращения клиентов, которые ждут ответа поддержки. Это ровно очередь «Ждут ответа» раздела «Обращения».'
+          )}
+        </p>
+      </div>
+
+      {count === 0 ? (
+        <p className="text-sm font-medium">
+          {t('Обращений, ожидающих ответа, нет.')}
+        </p>
+      ) : (
+        <div className="space-y-3">
+          <p className="text-sm">
+            <span className="font-medium">
+              {t('Ждут ответа: {value}', {
+                value: formatSupportRequestsCount(count),
+              })}
+            </span>
+          </p>
+          <a
+            href={path}
+            className="inline-flex min-h-11 items-center rounded-md text-sm font-medium underline-offset-4 hover:underline focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none sm:min-h-8"
+            onClick={(event) => {
+              event.preventDefault()
+              navigate(path)
+            }}
+          >
+            {t('Открыть обращения')}
+          </a>
+        </div>
+      )}
+    </section>
+  )
+}
+
+/** Скелетон-силуэт пяти блоков: только первая загрузка. */
 function SummarySkeleton() {
   const { t } = useI18n()
 
@@ -410,6 +476,10 @@ function SummarySkeleton() {
       </div>
       <div className="space-y-3" aria-hidden>
         <Skeleton className="h-5 w-52" />
+        <Skeleton className="h-4 w-full max-w-sm" />
+      </div>
+      <div className="space-y-3" aria-hidden>
+        <Skeleton className="h-5 w-56" />
         <Skeleton className="h-4 w-full max-w-sm" />
       </div>
     </div>

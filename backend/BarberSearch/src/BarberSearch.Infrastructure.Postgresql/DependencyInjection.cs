@@ -17,6 +17,7 @@ using BarberSearch.Application.RefreshTokens;
 using BarberSearch.Application.Reviews;
 using BarberSearch.Application.Salons;
 using BarberSearch.Application.Specializations;
+using BarberSearch.Application.SupportRequests;
 using BarberSearch.Application.Users;
 using BarberSearch.Infrastructure.Postgresql.Audit;
 using BarberSearch.Infrastructure.Postgresql.Repositories;
@@ -85,6 +86,7 @@ public static class DependencyInjection
         services.AddScoped<IUserRepository, UserRepository>();
         services.AddScoped<IBarberProfileRepository, BarberProfileRepository>();
         services.AddScoped<IBarberRequestRepository, BarberRequestRepository>();
+        services.AddScoped<ISupportRequestRepository, SupportRequestRepository>();
         services.AddScoped<ISalonRepository, SalonRepository>();
         services.AddScoped<IHairServiceRepository, HairServiceRepository>();
         services.AddScoped<ISpecializationRepository, SpecializationRepository>();

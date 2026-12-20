@@ -30,7 +30,8 @@ public class AdminSummaryHandlerTests
         "photos",
         "users",
         "barberRequests",
-        "bookings"
+        "bookings",
+        "support"
     ];
 
     private static readonly string[] SalonFieldOrder =
@@ -63,6 +64,7 @@ public class AdminSummaryHandlerTests
         };
         var barberRequests = new FakeBarberRequestRepository { PendingCount = 8 };
         var bookings = new FakeBookingRepository { ConfirmedCount = 9 };
+        var support = new FakeSupportRequestRepository { AwaitingCount = 10 };
 
         var result = await HandleAsync(
             reviews,
@@ -70,7 +72,8 @@ public class AdminSummaryHandlerTests
             salons,
             users,
             barberRequests,
-            bookings);
+            bookings,
+            support);
 
         Assert.True(result.IsSuccess);
         Assert.Equal(3, result.Value.Reviews.PendingCount);
@@ -82,6 +85,7 @@ public class AdminSummaryHandlerTests
         Assert.Equal(6, result.Value.Users.UnverifiedCount);
         Assert.Equal(8, result.Value.BarberRequests.PendingCount);
         Assert.Equal(9, result.Value.Bookings.ConfirmedCount);
+        Assert.Equal(10, result.Value.Support.AwaitingCount);
 
         var oldestSummary = Assert.IsType<AdminSummaryOldestReviewResponse>(result.Value.Reviews.Oldest);
         Assert.Equal(oldest.Id, oldestSummary.Id);
@@ -106,6 +110,7 @@ public class AdminSummaryHandlerTests
         Assert.Equal(0, result.Value.Users.UnverifiedCount);
         Assert.Equal(0, result.Value.BarberRequests.PendingCount);
         Assert.Equal(0, result.Value.Bookings.ConfirmedCount);
+        Assert.Equal(0, result.Value.Support.AwaitingCount);
         Assert.Null(result.Value.Reviews.Oldest);
     }
 
@@ -116,6 +121,7 @@ public class AdminSummaryHandlerTests
         var users = new FakeUserRepository { PendingAvatarsCount = 2, UnverifiedCount = 6 };
         var barberRequests = new FakeBarberRequestRepository { PendingCount = 8 };
         var bookings = new FakeBookingRepository { ConfirmedCount = 9 };
+        var support = new FakeSupportRequestRepository { AwaitingCount = 4 };
         var order = new List<string>();
 
         users.BeforeCountPendingAvatars = () => order.Add("avatars");
@@ -141,23 +147,30 @@ public class AdminSummaryHandlerTests
             Assert.Equal(1, barberRequests.CountPendingCallCount);
             order.Add("bookings");
         };
+        support.BeforeCountAwaiting = () =>
+        {
+            Assert.Equal(1, bookings.CountConfirmedCallCount);
+            order.Add("support");
+        };
 
         var result = await HandleAsync(
             new FakeReviewRepository(),
             barbers,
             users: users,
             barberRequests: barberRequests,
-            bookings: bookings);
+            bookings: bookings,
+            support: support);
 
         Assert.True(result.IsSuccess);
         Assert.Equal(
-            "avatars|portfolio|users|barberRequests|bookings",
+            "avatars|portfolio|users|barberRequests|bookings|support",
             string.Join('|', order));
         Assert.Equal(1, users.CountPendingAvatarsCallCount);
         Assert.Equal(1, barbers.CountPendingPortfolioCallCount);
         Assert.Equal(1, users.CountUnverifiedCallCount);
         Assert.Equal(1, barberRequests.CountPendingCallCount);
         Assert.Equal(1, bookings.CountConfirmedCallCount);
+        Assert.Equal(1, support.CountAwaitingCallCount);
     }
 
     [Fact]
@@ -357,6 +370,22 @@ public class AdminSummaryHandlerTests
     }
 
     [Fact]
+    public async Task Handle_PropagatesSupportCountFailure()
+    {
+        var support = new FakeSupportRequestRepository
+        {
+            CountAwaitingFailure = ValidationFailure("summary.support.count")
+        };
+
+        var result = await HandleAsync(
+            new FakeReviewRepository(),
+            support: support);
+
+        Assert.True(result.IsFailure);
+        Assert.Equal("summary.support.count", result.Error.Errors[0].Code);
+    }
+
+    [Fact]
     public async Task Response_AppendsCountersWithoutMovingOldFields()
     {
         // JSON аддитивный: новые поля появляются в конце, старые не сдвигаются. Порядок
@@ -369,7 +398,8 @@ public class AdminSummaryHandlerTests
             reviews,
             users: new FakeUserRepository { UnverifiedCount = 4 },
             barberRequests: new FakeBarberRequestRepository { PendingCount = 2 },
-            bookings: new FakeBookingRepository { ConfirmedCount = 3 });
+            bookings: new FakeBookingRepository { ConfirmedCount = 3 },
+            support: new FakeSupportRequestRepository { AwaitingCount = 5 });
 
         Assert.True(result.IsSuccess);
 
@@ -390,6 +420,7 @@ public class AdminSummaryHandlerTests
         Assert.Equal(2, root.GetProperty("barberRequests").GetProperty("pendingCount").GetInt32());
         Assert.Equal(3, root.GetProperty("bookings").GetProperty("confirmedCount").GetInt32());
         Assert.Equal(4, root.GetProperty("users").GetProperty("unverifiedCount").GetInt32());
+        Assert.Equal(5, root.GetProperty("support").GetProperty("awaitingCount").GetInt32());
     }
 
     [Fact]
@@ -404,6 +435,9 @@ public class AdminSummaryHandlerTests
         Assert.Equal(
             nameof(AdminSummaryBookingsResponse.ConfirmedCount),
             Assert.Single(PropertyNames(typeof(AdminSummaryBookingsResponse))));
+        Assert.Equal(
+            nameof(AdminSummarySupportResponse.AwaitingCount),
+            Assert.Single(PropertyNames(typeof(AdminSummarySupportResponse))));
 
         var salonProperties = PropertyNames(typeof(AdminSummarySalonsResponse));
 
@@ -449,7 +483,8 @@ public class AdminSummaryHandlerTests
         FakeSalonRepository? salons = null,
         FakeUserRepository? users = null,
         FakeBarberRequestRepository? barberRequests = null,
-        FakeBookingRepository? bookings = null)
+        FakeBookingRepository? bookings = null,
+        FakeSupportRequestRepository? support = null)
     {
         var handler = new GetAdminSummaryHandler(
             reviews,
@@ -457,7 +492,8 @@ public class AdminSummaryHandlerTests
             salons ?? new FakeSalonRepository(),
             users ?? new FakeUserRepository(),
             barberRequests ?? new FakeBarberRequestRepository(),
-            bookings ?? new FakeBookingRepository());
+            bookings ?? new FakeBookingRepository(),
+            support ?? new FakeSupportRequestRepository());
 
         return handler.Handle(new GetAdminSummaryQuery(), CancellationToken.None);
     }

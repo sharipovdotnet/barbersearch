@@ -192,6 +192,7 @@ export const emptyAdminSummary = {
   users: { unverifiedCount: 0 },
   barberRequests: { pendingCount: 0 },
   bookings: { confirmedCount: 0 },
+  support: { awaitingCount: 0 },
 } as const
 
 export const handlers = [
@@ -222,6 +223,17 @@ export const handlers = [
   // Избранное — личный список на каждую авторизованную загрузку. По умолчанию
   // пусто; строки, ошибки и 401 собираются в тестах через `server.use`.
   http.get('/api/v1/users/me/favorites', () => HttpResponse.json({ items: [] })),
+  // Обращения в поддержку: по умолчанию активного обращения и истории нет, а бейдж
+  // кабинета показывает ноль. Сценарии чата, ошибок и 401 собираются через `server.use`.
+  http.get('/api/v1/support/active', () =>
+    HttpResponse.json({ request: null })
+  ),
+  http.get('/api/v1/support/requests', () =>
+    HttpResponse.json({ items: [], nextCursor: null })
+  ),
+  http.get('/api/v1/support/unread-count', () =>
+    HttpResponse.json({ unreadCount: 0 })
+  ),
   // Колокольчик уведомлений живёт в заголовке кабинета, поэтому его счётчик
   // запрашивается на каждой странице кабинета. По умолчанию — непрочитанных нет.
   http.get('/api/v1/barber/notifications/unread-count', () =>
@@ -277,6 +289,12 @@ export const handlers = [
   // Рейл админки читает сводку на каждой странице `/admin/*`. По умолчанию —
   // нули: бейджей нет. Непустые снимки собираются в тестах через `server.use`.
   http.get('/api/v1/admin/summary', () => HttpResponse.json(emptyAdminSummary)),
+  // Очередь обращений в поддержку: по умолчанию пуста. Строки, карточка и
+  // действия собираются в тестах через `server.use`; карточки по умолчанию нет,
+  // чтобы тест не получил «найденное» обращение случайно.
+  http.get('/api/v1/admin/support/requests', () =>
+    HttpResponse.json({ items: [], nextCursor: null })
+  ),
   // Очередь премодерации фото: по умолчанию обе вкладки пусты, решения отвечают
   // `204`. Строки, отказы и конфликты собираются в тестах через `server.use`.
   http.get('/api/v1/admin/photos/avatars', () =>

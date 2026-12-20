@@ -6,6 +6,7 @@ using BarberSearch.Contracts.Bookings.Admin;
 using BarberSearch.Contracts.Bookings.Barber;
 using BarberSearch.Contracts.Bookings.GetBookings;
 using BarberSearch.Contracts.Common;
+using BarberSearch.Contracts.SupportRequests.Admin;
 using BarberSearch.Domain;
 using BarberSearch.Domain.Bookings;
 using CSharpFunctionalExtensions;
@@ -27,6 +28,8 @@ public sealed class FakeBookingRepository : IBookingRepository
     private readonly Dictionary<Guid, Booking> _bookings = [];
 
     private readonly List<AdminBookingResponse> _adminRows = [];
+
+    private readonly List<(Guid UserId, AdminSupportRecentBookingResponse Row)> _recentSupportRows = [];
 
     public IReadOnlyCollection<Booking> Bookings => _bookings.Values;
 
@@ -361,6 +364,30 @@ public sealed class FakeBookingRepository : IBookingRepository
     /// Добавляет строку админского списка.
     /// </summary>
     public void AddAdminRow(AdminBookingResponse row) => _adminRows.Add(row);
+
+    /// <summary>
+    /// Добавляет последнюю бронь клиента для админской карточки поддержки.
+    /// </summary>
+    public void AddRecentSupportBooking(Guid userId, AdminSupportRecentBookingResponse row)
+        => _recentSupportRows.Add((userId, row));
+
+    public Task<Result<IReadOnlyList<AdminSupportRecentBookingResponse>, Failure>>
+        GetRecentByUserAsync(
+            Guid userId,
+            int limit,
+            CancellationToken cancellationToken = default)
+    {
+        IReadOnlyList<AdminSupportRecentBookingResponse> rows = _recentSupportRows
+            .Where(entry => entry.UserId == userId)
+            .Select(entry => entry.Row)
+            .OrderByDescending(row => row.StartAt)
+            .ThenByDescending(row => row.Id)
+            .Take(limit)
+            .ToList();
+
+        return Task.FromResult(
+            Result.Success<IReadOnlyList<AdminSupportRecentBookingResponse>, Failure>(rows));
+    }
 
     public Task<Result<IReadOnlyList<AdminBookingResponse>, Failure>> GetAdminPageAsync(
         AdminBookingFilters filters,

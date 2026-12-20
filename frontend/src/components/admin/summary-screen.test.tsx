@@ -10,7 +10,7 @@ import { problemDetails } from '@/test/msw/handlers'
 import { server } from '@/test/msw/server'
 
 /**
- * Экран сводки: четыре блока, честные нули, гейт входа и ошибки.
+ * Экран сводки: пять блоков, честные нули, гейт входа и ошибки.
  *
  * Сеть — только MSW на границе HTTP. Проверяем обещания экрана, которых не видит
  * unit-тест транспорта: числа и ссылки из контракта, тексты пустых очередей, `401`
@@ -39,6 +39,7 @@ const SUMMARY = {
   users: { unverifiedCount: 4 },
   barberRequests: { pendingCount: 5 },
   bookings: { confirmedCount: 6 },
+  support: { awaitingCount: 7 },
 }
 
 const EMPTY = {
@@ -49,6 +50,7 @@ const EMPTY = {
   users: { unverifiedCount: 0 },
   barberRequests: { pendingCount: 0 },
   bookings: { confirmedCount: 0 },
+  support: { awaitingCount: 0 },
 }
 
 /** Ответ сводки с запоминанием каждого запроса. */
@@ -80,7 +82,7 @@ describe('SummaryScreen', () => {
     vi.useRealTimers()
   })
 
-  it('показывает четыре блока с числами и ссылками из контракта', async () => {
+  it('показывает пять блоков с числами и ссылками из контракта', async () => {
     mockSummary(SUMMARY)
 
     renderSummary()
@@ -145,6 +147,15 @@ describe('SummaryScreen', () => {
     expect(
       within(photos).getByRole('link', { name: 'Открыть портфолио' })
     ).toHaveAttribute('href', '/admin/photos?tab=portfolio')
+
+    const support = screen.getByRole('region', {
+      name: 'Обращения в поддержку',
+    })
+
+    expect(within(support).getByText('Ждут ответа: 7 обращений')).toBeInTheDocument()
+    expect(
+      within(support).getByRole('link', { name: 'Открыть обращения' })
+    ).toHaveAttribute('href', '/admin/support')
   })
 
   it('нули называет честно и не показывает «самого старого»', async () => {
@@ -158,6 +169,9 @@ describe('SummaryScreen', () => {
     expect(screen.getByText('Все профили подтверждены.')).toBeInTheDocument()
     expect(screen.getByText('Выключенных салонов нет.')).toBeInTheDocument()
     expect(screen.getByText('Все фотографии проверены.')).toBeInTheDocument()
+    expect(
+      screen.getByText('Обращений, ожидающих ответа, нет.')
+    ).toBeInTheDocument()
     expect(
       screen.queryByRole('link', { name: 'Открыть аватары' })
     ).not.toBeInTheDocument()

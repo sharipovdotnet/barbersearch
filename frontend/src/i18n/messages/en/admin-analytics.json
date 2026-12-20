@@ -225,5 +225,14 @@
   "Пользователи — администрирование Klipp": "Users — Klipp administration",
   "Заявки — администрирование Klipp": "Requests — Klipp administration",
   "Брони — администрирование Klipp": "Bookings — Klipp administration",
-  "Журнал — администрирование Klipp": "Audit log — Klipp administration"
+  "Журнал — администрирование Klipp": "Audit log — Klipp administration",
+  "Обращения — администрирование Klipp": "Support — Klipp administration",
+  "Обращения": "Support",
+  "Обращения в поддержку": "Support requests",
+  "Обращения ждут ответа поддержки": "Support requests await a reply",
+  "Обращения, ждут ответа: {count}": "Support requests awaiting a reply: {count}",
+  "Обращения клиентов, которые ждут ответа поддержки. Это ровно очередь «Ждут ответа» раздела «Обращения».": "Client support requests awaiting a support reply. This is exactly the “Awaiting reply” queue of the “Support” section.",
+  "Обращений, ожидающих ответа, нет.": "There are no support requests awaiting a reply.",
+  "Ждут ответа: {value}": "Awaiting a reply: {value}",
+  "Открыть обращения": "Open support requests"
 }

@@ -17,6 +17,7 @@ using BarberSearch.Web.Auth;
 using BarberSearch.Web.Emails;
 using BarberSearch.Web.Notifications;
 using BarberSearch.Web.Push;
+using BarberSearch.Web.Support;
 using BarberSearch.Infrastructure.Storage;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Identity;
@@ -273,6 +274,12 @@ public sealed class TestApp : IAsyncDisposable
             var emailChangeCleanup = factory.Services
                 .GetRequiredService<EmailChangeTokenCleanupService>();
             await emailChangeCleanup.InitialCleanupCompleted.WaitAsync(TimeSpan.FromSeconds(30));
+
+            // Уборка закрытых обращений поддержки по ретенции тоже идёт сразу на старте:
+            // DELETE не должен гоняться со строками, которые тест сидирует после старта хоста.
+            var supportCleanup = factory.Services
+                .GetRequiredService<SupportRequestCleanupService>();
+            await supportCleanup.InitialCleanupCompleted.WaitAsync(TimeSpan.FromSeconds(30));
 
             // Старт создал каталог хранилища — проверяем, что это временный путь, а не
             // App_Data репозитория: иначе прогон оставлял бы файлы в рабочем дереве.
@@ -590,6 +597,16 @@ public sealed class TestApp : IAsyncDisposable
         var service = Services.GetRequiredService<PushDispatchService>();
 
         return await service.RunTickAsync(CancellationToken.None);
+    }
+
+    /// <summary>
+    /// Прогоняет один прогон уборки закрытых обращений поддержки без ожидания таймера.
+    /// </summary>
+    public async Task<int> RunSupportCleanupAsync()
+    {
+        var service = Services.GetRequiredService<SupportRequestCleanupService>();
+
+        return await service.CleanupOnceAsync(CancellationToken.None);
     }
 
     /// <inheritdoc />

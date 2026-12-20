@@ -132,6 +132,12 @@ public static class Constants
     // по смыслу текст администратора, и предел совпадает с varchar(500) в схеме.
     public const int MAX_PHOTO_REJECTION_REASON_LENGTH = 500;
 
+    // Обращение в поддержку. Текст сообщения и clientMessageId совпадают с varchar-колонками
+    // support_messages: строка сверх предела не пролезет в схему, поэтому домен обязан
+    // отклонить её раньше.
+    public const int MAX_SUPPORT_MESSAGE_LENGTH = 2000;
+    public const int MAX_SUPPORT_CLIENT_MESSAGE_ID_LENGTH = 64;
+
     // Окно, в которое обязан попадать StartAt брони. Сравнение идёт по абсолютному
     // моменту (DateTimeOffset), поэтому часовой пояс салона на него не влияет; допуск
     // покрывает расхождение часов клиента и сервера, а не разницу поясов.
