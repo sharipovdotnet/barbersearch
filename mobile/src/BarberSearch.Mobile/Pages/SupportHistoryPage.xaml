@@ -1,0 +1,206 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage
+    x:Class="BarberSearch.Mobile.Pages.SupportHistoryPage"
+    xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+    xmlns:loc="clr-namespace:BarberSearch.Mobile.Localization"
+    xmlns:vm="clr-namespace:BarberSearch.Mobile.Core.ViewModels.Support;assembly=BarberSearch.Mobile.Core"
+    x:DataType="vm:SupportHistoryViewModel"
+    Shell.TabBarIsVisible="False"
+    Title="{loc:Translate Key='История обращений'}">
+
+    <!--
+        История закрытых обращений: карточки, догрузка по курсору и переход в деталь.
+        Состояния взаимоисключающие и живут в одной ячейке сетки.
+    -->
+    <Grid Padding="16">
+
+        <!-- Гейт входа: без сессии истории нет и запросов нет. -->
+        <ScrollView IsVisible="{Binding ShowGate}" VerticalOptions="Center">
+            <Border
+                Padding="16"
+                BackgroundColor="{AppThemeBinding Light={StaticResource Card}, Dark={StaticResource CardDark}}"
+                Stroke="{AppThemeBinding Light={StaticResource Border}, Dark={StaticResource BorderDark}}"
+                StrokeShape="RoundRectangle 14">
+                <VerticalStackLayout Spacing="12">
+                    <Label
+                        FontFamily="GeistSemiBold"
+                        FontSize="20"
+                        HorizontalTextAlignment="Center"
+                        LineBreakMode="WordWrap"
+                        Text="{loc:Translate Key='Войдите, чтобы открыть поддержку'}" />
+                    <Label
+                        HorizontalTextAlignment="Center"
+                        LineBreakMode="WordWrap"
+                        Text="{loc:Translate Key='Чат с поддержкой доступен после входа. Вход по email и паролю.'}"
+                        TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
+                    <Label
+                        FontSize="12"
+                        HorizontalTextAlignment="Center"
+                        IsVisible="{Binding IsSessionExpired}"
+                        LineBreakMode="WordWrap"
+                        Text="{loc:Translate Key='Сессия истекла — войдите снова.'}"
+                        TextColor="{AppThemeBinding Light={StaticResource Destructive}, Dark={StaticResource DestructiveDark}}" />
+                    <Button Clicked="OnSignInClicked" HorizontalOptions="Center" Text="{loc:Translate Key='Войти'}" />
+                </VerticalStackLayout>
+            </Border>
+        </ScrollView>
+
+        <!-- Первая загрузка истории. -->
+        <VerticalStackLayout
+            IsVisible="{Binding ShowLoading}"
+            Spacing="8"
+            VerticalOptions="Center">
+            <ActivityIndicator HorizontalOptions="Center" IsRunning="{Binding ShowLoading}" />
+            <Label
+                HorizontalTextAlignment="Center"
+                Text="{loc:Translate Key='Загружаем историю обращений…'}"
+                TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
+        </VerticalStackLayout>
+
+        <!-- Ошибка первой страницы: причина и повтор. -->
+        <VerticalStackLayout
+            IsVisible="{Binding ShowError}"
+            Spacing="12"
+            VerticalOptions="Center">
+            <Label
+                FontFamily="GeistSemiBold"
+                FontSize="16"
+                HorizontalTextAlignment="Center"
+                LineBreakMode="WordWrap"
+                Text="{Binding LoadError}" />
+            <Button
+                Command="{Binding RetryCommand}"
+                HorizontalOptions="Center"
+                Text="{loc:Translate Key='Повторить'}" />
+        </VerticalStackLayout>
+
+        <!-- Пустое состояние: закрытых обращений ещё нет. -->
+        <VerticalStackLayout
+            IsVisible="{Binding ShowEmptyState}"
+            Spacing="8"
+            VerticalOptions="Center">
+            <Label
+                FontFamily="GeistSemiBold"
+                FontSize="16"
+                HorizontalTextAlignment="Center"
+                LineBreakMode="WordWrap"
+                Text="{loc:Translate Key='Закрытых обращений пока нет.'}" />
+        </VerticalStackLayout>
+
+        <!-- Список и закреплённая внизу догрузка. -->
+        <Grid
+            IsVisible="{Binding ShowList}"
+            RowDefinitions="*,Auto"
+            RowSpacing="8">
+
+            <CollectionView ItemsSource="{Binding Items}" SelectionMode="None">
+                <CollectionView.ItemTemplate>
+                    <DataTemplate x:DataType="vm:SupportHistoryItem">
+                        <Border
+                            Margin="0,0,0,8"
+                            MinimumHeightRequest="64"
+                            Padding="12"
+                            Stroke="{AppThemeBinding Light={StaticResource Border}, Dark={StaticResource BorderDark}}"
+                            StrokeShape="RoundRectangle 10">
+                            <Border.GestureRecognizers>
+                                <TapGestureRecognizer CommandParameter="{Binding .}" Tapped="OnRequestTapped" />
+                            </Border.GestureRecognizers>
+                            <VerticalStackLayout Spacing="6">
+
+                                <!-- Тема и статус: статус — текст, а не только цвет. -->
+                                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                                    <Label
+                                        FontFamily="GeistMedium"
+                                        FontSize="16"
+                                        LineBreakMode="WordWrap"
+                                        Text="{Binding TopicLabel}" />
+                                    <Border
+                                        Grid.Column="1"
+                                        Padding="8,2"
+                                        BackgroundColor="{AppThemeBinding Light={StaticResource Muted}, Dark={StaticResource MutedDark}}"
+                                        Stroke="Transparent"
+                                        StrokeShape="RoundRectangle 8"
+                                        VerticalOptions="Start">
+                                        <Label
+                                            FontSize="12"
+                                            LineBreakMode="WordWrap"
+                                            Text="{Binding StatusLabel}"
+                                            VerticalTextAlignment="Center" />
+                                    </Border>
+                                </Grid>
+
+                                <Label
+                                    FontSize="12"
+                                    LineBreakMode="WordWrap"
+                                    Text="{Binding CreatedText}"
+                                    TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
+                                <Label
+                                    FontSize="12"
+                                    LineBreakMode="WordWrap"
+                                    Text="{Binding UpdatedText}"
+                                    TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
+                                <Label
+                                    FontSize="14"
+                                    LineBreakMode="TailTruncation"
+                                    MaxLines="2"
+                                    Text="{Binding PreviewText}" />
+                            </VerticalStackLayout>
+                        </Border>
+                    </DataTemplate>
+                </CollectionView.ItemTemplate>
+            </CollectionView>
+
+            <!--
+                Явная догрузка: ошибка с повтором, индикатор и кнопка «Показать ещё».
+                Кнопка неактивна, пока идёт загрузка, и скрыта, когда ошибка уже показала
+                свой повтор, — два одинаковых действия рядом не нужны.
+            -->
+            <VerticalStackLayout Grid.Row="1" Spacing="8">
+
+                <VerticalStackLayout IsVisible="{Binding ShowLoadMoreError}" Spacing="8">
+                    <Label
+                        LineBreakMode="WordWrap"
+                        Text="{Binding LoadMoreError}"
+                        TextColor="{AppThemeBinding Light={StaticResource Destructive}, Dark={StaticResource DestructiveDark}}" />
+                    <Button
+                        Command="{Binding RetryLoadMoreCommand}"
+                        HorizontalOptions="Start"
+                        Text="{loc:Translate Key='Повторить'}" />
+                </VerticalStackLayout>
+
+                <HorizontalStackLayout
+                    HorizontalOptions="Center"
+                    IsVisible="{Binding IsLoadingMore}"
+                    Spacing="8">
+                    <ActivityIndicator IsRunning="{Binding IsLoadingMore}" />
+                    <Label
+                        Text="{loc:Translate Key='Идёт догрузка…'}"
+                        TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}"
+                        VerticalOptions="Center" />
+                </HorizontalStackLayout>
+
+                <Button
+                    Command="{Binding LoadMoreCommand}"
+                    IsVisible="{Binding ShowLoadMore}"
+                    Text="{loc:Translate Key='Показать ещё'}">
+                    <Button.Triggers>
+                        <DataTrigger
+                            Binding="{Binding IsLoadingMore}"
+                            TargetType="Button"
+                            Value="True">
+                            <Setter Property="IsEnabled" Value="False" />
+                        </DataTrigger>
+                        <DataTrigger
+                            Binding="{Binding ShowLoadMoreError}"
+                            TargetType="Button"
+                            Value="True">
+                            <Setter Property="IsVisible" Value="False" />
+                        </DataTrigger>
+                    </Button.Triggers>
+                </Button>
+            </VerticalStackLayout>
+        </Grid>
+    </Grid>
+
+</ContentPage>
