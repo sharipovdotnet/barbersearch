@@ -5175,7 +5175,7 @@ Serilog — **единственный** провайдер логировани
 |---|---|---|
 | `Enabled` | `true` | выключает только файл; консоль и S3 остаются |
 | `Path` | `logs/barbersearch-.log` | абсолютный или от content root; в образе — `/app/logs/barbersearch-.log` |
-| `RollingInterval` | `Day` | `Infinite` отклоняется: хранится ограниченное число файлов |
+| `RollingInterval` | `Day` | только `Day`: суточная ротация; любое другое значение (`Hour`, `Minute`, `Month`, `Year`, `Infinite`) отклоняется на старте, в том числе при `Enabled=false` |
 | `RetainedFileCountLimit` | `14` | 1..365 |
 | `FileSizeLimitMegabytes` | `50` | 1..1024; после предела Serilog открывает следующий файл |
 | `Shared` | `false` | включить, если несколько инстансов пишут в один каталог |
@@ -5259,8 +5259,11 @@ lifecycle-правило создаёт владелец; приложение �
 
 **Тесты.** `LoggingConfigurationTests` (секция `Logging:File` в поставляемых настройках),
 `LoggingLevelsTests` (маппинг уровней, `None`, неизвестное имя), `FileLoggingSettingsTests`
-(разрешение пути, пробная запись, диапазоны, `Infinite`), `S3LoggingSettingsTests`
-(валидация секции: обязательные ключи, Production-запрет `Enabled=false`, URL и диапазоны) и
+(разрешение пути, пробная запись, диапазоны, отклонение не-суточных `RollingInterval`,
+в том числе при `Enabled=false`), `FileLoggingRotationTests` (суточные имена и ротация по
+размеру реального файлового sink),
+`S3LoggingSettingsTests` (валидация секции: обязательные ключи, Production-запрет
+`Enabled=false`, URL и диапазоны) и
 `S3LogSinkTests` (формат и ключ объекта, ретраи и отбрасывание батча, очередь) — в
 `BarberSearch.Infrastructure.UnitTests`: у `BarberSearch.Web` нет своего unit-проекта, а этот
 уже ссылается на Web и на его `appsettings.json` (R-13).
