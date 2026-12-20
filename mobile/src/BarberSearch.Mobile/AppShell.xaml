@@ -25,7 +25,7 @@
             Route="search" />
         <ShellContent
             x:Name="MapTab"
-            Title="{loc:Translate Key='Карта'}"
+            Title="{loc:Translate Key='Сообщения'}"
             Icon="tab_map.png"
             Route="map" />
         <ShellContent

@@ -465,6 +465,7 @@ public sealed class AdminHubViewModelTests
     /// <param name="pendingPortfolio">Сколько работ портфолио ждёт проверки.</param>
     /// <param name="unverifiedBarbers">Сколько профилей без подтверждения.</param>
     /// <param name="pendingRequests">Сколько заявок в очереди.</param>
+    /// <param name="awaitingSupport">Сколько обращений поддержки ждёт ответа.</param>
     /// <returns>Ответ сервера с заданными очередями.</returns>
     private static AdminSummaryResponse Summary(
         int reviews = 0,
@@ -472,7 +473,8 @@ public sealed class AdminHubViewModelTests
         int pendingAvatars = 0,
         int pendingPortfolio = 0,
         int unverifiedBarbers = 0,
-        int pendingRequests = 0) =>
+        int pendingRequests = 0,
+        int awaitingSupport = 0) =>
         new(
             new AdminSummaryReviewsResponse(reviews, oldest),
             new AdminSummaryBarbersResponse(unverifiedBarbers),
@@ -480,7 +482,8 @@ public sealed class AdminHubViewModelTests
             new AdminSummaryPhotosResponse(pendingAvatars, pendingPortfolio),
             new AdminSummaryUsersResponse(0),
             new AdminSummaryBarberRequestsResponse(pendingRequests),
-            new AdminSummaryBookingsResponse(0));
+            new AdminSummaryBookingsResponse(0),
+            new AdminSummarySupportResponse(awaitingSupport));
 
     /// <summary>
     /// Самый старый отзыв, ждущий заданное время к <see cref="Now"/>.
