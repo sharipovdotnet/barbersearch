@@ -70,6 +70,29 @@ public class LoggingConfigurationTests
         Assert.True(file.GetProperty("FileSizeLimitMegabytes").GetInt32() > 0);
     }
 
+    [Fact]
+    public void ProductionLogging_DeclaresS3SectionWithDocumentedDefaults()
+    {
+        var s3 = ReadS3Section("appsettings.json");
+
+        // S3 поставляется выключенным и без подключений: адрес, бакет и ключи приходят
+        // только из окружения (Logging__S3__*), секретов в репозитории быть не должно.
+        Assert.False(s3.GetProperty("Enabled").GetBoolean());
+        Assert.Equal(string.Empty, s3.GetProperty("ServiceUrl").GetString());
+        Assert.Equal(string.Empty, s3.GetProperty("Bucket").GetString());
+        Assert.Equal(string.Empty, s3.GetProperty("Region").GetString());
+        Assert.Equal(string.Empty, s3.GetProperty("AccessKey").GetString());
+        Assert.Equal(string.Empty, s3.GetProperty("SecretKey").GetString());
+        Assert.True(s3.GetProperty("ForcePathStyle").GetBoolean());
+        Assert.Equal("logs/backend", s3.GetProperty("Prefix").GetString());
+        Assert.Equal(30, s3.GetProperty("FlushIntervalSeconds").GetInt32());
+        Assert.Equal(5242880, s3.GetProperty("MaxBatchBytes").GetInt32());
+        Assert.Equal(10000, s3.GetProperty("MaxQueueSize").GetInt32());
+        Assert.Equal(3, s3.GetProperty("MaxAttempts").GetInt32());
+        Assert.Equal(1000, s3.GetProperty("RetryDelayMilliseconds").GetInt32());
+        Assert.Equal(10, s3.GetProperty("ShutdownFlushTimeoutSeconds").GetInt32());
+    }
+
     /// <summary>
     /// Читает секцию <c>Logging:LogLevel</c> из файла настроек рядом с тестовой сборкой.
     /// </summary>
@@ -99,6 +122,22 @@ public class LoggingConfigurationTests
         return document.RootElement
             .GetProperty("Logging")
             .GetProperty("File")
+            .Clone();
+    }
+
+    /// <summary>
+    /// Читает секцию <c>Logging:S3</c> из файла настроек рядом с тестовой сборкой.
+    /// </summary>
+    /// <param name="fileName">Имя файла настроек, скопированного в выходной каталог.</param>
+    /// <returns>Элемент <c>S3</c>, не зависящий от жизни <see cref="JsonDocument"/>.</returns>
+    private static JsonElement ReadS3Section(string fileName)
+    {
+        var path = Path.Combine(AppContext.BaseDirectory, fileName);
+        using var document = JsonDocument.Parse(File.ReadAllText(path));
+
+        return document.RootElement
+            .GetProperty("Logging")
+            .GetProperty("S3")
             .Clone();
     }
 

@@ -19,8 +19,9 @@ using BarberSearch.Infrastructure.Storage;
 using Serilog;
 
 // Bootstrap-логгер пишет в консоль, пока хост не собран: упавшая проверка конфигурации ниже
-// должна оставить след в выводе, а не только в стеке исключения. Хост заменяет его логгером
-// из Logging:File (UseSerilog), а finally закрывает и сбрасывает файл при остановке.
+// должна оставить след в выводе, а не только в стеке исключения. При включённом S3 он также
+// получает S3-sink (см. ниже), а хост переконфигурирует его (UseSerilog) с полным набором
+// sink'ов; finally закрывает и сбрасывает журнал при остановке.
 Log.Logger = new LoggerConfiguration()
     .WriteTo.Console(formatProvider: CultureInfo.InvariantCulture)
     .CreateBootstrapLogger();
@@ -29,21 +30,41 @@ try
 {
     var builder = WebApplication.CreateBuilder(args);
 
+    // В тестовом хосте Serilog не регистрируется: WebApplicationFactory очищает провайдеры
+    // логирования, и прогон не должен писать ни файлы, ни объекты в S3
+    // (см. tests/BarberSearch.IntegrationTests/TestApp.cs).
+    var useSerilog = !builder.Environment.IsEnvironment("Testing");
+
+    // Настройки S3 читаются до StartupSettings.Load: в Production Docker logging driver у api
+    // равен none, поэтому фатальная ошибка проверки конфигурации должна попасть в S3, а не
+    // только в stdout контейнера. Bootstrap-логгер получает S3-sink, пока хост не собран.
+    S3LoggingSettings? s3Settings = null;
+
+    if (useSerilog)
+    {
+        s3Settings = S3LoggingSettings.FromConfiguration(builder.Configuration, builder.Environment);
+
+        if (s3Settings.Enabled)
+        {
+            Log.Logger = new LoggerConfiguration()
+                .WriteTo.Console(formatProvider: CultureInfo.InvariantCulture)
+                .WriteTo.Sink(new S3LogSink(s3Settings, new S3LogObjectStore(s3Settings)))
+                .CreateBootstrapLogger();
+        }
+    }
+
     // Конфигурация читается и проверяется один раз, до регистрации сервисов: отсутствие ключа
     // подписи, пути key ring или доверенного прокси должно ронять старт, а не первый запрос.
     var startup = StartupSettings.Load(builder.Configuration, builder.Environment);
 
-    // Serilog — единственный логгер приложения: консоль и файл. Уровни берутся из
-    // Logging:LogLevel (R-13), путь и ротация файла — из Logging:File; каталог проверяется
-    // здесь же, до старта хоста. В тестовом хосте Serilog не регистрируется: WebApplicationFactory
-    // очищает провайдеры логирования, и прогон не должен писать файлы
-    // (см. tests/BarberSearch.IntegrationTests/TestApp.cs).
-    var useSerilog = !builder.Environment.IsEnvironment("Testing");
-
+    // Serilog — единственный логгер приложения: консоль, файл и, при Enabled=true, S3. Уровни
+    // берутся из Logging:LogLevel (R-13), путь и ротация файла — из Logging:File, параметры
+    // S3 — из Logging:S3; каталог файла проверяется здесь же, до старта хоста.
     if (useSerilog)
     {
         builder.UseAppSerilog(
-            FileLoggingSettings.FromConfiguration(builder.Configuration, builder.Environment));
+            FileLoggingSettings.FromConfiguration(builder.Configuration, builder.Environment),
+            s3Settings);
     }
 
     // Композиционный корень: PostgreSQL и репозитории подключаются через DependencyInjection слоя Web.

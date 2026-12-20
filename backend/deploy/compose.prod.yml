@@ -21,8 +21,12 @@
 
 name: barbersearch
 
-# Every service writes to stdout/stderr; Docker rotates the files. File logging in the API
-# is disabled in its environment (Logging__File__Enabled=false) so there is exactly one sink.
+# db, caddy and migrate write to stdout/stderr; Docker rotates those json-files (50 MB x 5).
+# The API is different: Serilog ships its logs to a dedicated S3 bucket (Logging:S3,
+# DEPLOY.md §4.11) and its logging driver is none — Docker keeps no local json-file for it,
+# so `docker logs barbersearch-api` is not available. The console sink stays, but stdout is
+# discarded; the file sink is off in production (Logging__File__Enabled=false), leaving S3
+# as the only persistent sink.
 x-logging: &default-logging
   driver: json-file
   options:
@@ -57,7 +61,8 @@ services:
       ASPNETCORE_ENVIRONMENT: Production
       ASPNETCORE_URLS: http://+:8080
       TZ: UTC
-      # Logs go to stdout only; Docker rotates them (x-logging above).
+      # The persistent log sink is S3 (Logging:S3, DEPLOY.md §4.11), not the container
+      # filesystem; the file sink must stay off in production.
       Logging__File__Enabled: "false"
       # Caddy is the only proxy in front of the API. Trust forwarded headers from the
       # compose network only, never from arbitrary clients.
@@ -81,7 +86,12 @@ services:
     # editing this file:
     #   docker compose -f deploy/compose.prod.yml --env-file deploy/.env.production \
     #     run --rm --publish 127.0.0.1:8080:8080 api
-    logging: *default-logging
+    # S3 is the only persistent log sink (DEPLOY.md §4.11). driver: none means Docker writes
+    # no json-file to the VPS disk and `docker logs`/`docker compose logs api` have nothing
+    # to show; stdout is still visible when the container runs in the foreground (debug or
+    # startup-failure diagnosis, DEPLOY.md §10 "Контейнер в crash-loop").
+    logging:
+      driver: none
 
   db:
     # Debian (not alpine) for glibc locales: citext uniqueness compares with lower(), which

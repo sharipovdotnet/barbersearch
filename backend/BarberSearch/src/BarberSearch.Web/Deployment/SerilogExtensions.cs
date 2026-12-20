@@ -6,7 +6,7 @@ using Serilog.Events;
 namespace BarberSearch.Web.Deployment;
 
 /// <summary>
-/// Подключение Serilog: консоль, файл и журнал запросов.
+/// Подключение Serilog: консоль, файл, S3 и журнал запросов.
 /// </summary>
 /// <remarks>
 /// Serilog — единственный логгер приложения: <c>builder.Host.UseSerilog</c> заменяет
@@ -32,31 +32,43 @@ public static class SerilogExtensions
     private const string HEALTH_PATH_PREFIX = "/health";
 
     /// <summary>
-    /// Подключает Serilog к хосту: консоль и, если включено, файл.
+    /// Подключает Serilog к хосту: консоль и, если включено, файл и S3.
     /// </summary>
     /// <param name="builder">Построитель приложения.</param>
     /// <param name="fileSettings">Проверенные настройки файла (см. <see cref="FileLoggingSettings"/>).</param>
-    public static void UseAppSerilog(this WebApplicationBuilder builder, FileLoggingSettings fileSettings)
+    /// <param name="s3Settings">
+    /// Проверенные настройки S3 (см. <see cref="S3LoggingSettings"/>); <c>null</c> или
+    /// <c>Enabled=false</c> — журнал в S3 не пишется.
+    /// </param>
+    public static void UseAppSerilog(
+        this WebApplicationBuilder builder,
+        FileLoggingSettings fileSettings,
+        S3LoggingSettings? s3Settings = null)
     {
         ArgumentNullException.ThrowIfNull(builder);
         ArgumentNullException.ThrowIfNull(fileSettings);
 
         builder.Host.UseSerilog((context, configuration) =>
-            ConfigureLogger(configuration, context.Configuration, fileSettings));
+            ConfigureLogger(configuration, context.Configuration, fileSettings, s3Settings));
     }
 
     /// <summary>
-    /// Собирает конфигурацию логгера: уровни из <c>Logging:LogLevel</c>, sink'и — консоль и файл.
+    /// Собирает конфигурацию логгера: уровни из <c>Logging:LogLevel</c>, sink'и — консоль,
+    /// файл и S3.
     /// </summary>
     /// <param name="configuration">Конфигурация Serilog, которую дополняет метод.</param>
     /// <param name="appConfiguration">Конфигурация приложения с секцией <c>Logging:LogLevel</c>.</param>
     /// <param name="fileSettings">Настройки файла; при <c>Enabled=false</c> файл не пишется.</param>
+    /// <param name="s3Settings">
+    /// Настройки S3; при <c>null</c> или <c>Enabled=false</c> журнал в S3 не пишется.
+    /// </param>
     /// <returns>Та же конфигурация — для цепочки вызовов.</returns>
     /// <exception cref="InvalidOperationException">В <c>Logging:LogLevel</c> некорректный уровень.</exception>
     public static LoggerConfiguration ConfigureLogger(
         LoggerConfiguration configuration,
         IConfiguration appConfiguration,
-        FileLoggingSettings fileSettings)
+        FileLoggingSettings fileSettings,
+        S3LoggingSettings? s3Settings = null)
     {
         ArgumentNullException.ThrowIfNull(configuration);
         ArgumentNullException.ThrowIfNull(appConfiguration);
@@ -89,6 +101,13 @@ public static class SerilogExtensions
                 shared: fileSettings.Shared,
                 outputTemplate: OUTPUT_TEMPLATE,
                 formatProvider: CultureInfo.InvariantCulture);
+        }
+
+        if (s3Settings is { Enabled: true })
+        {
+            // Sink сам владеет транспортом и фоновым воркером; Serilog вызовет его Dispose
+            // при Log.CloseAndFlush в finally Program.cs.
+            configuration.WriteTo.Sink(new S3LogSink(s3Settings, new S3LogObjectStore(s3Settings)));
         }
 
         return configuration;
