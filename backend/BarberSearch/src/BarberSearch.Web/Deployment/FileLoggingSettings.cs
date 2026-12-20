@@ -12,7 +12,8 @@ namespace BarberSearch.Web.Deployment;
 /// на запись до запуска хоста: иначе ошибка пути всплыла бы только при первой записи и молча
 /// (Serilog by default не сообщает об ошибках sink'а).
 /// <para>
-/// Ротация суточная, хранятся последние <see cref="RetainedFileCountLimit"/> файлов;
+/// Ротация строго суточная (другой <see cref="RollingInterval"/> отклоняется на старте),
+/// хранятся последние <see cref="RetainedFileCountLimit"/> файлов;
 /// <see cref="FileSizeLimitMegabytes"/> ограничивает размер одного файла, чтобы всплеск
 /// ошибок не занял диск целиком до конца суток.
 /// </para>
@@ -45,8 +46,9 @@ public sealed record FileLoggingSettings
     public string Path { get; init; } = "logs/barbersearch-.log";
 
     /// <summary>
-    /// Интервал ротации. <see cref="RollingInterval.Infinite"/> не поддерживается:
-    /// хранить фиксированное число файлов без ротации нельзя.
+    /// Интервал ротации файла. Поддерживается только суточная ротация:
+    /// <see cref="RollingInterval.Day"/> — единственное допустимое значение, любое другое
+    /// отклоняется на старте. Хранить фиксированное число файлов без суточной ротации нельзя.
     /// </summary>
     public RollingInterval RollingInterval { get; init; } = RollingInterval.Day;
 
@@ -78,8 +80,8 @@ public sealed record FileLoggingSettings
     /// <param name="environment">Окружение: относительно его content root разрешается путь.</param>
     /// <returns>Настройки с абсолютным путём к файлу журнала.</returns>
     /// <exception cref="InvalidOperationException">
-    /// Путь не задан, не является корректным путём, каталог недоступен на запись или параметры
-    /// ротации противоречивы.
+    /// Путь не задан, не является корректным путём, каталог недоступен на запись, интервал
+    /// ротации не суточный или параметры ротации противоречивы.
     /// </exception>
     public static FileLoggingSettings FromConfiguration(
         IConfiguration configuration,
@@ -91,6 +93,10 @@ public sealed record FileLoggingSettings
         var settings = configuration.GetSection(SectionName).Get<FileLoggingSettings>()
             ?? new FileLoggingSettings();
 
+        // Интервал ротации проверяется независимо от Enabled: файл, если он включён,
+        // обязан ротироваться раз в сутки, и неверное значение не должно молча оживать.
+        ValidateRollingInterval(settings);
+
         // Выключенная запись в файл не должна ни создавать каталог, ни проверять его права:
         // в этом режиме единственным sink'ом остаётся консоль.
         if (!settings.Enabled)
@@ -98,7 +104,7 @@ public sealed record FileLoggingSettings
             return settings;
         }
 
-        ValidateRolling(settings);
+        ValidateLimits(settings);
 
         var path = settings.Path?.Trim() ?? string.Empty;
 
@@ -132,25 +138,24 @@ public sealed record FileLoggingSettings
         return settings with { Path = path };
     }
 
-    private static void ValidateRolling(FileLoggingSettings settings)
+    private static void ValidateRollingInterval(FileLoggingSettings settings)
     {
         if (!Enum.IsDefined(settings.RollingInterval))
         {
             throw new InvalidOperationException(
-                $"Logging:File:RollingInterval has an unknown value. Use one of: " +
-                $"{string.Join(", ", Enum.GetNames<RollingInterval>())}.");
+                "Logging:File:RollingInterval has an unknown value. Use Day (the default).");
         }
 
-        if (settings.RollingInterval == Serilog.RollingInterval.Infinite)
+        if (settings.RollingInterval != Serilog.RollingInterval.Day)
         {
             throw new InvalidOperationException(
-                """
-                Logging:File:RollingInterval=Infinite is not supported: the log directory keeps
-                a bounded number of files, which requires a rolling interval. Use Day (default),
-                Hour, Month or Year.
-                """);
+                $"Logging:File:RollingInterval={settings.RollingInterval} is not supported: " +
+                "only daily rotation is supported. Use Day (the default).");
         }
+    }
 
+    private static void ValidateLimits(FileLoggingSettings settings)
+    {
         if (settings.RetainedFileCountLimit < MIN_RETAINED_FILE_COUNT
             || settings.RetainedFileCountLimit > MAX_RETAINED_FILE_COUNT)
         {

@@ -63,15 +63,43 @@ public class FileLoggingSettingsTests : IDisposable
         Assert.True(Directory.Exists(Path.GetDirectoryName(absolutePath)));
     }
 
-    [Fact]
-    public void InfiniteRolling_IsRejected()
+    [Theory]
+    [InlineData("Infinite")]
+    [InlineData("Hour")]
+    [InlineData("Minute")]
+    [InlineData("Month")]
+    [InlineData("Year")]
+    public void NonDailyRolling_IsRejected(string rollingInterval)
     {
         var exception = Assert.Throws<InvalidOperationException>(() =>
             FileLoggingSettings.FromConfiguration(
-                BuildConfiguration(("Logging:File:RollingInterval", "Infinite")),
+                BuildConfiguration(("Logging:File:RollingInterval", rollingInterval)),
                 CreateEnvironment()));
 
-        Assert.Contains("RollingInterval=Infinite", exception.Message, StringComparison.Ordinal);
+        Assert.Contains(
+            $"Logging:File:RollingInterval={rollingInterval}",
+            exception.Message,
+            StringComparison.Ordinal);
+        Assert.Contains("only daily rotation is supported", exception.Message, StringComparison.Ordinal);
+        Assert.Contains("Day", exception.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Disabled_NonDailyRolling_IsRejected()
+    {
+        var exception = Assert.Throws<InvalidOperationException>(() =>
+            FileLoggingSettings.FromConfiguration(
+                BuildConfiguration(
+                    ("Logging:File:Enabled", "false"),
+                    ("Logging:File:RollingInterval", "Hour")),
+                CreateEnvironment()));
+
+        Assert.Contains(
+            "Logging:File:RollingInterval=Hour",
+            exception.Message,
+            StringComparison.Ordinal);
+        Assert.Contains("only daily rotation is supported", exception.Message, StringComparison.Ordinal);
+        Assert.Contains("Day", exception.Message, StringComparison.Ordinal);
     }
 
     [Fact]
