@@ -283,6 +283,7 @@ public sealed class LocalizationTests
             Loc.T("Слишком длинное сообщение: максимум {0} символов.", 2000));
         Assert.Equal("Created 10 Dec 10:05", Loc.T("Создано {0}", "10 Dec 10:05"));
         Assert.Equal("Messages, unread: 3", Loc.T("Сообщения, непрочитанных: {0}", 3));
+        Assert.Equal("Messages and support", Loc.T("Сообщения и поддержка"));
         Assert.Equal("Back to the current request", Loc.T("Вернуться к текущему обращению"));
         Assert.Equal("Start a new request", Loc.T("Начать новое обращение"));
         Assert.Equal("Sign in to open support", Loc.T("Войдите, чтобы открыть поддержку"));

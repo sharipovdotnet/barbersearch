@@ -1,5 +1,6 @@
 using BarberSearch.Mobile.Core.Localization;
 using BarberSearch.Mobile.Core.Push;
+using BarberSearch.Mobile.Core.Support;
 using BarberSearch.Mobile.Push;
 using BarberSearch.Mobile.Theming;
 
@@ -79,13 +80,18 @@ public partial class App : Application
 	}
 
 	/// <summary>
-	/// Регистрирует устройство, когда сессия восстановлена из хранилища или приложение
-	/// вернулось на экран.
+	/// Обновляет счётчик непрочитанных и регистрирует устройство, когда сессия восстановлена
+	/// из хранилища или приложение вернулось на экран.
 	/// </summary>
 	/// <remarks>
-	/// Регистратор сам проверяет настройку, сессию и разрешение и никогда не бросает
-	/// исключений, поэтому обработчик не показывает ошибок и не мешает появлению окна.
+	/// Счётчик — подсказка: <see cref="ISupportUnreadService.RefreshAsync"/> сам гасит ошибки
+	/// и не бросает, поэтому его вызов не ждёт ответа и не мешает появлению окна. Регистратор
+	/// сам проверяет настройку, сессию и разрешение и тоже никогда не бросает исключений.
 	/// </remarks>
-	private async void OnWindowResumed(object? sender, EventArgs e) =>
+	private async void OnWindowResumed(object? sender, EventArgs e)
+	{
+		_ = _services.GetRequiredService<ISupportUnreadService>().RefreshAsync();
+
 		await _services.GetRequiredService<IPushRegistrar>().EnsureRegisteredAsync();
+	}
 }

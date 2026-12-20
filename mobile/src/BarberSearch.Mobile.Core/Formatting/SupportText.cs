@@ -35,6 +35,11 @@ public static class SupportText
     public const int HistoryPageSize = 10;
 
     /// <summary>
+    /// Наибольшее число, которое бейдж показывает цифрами; дальше — «+».
+    /// </summary>
+    public const int BadgeCap = 99;
+
+    /// <summary>
     /// Тема обращения по умолчанию: «Другое» — последней в порядке чипов UI.
     /// </summary>
     public static SupportTopic DefaultTopic => SupportTopic.Other;
@@ -161,4 +166,21 @@ public static class SupportText
             PreviewPrefix(summary.LastMessageSender),
             summary.LastMessagePreview);
     }
+
+    /// <summary>
+    /// Число для бейджа: до <see cref="BadgeCap"/> включительно цифрами, дальше «99+»;
+    /// отрицательное число прижимается к нулю.
+    /// </summary>
+    /// <remarks>
+    /// Правило повторяет <see cref="AdminText.BadgeCount"/> и
+    /// <see cref="BarberProfileText.BadgeCount"/>: цифра в кружке не должна растить кружок.
+    /// Культура — инвариантная, чтобы бейдж не зависел от настроек телефона.
+    /// </remarks>
+    /// <param name="count">Число непрочитанных.</param>
+    /// <returns>Подпись бейджа.</returns>
+    public static string BadgeCount(int count) => count > BadgeCap
+        ? string.Concat(
+            BadgeCap.ToString(CultureInfo.InvariantCulture),
+            "+")
+        : Math.Max(count, 0).ToString(CultureInfo.InvariantCulture);
 }

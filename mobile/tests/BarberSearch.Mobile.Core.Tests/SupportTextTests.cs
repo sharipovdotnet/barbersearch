@@ -147,6 +147,16 @@ public sealed class SupportTextTests
         Assert.Equal(SupportTopic.Other, SupportText.DefaultTopic);
     }
 
+    [Theory]
+    [InlineData(0, "0")]
+    [InlineData(1, "1")]
+    [InlineData(99, "99")]
+    [InlineData(100, "99+")]
+    [InlineData(150, "99+")]
+    [InlineData(-5, "0")]
+    public void BadgeCount_EveryRange_CapsAbove99(int count, string expected) =>
+        Assert.Equal(expected, SupportText.BadgeCount(count));
+
     /// <summary>
     /// Включает язык на время теста и возвращает прежний: <see cref="Loc"/> — модульный.
     /// </summary>

@@ -65,8 +65,12 @@ public partial class AppShell : Shell
 			ReviewBookingPage.Route,
 			new PageRouteFactory<ReviewBookingPage>(services));
 
-		// История и деталь обращения живут поверх стека «Сообщений»: возврат оставляет
-		// чат с его черновиком на месте, а дочерние страницы прячут полосу вкладок.
+		// Хаб «Сообщений» — корень вкладки, а чат поддержки, история и деталь обращения
+		// открываются поверх его стека: возврат оставляет хаб на месте, чат сохраняет
+		// черновик, а дочерние страницы прячут полосу вкладок.
+		Routing.RegisterRoute(
+			SupportPage.Route,
+			new PageRouteFactory<SupportPage>(services));
 		Routing.RegisterRoute(
 			SupportHistoryPage.Route,
 			new PageRouteFactory<SupportHistoryPage>(services));
