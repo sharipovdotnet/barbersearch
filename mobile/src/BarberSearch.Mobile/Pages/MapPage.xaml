@@ -5,11 +5,11 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
     xmlns:loc="clr-namespace:BarberSearch.Mobile.Localization"
     xmlns:controls="clr-namespace:BarberSearch.Mobile.Controls"
-    Title="{loc:Translate Key='Карта'}">
+    Title="{loc:Translate Key='Сообщения'}">
 
     <!-- Заголовок навигации: ножницы перед названием раздела, как логотип в шапке веба. -->
     <Shell.TitleView>
-        <controls:BrandTitleView Text="{loc:Translate Key='Карта'}" />
+        <controls:BrandTitleView Text="{loc:Translate Key='Сообщения'}" />
     </Shell.TitleView>
 
     <VerticalStackLayout Padding="24" Spacing="8" VerticalOptions="Center">
@@ -17,7 +17,7 @@
             FontFamily="GeistSemiBold"
             FontSize="20"
             HorizontalTextAlignment="Center"
-            Text="{loc:Translate Key='Карта'}" />
+            Text="{loc:Translate Key='Сообщения'}" />
         <Label
             HorizontalTextAlignment="Center"
             Text="{loc:Translate Key='Экран появится после того, как в API будет поиск по координатам.'}"
