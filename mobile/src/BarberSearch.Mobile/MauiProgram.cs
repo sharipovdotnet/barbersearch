@@ -23,6 +23,7 @@ using BarberSearch.Mobile.Core.Location;
 using BarberSearch.Mobile.Core.Media;
 using BarberSearch.Mobile.Core.Push;
 using BarberSearch.Mobile.Core.Search;
+using BarberSearch.Mobile.Core.Support;
 using BarberSearch.Mobile.Core.Theming;
 using BarberSearch.Mobile.Core.ViewModels;
 using BarberSearch.Mobile.Core.ViewModels.Admin;
@@ -104,6 +105,11 @@ public static class MauiProgram
         // целиком, а не повторять короткую подпись, которая помещается в полосе.
         builder.ConfigureMauiHandlers(handlers =>
             handlers.AddHandler<AppShell, TabHintShellRenderer>());
+#elif IOS
+        // У Shell на iOS нет штатного бейджа вкладки: рендерер подменяет трекер нижней
+        // полосы и показывает на «Сообщениях» число непрочитанных.
+        builder.ConfigureMauiHandlers(handlers =>
+            handlers.AddHandler<AppShell, SupportBadgeShellRenderer>());
 #endif
 
         // Адрес бэкенда и сайта. По умолчанию — production-стенд: там один origin, и SPA
@@ -254,6 +260,11 @@ public static class MauiProgram
         builder.Services.AddHttpClient<ISupportApi, SupportApi>(ConfigureHttpClient)
             .AddHttpMessageHandler<AuthenticatedHttpHandler>();
 
+        // Счётчик непрочитанных сообщений поддержки — одно состояние на всё приложение:
+        // его читают страницы и платформенные рендереры вкладки, поэтому сервис синглтон,
+        // а не transient экрана.
+        builder.Services.AddSingleton<ISupportUnreadService, SupportUnreadService>();
+
         // Заявка на роль мастера — чтение и запись с Bearer: роль сервер берёт из токена,
         // а antiforgery-фильтр пропускает такой запрос без X-CSRF-TOKEN.
         builder.Services.AddHttpClient<IBarberRequestsApi, BarberRequestsApi>(ConfigureHttpClient)
@@ -355,8 +366,9 @@ public static class MauiProgram
         // столько же: состояние вкладки переживает переключения между разделами.
         builder.Services.AddTransient<BookingsViewModel>();
 
-        // «Сообщения» — вкладка, её ViewModel живёт один визит Shell; история и деталь
-        // обращения открываются поверх неё и перечитывают себя при каждом появлении.
+        // «Сообщения» — вкладка-хаб; её ViewModel живёт один визит Shell. Чат поддержки,
+        // история и деталь обращения открываются поверх неё и перечитывают себя при
+        // каждом появлении.
         builder.Services.AddTransient<MessagesViewModel>();
         builder.Services.AddTransient<SupportHistoryViewModel>();
         builder.Services.AddTransient<SupportRequestViewModel>();
@@ -465,6 +477,7 @@ public static class MauiProgram
         builder.Services.AddTransient<AdminMasterPage>();
         builder.Services.AddTransient<AdminRequestsPage>();
         builder.Services.AddTransient<AdminRequestPage>();
+        builder.Services.AddTransient<SupportPage>();
         builder.Services.AddTransient<SupportHistoryPage>();
         builder.Services.AddTransient<SupportRequestPage>();
 

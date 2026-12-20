@@ -5,7 +5,7 @@ using BarberSearch.Mobile.Core.ViewModels.Support;
 namespace BarberSearch.Mobile.Pages;
 
 /// <summary>
-/// Обращение поддержки из истории: переписка только для чтения и возврат к чату.
+/// Обращение поддержки из истории: переписка только для чтения и возврат к разделам «Сообщений».
 /// </summary>
 /// <remarks>
 /// <para>
@@ -147,9 +147,9 @@ public partial class SupportRequestPage : ContentPage, IQueryAttributable
     }
 
     /// <summary>
-    /// Возвращает к переписке на вкладке «Сообщения».
+    /// Возвращает к хабу «Сообщений»: чат поддержки и его история открываются оттуда.
     /// </summary>
-    /// <param name="sender">Кнопка «Вернуться к переписке».</param>
+    /// <param name="sender">Кнопка «Назад к сообщениям».</param>
     /// <param name="e">Аргументы события.</param>
     private async void OnBackClicked(object? sender, EventArgs e)
     {

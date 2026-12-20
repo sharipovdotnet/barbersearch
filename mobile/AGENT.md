@@ -21,8 +21,8 @@
 The Klipp client mobile app for iOS and Android on .NET MAUI (.NET 10).
 The user searches for a barber, opens the card and the free slots, books an appointment, sees
 their bookings, and — on Android — receives a push reminder an hour before a confirmed visit.
-The «Сообщения» tab carries the customer's support chat, its history and the read-only closed
-requests.
+The «Сообщения» tab is a hub: its nested «Поддержка» page carries the customer's support chat,
+its history and the read-only closed requests.
 
 An administrator opens the moderation queues and decides from the phone (§5): reviews, photos,
 profiles awaiting verification and requests to become a professional.
@@ -321,8 +321,8 @@ base addresses, `ProductionEndpoints` the production one.
 - **A long press on a tab names the section in full; the tab label stays short.** Android draws the
   Material tooltip from the menu item's title, so the hint repeated the visible label («Поиск»).
   Four full names do not fit a phone tab bar, so the labels stay «Поиск», «Сообщения», «Записи»,
-  «Профиль» while the tooltip says «Поиск мастера», «Чат с поддержкой», «Мои записи», «Мой
-  профиль» (English: «Find a barber», «Support chat», «My bookings», «My profile»).
+  «Профиль» while the tooltip says «Поиск мастера», «Сообщения и поддержка», «Мои записи», «Мой
+  профиль» (English: «Find a barber», «Messages and support», «My bookings», «My profile»).
   `Navigation/TabHints.cs` owns the route → hint mapping, and
   `Platforms/Android/TabHintShellRenderer.cs` — a `ShellRenderer` that returns its own
   `ShellItemRenderer` — writes the hint to the menu items and item views of the bar. The renderer
@@ -1984,34 +1984,63 @@ base addresses, `ProductionEndpoints` the production one.
   half-width, as in the cabinet, because stretching it would make the same button a different size
   per status. No new colour, font, radius, package or localization key enters the app.
 
-- **The «Сообщения» tab is the support chat; the map placeholder is gone.** The tab now carries
-  the web `/account/messages/support` slice, adapted to a phone: `MessagesPage` shows the active
-  request, a just-closed request read-only, or the intro with four topic chips (Booking, Payment,
-  Account, Other; default Other) and a pinned composer; «История» opens `SupportHistoryPage`
-  (closed requests, opaque cursor, «Показать ещё» with a retry that keeps the cursor) and a row
-  opens `SupportRequestPage` read-only with the safety warning and no input. The safety warning is
-  always visible, the operator is always «Поддержка», and the app invents no greeting, auto-reply,
-  typing indicator or optimistic message: only server messages are shown. History is a page
-  instead of the web's inline disclosure because on a phone the chat owns the screen and the back
-  stack is the return path. The tab route moved from `map` to `messages`, the icon from
-  `tab_map.png` to `tab_messages.png` (the web's `message-square`) and the Android long-press hint
-  to «Чат с поддержкой».
-  Polling is a page-owned 7-second timer, active only while the tab is visible and an open chat is
-  shown; it stops in the background and on the history/detail pages, and the ViewModel also
-  accepts a visibility flag, so a load that finishes after the user leaves never marks a reply
-  read. A reply that closes the active request is detected by `/active` returning nothing followed
-  by reading the previous request; the closed thread stays on screen read-only with «Начать новое
-  обращение». A `hasUnread` detail sends one `POST …/read`, failures are silent. A
-  `clientMessageId` is generated per attempt and reused across retry while the target, topic and
-  text are unchanged; the draft survives failures, `409` and `404` and clears only after server
-  success. `409 alreadyActive` / `closed` / `invalidStatus` / `conflict` show a notice and quietly
-  reload the active request; `401` returns the sign-in gate; an account switch clears the chat and
-  draft through `SessionGeneration`. A mutation epoch drops a load that started after a send began,
-  so a pre-commit snapshot cannot overwrite a just-sent message. The tab bar carries no unread
-  badge: MAUI Shell has no cross-platform badge API, so this slice keeps the read marker and the
-  `unread-count` endpoint in the API client for a later platform badge; the web hub badge is the
-  recorded deviation. The suite adds 126 cases (2701 total) for the API client, errors, text, all
-  three ViewModels and the conflict/race paths. No new package, colour or font enters the app.
+- **The «Сообщения» tab is a hub; «Поддержка» is the nested chat and history; the map placeholder
+  is gone.** The tab mirrors the web `/account/messages`: without a session `MessagesPage` shows
+  the sign-in gate («Войдите, чтобы открыть сообщения»), and with one it explains the section and
+  lists a single «Поддержка» card with the lucide `life_buoy` icon. The list is the hub's reason
+  to exist and stays extensible for future message sections. The card opens `SupportPage` on
+  route `support` — the old chat page renamed, with `MessagesViewModel` unchanged — and the tab
+  bar is hidden there (`Shell.TabBarIsVisible="False"`); history and the request detail stay
+  nested over the support stack (`SupportHistoryPage`, `SupportRequestPage`), and
+  `SupportRequestPage`'s bottom button now returns to the hub and reads «Назад к сообщениям».
+  `SupportPage` carries the web `/account/messages/support` slice, adapted to a phone: it shows
+  the active request, a just-closed request read-only, or the intro with four topic chips
+  (Booking, Payment, Account, Other; default Other) and a pinned composer; «История» opens
+  `SupportHistoryPage` (closed requests, opaque cursor, «Показать ещё» with a retry that keeps the
+  cursor) and a row opens `SupportRequestPage` read-only with the safety warning and no input. The
+  safety warning is always visible, the operator is always «Поддержка», and the app invents no
+  greeting, auto-reply, typing indicator or optimistic message: only server messages are shown.
+  History is a page instead of the web's inline disclosure because on a phone the chat owns the
+  screen and the back stack is the return path. The tab route moved from `map` to `messages`, the
+  icon from `tab_map.png` to `tab_messages.png` (the web's `message-square`) and the Android
+  long-press hint to «Сообщения и поддержка».
+  Polling is a page-owned 7-second timer, active only while the support page is visible and an
+  open chat is shown; it stops in the background and on the history/detail pages, and the
+  ViewModel also accepts a visibility flag, so a load that finishes after the user leaves never
+  marks a reply read. A reply that closes the active request is detected by `/active` returning
+  nothing followed by reading the previous request; the closed thread stays on screen read-only
+  with «Начать новое обращение». A `hasUnread` detail sends one `POST …/read`, failures are
+  silent. A `clientMessageId` is generated per attempt and reused across retry while the target,
+  topic and text are unchanged; the draft survives failures, `409` and `404` and clears only
+  after server success. `409 alreadyActive` / `closed` / `invalidStatus` / `conflict` show a
+  notice and quietly reload the active request; `401` returns the sign-in gate; an account switch
+  clears the chat and draft through `SessionGeneration`. A mutation epoch drops a load that
+  started after a send began, so a pre-commit snapshot cannot overwrite a just-sent message.
+  The unread count is one singleton `ISupportUnreadService`/`SupportUnreadService` in Core: it
+  reads `GET support/unread-count`, exposes `Count`/`HasUnread`/`BadgeText` (0 is hidden, numbers
+  up to 99 are shown, above that «99+»), raises `Changed` only when the count really changes, and
+  keeps no polling timer. The service discards an answer (or failure) from an older
+  `TokenSession.SessionGeneration`, coalesces concurrent refreshes into one request plus a single
+  follow-up read, clears to zero on `SessionEnded`, refreshes on `SessionStarted`, and hides the
+  badge on every error, `401` and an unauthenticated session. The count is refreshed when the app
+  window resumes, when the hub appears, when the support page appears and after sign-in; the tab
+  bar is hidden on `SupportPage`, so returning to the hub after reading is the moment the badge
+  clears.
+  The badge is native because MAUI 10.0.20 has no Shell badge API. Android's
+  `TabHintShellRenderer` overrides `CreateBottomNavViewAppearanceTracker` and its tracker draws a
+  Material `BadgeDrawable` (background #CE0000, white text, two-character cap, `Number` = count,
+  `RemoveBadge` at zero) with the content description «Сообщения, непрочитанных: {0}». iOS's
+  `SupportBadgeShellRenderer` (registered for `AppShell`) returns a custom
+  `ShellTabBarAppearanceTracker` that sets `UITabBarItem.BadgeValue` from `BadgeText` and the
+  badge colour #CE0000; VoiceOver reads the native tab badge. Both find the messages tab by the
+  `ShellContent` route `messages` through `Navigation/SupportBadge.cs`, take the singleton from
+  DI, subscribe once, marshal `Changed` to the main thread, hold the tab bar or controller by
+  weak reference and unsubscribe in `Dispose`. The iOS code is compile-checked only
+  (`-f net10.0-ios -t:Compile`); a full iOS run needs macOS.
+  The support slice's suite adds 126 cases for the API client, errors, text and all three
+  ViewModels; the hub slice adds 30 more (2731 total): 24 for the unread service and 6 for
+  `SupportText.BadgeCount`. No new package, table, colour or font enters the app; the two
+  life-buoy icons are the theme pair `life_buoy_light`/`life_buoy_dark` at 18 pt with stroke 2.
 
 ## 6. What the backend still lacks
 

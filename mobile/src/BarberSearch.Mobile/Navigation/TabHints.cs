@@ -27,7 +27,7 @@ internal static class TabHints
     public static string For(string? route) => route switch
     {
         "search" => Loc.T("Поиск мастера"),
-        "messages" => Loc.T("Чат с поддержкой"),
+        "messages" => Loc.T("Сообщения и поддержка"),
         "bookings" => Loc.T("Мои записи"),
         "profile" => Loc.T("Мой профиль"),
         _ => string.Empty,

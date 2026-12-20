@@ -3,8 +3,9 @@
 .NET MAUI client for iOS and Android (`.NET 10`, `net10.0-android` / `net10.0-ios`).
 
 The app is the **client** half of the product: search for a barber, the public card, the slot
-grid, booking, the customer's bookings, favourites, the support chat under «Сообщения» and — on
-Android — push reminders about a confirmed visit. An administrator also gets the moderation queues
+grid, booking, the customer's bookings, favourites, the «Сообщения» hub with its «Поддержка»
+chat and an unread badge on the Messages tab, and — on Android — push reminders about a
+confirmed visit. An administrator also gets the moderation queues
 on the phone (see «Admin queues» below), and a barber gets the cabinet — bookings, schedule, salons
 and the public card (see «Кабинет мастера» below). The web keeps the professional surface that is
 not a phone job: importing old bookings, managing its barbers, and the notification settings; the
