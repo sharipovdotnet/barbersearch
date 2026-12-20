@@ -149,6 +149,18 @@ public partial class SupportPage : ContentPage
     /// <summary>
     /// Открывает историю закрытых обращений.
     /// </summary>
+    /// <remarks>
+    /// Создание страницы истории занимает заметное время, поэтому кнопка сразу гаснет и
+    /// блокируется, а поверх неё включается индикатор: он подтверждает нажатие и закрывает
+    /// переход второму тапу через <see cref="_isNavigating"/>. Кнопка остаётся в раскладке,
+    /// поэтому шапка не прыгает при смене состояния. Пауза в один кадр нужна, чтобы
+    /// индикатор успел отрисоваться до того, как Shell займёт UI созданием страницы, —
+    /// <c>Task.Yield</c> этого не гарантирует. Кнопка, индикатор и флаг сбрасываются в
+    /// <c>finally</c>, поэтому сбой навигации или возврат на экран не оставляют экран со
+    /// спиннером навсегда. Видимость группы привязана к входу, поэтому сброс только
+    /// возвращает кнопке непрозрачность и отзывчивость: при выходе из сессии группу
+    /// прячет привязка.
+    /// </remarks>
     /// <param name="sender">Кнопка «История».</param>
     /// <param name="e">Аргументы события.</param>
     private async void OnHistoryClicked(object? sender, EventArgs e)
@@ -164,10 +176,26 @@ public partial class SupportPage : ContentPage
         {
             SuspendPolling();
 
+            HistoryButton.IsEnabled = false;
+            HistoryButton.Opacity = 0;
+            HistorySpinner.IsRunning = true;
+            HistorySpinner.IsVisible = true;
+
+            // Пауза в один кадр: индикатор должен отрисоваться раньше, чем Shell начнёт
+            // создавать страницу истории.
+            await Task.Delay(16);
+
             await Shell.Current.GoToAsync(SupportHistoryPage.Route);
         }
         finally
         {
+            // Сброс в finally: сбой навигации или возврат на экран не оставляют кнопку
+            // со спиннером навсегда.
+            HistorySpinner.IsRunning = false;
+            HistorySpinner.IsVisible = false;
+            HistoryButton.Opacity = 1;
+            HistoryButton.IsEnabled = true;
+
             _isNavigating = false;
         }
     }

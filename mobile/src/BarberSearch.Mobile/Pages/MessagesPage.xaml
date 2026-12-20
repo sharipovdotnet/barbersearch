@@ -109,12 +109,32 @@
                                 Text="{loc:Translate Key='Обращения в поддержку: напишите о записи, оплате или аккаунте.'}"
                                 TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
                         </VerticalStackLayout>
-                        <Label
+                        <!--
+                            Отклик на тап: пока Shell создаёт страницу поддержки, на месте
+                            шеврона крутится индикатор. Признак один — видимость шеврона и
+                            индикатора; страница без ViewModel, поэтому состоянием управляет
+                            код страницы.
+                        -->
+                        <Grid
                             Grid.Column="2"
-                            FontSize="20"
-                            Text="›"
-                            TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}"
-                            VerticalTextAlignment="Center" />
+                            ColumnDefinitions="Auto"
+                            VerticalOptions="Center">
+                            <Label
+                                x:Name="SupportChevron"
+                                FontSize="20"
+                                HorizontalTextAlignment="Center"
+                                Text="›"
+                                TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}"
+                                VerticalTextAlignment="Center" />
+                            <ActivityIndicator
+                                x:Name="SupportSpinner"
+                                HeightRequest="20"
+                                HorizontalOptions="Center"
+                                IsRunning="False"
+                                IsVisible="False"
+                                VerticalOptions="Center"
+                                WidthRequest="20" />
+                        </Grid>
                     </Grid>
                 </Border>
             </VerticalStackLayout>

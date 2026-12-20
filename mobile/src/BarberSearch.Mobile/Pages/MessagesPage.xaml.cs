@@ -124,6 +124,14 @@ public partial class MessagesPage : ContentPage
     /// <summary>
     /// Открывает страницу «Поддержка» поверх стека «Сообщений».
     /// </summary>
+    /// <remarks>
+    /// Создание страницы поддержки занимает заметное время, поэтому строка сразу включает
+    /// индикатор на месте шеврона: он подтверждает нажатие и закрывает переход второму тапу
+    /// через <see cref="_isNavigating"/>. Пауза в один кадр нужна, чтобы индикатор успел
+    /// отрисоваться до того, как Shell займёт UI созданием страницы, — <c>Task.Yield</c>
+    /// этого не гарантирует. Индикатор и флаг сбрасываются в <c>finally</c>, поэтому сбой
+    /// навигации или возврат на вкладку не оставляют строку со спиннером навсегда.
+    /// </remarks>
     /// <param name="sender">Карточка раздела.</param>
     /// <param name="e">Аргументы события.</param>
     private async void OnSupportTapped(object? sender, TappedEventArgs e)
@@ -137,10 +145,24 @@ public partial class MessagesPage : ContentPage
 
         try
         {
+            SupportChevron.IsVisible = false;
+            SupportSpinner.IsRunning = true;
+            SupportSpinner.IsVisible = true;
+
+            // Пауза в один кадр: индикатор должен отрисоваться раньше, чем Shell начнёт
+            // создавать страницу поддержки.
+            await Task.Delay(16);
+
             await Shell.Current.GoToAsync(SupportPage.Route);
         }
         finally
         {
+            // Сброс в finally: сбой навигации или возврат на вкладку не оставляют строку
+            // со спиннером навсегда.
+            SupportSpinner.IsRunning = false;
+            SupportSpinner.IsVisible = false;
+            SupportChevron.IsVisible = true;
+
             _isNavigating = false;
         }
     }

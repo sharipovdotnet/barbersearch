@@ -38,14 +38,34 @@
                     LineBreakMode="WordWrap"
                     Text="{loc:Translate Key='Чат с поддержкой'}"
                     VerticalOptions="Center" />
-                <Button
+                <!--
+                    Отклик на нажатие: пока Shell создаёт историю, поверх кнопки
+                    крутится индикатор, а сама кнопка гаснет и блокируется, но
+                    остаётся в раскладке — поэтому шапка не прыгает. Видимость
+                    всей группы, как и раньше, привязана к входу.
+                -->
+                <Grid
                     Grid.Column="1"
-                    BackgroundColor="{AppThemeBinding Light={StaticResource Secondary}, Dark={StaticResource SecondaryDark}}"
-                    Clicked="OnHistoryClicked"
+                    ColumnDefinitions="Auto"
                     IsVisible="{Binding IsSignedIn}"
-                    Text="{loc:Translate Key='История'}"
-                    TextColor="{AppThemeBinding Light={StaticResource SecondaryForeground}, Dark={StaticResource SecondaryForegroundDark}}"
-                    VerticalOptions="Center" />
+                    VerticalOptions="Center">
+                    <Button
+                        x:Name="HistoryButton"
+                        BackgroundColor="{AppThemeBinding Light={StaticResource Secondary}, Dark={StaticResource SecondaryDark}}"
+                        Clicked="OnHistoryClicked"
+                        Text="{loc:Translate Key='История'}"
+                        TextColor="{AppThemeBinding Light={StaticResource SecondaryForeground}, Dark={StaticResource SecondaryForegroundDark}}"
+                        VerticalOptions="Center" />
+                    <ActivityIndicator
+                        x:Name="HistorySpinner"
+                        HeightRequest="20"
+                        HorizontalOptions="Center"
+                        InputTransparent="True"
+                        IsRunning="False"
+                        IsVisible="False"
+                        VerticalOptions="Center"
+                        WidthRequest="20" />
+                </Grid>
             </Grid>
 
             <!--
