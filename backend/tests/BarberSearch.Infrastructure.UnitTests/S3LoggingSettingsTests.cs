@@ -42,7 +42,7 @@ public class S3LoggingSettingsTests
         Assert.Equal(string.Empty, settings.SecretKey);
         Assert.True(settings.ForcePathStyle);
         Assert.Equal("logs/backend", settings.Prefix);
-        Assert.Equal(30, settings.FlushIntervalSeconds);
+        Assert.Equal(300, settings.FlushIntervalSeconds);
         Assert.Equal(5242880, settings.MaxBatchBytes);
         Assert.Equal(10000, settings.MaxQueueSize);
         Assert.Equal(3, settings.MaxAttempts);
@@ -60,7 +60,7 @@ public class S3LoggingSettingsTests
         Assert.True(settings.Enabled);
         Assert.True(settings.ForcePathStyle);
         Assert.Equal("logs/backend", settings.Prefix);
-        Assert.Equal(30, settings.FlushIntervalSeconds);
+        Assert.Equal(300, settings.FlushIntervalSeconds);
         Assert.Equal(5242880, settings.MaxBatchBytes);
         Assert.Equal(10000, settings.MaxQueueSize);
         Assert.Equal(3, settings.MaxAttempts);

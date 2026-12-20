@@ -85,7 +85,7 @@ public class LoggingConfigurationTests
         Assert.Equal(string.Empty, s3.GetProperty("SecretKey").GetString());
         Assert.True(s3.GetProperty("ForcePathStyle").GetBoolean());
         Assert.Equal("logs/backend", s3.GetProperty("Prefix").GetString());
-        Assert.Equal(30, s3.GetProperty("FlushIntervalSeconds").GetInt32());
+        Assert.Equal(300, s3.GetProperty("FlushIntervalSeconds").GetInt32());
         Assert.Equal(5242880, s3.GetProperty("MaxBatchBytes").GetInt32());
         Assert.Equal(10000, s3.GetProperty("MaxQueueSize").GetInt32());
         Assert.Equal(3, s3.GetProperty("MaxAttempts").GetInt32());
