@@ -257,13 +257,6 @@ function AccountNav({
               <a
                 href={item.href}
                 aria-current={isCurrent ? 'page' : undefined}
-                aria-label={
-                  hasUnread
-                    ? t('Сообщения, непрочитанных: {count}', {
-                        count: unreadCount,
-                      })
-                    : undefined
-                }
                 className={cn(
                   'relative flex h-14 flex-col items-center justify-center gap-1 rounded-lg px-2 text-xs transition-colors outline-none focus-visible:ring-3 focus-visible:ring-ring/50 lg:h-9 lg:flex-row lg:justify-start lg:gap-2 lg:px-3 lg:text-sm',
                   isCurrent
@@ -278,7 +271,17 @@ function AccountNav({
                 }}
                 >
                   <Icon className="size-4 shrink-0" aria-hidden />
-                  {label}
+                  {/* Счётчик — часть видимого текста ссылки, поэтому имя строится
+                      из содержимого, а не aria-label: иначе axe
+                      label-content-name-mismatch считает имена расходящимися. */}
+                  <span aria-hidden={hasUnread ? true : undefined}>{label}</span>
+                  {hasUnread && (
+                    <span className="sr-only">
+                      {t('Сообщения, непрочитанных: {count}', {
+                        count: unreadCount,
+                      })}
+                    </span>
+                  )}
                   {hasUnread && (
                     <span
                       aria-hidden
