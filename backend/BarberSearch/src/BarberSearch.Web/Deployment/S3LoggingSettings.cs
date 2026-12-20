@@ -37,7 +37,7 @@ public sealed record S3LoggingSettings
 
     private const int MIN_FLUSH_INTERVAL_SECONDS = 1;
     private const int MAX_FLUSH_INTERVAL_SECONDS = 3600;
-    private const int DEFAULT_FLUSH_INTERVAL_SECONDS = 30;
+    private const int DEFAULT_FLUSH_INTERVAL_SECONDS = 300;
     private const int MIN_MAX_BATCH_BYTES = 1024;
     private const int MAX_MAX_BATCH_BYTES = 104857600;
     private const int DEFAULT_MAX_BATCH_BYTES = 5242880;
