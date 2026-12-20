@@ -290,6 +290,11 @@ public static class MauiProgram
         builder.Services.AddHttpClient<IAdminRequestsApi, AdminRequestsApi>(ConfigureHttpClient)
             .AddHttpMessageHandler<AuthenticatedHttpHandler>();
 
+        // Очередь обращений в поддержку — чтение и записи с Bearer: роль администратора
+        // сервер берёт из токена, поэтому клиент и мастер получают 403, а аноним — 401.
+        builder.Services.AddHttpClient<IAdminSupportApi, AdminSupportApi>(ConfigureHttpClient)
+            .AddHttpMessageHandler<AuthenticatedHttpHandler>();
+
         // Превью модерации: раздача media отдаёт неодобренный кадр только администратору,
         // поэтому байты читает приложение, а не загрузчик картинок платформы без заголовков.
         builder.Services.AddHttpClient<IAdminMediaApi, AdminMediaApi>(ConfigureHttpClient)
@@ -402,6 +407,8 @@ public static class MauiProgram
         builder.Services.AddTransient<AdminMasterViewModel>();
         builder.Services.AddTransient<AdminRequestsViewModel>();
         builder.Services.AddTransient<AdminRequestViewModel>();
+        builder.Services.AddTransient<AdminSupportRequestsViewModel>();
+        builder.Services.AddTransient<AdminSupportRequestViewModel>();
 
         // Кабинет мастера — один экран с четырьмя разделами: оболочка проверяет сессию,
         // роль и профиль, а разделы живут внутри страницы. Экран открывается из «Профиля»
@@ -477,6 +484,8 @@ public static class MauiProgram
         builder.Services.AddTransient<AdminMasterPage>();
         builder.Services.AddTransient<AdminRequestsPage>();
         builder.Services.AddTransient<AdminRequestPage>();
+        builder.Services.AddTransient<AdminSupportRequestsPage>();
+        builder.Services.AddTransient<AdminSupportRequestPage>();
         builder.Services.AddTransient<SupportPage>();
         builder.Services.AddTransient<SupportHistoryPage>();
         builder.Services.AddTransient<SupportRequestPage>();

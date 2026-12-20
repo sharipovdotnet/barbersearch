@@ -219,5 +219,11 @@ public partial class AppShell : Shell
 		Routing.RegisterRoute(
 			AdminRequestPage.Route,
 			new PageRouteFactory<AdminRequestPage>(services));
+		Routing.RegisterRoute(
+			AdminSupportRequestsPage.Route,
+			new PageRouteFactory<AdminSupportRequestsPage>(services));
+		Routing.RegisterRoute(
+			AdminSupportRequestPage.Route,
+			new PageRouteFactory<AdminSupportRequestPage>(services));
 	}
 }

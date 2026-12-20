@@ -15,7 +15,7 @@ namespace BarberSearch.Mobile.Core.Tests;
 /// </summary>
 /// <remarks>
 /// <para>
-/// Снимок приходит одним ответом, а раскладывается по четырём постоянным строкам: порядок
+/// Снимок приходит одним ответом, а раскладывается по пяти постоянным строкам: порядок
 /// и тексты — часть контракта экрана, поэтому проверяются и маршруты, и подписи, и числа.
 /// </para>
 /// <para>
@@ -43,22 +43,25 @@ public sealed class AdminHubViewModelTests
         AdminRoutes.Photos,
         AdminRoutes.Masters,
         AdminRoutes.Requests,
+        AdminRoutes.Support,
     ];
 
     /// <summary>
     /// Названия разделов в порядке хаба.
     /// </summary>
-    private static readonly string[] SectionTitles = ["Отзывы", "Фото", "Мастера", "Заявки"];
+    private static readonly string[] SectionTitles =
+        ["Отзывы", "Фото", "Мастера", "Заявки", "Обращения"];
 
     /// <summary>
-    /// Счётчики первого снимка: отзывы, фото (сумма двух очередей), мастера, заявки.
+    /// Счётчики первого снимка: отзывы, фото (сумма двух очередей), мастера, заявки,
+    /// обращения в поддержку.
     /// </summary>
-    private static readonly int[] FirstSnapshotCounts = [12, 7, 1, 4];
+    private static readonly int[] FirstSnapshotCounts = [12, 7, 1, 4, 3];
 
     /// <summary>
     /// Бейджи первого снимка: те же числа цифрами.
     /// </summary>
-    private static readonly string[] FirstSnapshotBadges = ["12", "7", "1", "4"];
+    private static readonly string[] FirstSnapshotBadges = ["12", "7", "1", "4", "3"];
 
     /// <summary>
     /// Подписи пустых очередей.
@@ -69,6 +72,7 @@ public sealed class AdminHubViewModelTests
         "Все фотографии проверены.",
         "Все профили подтверждены.",
         "Новых заявок нет.",
+        "Нет обращений, ждущих ответа.",
     ];
 
     [Fact]
@@ -81,7 +85,8 @@ public sealed class AdminHubViewModelTests
             pendingAvatars: 2,
             pendingPortfolio: 5,
             unverifiedBarbers: 1,
-            pendingRequests: 4));
+            pendingRequests: 4,
+            awaitingSupport: 3));
 
         var viewModel = harness.ViewModel;
 
@@ -100,7 +105,7 @@ public sealed class AdminHubViewModelTests
 
         var sections = viewModel.Sections;
 
-        Assert.Equal(4, sections.Count);
+        Assert.Equal(5, sections.Count);
         Assert.Equal(SectionRoutes, sections.Select(section => section.Route));
         Assert.Equal(SectionTitles, sections.Select(section => section.Title));
 
@@ -113,12 +118,14 @@ public sealed class AdminHubViewModelTests
         Assert.Equal("На модерации: аватары — 2, портфолио — 5", sections[1].Subtitle);
         Assert.Equal("1 профиль без подтверждения", sections[2].Subtitle);
         Assert.Equal("4 заявки в очереди", sections[3].Subtitle);
+        Assert.Equal("Ждут ответа: 3 обращения", sections[4].Subtitle);
 
         Assert.Equal("Самый старый ждёт 3 дня", sections[0].Detail);
         Assert.True(sections[0].HasDetail);
         Assert.False(sections[1].HasDetail);
         Assert.False(sections[2].HasDetail);
         Assert.False(sections[3].HasDetail);
+        Assert.False(sections[4].HasDetail);
     }
 
     [Fact]

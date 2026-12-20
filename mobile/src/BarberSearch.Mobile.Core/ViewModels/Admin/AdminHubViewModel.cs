@@ -71,6 +71,7 @@ public sealed partial class AdminHubViewModel : ObservableObject
     private readonly AdminSectionItem _photos;
     private readonly AdminSectionItem _masters;
     private readonly AdminSectionItem _requests;
+    private readonly AdminSectionItem _support;
 
     private ApiFailureKind _failureKind;
     private int _generation;
@@ -105,8 +106,9 @@ public sealed partial class AdminHubViewModel : ObservableObject
         _photos = new AdminSectionItem(AdminRoutes.Photos, Loc.T("Фото"));
         _masters = new AdminSectionItem(AdminRoutes.Masters, Loc.T("Мастера"));
         _requests = new AdminSectionItem(AdminRoutes.Requests, Loc.T("Заявки"));
+        _support = new AdminSectionItem(AdminRoutes.Support, Loc.T("Обращения"));
 
-        Sections = [_reviews, _photos, _masters, _requests];
+        Sections = [_reviews, _photos, _masters, _requests, _support];
     }
 
     /// <summary>
@@ -429,6 +431,17 @@ public sealed partial class AdminHubViewModel : ObservableObject
             requests == 0
                 ? Loc.T("Новых заявок нет.")
                 : Loc.T("{0} в очереди", Loc.Plural(PluralKey.Requests, requests)),
+            null);
+
+        var awaitingSupport = summary.Support.AwaitingCount;
+
+        _support.Apply(
+            awaitingSupport,
+            awaitingSupport == 0
+                ? Loc.T("Нет обращений, ждущих ответа.")
+                : Loc.T(
+                    "Ждут ответа: {0}",
+                    Loc.Plural(PluralKey.SupportRequests, awaitingSupport)),
             null);
     }
 

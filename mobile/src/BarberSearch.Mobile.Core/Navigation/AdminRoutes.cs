@@ -58,4 +58,14 @@ public static class AdminRoutes
     /// Карточка заявки: анкета и решение администратора.
     /// </summary>
     public const string Request = "admin-request";
+
+    /// <summary>
+    /// Очередь обращений в поддержку.
+    /// </summary>
+    public const string Support = "admin-support";
+
+    /// <summary>
+    /// Карточка обращения: переписка, клиент и ответ оператора.
+    /// </summary>
+    public const string SupportRequest = "admin-support-request";
 }

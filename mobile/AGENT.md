@@ -24,8 +24,9 @@ their bookings, and — on Android — receives a push reminder an hour before a
 The «Сообщения» tab is a hub: its nested «Поддержка» page carries the customer's support chat,
 its history and the read-only closed requests.
 
-An administrator opens the moderation queues and decides from the phone (§5): reviews, photos,
-profiles awaiting verification and requests to become a professional.
+An administrator opens the moderation queues and the support inbox from the phone (§5): reviews,
+photos, profiles awaiting verification and requests to become a professional, and answers, closes
+or reopens customer support requests in «Обращения».
 
 The professional cabinet is on the phone for a barber: one screen with four sections — client
 bookings, the weekly schedule, the places of work and the public card — opened from «Профиль».
@@ -1010,19 +1011,21 @@ base addresses, `ProductionEndpoints` the production one.
   promises a reader who will never read it. Two taps for a destructive action is the point, not
   friction to remove. After a successful decision the page pops back to the queue, whose
   `OnAppearing` refresh drops the resolved row — the section never keeps its own "changed" event.
-- **The phone ports the moderation queues, not the whole section.** Reviews, photo pre-moderation
-  (avatars and portfolio), profiles awaiting verification and requests to become a professional are
-  the four queues where an administrator's job is a decision on a record, and a decision fits a
-  phone. The rest stays web-only and is a recorded omission, not an oversight: the admin statistics
-  (the section is charts and periods over history the API does not keep, read at a desk), the catalogue
-  (hair services and specializations are data entry), salons (a form with address suggestions and
-  working hours), and users, bookings and the audit log (reference data an administrator looks up
-  while doing something else, with no decision of its own). The hub therefore lists four sections and
-  no "coming soon" rows.
+- **The phone ports the moderation queues and the support inbox, not the whole section.** Reviews,
+  photo pre-moderation (avatars and portfolio), profiles awaiting verification and requests to become
+  a professional are the four moderation queues where an administrator's job is a decision on a
+  record, and a decision fits a phone; «Обращения» adds the one queue where the job is a
+  conversation — a reply, a close or a reopen. The rest stays web-only and is a recorded omission,
+  not an oversight: the admin statistics (the section is charts and periods over history the API
+  does not keep, read at a desk), the catalogue (hair services and specializations are data entry),
+  salons (a form with address suggestions and working hours), and users, bookings and the audit log
+  (reference data an administrator looks up while doing something else, with no decision of its
+  own). The hub therefore lists five sections — Reviews, Photos, Masters, Requests, Support — and no
+  "coming soon" rows.
 - **The admin screens share one set of failure texts.** `Core/Api/Admin/AdminErrorText` holds the
   wording for network, rate limit, `403`, `401` and the per-action fallback, while the client screens
-  each keep their own copy: an administrator moves between four queues in one session, and four
-  slightly different sentences for "no connection" would read as four different products.
+  each keep their own copy: an administrator moves between the five sections in one session, and
+  five slightly different sentences for "no connection" would read as five different products.
 - **One counter needs a colour of its own.** `Colors.xaml` gains `DestructiveSolidForeground`, white
   in both themes, for the digits on the solid badge. The web paints them with `text-white` on
   `bg-destructive-solid` (`admin-rail.tsx`), which is a utility rather than a token there; on the
@@ -1041,6 +1044,30 @@ base addresses, `ProductionEndpoints` the production one.
   because the bytes now travel through the app rather than a CDN. And a failed fetch shows «Не удалось
   показать превью» instead of an empty box, since the grey placeholder alone cannot tell "still
   loading" from "the server refused".
+
+- **The admin support inbox is the fifth hub section and a two-screen queue.** «Обращения» sits
+  after «Заявки» (the web rail's order) and takes its badge from `summary.Support.AwaitingCount`,
+  not from `hasUnread`: an open but unanswered request counts, a read-and-answered one does not.
+  The list keeps the web's four filters (awaiting — the default, waiting, closed, all), the
+  per-filter empty states and the «Сначала старые» / «Сначала новые» hint, but swaps the web pager
+  for cursor infinite scroll; pull-to-refresh and a page-owned 30-second silent refresh re-read the
+  first page, and opening a card marks the request read once when the detail reports `hasUnread`.
+  The detail keeps the compact customer header above the chronological thread (the operator's
+  name; a deleted administrator stays «Оператор») and pins the Close action in that header; once
+  the request is closed the composer gives way to the closed notice and Reopen in the bottom area.
+  The customer context and recent bookings are a collapsible view toggled from the header and
+  collapsed by default, and the reply composer with the web's three templates stays at the bottom
+  while the request is open; sending reuses one `clientMessageId` across retryable failures
+  (network, `429`, `5xx`) so a retry cannot duplicate the message. A page-owned 12-second timer
+  polls the open card. Recent bookings are read-only rows: the phone has no admin booking card,
+  so the web's link has no target. The root files are `Core/Api/Admin/IAdminSupportApi.cs`,
+  `AdminSupportApi.cs`, `AdminSupportErrors.cs`, `Core/Formatting/AdminSupportText.cs`, the two
+  `AdminSupport*ViewModel` classes and the `AdminSupport*` items/helpers in `Core/ViewModels/Admin`,
+  plus the hub, `AdminRoutes.Support`/`SupportRequest` and the `SupportRequests` plural key; DI
+  registers the API client on the bearer handler and both ViewModels transient. All actions mirror
+  the web API semantics: `401` returns to the sign-in gate and clears the pair, `403` is
+  administrator-only, `404` is not found and `409` reloads the card. No new colour, font or package
+  enters the app.
 
 - **The cabinet is a row in «Профиль», not a fifth tab.** A barber is a rare role, and a fifth
   tab would spend a fifth of every other person's tab bar on it — the same trade the admin
