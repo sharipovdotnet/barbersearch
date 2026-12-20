@@ -145,6 +145,11 @@ public sealed class Localization : ILocalization
                 null),
             [PluralKey.Profiles] = new("{0} профиль", "{0} профиля", "{0} профилей", null),
             [PluralKey.Requests] = new("{0} заявка", "{0} заявки", "{0} заявок", null),
+            [PluralKey.SupportRequests] = new(
+                "{0} обращение",
+                "{0} обращения",
+                "{0} обращений",
+                null),
             [PluralKey.Visits] = new("{0} визит", "{0} визита", "{0} визитов", null),
             [PluralKey.Attempts] = new("{0} попытка", "{0} попытки", "{0} попыток", null),
             [PluralKey.UnclosedVisits] = new(
@@ -169,6 +174,7 @@ public sealed class Localization : ILocalization
                 "Showing {0} barbers"),
             [PluralKey.Profiles] = new("{0} profile", null, null, "{0} profiles"),
             [PluralKey.Requests] = new("{0} request", null, null, "{0} requests"),
+            [PluralKey.SupportRequests] = new("{0} request", null, null, "{0} requests"),
             [PluralKey.Visits] = new("{0} visit", null, null, "{0} visits"),
             [PluralKey.Attempts] = new("{0} attempt", null, null, "{0} attempts"),
             [PluralKey.UnclosedVisits] = new(

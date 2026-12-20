@@ -1,0 +1,463 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage
+    x:Class="BarberSearch.Mobile.Pages.AdminSupportRequestsPage"
+    xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+    xmlns:loc="clr-namespace:BarberSearch.Mobile.Localization"
+    xmlns:vm="clr-namespace:BarberSearch.Mobile.Core.ViewModels.Admin;assembly=BarberSearch.Mobile.Core"
+    x:DataType="vm:AdminSupportRequestsViewModel"
+    Shell.TabBarIsVisible="False"
+    Title="{loc:Translate Key='Обращения'}">
+
+    <!--
+        Очередь обращений в поддержку: список — главная поверхность телефона.
+
+        Веб держит фильтр, список и карточку на одной странице; на телефоне карточка —
+        отдельная страница, поэтому здесь остаются фильтр, строки и пустые состояния.
+        Фильтр повторяет веб: «Ждут ответа» (рабочая очередь), «Ждёт клиента», «Закрыто»
+        и «Все». Сегменты лежат в горизонтальной прокрутке: на 320 pt четыре русские
+        подписи (и тем более английские) не помещаются в одну строку, а обрезать слова
+        фильтра нельзя.
+
+        Состояния взаимоисключающие и живут в одной ячейке сетки: загрузка, сбой с повтором,
+        отказ в доступе, истёкшая сессия и содержимое с пустым состоянием.
+    -->
+    <Grid Padding="16">
+
+        <!-- Первая загрузка. -->
+        <VerticalStackLayout
+            IsVisible="{Binding IsFirstLoading}"
+            Spacing="8"
+            VerticalOptions="Center">
+            <ActivityIndicator
+                HorizontalOptions="Center"
+                IsRunning="{Binding IsFirstLoading}" />
+            <Label
+                HorizontalTextAlignment="Center"
+                Text="{loc:Translate Key='Загружаем обращения…'}"
+                TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
+        </VerticalStackLayout>
+
+        <!-- Сбой первой страницы: причина и повтор. -->
+        <VerticalStackLayout
+            IsVisible="{Binding ShowError}"
+            Spacing="12"
+            VerticalOptions="Center">
+            <Label
+                FontFamily="GeistSemiBold"
+                FontSize="16"
+                HorizontalTextAlignment="Center"
+                LineBreakMode="WordWrap"
+                Text="{loc:Translate Key='Не удалось загрузить обращения'}" />
+            <Label
+                HorizontalTextAlignment="Center"
+                LineBreakMode="WordWrap"
+                Text="{Binding ErrorMessage}"
+                TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
+            <Label
+                FontSize="12"
+                HorizontalTextAlignment="Center"
+                IsVisible="{Binding IsAutoRetrying}"
+                Text="{loc:Translate Key='Пробуем снова…'}"
+                TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
+            <Button
+                Command="{Binding RetryCommand}"
+                HorizontalOptions="Center"
+                Text="{loc:Translate Key='Повторить'}" />
+        </VerticalStackLayout>
+
+        <!-- Роль не администратор: повторять нечего, данные не запрашиваются. -->
+        <VerticalStackLayout
+            IsVisible="{Binding ShowForbidden}"
+            Spacing="8"
+            VerticalOptions="Center">
+            <Label
+                FontFamily="GeistSemiBold"
+                FontSize="16"
+                HorizontalTextAlignment="Center"
+                LineBreakMode="WordWrap"
+                Text="{loc:Translate Key='Раздел доступен только администратору'}" />
+            <Label
+                HorizontalTextAlignment="Center"
+                LineBreakMode="WordWrap"
+                Text="{loc:Translate Key='У вашей учётной записи нет прав администратора. Если доступ нужен, обратитесь к владельцу сервиса.'}"
+                TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
+        </VerticalStackLayout>
+
+        <!-- Сессия кончилась: уводим на вкладку «Профиль», где стоит форма входа. -->
+        <VerticalStackLayout
+            IsVisible="{Binding ShowSignInRequired}"
+            Spacing="12"
+            VerticalOptions="Center">
+            <Label
+                FontFamily="GeistSemiBold"
+                FontSize="16"
+                HorizontalTextAlignment="Center"
+                LineBreakMode="WordWrap"
+                Text="{loc:Translate Key='Сеанс истёк. Войдите заново.'}" />
+            <Button
+                Clicked="OnSignInClicked"
+                HorizontalOptions="Center"
+                Text="{loc:Translate Key='Войти'}" />
+        </VerticalStackLayout>
+
+        <!-- Содержимое: описание, фильтр, подсказка порядка, ошибка обновления, список и пустота. -->
+        <Grid
+            IsVisible="{Binding ShowContent}"
+            RowDefinitions="Auto,*"
+            RowSpacing="12">
+
+            <VerticalStackLayout Grid.Row="0" Spacing="8">
+
+                <Label
+                    FontSize="14"
+                    LineBreakMode="WordWrap"
+                    Text="{loc:Translate Key='Очередь обращений клиентов: ответьте, закройте или переоткройте обращение. Сначала самые давно ждущие.'}"
+                    TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
+
+                <!--
+                    Фильтр — те же сегменты, что у языка и темы в «Профиле»: значения API
+                    переключаются одним касанием, выбранный сегмент красится стилем темы.
+                    Подписи берутся из каталога, а не из VM FilterLabel: язык меняется
+                    пересборкой Shell, и кнопки должны остаться переведёнными.
+                -->
+                <Border
+                    Padding="2"
+                    SemanticProperties.Description="{loc:Translate Key='Какие обращения показать'}"
+                    Stroke="{AppThemeBinding Light={StaticResource Border}, Dark={StaticResource BorderDark}}"
+                    StrokeShape="RoundRectangle 8">
+                    <ScrollView
+                        HorizontalScrollBarVisibility="Never"
+                        Orientation="Horizontal">
+                        <HorizontalStackLayout Spacing="2">
+                            <Button
+                                x:Name="AwaitingFilterButton"
+                                Clicked="OnAwaitingFilterClicked"
+                                Style="{StaticResource SegmentButton}"
+                                Text="{loc:Translate Key='Ждут ответа'}" />
+                            <Button
+                                x:Name="WaitingFilterButton"
+                                Clicked="OnWaitingFilterClicked"
+                                Style="{StaticResource SegmentButton}"
+                                Text="{loc:Translate Key='Ждёт клиента'}" />
+                            <Button
+                                x:Name="ClosedFilterButton"
+                                Clicked="OnClosedFilterClicked"
+                                Style="{StaticResource SegmentButton}"
+                                Text="{loc:Translate Key='Закрыто'}" />
+                            <Button
+                                x:Name="AllFilterButton"
+                                Clicked="OnAllFilterClicked"
+                                Style="{StaticResource SegmentButton}"
+                                Text="{loc:Translate Key='Все'}" />
+                        </HorizontalStackLayout>
+                    </ScrollView>
+                </Border>
+
+                <!--
+                    Сбой тихого обновления при уже показанных строках: список остаётся на
+                    месте, а тонкая строка над ним объясняет, почему данные не свежие.
+                -->
+                <Label
+                    FontSize="12"
+                    IsVisible="{Binding HasRefreshError}"
+                    LineBreakMode="WordWrap"
+                    Text="{Binding RefreshError}"
+                    TextColor="{AppThemeBinding Light={StaticResource Destructive}, Dark={StaticResource DestructiveDark}}" />
+
+                <!-- Порядок очереди и время снимка: числа на экране кто-то только что прочитал. -->
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                    <Label
+                        FontSize="12"
+                        LineBreakMode="TailTruncation"
+                        Text="{Binding SortHint}"
+                        TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}"
+                        VerticalOptions="Center" />
+                    <Label
+                        Grid.Column="1"
+                        FontSize="12"
+                        HorizontalTextAlignment="End"
+                        IsVisible="{Binding HasUpdatedAt}"
+                        LineBreakMode="TailTruncation"
+                        Text="{Binding UpdatedAtText}"
+                        TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}"
+                        VerticalOptions="Center" />
+                </Grid>
+
+            </VerticalStackLayout>
+
+            <!-- Список: свайп вниз обновляет, прокрутка догружает. -->
+            <RefreshView
+                Grid.Row="1"
+                Command="{Binding RefreshCommand}"
+                IsRefreshing="{Binding IsRefreshing}"
+                IsVisible="{Binding ShowList}">
+                <CollectionView
+                    ItemsSource="{Binding Items}"
+                    RemainingItemsThreshold="3"
+                    RemainingItemsThresholdReachedCommand="{Binding LoadMoreCommand}"
+                    SelectionMode="None">
+                    <CollectionView.ItemsLayout>
+                        <LinearItemsLayout Orientation="Vertical" />
+                    </CollectionView.ItemsLayout>
+
+                    <CollectionView.ItemTemplate>
+                        <DataTemplate x:DataType="vm:AdminSupportItem">
+                            <!--
+                                Карточка строки целиком — одна цель касания. Цвет не единственный
+                                сигнал: у статуса всегда есть текст, непрочитанное подчёркнуто
+                                ещё и аватаром, а точка непрочитанного объясняется подписью
+                                AccessibilityLabel для экранного диктора.
+                            -->
+                            <Border
+                                Margin="0,0,0,10"
+                                Padding="14"
+                                BackgroundColor="{AppThemeBinding Light={StaticResource Card}, Dark={StaticResource CardDark}}"
+                                MinimumHeightRequest="64"
+                                SemanticProperties.Description="{Binding AccessibilityLabel}"
+                                SemanticProperties.Hint="{loc:Translate Key='Открыть обращение'}"
+                                Stroke="{AppThemeBinding Light={StaticResource Border}, Dark={StaticResource BorderDark}}"
+                                StrokeShape="RoundRectangle 14">
+                                <Border.GestureRecognizers>
+                                    <TapGestureRecognizer CommandParameter="{Binding .}" Tapped="OnRequestTapped" />
+                                </Border.GestureRecognizers>
+
+                                <VerticalStackLayout Spacing="10">
+
+                                    <!-- Аватар, имя с email и статус. -->
+                                    <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
+                                        <Border
+                                            WidthRequest="40"
+                                            HeightRequest="40"
+                                            Padding="0"
+                                            BackgroundColor="{AppThemeBinding Light={StaticResource Muted}, Dark={StaticResource MutedDark}}"
+                                            HorizontalOptions="Start"
+                                            StrokeShape="RoundRectangle 20"
+                                            StrokeThickness="0"
+                                            VerticalOptions="Start">
+                                            <Border.Triggers>
+                                                <DataTrigger
+                                                    Binding="{Binding HasUnread}"
+                                                    TargetType="Border"
+                                                    Value="True">
+                                                    <Setter
+                                                        Property="BackgroundColor"
+                                                        Value="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource PrimaryDark}}" />
+                                                </DataTrigger>
+                                            </Border.Triggers>
+                                            <Label
+                                                FontFamily="GeistSemiBold"
+                                                FontSize="15"
+                                                HorizontalOptions="Center"
+                                                Text="{Binding Initials}"
+                                                VerticalOptions="Center">
+                                                <Label.Triggers>
+                                                    <DataTrigger
+                                                        Binding="{Binding HasUnread}"
+                                                        TargetType="Label"
+                                                        Value="True">
+                                                        <Setter
+                                                            Property="TextColor"
+                                                            Value="{AppThemeBinding Light={StaticResource PrimaryForeground}, Dark={StaticResource PrimaryForegroundDark}}" />
+                                                    </DataTrigger>
+                                                </Label.Triggers>
+                                            </Label>
+                                        </Border>
+
+                                        <VerticalStackLayout Grid.Column="1" Spacing="2">
+                                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+                                                <Label
+                                                    FontFamily="GeistMedium"
+                                                    FontSize="16"
+                                                    LineBreakMode="TailTruncation"
+                                                    MaxLines="1"
+                                                    Text="{Binding CustomerName}"
+                                                    VerticalOptions="Center">
+                                                    <Label.Triggers>
+                                                        <DataTrigger
+                                                            Binding="{Binding HasUnread}"
+                                                            TargetType="Label"
+                                                            Value="True">
+                                                            <Setter Property="FontFamily" Value="GeistSemiBold" />
+                                                        </DataTrigger>
+                                                    </Label.Triggers>
+                                                </Label>
+                                                <!-- Точка непрочитанного: цвет — не единственный сигнал. -->
+                                                <Border
+                                                    Grid.Column="1"
+                                                    WidthRequest="8"
+                                                    HeightRequest="8"
+                                                    BackgroundColor="{AppThemeBinding Light={StaticResource DestructiveSolid}, Dark={StaticResource DestructiveSolidDark}}"
+                                                    IsVisible="{Binding HasUnread}"
+                                                    StrokeShape="RoundRectangle 4"
+                                                    StrokeThickness="0"
+                                                    VerticalOptions="Center" />
+                                            </Grid>
+                                            <Label
+                                                FontSize="12"
+                                                LineBreakMode="TailTruncation"
+                                                MaxLines="1"
+                                                Text="{Binding CustomerEmail}"
+                                                TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
+                                        </VerticalStackLayout>
+
+                                        <!--
+                                            Статус — текст, а не только цвет. Длинная подпись
+                                            переносится внутри пилюли: на 320 pt она не должна
+                                            вытеснить имя и email из карточки.
+                                        -->
+                                        <Border
+                                            Grid.Column="2"
+                                            Padding="8,2"
+                                            BackgroundColor="{AppThemeBinding Light={StaticResource Muted}, Dark={StaticResource MutedDark}}"
+                                            HorizontalOptions="Start"
+                                            Stroke="Transparent"
+                                            StrokeShape="RoundRectangle 8"
+                                            VerticalOptions="Start">
+                                            <Border.Triggers>
+                                                <DataTrigger
+                                                    Binding="{Binding IsAwaitingSupport}"
+                                                    TargetType="Border"
+                                                    Value="True">
+                                                    <Setter
+                                                        Property="BackgroundColor"
+                                                        Value="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource PrimaryDark}}" />
+                                                </DataTrigger>
+                                            </Border.Triggers>
+                                            <Label
+                                                FontSize="12"
+                                                HorizontalTextAlignment="Center"
+                                                LineBreakMode="WordWrap"
+                                                MaximumWidthRequest="88"
+                                                Text="{Binding StatusLabel}"
+                                                VerticalTextAlignment="Center">
+                                                <Label.Triggers>
+                                                    <DataTrigger
+                                                        Binding="{Binding IsAwaitingSupport}"
+                                                        TargetType="Label"
+                                                        Value="True">
+                                                        <Setter
+                                                            Property="TextColor"
+                                                            Value="{AppThemeBinding Light={StaticResource PrimaryForeground}, Dark={StaticResource PrimaryForegroundDark}}" />
+                                                    </DataTrigger>
+                                                </Label.Triggers>
+                                            </Label>
+                                        </Border>
+                                    </Grid>
+
+                                    <!-- Тема и время: ожидание для очереди либо дата обновления. -->
+                                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                                        <Border
+                                            Padding="8,2"
+                                            BackgroundColor="{AppThemeBinding Light={StaticResource Muted}, Dark={StaticResource MutedDark}}"
+                                            HorizontalOptions="Start"
+                                            Stroke="Transparent"
+                                            StrokeShape="RoundRectangle 6"
+                                            VerticalOptions="Center">
+                                            <Label
+                                                FontSize="12"
+                                                LineBreakMode="TailTruncation"
+                                                MaxLines="1"
+                                                Text="{Binding TopicLabel}" />
+                                        </Border>
+                                        <Label
+                                            Grid.Column="1"
+                                            FontSize="12"
+                                            HorizontalTextAlignment="End"
+                                            LineBreakMode="TailTruncation"
+                                            MaxLines="1"
+                                            Text="{Binding TimeText}"
+                                            TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}"
+                                            VerticalOptions="Center" />
+                                    </Grid>
+
+                                    <!-- Превью последнего сообщения: две строки, дальше многоточие. -->
+                                    <Label
+                                        FontSize="14"
+                                        LineBreakMode="TailTruncation"
+                                        MaxLines="2"
+                                        Text="{Binding PreviewText}" />
+
+                                </VerticalStackLayout>
+                            </Border>
+                        </DataTemplate>
+                    </CollectionView.ItemTemplate>
+
+                    <!-- Футер: догрузка и её сбой; время снимка стоит в шапке списка. -->
+                    <CollectionView.Footer>
+                        <VerticalStackLayout Padding="0,8,0,24" Spacing="8">
+                            <HorizontalStackLayout
+                                HorizontalOptions="Center"
+                                IsVisible="{Binding IsLoadingMore}"
+                                Spacing="8">
+                                <ActivityIndicator IsRunning="{Binding IsLoadingMore}" />
+                                <Label
+                                    Text="{loc:Translate Key='Идёт догрузка…'}"
+                                    TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}"
+                                    VerticalOptions="Center" />
+                            </HorizontalStackLayout>
+                            <VerticalStackLayout IsVisible="{Binding ShowLoadMoreError}" Spacing="8">
+                                <Label
+                                    LineBreakMode="WordWrap"
+                                    Text="{loc:Translate Key='Не удалось загрузить ещё обращения.'}"
+                                    TextColor="{AppThemeBinding Light={StaticResource Destructive}, Dark={StaticResource DestructiveDark}}" />
+                                <Label
+                                    FontSize="12"
+                                    HorizontalOptions="Start"
+                                    IsVisible="{Binding IsLoadMoreAutoRetrying}"
+                                    Text="{loc:Translate Key='Пробуем снова…'}"
+                                    TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
+                                <Button
+                                    Command="{Binding RetryLoadMoreCommand}"
+                                    HorizontalOptions="Start"
+                                    Text="{loc:Translate Key='Повторить'}" />
+                            </VerticalStackLayout>
+                        </VerticalStackLayout>
+                    </CollectionView.Footer>
+
+                </CollectionView>
+            </RefreshView>
+
+            <!--
+                Пустое состояние: у каждого фильтра своя причина, а иконка в кружке
+                отделяет пустоту от сбоя загрузки. Стоит в той же ячейке, что и список.
+            -->
+            <VerticalStackLayout
+                Grid.Row="1"
+                Margin="0,24,0,0"
+                IsVisible="{Binding ShowEmptyState}"
+                Spacing="12"
+                VerticalOptions="Center">
+                <Border
+                    WidthRequest="48"
+                    HeightRequest="48"
+                    Padding="0"
+                    BackgroundColor="{AppThemeBinding Light={StaticResource Muted}, Dark={StaticResource MutedDark}}"
+                    HorizontalOptions="Center"
+                    StrokeShape="RoundRectangle 24"
+                    StrokeThickness="0">
+                    <Image
+                        HeightRequest="20"
+                        HorizontalOptions="Center"
+                        Source="{AppThemeBinding Light=message_square_light.png, Dark=message_square_dark.png}"
+                        VerticalOptions="Center"
+                        WidthRequest="20" />
+                </Border>
+                <Label
+                    FontFamily="GeistSemiBold"
+                    FontSize="16"
+                    HorizontalTextAlignment="Center"
+                    LineBreakMode="WordWrap"
+                    Text="{Binding EmptyStateTitle}" />
+                <Label
+                    HorizontalTextAlignment="Center"
+                    LineBreakMode="WordWrap"
+                    Text="{Binding EmptyStateDescription}"
+                    TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
+            </VerticalStackLayout>
+
+        </Grid>
+
+    </Grid>
+
+</ContentPage>
