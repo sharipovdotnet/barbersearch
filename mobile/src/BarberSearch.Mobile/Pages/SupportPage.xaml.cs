@@ -149,6 +149,20 @@ public partial class SupportPage : ContentPage
     /// <summary>
     /// Открывает историю закрытых обращений.
     /// </summary>
+    /// <remarks>
+    /// Создание страницы истории занимает заметное время, поэтому поверх кнопки
+    /// проявляется слой в цвете кнопки с вращающимся индикатором: он подтверждает
+    /// нажатие и закрывает переход второму тапу через <see cref="_isNavigating"/>.
+    /// Кнопка остаётся видимой и в раскладке, поэтому шапка не прыгает при смене
+    /// состояния. Слой проявляется анимацией, и это даёт индикатору отрисоваться до
+    /// того, как Shell займёт UI созданием страницы, — <c>Task.Yield</c> этого не
+    /// гарантирует. Кнопка блокируется только после того, как слой полностью её
+    /// закрыл, чтобы недоступный вид не мелькал под анимацией. Слой, индикатор,
+    /// блокировка кнопки и флаг сбрасываются в <c>finally</c>, поэтому сбой навигации
+    /// или возврат на экран не оставляют экран с индикатором навсегда. Видимость
+    /// группы привязана к входу, поэтому сброс только возвращает кнопке отзывчивость:
+    /// при выходе из сессии группу прячет привязка.
+    /// </remarks>
     /// <param name="sender">Кнопка «История».</param>
     /// <param name="e">Аргументы события.</param>
     private async void OnHistoryClicked(object? sender, EventArgs e)
@@ -164,10 +178,27 @@ public partial class SupportPage : ContentPage
         {
             SuspendPolling();
 
+            HistorySpinner.IsRunning = true;
+            HistoryLoading.Opacity = 0;
+            HistoryLoading.IsVisible = true;
+
+            await HistoryLoading.FadeToAsync(1, 120, Easing.CubicOut);
+
+            // Блокируем кнопку, когда слой уже полностью её закрыл: так недоступный
+            // вид кнопки не мелькает под анимацией.
+            HistoryButton.IsEnabled = false;
+
             await Shell.Current.GoToAsync(SupportHistoryPage.Route);
         }
         finally
         {
+            // Сброс в finally: сбой навигации или возврат на экран не оставляют кнопку
+            // с индикатором навсегда.
+            HistorySpinner.IsRunning = false;
+            HistoryLoading.IsVisible = false;
+            HistoryLoading.Opacity = 0;
+            HistoryButton.IsEnabled = true;
+
             _isNavigating = false;
         }
     }
