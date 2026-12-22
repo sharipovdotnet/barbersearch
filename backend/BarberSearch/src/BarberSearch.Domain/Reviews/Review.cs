@@ -44,6 +44,16 @@ public class Review : AggregateRoot
 
     public bool IsPublished { get; private set; }
 
+    /// <summary>
+    /// Ключ идемпотентности создания отзыва; <c>null</c> — ключ не передавался.
+    /// </summary>
+    /// <remarks>
+    /// Хранится на отзыве всю его жизнь: повтор создания с тем же ключом и тем же телом
+    /// возвращает уже созданный отзыв, а не второй. Ключ необязателен, поэтому старые
+    /// клиенты без поля продолжают создавать отзывы как раньше.
+    /// </remarks>
+    public string? IdempotencyKey { get; private set; }
+
     private Review()
     {
     }
@@ -57,11 +67,15 @@ public class Review : AggregateRoot
     /// <param name="userId">Идентификатор автора отзыва.</param>
     /// <param name="rating">Оценка от 1 до 5.</param>
     /// <param name="text">Текст отзыва; <c>null</c> — без текста.</param>
+    /// <param name="idempotencyKey">
+    /// Ключ идемпотентности создания; пробелы по краям срезаются, пустая строка — <c>null</c>.
+    /// </param>
     public static Result<Review, Failure> Create(
         Booking booking,
         Guid userId,
         int rating,
-        string? text)
+        string? text,
+        string? idempotencyKey = null)
     {
         ArgumentNullException.ThrowIfNull(booking);
 
@@ -84,6 +98,12 @@ public class Review : AggregateRoot
                 nameof(text)));
         }
 
+        var normalizedIdempotencyKey = NormalizeIdempotencyKey(idempotencyKey);
+        if (ValidateIdempotencyKey(normalizedIdempotencyKey) is { } idempotencyKeyError)
+        {
+            return new Failure(idempotencyKeyError);
+        }
+
         return new Review
         {
             BookingId = booking.Id,
@@ -91,8 +111,42 @@ public class Review : AggregateRoot
             UserId = userId,
             Rating = rating,
             Text = text,
-            IsPublished = false
+            IsPublished = false,
+            IdempotencyKey = normalizedIdempotencyKey
         };
+    }
+
+    /// <summary>
+    /// Приводит ключ идемпотентности к каноническому виду: срезает пробелы по краям,
+    /// пустой ключ превращает в <c>null</c>.
+    /// </summary>
+    /// <param name="idempotencyKey">Ключ из запроса или <c>null</c>.</param>
+    public static string? NormalizeIdempotencyKey(string? idempotencyKey)
+        => string.IsNullOrWhiteSpace(idempotencyKey) ? null : idempotencyKey.Trim();
+
+    /// <summary>
+    /// Проверяет длину нормализованного ключа идемпотентности; возвращает <c>null</c>,
+    /// если ключ корректен.
+    /// </summary>
+    /// <remarks>
+    /// Проверка вынесена из <see cref="Create"/> в отдельный метод, чтобы обработчик мог
+    /// отклонить слишком длинный ключ до обращения к репозиторию.
+    /// </remarks>
+    /// <param name="idempotencyKey">Нормализованный ключ или <c>null</c>.</param>
+    public static Error? ValidateIdempotencyKey(string? idempotencyKey)
+    {
+        if (idempotencyKey is { Length: > Constants.MAX_IDEMPOTENCY_KEY_LENGTH })
+        {
+            return Error.Validation(
+                "review.create.idempotencyKey",
+                $"""
+                 Idempotency key cannot be longer than
+                 {Constants.MAX_IDEMPOTENCY_KEY_LENGTH} characters.
+                 """,
+                nameof(idempotencyKey));
+        }
+
+        return null;
     }
 
     /// <summary>

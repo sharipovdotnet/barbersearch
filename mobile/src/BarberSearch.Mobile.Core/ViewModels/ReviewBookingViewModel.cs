@@ -4,6 +4,7 @@ using BarberSearch.Mobile.Core.Api;
 using BarberSearch.Mobile.Core.Api.Reviews;
 using BarberSearch.Mobile.Core.Formatting;
 using BarberSearch.Mobile.Core.Localization;
+using BarberSearch.Mobile.Core.Offline;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 
@@ -47,24 +48,53 @@ public sealed partial class ReviewBookingViewModel : ObservableObject
     private static string SessionExpiredText => Loc.T("Сессия истекла — войдите снова.");
 
     private readonly IReviewsApi _reviewsApi;
+    private readonly IOutbox? _outbox;
 
     private BookingListItem? _item;
+
+    /// <summary>
+    /// Неподтверждённая операция очереди по брони; <c>null</c> — операции по отзыву нет.
+    /// </summary>
+    private OutboxOperation? _pendingOperation;
 
     /// <summary>
     /// Создаёт экран отзыва.
     /// </summary>
     /// <param name="reviewsApi">Создание отзыва.</param>
-    public ReviewBookingViewModel(IReviewsApi reviewsApi)
+    /// <param name="outbox">
+    /// Очередь исходящих операций; <c>null</c> — прежний прямой запрос создания отзыва.
+    /// Необязательный параметр стоит последним, чтобы существующие вызовы не менялись.
+    /// </param>
+    /// <param name="outboxSync">
+    /// Движок отправки очереди. Экран отзыва не имеет собственного таймера или обновления,
+    /// поэтому сам синхронизацию не запускает; параметр оставлен для единой сигнатуры экранов
+    /// с очередью. Необязательный параметр.
+    /// </param>
+    public ReviewBookingViewModel(
+        IReviewsApi reviewsApi,
+        IOutbox? outbox = null,
+        IOutboxSync? outboxSync = null)
     {
         ArgumentNullException.ThrowIfNull(reviewsApi);
 
         _reviewsApi = reviewsApi;
+        _outbox = outbox;
+        _ = outboxSync;
     }
 
     /// <summary>
     /// Отзыв отправлен: страница отмечает его в строке списка и закрывается.
     /// </summary>
     public event EventHandler? Submitted;
+
+    /// <summary>
+    /// Отзыв поставлен в очередь: страница закрывается, не отмечая отзыв подтверждённым.
+    /// </summary>
+    /// <remarks>
+    /// Отдельное событие от <see cref="Submitted"/>: при очереди сервер ещё не ответил, поэтому
+    /// <c>ApplyReviewed</c> и баннер об успехе до подтверждения не применяются.
+    /// </remarks>
+    public event EventHandler? Queued;
 
     /// <summary>
     /// Имя мастера из карточки: по кому отзыв.
@@ -140,9 +170,44 @@ public sealed partial class ReviewBookingViewModel : ObservableObject
         MaxTextLength.ToString(CultureInfo.InvariantCulture));
 
     /// <summary>
-    /// Можно ли нажать «Отправить отзыв»: кнопка остаётся доступной и без оценки.
+    /// Можно ли нажать «Отправить отзыв»: кнопка остаётся доступной и без оценки, но не пока
+    /// по этой брони есть операция очереди.
     /// </summary>
-    public bool CanSubmit => !IsSubmitting;
+    public bool CanSubmit => !IsSubmitting && !HasPendingOperation;
+
+    /// <summary>
+    /// По брони есть операция очереди в любом состоянии, включая отклонённую.
+    /// </summary>
+    public bool HasPendingOperation => _pendingOperation is not null;
+
+    /// <summary>
+    /// Подпись состояния операции очереди: «Ожидает отправки», «Отправляется…» или «Не отправлено».
+    /// </summary>
+    public string PendingStatusText =>
+        _pendingOperation is { } operation ? OutboxText.Status(operation.Status) : string.Empty;
+
+    /// <summary>
+    /// Причина отклонения операции очереди; <c>null</c>, пока операции нет или она не отклонена.
+    /// </summary>
+    public string? PendingFailureText =>
+        _pendingOperation is { Status: OutboxOperationStatus.Failed } operation
+            ? OutboxText.DescribeFailure(operation)
+            : null;
+
+    /// <summary>
+    /// Операция очереди отклонена: показываются причина, «Повторить» и «Удалить».
+    /// </summary>
+    public bool HasPendingFailure => PendingFailureText is not null;
+
+    /// <summary>
+    /// Идентификатор операции очереди для ручного повтора или удаления.
+    /// </summary>
+    public Guid? PendingOperationId => _pendingOperation?.Id;
+
+    /// <summary>
+    /// Вид операции очереди.
+    /// </summary>
+    public OutboxOperationKind? PendingOperationKind => _pendingOperation?.Kind;
 
     /// <summary>
     /// Надпись на кнопке: во время запроса — «Отправляем…».
@@ -223,7 +288,7 @@ public sealed partial class ReviewBookingViewModel : ObservableObject
     [RelayCommand]
     private async Task SubmitAsync()
     {
-        if (IsSubmitting || _item is null)
+        if (IsSubmitting || HasPendingOperation || _item is null)
         {
             return;
         }
@@ -249,9 +314,16 @@ public sealed partial class ReviewBookingViewModel : ObservableObject
 
         try
         {
-            await _reviewsApi.CreateReviewAsync(_item.Id, Rating, text.Length == 0 ? null : text);
+            if (_outbox is not null)
+            {
+                await SubmitQueuedAsync(text);
+            }
+            else
+            {
+                await _reviewsApi.CreateReviewAsync(_item.Id, Rating, text.Length == 0 ? null : text);
 
-            Submitted?.Invoke(this, EventArgs.Empty);
+                Submitted?.Invoke(this, EventArgs.Empty);
+            }
         }
         catch (BarberSearchApiException exception)
         {
@@ -270,6 +342,165 @@ public sealed partial class ReviewBookingViewModel : ObservableObject
         {
             IsSubmitting = false;
         }
+    }
+
+    /// <summary>
+    /// Ставит создание отзыва в очередь и закрывает экран событием <see cref="Queued"/>.
+    /// </summary>
+    /// <remarks>
+    /// Сервер ещё не ответил, поэтому <see cref="Submitted"/> не поднимается, а
+    /// <see cref="BookingListItem.ApplyReviewed"/> до подтверждения не вызывается. Без сессии
+    /// показывается прежний текст истёкшей сессии, сбой хранилища — прежний текст ошибки
+    /// отправки; форма при этом не очищается.
+    /// </remarks>
+    private async Task SubmitQueuedAsync(string text)
+    {
+        var result = await _outbox!.EnqueueAsync(
+            OutboxOperations.CreateReview(_item!.Id, Rating, text.Length == 0 ? null : text));
+
+        switch (result.Outcome)
+        {
+            case OutboxOperationOutcome.Enqueued:
+                ApplyPendingOperation(result.Operation);
+                Queued?.Invoke(this, EventArgs.Empty);
+                break;
+
+            case OutboxOperationOutcome.NoSession:
+                ErrorMessage = SessionExpiredText;
+                break;
+
+            default:
+                ErrorMessage = SubmitFailedText;
+                break;
+        }
+    }
+
+    /// <summary>
+    /// Перечитывает состояние операции очереди по этой брони.
+    /// </summary>
+    /// <param name="cancellationToken">Токен отмены.</param>
+    public async Task RefreshPendingAsync(CancellationToken cancellationToken = default)
+    {
+        if (_outbox is null || _item is null)
+        {
+            return;
+        }
+
+        IReadOnlyList<OutboxOperation> operations;
+
+        try
+        {
+            operations = await _outbox.GetOperationsAsync(cancellationToken);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+        catch (Exception)
+        {
+            return;
+        }
+
+        var key = OutboxEntityKeys.Booking(_item.Id);
+        OutboxOperation? pending = null;
+
+        foreach (var operation in operations)
+        {
+            if (operation.Kind == OutboxOperationKind.ReviewCreate
+                && string.Equals(operation.EntityKey, key, StringComparison.Ordinal))
+            {
+                pending = operation;
+                break;
+            }
+        }
+
+        ApplyPendingOperation(pending);
+    }
+
+    /// <summary>
+    /// Реагирует на событие очереди для отзыва по этой брони.
+    /// </summary>
+    /// <remarks>
+    /// Своего серверного чтения у экрана отзыва нет (эндпоинта «бронь по id» не существует),
+    /// поэтому пересчитывается только pending-наложение. Подтверждение и перечитывание
+    /// списка выполняет экран «Записи».
+    /// </remarks>
+    /// <param name="args">Событие очереди.</param>
+    /// <param name="cancellationToken">Токен отмены.</param>
+    public async Task OnOutboxChangedAsync(
+        OutboxChangedEventArgs args,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(args);
+
+        if (_outbox is null || _item is null)
+        {
+            return;
+        }
+
+        if (args.Operation.Kind != OutboxOperationKind.ReviewCreate)
+        {
+            return;
+        }
+
+        if (!string.Equals(
+            args.Operation.EntityKey,
+            OutboxEntityKeys.Booking(_item.Id),
+            StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        await RefreshPendingAsync(cancellationToken);
+    }
+
+    /// <summary>
+    /// Повторяет отклонённую операцию очереди по этой брони.
+    /// </summary>
+    public async Task RetryPendingAsync()
+    {
+        if (_outbox is null || _pendingOperation is not { } operation)
+        {
+            return;
+        }
+
+        await _outbox.RetryAsync(operation.Id);
+        await RefreshPendingAsync();
+    }
+
+    /// <summary>
+    /// Удаляет неотправленную операцию очереди по этой брони.
+    /// </summary>
+    public async Task DeletePendingAsync()
+    {
+        if (_outbox is null || _pendingOperation is not { } operation)
+        {
+            return;
+        }
+
+        await _outbox.DeleteAsync(operation.Id);
+        await RefreshPendingAsync();
+    }
+
+    /// <summary>
+    /// Показывает неподтверждённую операцию очереди либо снимает её.
+    /// </summary>
+    private void ApplyPendingOperation(OutboxOperation? operation)
+    {
+        if (_pendingOperation == operation)
+        {
+            return;
+        }
+
+        _pendingOperation = operation;
+
+        OnPropertyChanged(nameof(HasPendingOperation));
+        OnPropertyChanged(nameof(PendingStatusText));
+        OnPropertyChanged(nameof(PendingFailureText));
+        OnPropertyChanged(nameof(HasPendingFailure));
+        OnPropertyChanged(nameof(PendingOperationId));
+        OnPropertyChanged(nameof(PendingOperationKind));
+        OnPropertyChanged(nameof(CanSubmit));
     }
 
     /// <summary>

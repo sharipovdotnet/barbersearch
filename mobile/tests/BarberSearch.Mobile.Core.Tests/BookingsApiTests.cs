@@ -2,6 +2,7 @@ using System.Net;
 using System.Text;
 using System.Text.Json;
 using BarberSearch.Contracts.BarberProfiles.GetBarberSlots;
+using BarberSearch.Contracts.Bookings.CancelBooking;
 using BarberSearch.Contracts.Bookings.CreateBooking;
 using BarberSearch.Contracts.Bookings.GetBookings;
 using BarberSearch.Contracts.Bookings.RescheduleBooking;
@@ -285,6 +286,32 @@ public sealed class BookingsApiTests
 
         // Клиент причину отмены не пишет: тело не отправляется вовсе, а не пустой объект.
         Assert.True(string.IsNullOrEmpty(handler.LastBody));
+    }
+
+    [Fact]
+    public async Task CancelBookingAsync_WithIdempotencyKey_SendsKeyInBody()
+    {
+        var handler = new StubHandler(HttpStatusCode.NoContent, string.Empty);
+        using var httpClient = new HttpClient(handler) { BaseAddress = new Uri("http://localhost:5243/") };
+        var api = new BookingsApi(httpClient);
+
+        await api.CancelBookingAsync(BookingId, default, "cancel-key");
+
+        Assert.Equal("app", handler.LastHeaders["X-Client-Surface"]);
+
+        using var document = JsonDocument.Parse(handler.LastBody!);
+        var root = document.RootElement;
+
+        Assert.Equal(JsonValueKind.Null, root.GetProperty("reason").ValueKind);
+        Assert.Equal("cancel-key", root.GetProperty("idempotencyKey").GetString());
+
+        var parsed = JsonSerializer.Deserialize<CancelBookingRequest>(
+            handler.LastBody!,
+            ApiJson.Options);
+
+        Assert.NotNull(parsed);
+        Assert.Null(parsed.Reason);
+        Assert.Equal("cancel-key", parsed.IdempotencyKey);
     }
 
     [Fact]

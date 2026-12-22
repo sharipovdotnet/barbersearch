@@ -1,10 +1,12 @@
 using System.Collections.ObjectModel;
 using System.Net;
+using System.Text.Json;
 using BarberSearch.Contracts.Reviews.GetMyReviews;
 using BarberSearch.Contracts.Reviews.UpdateReview;
 using BarberSearch.Mobile.Core.Api;
 using BarberSearch.Mobile.Core.Api.Reviews;
 using BarberSearch.Mobile.Core.Auth;
+using BarberSearch.Mobile.Core.Formatting;
 using BarberSearch.Mobile.Core.Localization;
 using BarberSearch.Mobile.Core.Offline;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -27,9 +29,11 @@ namespace BarberSearch.Mobile.Core.ViewModels;
 /// отбрасывается, иначе запоздавшая страница вернула бы данные прошлого пользователя.
 /// </para>
 /// <para>
-/// Удаление убирает строку; если страница опустела, а курсор есть, следующая догружается
-/// сразу. <c>404</c> на удаление — не ошибка: отзыв уже удалён, в том числе с другого
-/// устройства, и для списка это тот же результат.
+/// Удаление без очереди убирает строку сразу после ответа; если страница опустела, а курсор
+/// есть, следующая догружается. <c>404</c> на удаление — не ошибка: отзыв уже удалён, в том
+/// числе с другого устройства, и для списка это тот же результат. С очередью удаление ставится
+/// в outbox и не убирает строку до подтверждения; подтверждение приходит событием
+/// <c>Completed</c>.
 /// </para>
 /// <para>
 /// Ошибки чтения, пока страница видна, повторяются сами: у первой страницы и у догрузки
@@ -42,8 +46,8 @@ namespace BarberSearch.Mobile.Core.ViewModels;
 /// Список и его курсор сохраняются снимком в локальном кэше: после первой страницы и после
 /// каждой успешной догрузки. Без сети экран показывает снимок с пометкой, а догрузка ведёт
 /// себя как прежняя сетевая ошибка: сохранённый снимок — это уже показанные строки, а не
-/// следующая страница. Удаление остаётся онлайн, и после успеха снимок перезаписывается
-/// текущими строками.
+/// следующая страница. Снимок перезаписывается текущими строками после подтверждённого
+/// удаления; неподтверждённое состояние из очереди в кэш не попадает.
 /// </para>
 /// </remarks>
 public sealed partial class MyReviewsViewModel : ObservableObject
@@ -84,9 +88,26 @@ public sealed partial class MyReviewsViewModel : ObservableObject
     private readonly IReviewsApi _reviewsApi;
     private readonly TokenSession _session;
     private readonly IOfflineReader? _offline;
+    private readonly IOutbox? _outbox;
+    private readonly IOutboxSync? _outboxSync;
 
     private readonly AutoRetryLoop _autoRetry;
     private readonly AutoRetryLoop _loadMoreAutoRetry;
+
+    /// <summary>
+    /// Последний прочитанный снимок очереди: по нему строится наложение на строки.
+    /// </summary>
+    private IReadOnlyList<OutboxOperation> _pendingOperations = [];
+
+    /// <summary>
+    /// Тихое перечитывание после события очереди уже идёт: второй параллельный запрос не нужен.
+    /// </summary>
+    private int _outboxRereadActive;
+
+    /// <summary>
+    /// Во время перечитывания пришло ещё одно событие: после ответа список читается снова.
+    /// </summary>
+    private int _outboxRereadRequested;
 
     /// <summary>
     /// Сырые ответы показанных строк: из них собирается снимок для локального кэша.
@@ -146,15 +167,23 @@ public sealed partial class MyReviewsViewModel : ObservableObject
     /// </param>
     /// <param name="offline">
     /// Чтение с переходом на локальный кэш; <c>null</c> — прежний прямой путь в API. Параметр
-    /// необязательный и стоит последним, чтобы существующие позиционные вызовы (DI и тесты)
-    /// не менялись.
+    /// необязательный, чтобы существующие позиционные вызовы (DI и тесты) не менялись.
+    /// </param>
+    /// <param name="outbox">
+    /// Очередь исходящих операций; <c>null</c> — прежний прямой путь в API. Параметр
+    /// необязательный, чтобы существующие позиционные вызовы не менялись.
+    /// </param>
+    /// <param name="outboxSync">
+    /// Движок отправки очереди: экран только просит прогон по свайпу. Параметр необязательный.
     /// </param>
     public MyReviewsViewModel(
         IReviewsApi reviewsApi,
         TokenSession session,
         AutoRetryLoop? autoRetry = null,
         AutoRetryLoop? loadMoreAutoRetry = null,
-        IOfflineReader? offline = null)
+        IOfflineReader? offline = null,
+        IOutbox? outbox = null,
+        IOutboxSync? outboxSync = null)
     {
         ArgumentNullException.ThrowIfNull(reviewsApi);
         ArgumentNullException.ThrowIfNull(session);
@@ -162,6 +191,8 @@ public sealed partial class MyReviewsViewModel : ObservableObject
         _reviewsApi = reviewsApi;
         _session = session;
         _offline = offline;
+        _outbox = outbox;
+        _outboxSync = outboxSync;
 
         _autoRetry = autoRetry ?? new AutoRetryLoop();
         _autoRetry.StateChanged += OnAutoRetryStateChanged;
@@ -179,6 +210,16 @@ public sealed partial class MyReviewsViewModel : ObservableObject
     /// Строки списка в порядке ответа сервера.
     /// </summary>
     public ObservableCollection<MyReviewListItem> Items { get; } = [];
+
+    /// <summary>
+    /// Карточки ожидающего создания отзыва: они выше серверных строк.
+    /// </summary>
+    public ObservableCollection<PendingReviewCreateItem> PendingCreates { get; } = [];
+
+    /// <summary>
+    /// Есть ли карточки ожидающего создания отзыва.
+    /// </summary>
+    public bool HasPendingCreates => PendingCreates.Count > 0;
 
     /// <summary>
     /// Текст пустого состояния: заголовок.
@@ -284,7 +325,8 @@ public sealed partial class MyReviewsViewModel : ObservableObject
     /// <summary>
     /// Показывать пустое состояние: только когда загрузка закончилась и строк нет.
     /// </summary>
-    public bool ShowEmptyState => IsAuthenticated && HasLoaded && !IsFirstLoading && Items.Count == 0;
+    public bool ShowEmptyState =>
+        IsAuthenticated && HasLoaded && !IsFirstLoading && Items.Count == 0 && PendingCreates.Count == 0;
 
     /// <summary>
     /// Есть следующая страница.
@@ -341,12 +383,17 @@ public sealed partial class MyReviewsViewModel : ObservableObject
 
         if (HasLoaded)
         {
+            // Возврат с экрана правки или из фона: серверный список не перечитываем, но
+            // очередь могли изменить — pending-состояние должно быть актуальным.
+            await RefreshPendingAsync(cancellationToken);
+
             return;
         }
 
         HasLoaded = true;
 
         await LoadFirstPageAsync(FirstPageMode.Initial, cancellationToken);
+        await RefreshPendingAsync(cancellationToken);
     }
 
     /// <summary>
@@ -426,6 +473,8 @@ public sealed partial class MyReviewsViewModel : ObservableObject
         _firstPageFailureKind = ApiFailureKind.None;
         _loadMoreFailureKind = ApiFailureKind.None;
         _loadMoreRetryCursor = null;
+        _pendingOperations = [];
+        Interlocked.Exchange(ref _outboxRereadRequested, 0);
 
         IsAuthenticated = false;
         IsFirstLoading = false;
@@ -439,6 +488,7 @@ public sealed partial class MyReviewsViewModel : ObservableObject
 
         _loadedReviews.Clear();
         Items.Clear();
+        PendingCreates.Clear();
 
         NotifyViewState();
     }
@@ -505,6 +555,11 @@ public sealed partial class MyReviewsViewModel : ObservableObject
             return null;
         }
 
+        if (_outbox is not null)
+        {
+            return await EnqueueReviewDeleteAsync(item);
+        }
+
         item.IsDeleting = true;
 
         try
@@ -564,6 +619,125 @@ public sealed partial class MyReviewsViewModel : ObservableObject
     }
 
     /// <summary>
+    /// Обрабатывает изменение очереди: пересчитывает наложение и при подтверждении тихо
+    /// перечитывает первую страницу.
+    /// </summary>
+    /// <param name="e">Что изменилось в очереди.</param>
+    /// <param name="cancellationToken">Токен отмены.</param>
+    public async Task OnOutboxChangedAsync(
+        OutboxChangedEventArgs e,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(e);
+
+        if (_outbox is null || !IsAuthenticated || !IsReviewOperation(e.Operation.Kind))
+        {
+            return;
+        }
+
+        if (e.Kind == OutboxChangeKind.Completed && HasLoaded)
+        {
+            if (e.Operation.Kind == OutboxOperationKind.ReviewDelete)
+            {
+                RemoveConfirmedDelete(e.Operation);
+                await SyncCachedSnapshotAsync();
+                Announcement = DeletedAnnouncement;
+            }
+            else if (e.Operation.Kind == OutboxOperationKind.ReviewUpdate)
+            {
+                ApplyConfirmedUpdate(e.Operation);
+                Announcement = UpdatedAnnouncement;
+            }
+
+            await RefreshPendingAsync(cancellationToken);
+            await RereadAfterOutboxAsync(cancellationToken);
+
+            return;
+        }
+
+        if (e.Kind == OutboxChangeKind.Failed
+            && e.Operation.Kind == OutboxOperationKind.ReviewUpdate
+            && HasLoaded
+            && IsUpdateConflict(e.Operation))
+        {
+            // Сервер уже изменил отзыв в другом месте: показать подтверждённое состояние,
+            // а причину оставить на строке отклонённой операции.
+            await RefreshPendingAsync(cancellationToken);
+            await RereadAfterOutboxAsync(cancellationToken);
+
+            return;
+        }
+
+        await RefreshPendingAsync(cancellationToken);
+    }
+
+    /// <summary>
+    /// Перечитывает очередь и перестраивает pending-наложение.
+    /// </summary>
+    /// <param name="cancellationToken">Токен отмены.</param>
+    public async Task RefreshPendingAsync(CancellationToken cancellationToken = default)
+    {
+        if (_outbox is null || !IsAuthenticated)
+        {
+            return;
+        }
+
+        var generation = _session.SessionGeneration;
+        IReadOnlyList<OutboxOperation> operations;
+
+        try
+        {
+            operations = await _outbox.GetOperationsAsync(cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            return;
+        }
+
+        if (cancellationToken.IsCancellationRequested
+            || !IsAuthenticated
+            || generation != _session.SessionGeneration)
+        {
+            return;
+        }
+
+        _pendingOperations = operations;
+        ApplyPendingOverlay();
+    }
+
+    /// <summary>
+    /// Просит движок повторить отклонённую операцию.
+    /// </summary>
+    /// <param name="operationId">Идентификатор операции.</param>
+    /// <param name="cancellationToken">Токен отмены.</param>
+    public async Task RetryOperationAsync(Guid operationId, CancellationToken cancellationToken = default)
+    {
+        if (_outbox is null)
+        {
+            return;
+        }
+
+        await _outbox.RetryAsync(operationId, cancellationToken);
+        await RefreshPendingAsync(cancellationToken);
+    }
+
+    /// <summary>
+    /// Удаляет операцию очереди: отказ от отложенного изменения.
+    /// </summary>
+    /// <param name="operationId">Идентификатор операции.</param>
+    /// <param name="cancellationToken">Токен отмены.</param>
+    public async Task DeleteOperationAsync(Guid operationId, CancellationToken cancellationToken = default)
+    {
+        if (_outbox is null)
+        {
+            return;
+        }
+
+        await _outbox.DeleteAsync(operationId, cancellationToken);
+        await RefreshPendingAsync(cancellationToken);
+    }
+
+    /// <summary>
     /// Обновляет первую страницу свайпом.
     /// </summary>
     [RelayCommand]
@@ -578,9 +752,13 @@ public sealed partial class MyReviewsViewModel : ObservableObject
 
         IsRefreshing = true;
 
+        // Свайп вниз — явный повод отправить очередь, даже если список ещё читается.
+        _outboxSync?.RequestSync(OutboxSyncTrigger.PullToRefresh);
+
         try
         {
             await LoadFirstPageAsync(FirstPageMode.Silent, CancellationToken.None);
+            await RefreshPendingAsync(CancellationToken.None);
         }
         finally
         {
@@ -672,7 +850,7 @@ public sealed partial class MyReviewsViewModel : ObservableObject
     [RelayCommand]
     private void Edit(MyReviewListItem? item)
     {
-        if (item is null)
+        if (item is null || item.HasPendingOperation)
         {
             return;
         }
@@ -757,6 +935,7 @@ public sealed partial class MyReviewsViewModel : ObservableObject
             _loadMoreFailureKind = ApiFailureKind.None;
             _loadMoreRetryCursor = null;
 
+            ApplyPendingOverlay();
             NotifyViewState();
         }
         catch (Exception exception)
@@ -1135,6 +1314,348 @@ public sealed partial class MyReviewsViewModel : ObservableObject
     }
 
     /// <summary>
+    /// Ставит удаление отзыва в очередь и не убирает строку до подтверждения.
+    /// </summary>
+    /// <param name="item">Удаляемая строка.</param>
+    /// <returns>Причина ошибки постановки либо <c>null</c>.</returns>
+    private async Task<string?> EnqueueReviewDeleteAsync(MyReviewListItem item)
+    {
+        if (item.HasPendingOperation)
+        {
+            return null;
+        }
+
+        item.IsDeleting = true;
+
+        try
+        {
+            var result = await _outbox!.EnqueueAsync(OutboxOperations.DeleteReview(item.Id));
+
+            switch (result.Outcome)
+            {
+                case OutboxOperationOutcome.Enqueued:
+                    await RefreshPendingAsync();
+
+                    return null;
+                case OutboxOperationOutcome.NoSession:
+                    await EndSessionAsync();
+
+                    return null;
+                default:
+                    return DeleteFailedText;
+            }
+        }
+        finally
+        {
+            item.IsDeleting = false;
+        }
+    }
+
+    /// <summary>
+    /// Тихо перечитывает первую страницу после подтверждения операции очереди.
+    /// </summary>
+    /// <remarks>
+    /// Одновременно идёт не более одного чтения: повторное событие во время чтения лишь
+    /// просит выполнить его ещё раз после ответа. Ошибка чтения не откатывает уже снятое
+    /// подтверждённое состояние.
+    /// </remarks>
+    /// <param name="cancellationToken">Токен отмены.</param>
+    private async Task RereadAfterOutboxAsync(CancellationToken cancellationToken)
+    {
+        if (Interlocked.CompareExchange(ref _outboxRereadActive, 1, 0) != 0)
+        {
+            Interlocked.Exchange(ref _outboxRereadRequested, 1);
+
+            return;
+        }
+
+        try
+        {
+            do
+            {
+                Interlocked.Exchange(ref _outboxRereadRequested, 0);
+
+                if (!IsAuthenticated || !HasLoaded)
+                {
+                    return;
+                }
+
+                await LoadFirstPageAsync(FirstPageMode.Silent, cancellationToken);
+                ApplyPendingOverlay();
+            }
+            while (Interlocked.Exchange(ref _outboxRereadRequested, 0) == 1);
+        }
+        finally
+        {
+            Volatile.Write(ref _outboxRereadActive, 0);
+        }
+    }
+
+    /// <summary>
+    /// Строит pending-наложение из последнего снимка очереди.
+    /// </summary>
+    /// <remarks>
+    /// Операции одной сущности идут по порядку: головная задаёт статус и причину отказа,
+    /// а текст ожидающей правки берётся из самой свежей строки. Отклонённая операция и
+    /// удаление показывают подтверждённые значения сервера.
+    /// </remarks>
+    private void ApplyPendingOverlay()
+    {
+        if (_outbox is null)
+        {
+            return;
+        }
+
+        foreach (var item in Items)
+        {
+            item.ClearPendingOperation();
+        }
+
+        PendingCreates.Clear();
+
+        var groups = new Dictionary<Guid, List<OutboxOperation>>();
+
+        foreach (var operation in _pendingOperations)
+        {
+            if (operation.Kind == OutboxOperationKind.ReviewCreate)
+            {
+                PendingCreates.Add(CreatePendingCreate(operation));
+
+                continue;
+            }
+
+            if (operation.Kind is not (OutboxOperationKind.ReviewUpdate or OutboxOperationKind.ReviewDelete)
+                || GetReviewId(operation) is not { } reviewId)
+            {
+                continue;
+            }
+
+            if (!groups.TryGetValue(reviewId, out var group))
+            {
+                group = [];
+                groups[reviewId] = group;
+            }
+
+            group.Add(operation);
+        }
+
+        foreach (var (reviewId, group) in groups)
+        {
+            var item = Items.FirstOrDefault(candidate => candidate.Id == reviewId);
+
+            if (item is null)
+            {
+                continue;
+            }
+
+            var head = group[0];
+            var failed = head.Status == OutboxOperationStatus.Failed;
+            var failure = failed ? DescribeReviewOperationFailure(head) : null;
+
+            int? rating = null;
+            string? text = null;
+
+            if (!failed)
+            {
+                for (var index = group.Count - 1; index >= 0; index--)
+                {
+                    if (group[index].Kind == OutboxOperationKind.ReviewUpdate
+                        && TryDeserialize<ReviewUpdatePayload>(group[index].PayloadJson) is { } payload)
+                    {
+                        rating = payload.Rating;
+                        text = payload.Text;
+
+                        break;
+                    }
+                }
+            }
+
+            item.ShowPendingOperation(
+                head.Id,
+                head.Kind,
+                failed,
+                OutboxText.Status(head.Status),
+                failure,
+                rating,
+                text);
+        }
+
+        OnPropertyChanged(nameof(HasPendingCreates));
+        NotifyViewState();
+    }
+
+    /// <summary>
+    /// Собирает карточку ожидающего создания отзыва.
+    /// </summary>
+    /// <param name="operation">Операция <c>ReviewCreate</c>.</param>
+    /// <returns>Карточка для верха списка.</returns>
+    private static PendingReviewCreateItem CreatePendingCreate(OutboxOperation operation)
+    {
+        var payload = TryDeserialize<ReviewCreatePayload>(operation.PayloadJson);
+        var failed = operation.Status == OutboxOperationStatus.Failed;
+
+        return new PendingReviewCreateItem(
+            operation.Id,
+            payload?.Rating ?? 0,
+            payload?.Text,
+            OutboxText.Status(operation.Status),
+            failed ? OutboxText.DescribeFailure(operation) : null);
+    }
+
+    /// <summary>
+    /// Переводит отказ операции отзыва в текст, не показывая английский <c>detail</c>.
+    /// </summary>
+    /// <param name="operation">Отклонённая операция.</param>
+    /// <returns>Причина для человека.</returns>
+    private static string DescribeReviewOperationFailure(OutboxOperation operation)
+    {
+        if (operation.LastHttpStatus == (int)HttpStatusCode.Forbidden
+            || HasCode(operation, "auth.forbidden"))
+        {
+            return operation.Kind switch
+            {
+                OutboxOperationKind.ReviewUpdate => Loc.T("Править отзыв может только его автор."),
+                OutboxOperationKind.ReviewDelete => Loc.T("Удалить отзыв может только его автор."),
+                _ => OutboxText.DescribeFailure(operation),
+            };
+        }
+
+        if (operation.Kind == OutboxOperationKind.ReviewUpdate)
+        {
+            if (operation.LastHttpStatus == (int)HttpStatusCode.Conflict
+                || HasCode(operation, "review.update.concurrencyConflict"))
+            {
+                return Loc.T("Отзыв изменился в другой вкладке — обновите список.");
+            }
+
+            if (operation.LastHttpStatus == (int)HttpStatusCode.NotFound
+                || HasCode(operation, "review.notFound"))
+            {
+                return Loc.T("Отзыв больше не существует.");
+            }
+
+            if (HasCode(operation, "review.update.rating"))
+            {
+                return Loc.T("Оценка должна быть от 1 до 5.");
+            }
+
+            if (HasCode(operation, "review.update.text.tooLong"))
+            {
+                return Loc.T("Слишком длинный текст: максимум {0} символов.", BookingText.ReviewTextMaxLength);
+            }
+        }
+
+        return OutboxText.DescribeFailure(operation);
+    }
+
+    /// <summary>
+    /// Применяет подтверждённую правку к строке и снимку кэша до перечитывания.
+    /// </summary>
+    /// <param name="operation">Снимок операции <c>ReviewUpdate</c>.</param>
+    private void ApplyConfirmedUpdate(OutboxOperation operation)
+    {
+        if (GetReviewId(operation) is not { } reviewId
+            || TryDeserialize<ReviewUpdatePayload>(operation.PayloadJson) is not { } payload)
+        {
+            return;
+        }
+
+        var item = Items.FirstOrDefault(candidate => candidate.Id == reviewId);
+
+        if (item is not null)
+        {
+            item.ApplyConfirmedUpdate(payload.Rating, payload.Text);
+        }
+
+        for (var index = 0; index < _loadedReviews.Count; index++)
+        {
+            var review = _loadedReviews[index];
+
+            if (review.Id != reviewId)
+            {
+                continue;
+            }
+
+            _loadedReviews[index] = review with
+            {
+                Rating = payload.Rating,
+                Text = payload.Text,
+            };
+
+            break;
+        }
+    }
+
+    /// <summary>
+    /// Убирает строку подтверждённо удалённого отзыва.
+    /// </summary>
+    /// <param name="operation">Снимок операции <c>ReviewDelete</c>.</param>
+    private void RemoveConfirmedDelete(OutboxOperation operation)
+    {
+        if (GetReviewId(operation) is not { } reviewId)
+        {
+            return;
+        }
+
+        var item = Items.FirstOrDefault(candidate => candidate.Id == reviewId);
+
+        if (item is not null)
+        {
+            RemoveItem(item);
+        }
+    }
+
+    /// <summary>
+    /// Вид операции — отзыв, за который отвечает этот экран.
+    /// </summary>
+    private static bool IsReviewOperation(OutboxOperationKind kind) =>
+        kind is OutboxOperationKind.ReviewCreate
+            or OutboxOperationKind.ReviewUpdate
+            or OutboxOperationKind.ReviewDelete;
+
+    /// <summary>
+    /// Отказ правки из-за того, что отзыв уже изменили в другом месте.
+    /// </summary>
+    private static bool IsUpdateConflict(OutboxOperation operation) =>
+        operation.LastHttpStatus == (int)HttpStatusCode.Conflict
+        || HasCode(operation, "review.update.concurrencyConflict");
+
+    /// <summary>
+    /// Есть ли публичный код ошибки.
+    /// </summary>
+    private static bool HasCode(OutboxOperation operation, string code) =>
+        operation.LastErrorCodes.Contains(code, StringComparer.Ordinal)
+        || string.Equals(operation.LastErrorCode, code, StringComparison.Ordinal);
+
+    /// <summary>
+    /// Идентификатор отзыва из payload операции правки или удаления.
+    /// </summary>
+    private static Guid? GetReviewId(OutboxOperation operation) => operation.Kind switch
+    {
+        OutboxOperationKind.ReviewUpdate =>
+            TryDeserialize<ReviewUpdatePayload>(operation.PayloadJson)?.ReviewId,
+        OutboxOperationKind.ReviewDelete =>
+            TryDeserialize<ReviewDeletePayload>(operation.PayloadJson)?.ReviewId,
+        _ => null,
+    };
+
+    /// <summary>
+    /// Читает payload операции; битый JSON не роняет экран.
+    /// </summary>
+    private static T? TryDeserialize<T>(string payloadJson)
+        where T : class
+    {
+        try
+        {
+            return JsonSerializer.Deserialize<T>(payloadJson, ApiJson.Options);
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
     /// Убирает строку из списка.
     /// </summary>
     private void RemoveItem(MyReviewListItem item)
@@ -1165,6 +1686,7 @@ public sealed partial class MyReviewsViewModel : ObservableObject
             Items.Add(new MyReviewListItem(review));
         }
 
+        ApplyPendingOverlay();
         NotifyViewState();
     }
 
@@ -1291,6 +1813,7 @@ public sealed partial class MyReviewsViewModel : ObservableObject
         OnPropertyChanged(nameof(ShowEmptyState));
         OnPropertyChanged(nameof(CanLoadMore));
         OnPropertyChanged(nameof(ShowLoadMoreError));
+        OnPropertyChanged(nameof(HasPendingCreates));
     }
 
     /// <summary>

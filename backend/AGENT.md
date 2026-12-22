@@ -770,15 +770,15 @@ parent id themselves — so "attach someone else's child" is not expressible:
 | `Salon` | non-empty name/address/city/country; `TimeZoneId` resolves via `TimeZoneInfo` (Windows IDs are normalized to IANA, `salon.timeZoneId.unknown` otherwise); latitude `[-90, 90]`, longitude `[-180, 180]`; `WebsiteUrl` — absolute `http`/`https` URI, no `userinfo`, trimmed, ≤ 2048 (optional); `PhoneNumber` — optional Russian mobile number via the shared `PhoneNumber` value object, stored canonically as `+7XXXXXXXXXX` (`salon.phoneNumber` on an invalid value; `null`/blank clears it); `OwnerUserId` is set only by `SubmitByOwner` and never changes (no setter); `ModerationStatus` moves only `Pending → Active | Rejected` (`salon.review.invalidStatus` on a repeated decision); `RejectionReason` is trimmed and 1..500 chars only in `Rejected` (`salon.reject.reasonRequired`, `salon.reject.reasonTooLong`); `Activate` requires `ModerationStatus == Active` (`salon.activation.notApproved`); `Kind` is a defined `PlaceKind` value (`salon.kind.unknown` otherwise); `Type` is a defined `SalonType` value (`salon.type.unknown` otherwise), set only by the two factories (default `SalonType.Barbershop`) and never changed afterwards; `IsListed` is set only by the two factories, is always `true` for `Salon`/`RentalStudio` and may be `false` only for `SoloStudio`/`Home`/`Mobile` (`salon.isListed.kind` otherwise); `SubmitByOwner(isListed: false)` creates an `Active`/`IsActive` place with no `ReviewedAt`/`ReviewedByUserId` — an unlisted place is not moderated |
 | `HairService` | non-empty name, non-empty `SpecializationId` (`hairService.specializationId`), duration `1..1440`; there is no `Category` on the service — it comes from the specialization (the row of `specializations` must exist, `404 hairService.specialization.notFound`) |
 | `Specialization` | non-empty name, known `Category` (`specialization.category`; `ChangeCategory` is allowed at any time and marks the aggregate updated) |
-| `Review` | `Rating` `1..5`, text ≤ 2000 chars, `BookingId` always set |
+| `Review` | `Rating` `1..5`, text ≤ 2000 chars, `BookingId` always set; необязательный `IdempotencyKey` после `Trim()` (пустая строка → `null`, ≤ 128, `review.create.idempotencyKey`) хранится на отзыве всю его жизнь — повтор создания с тем же ключом и тем же телом возвращает тот же отзыв, другое тело — `409 review.create.idempotencyConflict` |
 | `WorkingSchedule` | `EndTime > StartTime` on a working day; unique `DayOfWeek` per salon; a day off has `TimeOnly.MinValue` |
 | `ScheduleOverride` | one per `(salon, date)`; `EndTime > StartTime` on a working day; a day off has `TimeOnly.MinValue`; reason ≤ 500 chars |
-| `Booking` | `EndAt > StartAt`, duration `<= Constants.MAX_BOOKING_DURATION_MINUTES` (1440), `Price >= 0`, `ChangePrice` — only from `Pending`/`Confirmed`/`Completed`, `0..Constants.MAX_BOOKING_PRICE` with at most `Constants.BOOKING_PRICE_DECIMALS` decimal places and a no-op on the same value, `IdempotencyKey` is trimmed and non-empty (≤128), status transitions (`Reschedule` меняет только время и только из `Pending`/`Confirmed`; повтор на то же время — no-op); **either** `UserId` **or** a guest contact: a set `UserId` forbids guest fields (`booking.create.customerAmbiguous`), a `null` `UserId` requires a trimmed guest first name and phone (`booking.create.guestFirstName` / `.guestPhone`, max 100/32, the phone must be a Russian mobile number by the same `PhoneNumber` rule as the user profile) while a guest last name is optional (≤100, blank → `null`); names are trimmed with repeated spaces collapsed |
+| `Booking` | `EndAt > StartAt`, duration `<= Constants.MAX_BOOKING_DURATION_MINUTES` (1440), `Price >= 0`, `ChangePrice` — only from `Pending`/`Confirmed`/`Completed`, `0..Constants.MAX_BOOKING_PRICE` with at most `Constants.BOOKING_PRICE_DECIMALS` decimal places and a no-op on the same value, `IdempotencyKey` is trimmed and non-empty (≤128); необязательный `CancellationIdempotencyKey` после `Trim()` (пустой → `null`, ≤ 128, `booking.cancel.idempotencyKey`) хранится на брони — повтор `Cancel` с тем же ключом на отменённой брони возвращает успех без `MarkUpdated` и без повторных уведомлений, без ключа или с другим ключом — прежний `409 booking.cancel.invalidStatus`, а `Completed` — `409` и с ключом; status transitions (`Reschedule` меняет только время и только из `Pending`/`Confirmed`; повтор на то же время — no-op); **either** `UserId` **or** a guest contact: a set `UserId` forbids guest fields (`booking.create.customerAmbiguous`), a `null` `UserId` requires a trimmed guest first name and phone (`booking.create.guestFirstName` / `.guestPhone`, max 100/32, the phone must be a Russian mobile number by the same `PhoneNumber` rule as the user profile) while a guest last name is optional (≤100, blank → `null`); names are trimmed with repeated spaces collapsed |
 | `BarberService` | `Price >= 0`, `DurationMinutes > 0` |
 | `EmailOutboxMessage` | `Create`: непустые `DeduplicationKey` (≤128) и тела, получатель — валидный адрес (≤254), тема 1..256, `now` не `default`, `NextAttemptAt = now`; `IsReady(now)` — не обработана и `NextAttemptAt <= now`; `RecordFailure` увеличивает `Attempts`, пишет код ошибки (≤200) и не раньше «сейчас», на `MaxAttempts`-й неудаче ставит `FailedAt`; `MarkSent` идемпотентен и сбрасывает `LastError` (§19) |
 | `PushDeviceToken` | `Register`: непустой `UserId`, токен после `Trim()` 1..512 (`pushDeviceToken.token.invalid` / `.token.tooLong`), `Platform` — определённое значение `PushPlatform` (`pushDeviceToken.platform.unknown`), `now` не `default`; `Touch` не откатывает `LastSeenAt` назад и идемпотентен; `TransferTo` требует непустые user/now. Уникальность токена и предел пяти устройств на пользователя держат БД/репозиторий, не агрегат (§20.3) |
 | `PushNotification` | `Create`: непустые `UserId`/`BookingId`, не `default` `StartAt`; снимки после `Trim()` — салон/услуга ≤200, мастер ≤120, IANA-пояс ≤100, имя клиента ≤200 (`Constants.MAX_NOTIFICATION_CUSTOMER_NAME_LENGTH`; пустое — `null`) (`pushNotification.create.*`); новое напоминание всегда `Pending`; `MarkSent`/`MarkSkipped`/`MarkFailed` — только из `Pending`, иначе `409`; `MarkFailed` увеличивает `DeliveryAttempts`, на пределе (по умолчанию 5, жёсткий максимум `Constants.MAX_NOTIFICATION_DELIVERY_ATTEMPTS`) ставит `Failed`, иначе — `NextAttemptAt` аргументом; `LastError` — код первой ошибки (≤500), не текст сервиса и не ПДн (§20) |
-| `SupportRequest` | одно активное (не `Closed`) обращение на пользователя — частичный уникальный индекс и предпроверка; `Topic` после создания не меняется; `ClosedAt != null` ⟺ `Status == Closed`; `Create` → `AwaitingSupport` с первым сообщением клиента, `CustomerLastReadAt = now`, `OperatorLastReadAt = null`; сообщение клиента → `AwaitingSupport`, `LastMessageAt`/`CustomerLastReadAt = now`, маркер оператора не меняется; сообщение оператора → `AwaitingCustomer`, `LastMessageAt`/`OperatorLastReadAt = now`, маркер клиента не меняется; в `Closed` сообщения запрещены обеим сторонам (`support.request.closed`), причём закрытость проверяется раньше идемпотентности; `Close`/`Reopen` — только из противоположного состояния (`support.request.invalidStatus`), `Reopen` восстанавливает `AwaitingCustomer`, если последнее сообщение оператора, иначе `AwaitingSupport`; `MarkReadByCustomer`/`MarkReadByOperator` двигают только свой маркер, статус не меняют и разрешены в закрытом обращении; `clientMessageId` после `Trim()` 1..64 и уникален в пределах обращения — повтор возвращает существующее сообщение без изменения маркеров/статуса/времён (доменная проверка + уникальный индекс), но только у активного обращения; тело после `Trim()` 1..2000; автор клиентского сообщения — владелец, операторского — администратор; `HasUnreadForCustomer`/`HasUnreadForOperator` выводятся из отправителя и маркеров; ошибки — `support.topic.invalid`, `support.message.empty`, `support.message.tooLong`, `support.message.clientMessageId.invalid`, `support.request.userId` |
+| `SupportRequest` | одно активное (не `Closed`) обращение на пользователя — частичный уникальный индекс и предпроверка; `Topic` после создания не меняется; `ClosedAt != null` ⟺ `Status == Closed`; `Create` → `AwaitingSupport` с первым сообщением клиента, `CustomerLastReadAt = now`, `OperatorLastReadAt = null`; сообщение клиента → `AwaitingSupport`, `LastMessageAt`/`CustomerLastReadAt = now`, маркер оператора не меняется; сообщение оператора → `AwaitingCustomer`, `LastMessageAt`/`OperatorLastReadAt = now`, маркер клиента не меняется; новое сообщение в `Closed` запрещено обеим сторонам (`support.request.closed`), а повтор с существующим `clientMessageId` проверяется раньше закрытости и возвращает существующее сообщение даже в `Closed`; `Create` принимает необязательный `IdempotencyKey` (после `Trim()`, пустой → `null`, ≤ 128, `support.request.idempotencyKey`) — повтор создания с тем же ключом и телом возвращает то же обращение, включая закрытое; `Close`/`Reopen` — только из противоположного состояния (`support.request.invalidStatus`), `Reopen` восстанавливает `AwaitingCustomer`, если последнее сообщение оператора, иначе `AwaitingSupport`; `MarkReadByCustomer`/`MarkReadByOperator` двигают только свой маркер, статус не меняют и разрешены в закрытом обращении; `clientMessageId` после `Trim()` 1..64 и уникален в пределах обращения — повтор возвращает существующее сообщение без изменения маркеров/статуса/времён (доменная проверка + уникальный индекс), включая `Closed`; тело после `Trim()` 1..2000; автор клиентского сообщения — владелец, операторского — администратор; `HasUnreadForCustomer`/`HasUnreadForOperator` выводятся из отправителя и маркеров; ошибки — `support.topic.invalid`, `support.message.empty`, `support.message.tooLong`, `support.message.clientMessageId.invalid`, `support.request.idempotencyKey`, `support.request.userId` |
 | `SupportMessage` | неизменяемый ребёнок: создаётся только `SupportRequest`, публичного конструктора нет; `Body` 1..2000 и `ClientMessageId` 1..64 продублированы check-ограничениями; автор — `UserId` владельца у клиентского сообщения и администратор у операторского, `AuthorUserId` становится `null` только после удаления администратора (`ON DELETE SET NULL`); собственного `updated_at` и `xmin` нет; в `audit_log` не входит (§22) |
 
 **Портфолио: внешняя ссылка и загруженный файл (2026-11-11, issue-84).** У фотографии два
@@ -1116,7 +1116,7 @@ The rules below were pushed to the application layer because the aggregate canno
 | Swagger / health | ✅ `AddOpenApi` + `UseSwaggerUI`; `/health/live`, `/health/ready` |
 | Ops | ✅ `Dockerfile`/`Dockerfile.migrations`, `docker-compose.yml`, `Directory.Build.props`, `global.json`, `.editorconfig`, CI (`.github/workflows/backend-ci.yml`: build, tests, migrations model check, образы `barbersearch-api`/`barbersearch-migrations` в GHCR + efbundle на main), deploy workflow (`.github/workflows/deploy.yml` — Environment с approval, `deploy/release.sh`); фактический выкат — отдельный шаг оператора (`DEPLOY.md`) |
 
-**Миграции (53):** `InitialCreate`, `AddRefreshTokens`, `AddSecurityStamp`,
+**Миграции (54):** `InitialCreate`, `AddRefreshTokens`, `AddSecurityStamp`,
 `AddReadIndexes`, `AddSearchKeysetIndex`, `AddCrossAggregateForeignKeys`, `NormalizeUserEmail`,
 `AddOptimisticConcurrency`, `DeferrablePrimarySalonConstraint`, `AddUrlLengthLimits`,
 `AddUserLockout`, `AddAuditLog`, `AddReviewModerationIndex`,
@@ -1133,7 +1133,7 @@ The rules below were pushed to the application layer because the aggregate canno
 `AddSpecializationCategoryAndHairServiceSpecialization`, `AddBarberProfileBuffer`, `AddSalonType`,
 `AddSalonWorkingHours`, `AddQuickSignInDevices`, `AddStringLengthLimits`,
 `ConvertEnumColumnsToNames`, `AddBarberWorkPhone`,
-`AddBarberRequestDecisionPushNotifications`, `AddSupportRequests`.
+`AddBarberRequestDecisionPushNotifications`, `AddSupportRequests`, `AddOutboxIdempotency`.
 
 **`AddSalonWorkingHours` (2026-12-03).** Adds `salon_working_hours` — the salon's weekly hours, a
 child table of `salons` (`day_of_week`, `start_time`, `end_time`, `is_day_off`, `created_at`,
@@ -1987,6 +1987,7 @@ private constructor (§9.3), and `Entity.Id` is UUIDv7 (§7.2).
 | `reviews` | `(barber_profile_id, created_at DESC, id) WHERE is_published` — partial | Published reviews of one barber, keyset order; hidden reviews never enter the public list |
 | `reviews` | `(updated_at, id) WHERE is_published = false` — partial, `ix_reviews_moderation_updated_at_id` (R-35) | Admin moderation queue, longest waiting first (FIFO by queue entry, not by creation): a text edit returns a published review to the queue, so `created_at` no longer describes the wait |
 | `reviews` | `(user_id, created_at DESC, id)` — full, `ix_reviews_user_id_created_at_id` (issue-20) | Author's own list (`GET api/reviews/mine`): filter by author and keyset `created_at DESC, id`. Both statuses are returned, so the index is full, not partial |
+| `reviews` | `UNIQUE (user_id, idempotency_key) WHERE idempotency_key IS NOT NULL` — `ux_reviews_user_id_idempotency_key`, migration `AddOutboxIdempotency` | Creation idempotency scope is the author; reviews without a key stay out of the index, so old rows and old clients never conflict |
 | `barber_requests` | `UNIQUE (user_id) WHERE status = 1` — `ux_barber_requests_pending_user` | One active request per user (issue-46): the precheck covers the common case, the index closes the race; both surface as `409 barberRequest.create.alreadyPending`, never `500` |
 | `barber_requests` | `(created_at, id)` — `ix_barber_requests_created_at_id` | Admin queue in both directions: `created_at ASC, id` (pending, FIFO) and `created_at DESC, id` (all) — one btree scanned forward or backward |
 | `barber_requests` | `(user_id, created_at DESC, id DESC)` — `ix_barber_requests_user_id_created_at` | `GET api/barber-requests/mine`: filter by applicant and read the latest row; the leading `user_id` also serves the FK cascade on account deletion |
@@ -2011,6 +2012,7 @@ private constructor (§9.3), and `Entity.Id` is UUIDv7 (§7.2).
 | `salons` | GiST on `geography(Point,4326)` | Radius / nearest-first search. `Latitude`/`Longitude` are already `double` (§9.13 fixed) |
 | `barber_profiles` | `(((rating IS NULL)), rating DESC, id) WHERE is_active AND is_verified` — partial, `ix_barber_profiles_search_keyset` | Search order `(rating IS NULL), rating DESC, id`; the expression matches `ORDER BY` term for term and the partial predicate matches the visibility filter. Since R-38 it is the **only** search index on the table |
 | `support_requests` | `UNIQUE (user_id) WHERE status <> 'Closed'` — `ux_support_requests_active_user`, migration `AddSupportRequests` | One active support request per user, same pattern as `barber_requests`: the precheck covers the common case, the partial index closes the race; both surface as `409 support.request.alreadyActive`, never `500` |
+| `support_requests` | `UNIQUE (user_id, idempotency_key) WHERE idempotency_key IS NOT NULL` — `ux_support_requests_user_id_idempotency_key`, migration `AddOutboxIdempotency` | Creation idempotency scope is the owner; requests without a key stay out of the index, so old rows and old clients never conflict |
 | `support_requests` | `(status, last_message_at, id)` — `ix_support_requests_status_last_message_at_id` | Admin queue with a status filter: equality on `status`, then the exact keyset order. One btree is read forward for `awaiting` (`ASC`) and backward for `waiting`/`closed` (`DESC`) |
 | `support_requests` | `(last_message_at, id)` — `ix_support_requests_last_message_at_id` | Admin queue `all` with no status filter, same keyset order |
 | `support_requests` | `(user_id, last_message_at DESC, id DESC)` — `ix_support_requests_user_id_last_message_at` | Client active request and closed history in the history order; the leading `user_id` also serves the FK cascade on account deletion |
@@ -2398,6 +2400,19 @@ therefore share the same key, and two barbers' guest bookings with the same key 
    `Failure` (R-17); `BookingRepository.AddAsync` additionally detaches the failed entity for
    non-mapped exceptions. The re-read therefore happens against clean state and a later
    `SaveChanges` cannot retry the same insert.
+
+**Cancel idempotency (mobile offline queue, stage 2).** `Booking.CancellationIdempotencyKey` is a
+nullable column (`cancellation_idempotency_key varchar(128)`, check
+`ck_bookings_cancellation_idempotency_key`; no unique index — the key belongs to one booking).
+`CancelBookingRequest.IdempotencyKey` is optional and maps to `Booking.Cancel(reason, key)`.
+Repeating the cancellation of an already cancelled booking with the same normalized key returns
+success without `MarkUpdated`; `CancelBookingHandler` returns before saving and before any
+notification, so pushes and the email are not duplicated. A repeated request through a lost
+`xmin` race re-reads the booking and returns success when the winner already stored the same key.
+A body without a key (old clients) or a different key stays `409 booking.cancel.invalidStatus`; a
+`Completed` booking is `409` even with a key; a key longer than 128 characters is
+`400 booking.cancel.idempotencyKey`. Responses are still `204` without a body for both a new
+cancellation and a replay.
 
 **Price and service.** `BarberService.Price` is the source of truth. Since R-33 (2026-10-24)
 `CreateBookingRequest` has no `Price` field, so the client cannot send a price at all; an old
@@ -2807,6 +2822,10 @@ Conventions:
   `hair-services`/`specializations` have only the two public list GETs, `GET api/auth/me` is not a
   resource-by-id, and `GET api/barbers/{id}` is 404 until the profile is active and verified
   (`GetCardByIdAsync`). For them a dead link is still worse than none.
+  `POST api/reviews` and `POST api/support/requests` accept an optional `idempotencyKey`:
+  `ApiController.ToCreatedResult(CreateResult<Guid>)` and `ToCreateResult<T>` answer `201` for
+  the new resource and `200` with the same body for an idempotent replay; the response contracts
+  themselves do not expose the key.
 - **Barber profile self-read and service price edit (2026-11-10, issue-83).**
   `GET api/barber-profiles/{id}` is the cabinet read under `BarberOnly` + `EnsureCanManage`: any
   profile status and services **including hidden** ones, `200 BarberProfileResponse`, unknown
@@ -3877,7 +3896,11 @@ auth.register.consentVersion`; это отдельный юридический 
 - **Review moderation and rating (2026-10-19; pre-moderation from 2026-10-24, R-35; text edits
   re-queued 2026-11-09).**
   `POST api/reviews` creates a hidden review (`IsPublished = false`), so it does not change the
-  public summary and does not wake the rating recalculator; an administrator later calls
+  public summary and does not wake the rating recalculator; an optional `idempotencyKey` in the
+  body makes the create idempotent: the same key and body return `200` with the same id, a
+  different body returns `409 review.create.idempotencyConflict`, and a request without a key
+  keeps the legacy `201`/`409 review.add.uniqueViolation` (the key is stored on `reviews` for
+  the review's lifetime; too long is `400 review.create.idempotencyKey`). An administrator later calls
   `POST …/{id}/publication`. `PUT api/reviews/{id}` on a published review, `POST …/{id}/publication`
   and `DELETE …/{id}/publication` save the review and update `barber_profiles.rating` /
   `reviews_count` in one transaction (`IUnitOfWork`). `PUT` answers `200
@@ -3906,9 +3929,10 @@ auth.register.consentVersion`; это отдельный юридический 
   закрытие, переоткрытие. Владелец берётся из `sub`; чужое обращение неотличимо от
   несуществующего и даёт `404 support.request.notFound`; `POST` — cookie-мутации с общим
   antiforgery, отдельных политик лимитера нет. Сообщения идемпотентны по `clientMessageId`
-  (`201` для нового, `200` для повтора), создание — `201` с телом `SupportRequestDetailResponse`
-  (без `Location`; в `ApiController` для этого появились `ToCreatedActionResult` и
-  `ToSendMessageResult`). `AdminSummaryResponse` получил последнее поле
+  (`201` для нового, `200` для повтора, в том числе в закрытом обращении), создание —
+  `201` с телом `SupportRequestDetailResponse` для нового и `200` с тем же обращением для
+  повтора по необязательному `idempotencyKey` (без `Location`; в `ApiController` для этого
+  появились `ToCreatedActionResult` и `ToSendMessageResult`). `AdminSummaryResponse` получил последнее поле
   `support: { awaitingCount }` — ровно число `AwaitingSupport`. Схема, контракты, коды и
   ограничения — §22.
 
@@ -6268,6 +6292,10 @@ URL, который клиент вызвал: легаси-трафик счи�
 значения enum, смена кода состояния для того же исхода, смена семантики курсора пагинации.
 Такой клиент ломается молча, поэтому v1 остаётся как есть, а изменение уходит в v2.
 
+Необязательные поля `idempotencyKey` в запросах создания отзыва/обращения и отмены брони и
+новые коды `*idempotencyKey`/`*idempotencyConflict` из этапа 2 офлайн-очереди — аддитивные:
+запрос без ключа получает прежние `201`/`204`/`409`, поэтому `v2` не вводится.
+
 Порядок для v2: добавить `ApiVersions.V2` в `ApiVersions.cs`; объявить
 `[ApiVersion(ApiVersions.V2)]` на новых действиях, а изменённое поведение продублировать — у v2
 свой контракт, а не флаг в v1; оставить v1 работающим (обе версии в `api-supported-versions` и
@@ -6319,29 +6347,33 @@ infrastructure **514**, integration **425** (в том числе новый `Ap
 проекциями без переписок; деталь и админская карточка загружают сообщения.
 
 Поля `SupportRequest`: `Id`, `UserId`, `Topic`, `Status`, `LastMessageAt`, `ClosedAt?`,
-`CustomerLastReadAt?`, `OperatorLastReadAt?`, `CreatedAt`, `UpdatedAt`, `Messages`.
+`CustomerLastReadAt?`, `OperatorLastReadAt?`, `IdempotencyKey?`, `CreatedAt`, `UpdatedAt`,
+`Messages`.
 Поля `SupportMessage`: `Id`, `RequestId`, `Sender`, `AuthorUserId?`, `Body`, `ClientMessageId`,
 `CreatedAt`, навигация `Request` (только внутри агрегата). `UserId` — обычный `Guid`, навигации
 на `User` нет. `SupportMessage` неизменяемо: публичного конструктора нет, `UpdatedAt` не
 хранится, `xmin` не используется.
 
-- `Create(userId, topic, message, clientMessageId, now)` создаёт обращение в `AwaitingSupport`
-  с первым сообщением клиента (`Sender = Customer`, `AuthorUserId = UserId`),
-  `CustomerLastReadAt = now`, `OperatorLastReadAt = null`, `LastMessageAt = now`,
-  `ClosedAt = null`, `CreatedAt = UpdatedAt = now`. Проверяются непустой `userId`, известная
-  тема, непустое тело после `Trim()` (1..2000) и `clientMessageId` 1..64; все ошибки
-  собираются сразу (`support.topic.invalid`, `support.message.empty`,
-  `support.message.tooLong`, `support.message.clientMessageId.invalid`, `support.request.userId`).
-- `AddCustomerMessage(body, clientMessageId, now)` — в `Closed` возвращает
-  `409 support.request.closed`; иначе валидирует поля, при повторе `clientMessageId` возвращает
-  уже существующее сообщение без изменений, иначе добавляет сообщение, ставит
-  `AwaitingSupport`, `LastMessageAt = now`, `CustomerLastReadAt = now`; маркер оператора не
-  меняется. Автор — `UserId` обращения.
-- `AddOperatorMessage(operatorUserId, body, clientMessageId, now)` — в `Closed` возвращает
-  `409 support.request.closed`; иначе проверяет поля и непустой автор, при повторе возвращает
-  существующее сообщение, иначе добавляет сообщение, ставит `AwaitingCustomer`,
-  `LastMessageAt = now`, `OperatorLastReadAt = now`; маркер клиента не меняется. Автор —
-  администратор.
+- `Create(userId, topic, message, clientMessageId, now, idempotencyKey = null)` создаёт
+  обращение в `AwaitingSupport` с первым сообщением клиента (`Sender = Customer`,
+  `AuthorUserId = UserId`), `CustomerLastReadAt = now`, `OperatorLastReadAt = null`,
+  `LastMessageAt = now`, `ClosedAt = null`, `CreatedAt = UpdatedAt = now`. Проверяются
+  непустой `userId`, известная тема, непустое тело после `Trim()` (1..2000), `clientMessageId`
+  1..64 и необязательный ключ идемпотентности после `Trim()` (пустой → `null`, ≤ 128,
+  `support.request.idempotencyKey`); все ошибки собираются сразу (`support.topic.invalid`,
+  `support.message.empty`, `support.message.tooLong`,
+  `support.message.clientMessageId.invalid`, `support.request.idempotencyKey`,
+  `support.request.userId`).
+- `AddCustomerMessage(body, clientMessageId, now)` — сначала ищет существующее сообщение по
+  нормализованному `clientMessageId` и возвращает его без изменений (в том числе в `Closed`);
+  только затем `Closed` даёт `409 support.request.closed`, иначе валидирует поля и добавляет
+  сообщение, ставит `AwaitingSupport`, `LastMessageAt = now`, `CustomerLastReadAt = now`;
+  маркер оператора не меняется. Автор — `UserId` обращения.
+- `AddOperatorMessage(operatorUserId, body, clientMessageId, now)` — так же: сначала повтор по
+  нормализованному `clientMessageId` (в том числе в `Closed`), затем `Closed`
+  (`409 support.request.closed`), затем проверка полей и непустого автора; новое сообщение
+  ставит `AwaitingCustomer`, `LastMessageAt = now`, `OperatorLastReadAt = now`; маркер клиента
+  не меняется. Автор — администратор.
 - `MarkReadByCustomer(now)` / `MarkReadByOperator(now)` двигают только соответствующий маркер
   (и `UpdatedAt`), статус не меняют; разрешены и в закрытом обращении (историю можно читать).
 - `Close(now)` — только из не-`Closed`: `Closed`, `ClosedAt = now`. Повторное закрытие —
@@ -6356,9 +6388,11 @@ infrastructure **514**, integration **425** (в том числе новый `Ap
   `CustomerLastReadAt`; `HasUnreadForOperator` — есть сообщения `Customer` с `CreatedAt`
   позже `OperatorLastReadAt`. Маркер оператора **общий** для всех администраторов:
   прочтение одним снимает непрочитанное у всех. Это осознанное упрощение MVP.
-- В закрытое обращение нельзя писать ни одной стороне; закрытость проверяется раньше
-  идемпотентности, поэтому повтор уже отправленного `clientMessageId` в закрытом обращении
-  получает `409 support.request.closed`. Клиент не закрывает и не переоткрывает обращение.
+- В закрытое обращение нельзя писать новое сообщение ни одной стороне (`409
+  support.request.closed`), но повтор уже отправленного `clientMessageId` проверяется раньше
+  закрытости и возвращает то же сообщение с `200`: иначе потерянный ответ после отправки и
+  последующее закрытие давали бы ложный отказ. Клиент не закрывает и не переоткрывает
+  обращение.
 - Время приходит аргументом из Application (`TimeProvider`), домен системные часы не читает;
   `CreatedAt`/`UpdatedAt` обращения и `CreatedAt` сообщения — бизнес-метки из переданного `now`.
 
@@ -6382,7 +6416,11 @@ infrastructure **514**, integration **425** (в том числе новый `Ap
 
 Миграция `20261219110621_AddSupportRequests` (после `AddBarberRequestDecisionPushNotifications`);
 backfill не нужен, существующие таблицы не меняются. `Down` удаляет `support_messages`, затем
-`support_requests`.
+`support_requests`. Следующая миграция `20261222192614_AddOutboxIdempotency` добавляет
+`support_requests.idempotency_key` и `reviews.idempotency_key` (`varchar(128) NULL`),
+`bookings.cancellation_idempotency_key` (`varchar(128) NULL`), check-длины и частичные
+уникальные индексы `ux_support_requests_user_id_idempotency_key` /
+`ux_reviews_user_id_idempotency_key`; существующие строки получают `NULL`, backfill не нужен.
 
 **`support_requests`** — агрегат:
 
@@ -6394,13 +6432,18 @@ backfill не нужен, существующие таблицы не меня�
   (`HasConversion<string>`);
 - `last_message_at timestamptz NOT NULL`, `closed_at timestamptz NULL`,
   `customer_last_read_at timestamptz NULL`, `operator_last_read_at timestamptz NULL`,
-  `created_at`/`updated_at timestamptz NOT NULL`;
+  `created_at`/`updated_at timestamptz NOT NULL`, `idempotency_key varchar(128) NULL`
+  (`ck_support_requests_idempotency_key`: `idempotency_key IS NULL OR
+  char_length(idempotency_key) BETWEEN 1 AND 128`);
 - `ck_support_requests_closed_at`: `(status = 'Closed' AND closed_at IS NOT NULL) OR
   (status <> 'Closed' AND closed_at IS NULL)`;
 - `xmin` — оптимистическая блокировка (`UseXminConcurrencyToken()`): параллельные ответы,
   прочтения, закрытия и переоткрытия не затирают друг друга;
 - `ux_support_requests_active_user` — partial unique `(user_id) WHERE status <> 'Closed'`:
   одно активное обращение на пользователя; гонка двух `POST` ловится индексом;
+- `ux_support_requests_user_id_idempotency_key` — partial unique
+  `(user_id, idempotency_key) WHERE idempotency_key IS NOT NULL`: ключ создания уникален в
+  пределах владельца; старые строки без ключа в индекс не попадают;
 - `ix_support_requests_status_last_message_at_id (status, last_message_at, id)` — очереди по
   статусу; `ix_support_requests_last_message_at_id (last_message_at, id)` — список «Все»;
   `ix_support_requests_user_id_last_message_at (user_id, last_message_at DESC, id DESC)` —
@@ -6443,9 +6486,9 @@ middleware. `SupportRequestsController` — `[Authorize]`, маршрут
 |---|---|---|
 | GET | `api/support/active` | `200 { request: SupportRequestDetailResponse \| null }` — активное (не `Closed`) обращение |
 | GET | `api/support/requests?cursor=&pageSize=` | `PagedResponse<SupportRequestSummaryResponse>` — только закрытые, свежие сверху; `pageSize` по умолчанию 10, 1..100 |
-| POST | `api/support/requests` | тело `{ topic, message, clientMessageId }` → `201 SupportRequestDetailResponse` (без `Location`); уже есть активное → `409 support.request.alreadyActive` |
+| POST | `api/support/requests` | тело `{ topic, message, clientMessageId, idempotencyKey? }` → `201 SupportRequestDetailResponse` для нового, `200` с тем же обращением для повтора по ключу (в том числе закрытым; без `Location`); другое активное обращение → `409 support.request.alreadyActive`, тот же ключ с другим телом → `409 support.request.idempotencyConflict` |
 | GET | `api/support/requests/{requestId:guid}` | `200 SupportRequestDetailResponse` — активное или закрытое; чужое/несуществующее → `404 support.request.notFound` |
-| POST | `api/support/requests/{requestId:guid}/messages` | тело `{ body, clientMessageId }` → `201 SupportMessageResponse` для нового, `200` с тем же сообщением для повтора |
+| POST | `api/support/requests/{requestId:guid}/messages` | тело `{ body, clientMessageId }` → `201 SupportMessageResponse` для нового, `200` с тем же сообщением для повтора (в том числе в `Closed`); новое в `Closed` → `409 support.request.closed` |
 | POST | `api/support/requests/{requestId:guid}/read` | `204` — клиентский маркер прочтения; чужое → `404` |
 | GET | `api/support/unread-count` | `200 { unreadCount }` — число сообщений операторов с `CreatedAt` позже `CustomerLastReadAt` по всем своим обращениям, включая закрытые |
 
@@ -6455,7 +6498,7 @@ middleware. `SupportRequestsController` — `[Authorize]`, маршрут
 |---|---|---|
 | GET | `api/admin/support/requests?status=&cursor=&pageSize=` | `PagedResponse<AdminSupportRequestSummaryResponse>`; `status=awaiting` (по умолчанию) `\| waiting \| closed \| all`; `pageSize` по умолчанию 20, 1..100 |
 | GET | `api/admin/support/requests/{requestId:guid}` | `200 AdminSupportRequestDetailResponse` — переписка с авторами, клиент и до 3 последних броней |
-| POST | `api/admin/support/requests/{requestId:guid}/messages` | тело `{ body, clientMessageId }` → `201 AdminSupportMessageResponse` для нового, `200` для повтора; в `Closed` — `409 support.request.closed` |
+| POST | `api/admin/support/requests/{requestId:guid}/messages` | тело `{ body, clientMessageId }` → `201 AdminSupportMessageResponse` для нового, `200` для повтора (в том числе в `Closed`); новое в `Closed` — `409 support.request.closed` |
 | POST | `api/admin/support/requests/{requestId:guid}/read` | `204` — общий маркер операторов (`OperatorLastReadAt`); статус не меняется |
 | POST | `api/admin/support/requests/{requestId:guid}/close` | `200 AdminSupportRequestDetailResponse`; уже закрыто → `409 support.request.invalidStatus` |
 | POST | `api/admin/support/requests/{requestId:guid}/reopen` | `200 AdminSupportRequestDetailResponse`; не закрыто → `409 support.request.invalidStatus` |
@@ -6504,21 +6547,31 @@ middleware. `SupportRequestsController` — `[Authorize]`, маршрут
 
 - `clientMessageId` обязателен для каждого сообщения (включая первое), после `Trim()` 1..64.
   Повтор отправки сообщения возвращает существующее сообщение (`200`) и не пингует Telegram;
-  новый `clientMessageId` — `201`. Гонка двух одинаковых отправок ловится уникальным индексом
-  `(request_id, client_message_id)`; проигравший перечитывает обращение и возвращает сообщение
-  победителя. Уникальность проверяется в пределах обращения.
-- Повторное создание обращения (в том числе с тем же первым `clientMessageId`) **не**
-  идемпотентно: при уже существующем активном обращении возвращается
-  `409 support.request.alreadyActive`, клиент загружает активное через `GET api/support/active`.
+  новый `clientMessageId` — `201`. Повтор проверяется раньше закрытости, поэтому уже
+  отправленное сообщение в `Closed` тоже возвращается с `200`. Гонка двух одинаковых отправок
+  ловится уникальным индексом `(request_id, client_message_id)`; проигравший перечитывает
+  обращение и возвращает сообщение победителя. Уникальность проверяется в пределах обращения.
+- Создание обращения идемпотентно по необязательному `idempotencyKey` в теле. Ключ после
+  `Trim()` (пустой → отсутствие) хранится на `support_requests` всю жизнь обращения, в том
+  числе закрытого, и ограничен 1..128 символами (`400 support.request.idempotencyKey`).
+  Повтор с тем же ключом и той же темой/текстом/первым `clientMessageId` возвращает то же
+  обращение с `200` (в том числе закрытое) и не пингует Telegram; другое тело с тем же
+  ключом — `409 support.request.idempotencyConflict`, другой ключ при активном обращении —
+  прежний `409 support.request.alreadyActive`. Запрос без ключа сохраняет прежнее поведение:
+  повторное создание (в том числе с тем же первым `clientMessageId`) — `409
+  support.request.alreadyActive`.
 - `400`: `support.topic.invalid`, `support.message.empty`, `support.message.tooLong`,
-  `support.message.clientMessageId.invalid`, `support.pageSize`, `support.cursor.invalid`,
-  `support.request.invalidStatus` (неизвестный фильтр очереди).
+  `support.message.clientMessageId.invalid`, `support.request.idempotencyKey`,
+  `support.pageSize`, `support.cursor.invalid`, `support.request.invalidStatus` (неизвестный
+  фильтр очереди).
 - `404`: `support.request.notFound` — для чужого и несуществующего одинаково (без oracle);
   админский `GET`/`POST` по неизвестному id даёт тот же код.
 - `409`: `support.request.alreadyActive`, `support.request.closed`,
-  `support.request.invalidStatus`, `support.request.conflict`.
+  `support.request.idempotencyConflict`, `support.request.invalidStatus`,
+  `support.request.conflict`.
 - Служебные коды сохранения (не основной контракт): `support.add.uniqueViolation`
-  переводится в `support.request.alreadyActive`; `support.update.uniqueViolation` — гонка
+  переводится в `support.request.alreadyActive` (или, если ключ идемпотентности совпал с
+  сохранённым, в повтор `200`); `support.update.uniqueViolation` — гонка
   `clientMessageId`, обрабатывается перечитыванием; `support.update.concurrencyConflict` —
   проигранный `xmin`, переводится в `409 support.request.conflict`. Домен также возвращает
   `support.request.userId` при пустом владельце/авторе и `support.topic.invalid` для значения
@@ -6590,7 +6643,9 @@ scope берётся `ISupportRequestRepository`. Удаляются тольк�
 `status = Closed AND closed_at IS NOT NULL AND closed_at < TimeProvider.GetUtcNow() - RetentionDays`
 через `ExecuteDeleteAsync`; сообщения уходят каскадом на уровне БД. Активные и переоткрытые
 обращения не удаляются никогда; повторный тик безопасен, несколько инстансов могут убирать
-одновременно. Пустая таблица — штатный ноль. `DbException`/`TimeoutException` логируются
+одновременно. `idempotency_key` хранится на самом обращении, поэтому удаление по ретенции
+уносит и его: повтор создания с тем же ключом после ретенции создаст новое обращение (ключа
+в отдельной таблице нет). Пустая таблица — штатный ноль. `DbException`/`TimeoutException` логируются
 предупреждением без ПДн, следующий тик повторяет попытку; при удалении пишется только число
 (`Deleted {Count} expired support requests.`). `InitialCleanupCompleted` позволяет тесту
 дождаться стартового прогона.
@@ -6611,8 +6666,9 @@ scope берётся `ISupportRequestRepository`. Удаляются тольк�
   мобильное приложение, роль/allowlist не-админских операторов.
 - Ограничения: маркер `OperatorLastReadAt` общий (персональных read-маркеров нет);
   `hasUnread` админской строки — по последнему клиентскому сообщению относительно маркера;
-  счётчик «ждут ответа» — по статусу, а не по непрочитанности; создание обращения не
-  идемпотентно (повтор → `409 alreadyActive`); `total` в `PagedResponse` не добавлен.
+  счётчик «ждут ответа» — по статусу, а не по непрочитанности; создание обращения
+  идемпотентно только по переданному `idempotencyKey` (повтор без ключа при активном
+  обращении → `409 alreadyActive`); `total` в `PagedResponse` не добавлен.
 - Удаление пользователя каскадом удаляет его обращения и сообщения; архивирование переписки
   при удалении аккаунта — открытый вопрос (§12.13).
 
@@ -6623,6 +6679,6 @@ scope берётся `ISupportRequestRepository`. Удаляются тольк�
 | Domain | `SupportRequests/SupportRequest.cs`, `SupportMessage.cs`, `SupportRequestStatus.cs`, `SupportMessageSender.cs`, `SupportTopic.cs`; константы `Constants.MAX_SUPPORT_MESSAGE_LENGTH` (2000) и `MAX_SUPPORT_CLIENT_MESSAGE_ID_LENGTH` (64) |
 | Application | `SupportRequests/` — `SupportOptions`, `ISupportRequestRepository`, `SupportRequestCursor`, `SupportRequestFailures`, `SupportRequestMapper`, `SupportMessages`, `SupportMessageSendResult`, `ISupportTelegramNotifier`, `SupportTelegramNotifier`, `AdminSupportRequestStatus`, `GetActiveSupportRequest`, `GetSupportRequests`, `GetSupportRequest`, `CreateSupportRequest`, `SendSupportMessage`, `MarkSupportRequestRead`, `GetSupportUnreadCount`; `Admin/` — `GetAdminSupportRequests`, `GetAdminSupportRequest`, `SendAdminSupportMessage`, `MarkAdminSupportRequestRead`, `CloseSupportRequest`, `ReopenSupportRequest`, `AdminSupportRequestDetailBuilder`, `SupportRequestAdminMapper`; `Admin/GetAdminSummary` считает `awaitingCount`; `Bookings/IBookingRepository.GetRecentByUserAsync` |
 | Contracts | `SupportRequests/**` (клиентские detail/message/summary/active/unread-count и запросы; `Admin/` — summary/detail/message/author/customer/recent booking), `Admin/AdminSummarySupportResponse.cs`, поле `Support` в `AdminSummaryResponse`, секция `Support` в `ApiErrorCodes` |
-| Infrastructure | `Configurations/SupportRequestConfiguration.cs`, `SupportMessageConfiguration.cs`, `Repositories/SupportRequestRepository.cs` (включая `GetRecentByUserAsync` в `BookingRepository`), `ApplicationDbContext` (`SupportRequests`, `SupportMessages`), миграция `20261219110621_AddSupportRequests` |
-| Web | `Controllers/SupportRequestsController.cs`, `AdminSupportRequestsController.cs`, `Support/SupportRequestCleanupService.cs`, `Deployment/StartupSettings.cs` (чтение/проверка `Support`), `Program.cs` (регистрация опций и воркера), `Common/ApiController.cs` (`ToCreatedActionResult`, `ToSendMessageResult`), `appsettings.json`; тесты — Domain/Application/Infrastructure/Integration |
+| Infrastructure | `Configurations/SupportRequestConfiguration.cs`, `SupportMessageConfiguration.cs`, `Repositories/SupportRequestRepository.cs` (включая `GetRecentByUserAsync` в `BookingRepository`), `ApplicationDbContext` (`SupportRequests`, `SupportMessages`), миграции `20261219110621_AddSupportRequests` и `20261222192614_AddOutboxIdempotency` |
+| Web | `Controllers/SupportRequestsController.cs`, `AdminSupportRequestsController.cs`, `Support/SupportRequestCleanupService.cs`, `Deployment/StartupSettings.cs` (чтение/проверка `Support`), `Program.cs` (регистрация опций и воркера), `Common/ApiController.cs` (`ToCreatedActionResult`, `ToCreateResult`, `ToSendMessageResult`), `appsettings.json`; тесты — Domain/Application/Infrastructure/Integration |
 | Deploy | `deploy/.env.production.example` (блок `Support`), `DEPLOY.md` §4.8; локальный шаблон — `backend/.env.example` |

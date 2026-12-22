@@ -1,5 +1,6 @@
 using Asp.Versioning;
 using BarberSearch.Application.Abstractions;
+using BarberSearch.Application.Common;
 using BarberSearch.Application.Reviews.CreateReview;
 using BarberSearch.Application.Reviews.DeleteReview;
 using BarberSearch.Application.Reviews.GetModerationQueue;
@@ -165,7 +166,8 @@ public class ReviewsController : ApiController
 
     /// <summary>
     /// Создаёт отзыв по завершённой брони. Отзыв скрыт до публикации администратором.
-    /// Повторный отзыв на ту же бронь — 409.
+    /// Повторный отзыв на ту же бронь — 409; повтор с тем же ключом идемпотентности —
+    /// 200 с тем же идентификатором и другим телом — 409.
     /// </summary>
     /// <remarks>
     /// Действие остаётся закрытым (fallback-политика): аноним получает 401, а автор
@@ -176,10 +178,14 @@ public class ReviewsController : ApiController
     [HttpPost]
     public async Task<ActionResult<CreatedResourceResponse>> Create(
         [FromBody] CreateReviewRequest request,
-        [FromServices] ICommandHandler<Guid, CreateReviewCommand> handler,
+        [FromServices] ICommandHandler<CreateResult<Guid>, CreateReviewCommand> handler,
         CancellationToken cancellationToken)
         => ToCreatedResult(await handler.Handle(
-            new CreateReviewCommand(request.BookingId, request.Rating, request.Text),
+            new CreateReviewCommand(
+                request.BookingId,
+                request.Rating,
+                request.Text,
+                request.IdempotencyKey),
             cancellationToken));
 
     /// <summary>

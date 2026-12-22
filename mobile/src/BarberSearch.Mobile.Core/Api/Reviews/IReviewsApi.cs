@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using BarberSearch.Contracts.Common;
 using BarberSearch.Contracts.Reviews.GetMyReviews;
 using BarberSearch.Contracts.Reviews.UpdateReview;
@@ -25,13 +26,22 @@ public interface IReviewsApi
     /// <param name="rating">Оценка от 1 до 5.</param>
     /// <param name="text">Комментарий не длиннее 2000 символов либо <c>null</c>.</param>
     /// <param name="cancellationToken">Токен отмены.</param>
+    /// <param name="idempotencyKey">
+    /// Ключ идемпотентности создания либо <c>null</c>; при повторе с тем же ключом и телом
+    /// сервер возвращает существующий отзыв (<c>200</c>) вместо второго.
+    /// </param>
     /// <returns>Идентификатор созданного отзыва.</returns>
     /// <exception cref="BarberSearchApiException">Визит не завершён, отзыв уже есть или API ответил ошибкой.</exception>
+    [SuppressMessage(
+        "Design",
+        "CA1068",
+        Justification = "Ключ идемпотентности идёт после токена отмены, чтобы сохранить прежние позиционные вызовы; именованный аргумент outbox.")]
     Task<Guid> CreateReviewAsync(
         Guid bookingId,
         int rating,
         string? text,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default,
+        string? idempotencyKey = null);
 
     /// <summary>
     /// Читает страницу собственных отзывов автора.

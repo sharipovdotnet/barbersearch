@@ -112,6 +112,17 @@ public sealed partial class ProfileViewModel : ObservableObject, IPinSetupOwner
     private readonly QuickSignInService? _quickSignIn;
 
     /// <summary>
+    /// Очередь неотправленных операций; <c>null</c> — экран собран без неё (старые тесты и
+    /// вызовы без DI), и выход ведёт себя как до среза: ни предупреждения, ни очистки.
+    /// </summary>
+    /// <remarks>
+    /// Необязательный параметр в конце конструктора: существующие позиционные вызовы не
+    /// меняются. Очередь чистится только явным выходом после подтверждения — завершение
+    /// сессии (401/отказ refresh) её не трогает, потому что не является желанием человека.
+    /// </remarks>
+    private readonly IOutbox? _outbox;
+
+    /// <summary>
     /// Вход по 4-значному коду: привязка устройства и та же политика попыток; <c>null</c> —
     /// экран собран без него, карточки кода тогда нет.
     /// </summary>
@@ -279,6 +290,10 @@ public sealed partial class ProfileViewModel : ObservableObject, IPinSetupOwner
     /// Чтение с переходом на локальный кэш; <c>null</c> — кэша нет, поведение экрана остаётся
     /// прежним. Стоит последним, чтобы прежние вызовы не менялись.
     /// </param>
+    /// <param name="outbox">
+    /// Очередь неотправленных операций; <c>null</c> — очереди нет, предупреждения и очистки
+    /// при выходе нет, как до среза. Стоит последним, чтобы прежние вызовы не менялись.
+    /// </param>
     public ProfileViewModel(
         IAuthApi authApi,
         IAccountApi accountApi,
@@ -291,7 +306,8 @@ public sealed partial class ProfileViewModel : ObservableObject, IPinSetupOwner
         QuickSignInService? quickSignIn = null,
         PinSignInService? pinSignIn = null,
         IQuickSignInIntentStore? quickSignInIntent = null,
-        IOfflineReader? offline = null)
+        IOfflineReader? offline = null,
+        IOutbox? outbox = null)
     {
         ArgumentNullException.ThrowIfNull(authApi);
         ArgumentNullException.ThrowIfNull(accountApi);
@@ -308,6 +324,7 @@ public sealed partial class ProfileViewModel : ObservableObject, IPinSetupOwner
         _pinSignIn = pinSignIn;
         _quickSignInIntent = quickSignInIntent;
         _offline = offline;
+        _outbox = outbox;
 
         _pinKeypad = new PinKeypad(CompletePinAsync);
         _pinKeypad.InputStarted += OnPinInputStarted;
@@ -1006,6 +1023,22 @@ public sealed partial class ProfileViewModel : ObservableObject, IPinSetupOwner
     public bool HasOfflineNotice => _offlineSavedAt is not null;
 
     /// <summary>
+    /// Сколько операций текущего владельца ещё не подтверждено сервером.
+    /// </summary>
+    /// <remarks>
+    /// Число не показывается на экране: глобального счётчика в этапе нет. Оно нужно только
+    /// для предупреждения при явном выходе, поэтому читается заново прямо перед ним.
+    /// </remarks>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasUnsentChanges))]
+    private int _unsentCount;
+
+    /// <summary>
+    /// Есть ли в очереди операции, которые пропадут при выходе.
+    /// </summary>
+    public bool HasUnsentChanges => UnsentCount > 0;
+
+    /// <summary>
     /// Можно ли править поля и нажимать «Войти».
     /// </summary>
     public bool IsFormEnabled => !IsSigningIn;
@@ -1083,6 +1116,37 @@ public sealed partial class ProfileViewModel : ObservableObject, IPinSetupOwner
         if (IsAuthenticated)
         {
             _ = RefreshNotificationsAsync(CancellationToken.None);
+        }
+    }
+
+    /// <summary>
+    /// Перечитывает число неотправленных операций текущего владельца для предупреждения о выходе.
+    /// </summary>
+    /// <remarks>
+    /// Чтение очереди — best-effort: сбой хранилища не роняет экран и не отменяет выход.
+    /// Уже показанное число при сбое сохраняется, чтобы не сбросить предупреждение молча.
+    /// </remarks>
+    /// <param name="cancellationToken">Токен отмены.</param>
+    public async Task RefreshUnsentAsync(CancellationToken cancellationToken = default)
+    {
+        if (_outbox is null)
+        {
+            UnsentCount = 0;
+
+            return;
+        }
+
+        try
+        {
+            UnsentCount = await _outbox.CountUnsentAsync(cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            // Отмена — не сбой: число остаётся прежним, экран просто закрыли.
+        }
+        catch (Exception)
+        {
+            // Сбой хранилища не должен мешать выходу: прежнее число остаётся как было.
         }
     }
 
@@ -1228,6 +1292,11 @@ public sealed partial class ProfileViewModel : ObservableObject, IPinSetupOwner
         _profileCachedAt = null;
         _barberRequestCachedAt = null;
         _adminSummaryCachedAt = null;
+
+        // Выход и завершение сессии обнуляют и счётчик очереди: под новой сессией он
+        // будет прочитан заново, а показывать число прошлого владельца нельзя.
+        UnsentCount = 0;
+
         UpdateOfflineNotice();
     }
 
@@ -2077,6 +2146,22 @@ public sealed partial class ProfileViewModel : ObservableObject, IPinSetupOwner
             }
             finally
             {
+                // Очередь принадлежит уходящему владельцу: чистим её до сессии, пока владелец
+                // ещё определяется, и только после подтверждения диалога (это делает страница).
+                // Сбой очистки не отменяет выход и не показывается: строки остаются
+                // привязаны к владельцу и чужому аккаунту не видны.
+                if (_outbox is not null)
+                {
+                    try
+                    {
+                        await _outbox.ClearCurrentOwnerAsync(CancellationToken.None);
+                    }
+                    catch (Exception)
+                    {
+                        // Очередь не удалилась — локальный выход всё равно продолжается.
+                    }
+                }
+
                 // Очистка намеренно не отменяется вместе с запросом (CancellationToken.None):
                 // иначе отменённый выход оставил бы пару в хранилище.
                 await _session.ClearAsync(CancellationToken.None);

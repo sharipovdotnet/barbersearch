@@ -12,6 +12,7 @@ public partial class App : Application
 {
 	private readonly IServiceProvider _services;
 	private readonly ThemeService _themes;
+	private OutboxSyncCoordinator? _outboxCoordinator;
 
 	public App(
 		IServiceProvider services,
@@ -77,8 +78,15 @@ public partial class App : Application
 
 		window.Created += (_, _) => router.ScheduleFlush();
 		window.Resumed += OnWindowResumed;
+		window.Stopped += OnWindowStopped;
 
 		router.ScheduleFlush();
+
+		// Координатор офлайн-записи поднимает очередь после загрузки сессии: восстанавливает
+		// строки, бывшие в полёте, чистит старые отказы и просит первый прогон. Запуск идёт
+		// фоном и не задерживает окно; сбой очереди не должен мешать старту приложения.
+		_outboxCoordinator = _services.GetRequiredService<OutboxSyncCoordinator>();
+		_ = StartOutboxAsync(_outboxCoordinator);
 
 		// Регистрация устройства — по Resumed, а не здесь: к этому моменту Activity ещё не
 		// возобновлена, и системный диалог разрешения показать не из чего. Resumed приходит
@@ -97,9 +105,39 @@ public partial class App : Application
 	/// </remarks>
 	private async void OnWindowResumed(object? sender, EventArgs e)
 	{
+		_outboxCoordinator?.OnAppResumed();
+
 		_ = _services.GetRequiredService<ISupportUnreadService>().RefreshAsync();
 
 		await _services.GetRequiredService<IPushRegistrar>().EnsureRegisteredAsync();
+	}
+
+	/// <summary>
+	/// Останавливает внутренний таймер очереди, когда приложение ушло с экрана.
+	/// </summary>
+	/// <param name="sender">Окно.</param>
+	/// <param name="e">Аргументы события.</param>
+	private void OnWindowStopped(object? sender, EventArgs e) =>
+		_outboxCoordinator?.OnAppStopped();
+
+	/// <summary>
+	/// Запускает координатор очереди в фоне.
+	/// </summary>
+	/// <param name="coordinator">Координатор офлайн-записи.</param>
+	/// <remarks>
+	/// Ошибка запуска не должна ронять приложение: очередь — вспомогательная работа, а
+	/// следующий триггер (сеть, возврат в приложение, вход) попробует снова.
+	/// </remarks>
+	private static async Task StartOutboxAsync(OutboxSyncCoordinator coordinator)
+	{
+		try
+		{
+			await coordinator.StartAsync().ConfigureAwait(false);
+		}
+		catch (Exception)
+		{
+			// Фоновая очередь не должна мешать запуску приложения.
+		}
 	}
 
 	/// <summary>

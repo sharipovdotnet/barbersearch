@@ -37,6 +37,31 @@ public sealed class ReviewRepository : RepositoryBase<Review>, IReviewRepository
         return review;
     }
 
+    public async Task<Result<Review, Failure>> GetByIdempotencyKeyAsync(
+        Guid userId,
+        string idempotencyKey,
+        CancellationToken cancellationToken = default)
+    {
+        var key = Review.NormalizeIdempotencyKey(idempotencyKey);
+
+        // Поиск скоупится автором: чужой отзыв по ключу не читается. Отслеживание не нужно —
+        // обработчик только сравнивает тело и возвращает идентификатор.
+        var review = await Context.Reviews
+            .AsNoTracking()
+            .FirstOrDefaultAsync(
+                x => x.UserId == userId && x.IdempotencyKey == key,
+                cancellationToken);
+
+        if (review is null)
+        {
+            return new Failure(Error.NotFound(
+                ApiErrorCodes.Review.NotFound,
+                $"Review with idempotency key was not found for user '{userId}'."));
+        }
+
+        return review;
+    }
+
     public async Task<Result<Review, Failure>> GetByBookingIdAsync(
         Guid bookingId,
         CancellationToken cancellationToken = default)

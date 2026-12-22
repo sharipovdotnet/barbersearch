@@ -7,6 +7,7 @@ using BarberSearch.Mobile.Core.Api.Reviews;
 using BarberSearch.Mobile.Core.Auth;
 using BarberSearch.Mobile.Core.Formatting;
 using BarberSearch.Mobile.Core.Localization;
+using BarberSearch.Mobile.Core.Offline;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 
@@ -53,6 +54,7 @@ public sealed partial class EditReviewViewModel : ObservableObject
 
     private readonly IReviewsApi _reviewsApi;
     private readonly TokenSession _session;
+    private readonly IOutbox? _outbox;
 
     private MyReviewListItem? _item;
     private bool _isPublished;
@@ -63,19 +65,41 @@ public sealed partial class EditReviewViewModel : ObservableObject
     /// </summary>
     /// <param name="reviewsApi">Правка отзыва.</param>
     /// <param name="session">Сессия — источник правды о входе.</param>
-    public EditReviewViewModel(IReviewsApi reviewsApi, TokenSession session)
+    /// <param name="outbox">
+    /// Очередь исходящих операций; <c>null</c> — прежний прямой путь в API. Параметр
+    /// необязательный и стоит в конце, чтобы существующие позиционные вызовы не менялись.
+    /// </param>
+    /// <param name="outboxSync">
+    /// Движок отправки очереди; экран правки только ставит операцию, а синхронизацию просит
+    /// сама очередь. Параметр необязательный.
+    /// </param>
+    public EditReviewViewModel(
+        IReviewsApi reviewsApi,
+        TokenSession session,
+        IOutbox? outbox = null,
+        IOutboxSync? outboxSync = null)
     {
         ArgumentNullException.ThrowIfNull(reviewsApi);
         ArgumentNullException.ThrowIfNull(session);
 
         _reviewsApi = reviewsApi;
         _session = session;
+        _outbox = outbox;
     }
 
     /// <summary>
     /// Отзыв сохранён: страница применяет ответ к строке владельца и закрывается.
     /// </summary>
     public event EventHandler<UpdateReviewResponse>? Saved;
+
+    /// <summary>
+    /// Правка поставлена в очередь: страница закрывается, ответа сервера ещё нет.
+    /// </summary>
+    /// <remarks>
+    /// В этом пути <see cref="Saved"/> не поднимается: статус публикации и подтверждённые
+    /// значения появятся только после ответа сервера и перечитывания списка.
+    /// </remarks>
+    public event EventHandler? Queued;
 
     /// <summary>
     /// Имя мастера: по кому отзыв.
@@ -282,17 +306,23 @@ public sealed partial class EditReviewViewModel : ObservableObject
             return;
         }
 
+        var normalizedText = text.Length == 0 ? null : text;
+
         IsSaving = true;
         ErrorMessage = null;
 
         try
         {
-            var response = await _reviewsApi.UpdateReviewAsync(
-                _item.Id,
-                Rating,
-                text.Length == 0 ? null : text);
+            if (_outbox is not null)
+            {
+                await SaveToOutboxAsync(_item.Id, normalizedText);
 
-            NormalizedText = text.Length == 0 ? null : text;
+                return;
+            }
+
+            var response = await _reviewsApi.UpdateReviewAsync(_item.Id, Rating, normalizedText);
+
+            NormalizedText = normalizedText;
             Saved?.Invoke(this, response);
         }
         catch (BarberSearchApiException exception) when (exception.StatusCode == HttpStatusCode.Unauthorized)
@@ -316,6 +346,71 @@ public sealed partial class EditReviewViewModel : ObservableObject
         {
             IsSaving = false;
         }
+    }
+
+    /// <summary>
+    /// Ставит правку в очередь и сообщает странице, что экран можно закрыть.
+    /// </summary>
+    /// <param name="reviewId">Идентификатор отзыва.</param>
+    /// <param name="text">Текст для отправки; <c>null</c> — без комментария.</param>
+    private async Task SaveToOutboxAsync(Guid reviewId, string? text)
+    {
+        var result = await _outbox!.EnqueueAsync(OutboxOperations.UpdateReview(reviewId, Rating, text));
+
+        switch (result.Outcome)
+        {
+            case OutboxOperationOutcome.Enqueued:
+                NormalizedText = text;
+                Queued?.Invoke(this, EventArgs.Empty);
+
+                break;
+            case OutboxOperationOutcome.NoSession:
+                await EndSessionAsync();
+                break;
+            default:
+                ErrorMessage = SaveFailedText;
+
+                break;
+        }
+    }
+
+    /// <summary>
+    /// Принимает событие очереди: экран правки не показывает pending-состояние.
+    /// </summary>
+    /// <remarks>
+    /// Отложенная строка и статусы живут в списке «Мои отзывы»; правка закрывается сразу
+    /// после постановки, а её результат владелец пересчитывает при возврате.
+    /// </remarks>
+    /// <param name="e">Что изменилось в очереди.</param>
+    /// <param name="cancellationToken">Токен отмены.</param>
+    /// <returns>Завершённая задача.</returns>
+    public Task OnOutboxChangedAsync(
+        OutboxChangedEventArgs e,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(e);
+
+        if (_outbox is null || _item is null)
+        {
+            return Task.CompletedTask;
+        }
+
+        if (e.Operation.Kind is not (OutboxOperationKind.ReviewUpdate or OutboxOperationKind.ReviewDelete))
+        {
+            return Task.CompletedTask;
+        }
+
+        if (!string.Equals(
+            e.Operation.EntityKey,
+            OutboxEntityKeys.Review(_item.Id),
+            StringComparison.Ordinal))
+        {
+            return Task.CompletedTask;
+        }
+
+        // Собственная операция этого экрана: pending-состояние и тихое перечитывание
+        // ведёт список «Мои отзывы», а форма закрывается сразу после постановки в очередь.
+        return Task.CompletedTask;
     }
 
     /// <summary>

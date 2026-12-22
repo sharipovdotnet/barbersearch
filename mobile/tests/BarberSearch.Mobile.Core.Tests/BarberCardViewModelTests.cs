@@ -2974,7 +2974,10 @@ public sealed class BarberCardViewModelTests
             CancellationToken cancellationToken = default) =>
             throw new NotSupportedException("Карточка не читает список записей.");
 
-        public Task CancelBookingAsync(Guid bookingId, CancellationToken cancellationToken = default) =>
+        public Task CancelBookingAsync(
+            Guid bookingId,
+            CancellationToken cancellationToken = default,
+            string? idempotencyKey = null) =>
             throw new NotSupportedException("Карточка не отменяет записи.");
 
         public Task<BarberSlotsResponse> GetRescheduleSlotsAsync(

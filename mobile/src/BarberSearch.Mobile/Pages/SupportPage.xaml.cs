@@ -1,6 +1,8 @@
 using System.Collections.Specialized;
 using System.ComponentModel;
 using BarberSearch.Mobile.Core.Auth;
+using BarberSearch.Mobile.Core.Localization;
+using BarberSearch.Mobile.Core.Offline;
 using BarberSearch.Mobile.Core.Support;
 using BarberSearch.Mobile.Core.ViewModels.Support;
 
@@ -38,6 +40,7 @@ public partial class SupportPage : ContentPage
     private readonly MessagesViewModel _viewModel;
     private readonly TokenSession _session;
     private readonly ISupportUnreadService _unread;
+    private readonly IOutboxEvents _outboxEvents;
 
     private IDispatcherTimer? _pollTimer;
     private IDisposable? _visibility;
@@ -55,20 +58,24 @@ public partial class SupportPage : ContentPage
     /// <param name="viewModel">Состояние переписки.</param>
     /// <param name="session">Сессия, чьё завершение возвращает гейт входа.</param>
     /// <param name="unread">Счётчик непрочитанных для бейджа вкладки.</param>
+    /// <param name="outboxEvents">События очереди: экран пересчитывает неподтверждённые строки.</param>
     public SupportPage(
         MessagesViewModel viewModel,
         TokenSession session,
-        ISupportUnreadService unread)
+        ISupportUnreadService unread,
+        IOutboxEvents outboxEvents)
     {
         ArgumentNullException.ThrowIfNull(viewModel);
         ArgumentNullException.ThrowIfNull(session);
         ArgumentNullException.ThrowIfNull(unread);
+        ArgumentNullException.ThrowIfNull(outboxEvents);
 
         InitializeComponent();
 
         _viewModel = viewModel;
         _session = session;
         _unread = unread;
+        _outboxEvents = outboxEvents;
 
         BindingContext = viewModel;
 
@@ -93,6 +100,8 @@ public partial class SupportPage : ContentPage
 
         _session.SessionEnded -= OnSessionEnded;
         _session.SessionEnded += OnSessionEnded;
+        _outboxEvents.Changed -= OnOutboxChanged;
+        _outboxEvents.Changed += OnOutboxChanged;
 
         _visibility?.Dispose();
         _visibility = PageVisibility.Watch(this, OnShown, OnHidden);
@@ -139,6 +148,7 @@ public partial class SupportPage : ContentPage
     /// </remarks>
     private void SuspendPolling()
     {
+        _outboxEvents.Changed -= OnOutboxChanged;
         _visibility?.Dispose();
         _visibility = null;
         _isVisible = false;
@@ -236,6 +246,45 @@ public partial class SupportPage : ContentPage
     /// <param name="e">Аргументы события.</param>
     private void OnSessionEnded(object? sender, EventArgs e) =>
         Dispatcher.Dispatch(_viewModel.ApplySignedOutState);
+
+    /// <summary>
+    /// Пересчитывает неподтверждённые строки на UI-потоке.
+    /// </summary>
+    /// <param name="sender">Источник события очереди.</param>
+    /// <param name="e">Что изменилось в очереди.</param>
+    private void OnOutboxChanged(object? sender, OutboxChangedEventArgs e) =>
+        Dispatcher.Dispatch(() => _ = _viewModel.OnOutboxChangedAsync(e));
+
+    /// <summary>
+    /// Удаляет неотправленное сообщение после нативного подтверждения.
+    /// </summary>
+    /// <remarks>
+    /// Диалог задан общими строками этапа 2: удаление неотправленного текста необратимо и
+    /// без подтверждения могло бы потерять набранное сообщение одним касанием.
+    /// </remarks>
+    /// <param name="sender">Кнопка «Удалить» во временной строке.</param>
+    /// <param name="e">Аргументы нажатия.</param>
+    private async void OnDeletePendingClicked(object? sender, EventArgs e)
+    {
+        if (sender is not Button { BindingContext: SupportMessageItem item }
+            || !item.ShowPendingActions)
+        {
+            return;
+        }
+
+        var accepted = await DisplayAlertAsync(
+            Loc.T("Удалить неотправленное изменение?"),
+            Loc.T("Изменение не отправлено на сервер и будет потеряно."),
+            Loc.T("Удалить"),
+            Loc.T("Отмена"));
+
+        if (!accepted)
+        {
+            return;
+        }
+
+        await item.DeletePendingCommand.ExecuteAsync(null);
+    }
 
     /// <summary>
     /// Показывает экран, когда страница или приложение снова видны.

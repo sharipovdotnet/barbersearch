@@ -24,6 +24,22 @@ public interface IReviewRepository
     Task<Result<Review, Failure>> GetByBookingIdAsync(Guid bookingId, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Отзыв по ключу идемпотентности в рамках автора; <c>404 review.notFound</c>, если
+    /// отзыва с таким ключом у пользователя нет.
+    /// </summary>
+    /// <remarks>
+    /// Ключ скоупится владельцем: чужой отзыв по ключу не читается. Поиск идёт без
+    /// отслеживания — обработчику нужны только идентификатор и тело для сверки повтора.
+    /// </remarks>
+    /// <param name="userId">Автор отзыва.</param>
+    /// <param name="idempotencyKey">Нормализованный ключ идемпотентности.</param>
+    /// <param name="cancellationToken">Токен отмены.</param>
+    Task<Result<Review, Failure>> GetByIdempotencyKeyAsync(
+        Guid userId,
+        string idempotencyKey,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Страница отзывов барбера, свежие сверху. Читается без отслеживания.
     /// </summary>
     /// <remarks>

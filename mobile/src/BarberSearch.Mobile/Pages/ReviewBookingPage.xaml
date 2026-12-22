@@ -5,6 +5,7 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
     xmlns:loc="clr-namespace:BarberSearch.Mobile.Localization"
     xmlns:pages="clr-namespace:BarberSearch.Mobile.Pages"
+    xmlns:controls="clr-namespace:BarberSearch.Mobile.Controls"
     xmlns:vm="clr-namespace:BarberSearch.Mobile.Core.ViewModels;assembly=BarberSearch.Mobile.Core"
     x:DataType="vm:ReviewBookingViewModel"
     Shell.TabBarIsVisible="False"
@@ -207,6 +208,27 @@
                 LineBreakMode="WordWrap"
                 Text="{Binding ErrorMessage}"
                 TextColor="{AppThemeBinding Light={StaticResource Destructive}, Dark={StaticResource DestructiveDark}}" />
+
+            <!-- Неподтверждённая операция очереди по этой брони: статус из OutboxText и, при
+                 отказе сервера, причина с повтором и удалением. -->
+            <controls:OutboxStatusView
+                IsVisible="{Binding HasPendingOperation}"
+                Text="{Binding PendingStatusText}" />
+            <Label
+                IsVisible="{Binding HasPendingFailure}"
+                LineBreakMode="WordWrap"
+                Text="{Binding PendingFailureText}"
+                TextColor="{AppThemeBinding Light={StaticResource Destructive}, Dark={StaticResource DestructiveDark}}" />
+            <HorizontalStackLayout
+                IsVisible="{Binding HasPendingFailure}"
+                Spacing="8">
+                <Button
+                    Clicked="OnRetryPendingClicked"
+                    Text="{loc:Translate Key='Повторить'}" />
+                <Button
+                    Clicked="OnDeletePendingClicked"
+                    Text="{loc:Translate Key='Удалить'}" />
+            </HorizontalStackLayout>
 
             <Button
                 Command="{Binding SubmitCommand}"

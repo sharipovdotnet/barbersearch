@@ -45,6 +45,9 @@ public class SupportRequest : AggregateRoot
     /// <summary>Публичный код «недопустимый переход статуса»; 409.</summary>
     private const string INVALID_STATUS_CODE = "support.request.invalidStatus";
 
+    /// <summary>Публичный код «некорректный ключ идемпотентности обращения»; 400.</summary>
+    private const string IDEMPOTENCY_KEY_INVALID_CODE = "support.request.idempotencyKey";
+
     private const string USER_ID_INVALID_CODE = "support.request.userId";
 
     private readonly List<SupportMessage> _messages = [];
@@ -60,6 +63,16 @@ public class SupportRequest : AggregateRoot
 
     /// <summary>Время последнего сообщения — ключ очередей и истории.</summary>
     public DateTimeOffset LastMessageAt { get; private set; }
+
+    /// <summary>
+    /// Ключ идемпотентности создания обращения; <c>null</c> — ключ не передавался.
+    /// </summary>
+    /// <remarks>
+    /// Хранится на обращении всю его жизнь, включая закрытое: повтор создания с тем же
+    /// ключом и тем же телом возвращает это обращение, а не создаёт второе. Удалённое по
+    /// ретенции обращение уносит ключ вместе с собой.
+    /// </remarks>
+    public string? IdempotencyKey { get; private set; }
 
     /// <summary>Когда обращение закрыто; <c>null</c> у активного.</summary>
     public DateTimeOffset? ClosedAt { get; private set; }
@@ -112,12 +125,16 @@ public class SupportRequest : AggregateRoot
     /// <param name="message">Текст первого сообщения.</param>
     /// <param name="clientMessageId">Ключ идемпотентности первого сообщения.</param>
     /// <param name="now">Момент создания в UTC.</param>
+    /// <param name="idempotencyKey">
+    /// Ключ идемпотентности создания; пробелы по краям срезаются, пустая строка — <c>null</c>.
+    /// </param>
     public static Result<SupportRequest, Failure> Create(
         Guid userId,
         SupportTopic topic,
         string? message,
         string clientMessageId,
-        DateTimeOffset now)
+        DateTimeOffset now,
+        string? idempotencyKey = null)
     {
         var errors = DomainErrors.Collect();
 
@@ -143,6 +160,9 @@ public class SupportRequest : AggregateRoot
         var normalizedClientMessageId = NormalizeClientMessageId(clientMessageId);
         ValidateClientMessageId(normalizedClientMessageId, errors);
 
+        var normalizedIdempotencyKey = NormalizeIdempotencyKey(idempotencyKey);
+        AddIdempotencyKeyErrors(normalizedIdempotencyKey, errors);
+
         if (errors.Count != 0)
         {
             return new Failure(errors);
@@ -157,6 +177,7 @@ public class SupportRequest : AggregateRoot
             ClosedAt = null,
             CustomerLastReadAt = now,
             OperatorLastReadAt = null,
+            IdempotencyKey = normalizedIdempotencyKey,
             // CreatedAt/UpdatedAt — бизнес-метки создания обращения, а не системные часы
             // базовой сущности.
             CreatedAt = now,
@@ -181,10 +202,12 @@ public class SupportRequest : AggregateRoot
     /// <see cref="LastMessageAt"/> и <see cref="CustomerLastReadAt"/> — <paramref name="now"/>.
     /// </summary>
     /// <remarks>
-    /// В закрытое обращение писать нельзя (<c>409 support.request.closed</c>). Повтор с тем же
-    /// <paramref name="clientMessageId"/> возвращает уже созданное сообщение без изменений:
-    /// это защита домена, а обработчик дополнительно проверяет повтор до вызова метода, чтобы
-    /// не отправить повторный пинг. Маркер прочтения операторов не меняется.
+    /// Повтор с тем же <paramref name="clientMessageId"/> возвращает уже созданное сообщение
+    /// без изменений — даже в закрытом обращении: проверка идемпотентности идёт раньше
+    /// проверки закрытости, иначе потерянный ответ после отправки и последующее закрытие давали
+    /// бы ложный отказ. Новое сообщение в закрытое обращение по-прежнему
+    /// <c>409 support.request.closed</c>. Обработчик дополнительно проверяет повтор до вызова
+    /// метода, чтобы не отправить повторный пинг. Маркер прочтения операторов не меняется.
     /// </remarks>
     /// <param name="body">Текст сообщения.</param>
     /// <param name="clientMessageId">Ключ идемпотентности.</param>
@@ -194,6 +217,13 @@ public class SupportRequest : AggregateRoot
         string clientMessageId,
         DateTimeOffset now)
     {
+        var normalizedClientMessageId = NormalizeClientMessageId(clientMessageId);
+        var existing = FindMessage(normalizedClientMessageId);
+        if (existing is not null)
+        {
+            return existing;
+        }
+
         if (Status == SupportRequestStatus.Closed)
         {
             return ClosedFailure();
@@ -202,18 +232,11 @@ public class SupportRequest : AggregateRoot
         var errors = DomainErrors.Collect();
         var normalizedBody = NormalizeBody(body);
         ValidateBody(normalizedBody, errors, "body");
-        var normalizedClientMessageId = NormalizeClientMessageId(clientMessageId);
         ValidateClientMessageId(normalizedClientMessageId, errors);
 
         if (errors.Count != 0)
         {
             return new Failure(errors);
-        }
-
-        var existing = FindMessage(normalizedClientMessageId);
-        if (existing is not null)
-        {
-            return existing;
         }
 
         var message = SupportMessage.Create(
@@ -238,9 +261,10 @@ public class SupportRequest : AggregateRoot
     /// <see cref="LastMessageAt"/> и <see cref="OperatorLastReadAt"/> — <paramref name="now"/>.
     /// </summary>
     /// <remarks>
-    /// Автор сообщения — текущий администратор. В закрытое обращение писать нельзя
-    /// (<c>409 support.request.closed</c>). Повтор с тем же <paramref name="clientMessageId"/>
-    /// возвращает существующее сообщение без изменений. Маркер прочтения клиента не меняется.
+    /// Автор сообщения — текущий администратор. Повтор с тем же
+    /// <paramref name="clientMessageId"/> возвращает существующее сообщение без изменений —
+    /// даже в закрытом обращении; новое сообщение в закрытое обращение —
+    /// <c>409 support.request.closed</c>. Маркер прочтения клиента не меняется.
     /// </remarks>
     /// <param name="operatorUserId">Администратор — автор сообщения.</param>
     /// <param name="body">Текст сообщения.</param>
@@ -252,6 +276,13 @@ public class SupportRequest : AggregateRoot
         string clientMessageId,
         DateTimeOffset now)
     {
+        var normalizedClientMessageId = NormalizeClientMessageId(clientMessageId);
+        var existing = FindMessage(normalizedClientMessageId);
+        if (existing is not null)
+        {
+            return existing;
+        }
+
         if (Status == SupportRequestStatus.Closed)
         {
             return ClosedFailure();
@@ -269,18 +300,11 @@ public class SupportRequest : AggregateRoot
 
         var normalizedBody = NormalizeBody(body);
         ValidateBody(normalizedBody, errors, "body");
-        var normalizedClientMessageId = NormalizeClientMessageId(clientMessageId);
         ValidateClientMessageId(normalizedClientMessageId, errors);
 
         if (errors.Count != 0)
         {
             return new Failure(errors);
-        }
-
-        var existing = FindMessage(normalizedClientMessageId);
-        if (existing is not null)
-        {
-            return existing;
         }
 
         var message = SupportMessage.Create(
@@ -392,6 +416,35 @@ public class SupportRequest : AggregateRoot
     private static string NormalizeClientMessageId(string? clientMessageId)
         => clientMessageId?.Trim() ?? string.Empty;
 
+    /// <summary>
+    /// Приводит ключ идемпотентности обращения к каноническому виду: срезает пробелы по
+    /// краям, пустой ключ превращает в <c>null</c>.
+    /// </summary>
+    /// <param name="idempotencyKey">Ключ из запроса или <c>null</c>.</param>
+    public static string? NormalizeIdempotencyKey(string? idempotencyKey)
+        => string.IsNullOrWhiteSpace(idempotencyKey) ? null : idempotencyKey.Trim();
+
+    /// <summary>
+    /// Проверяет длину нормализованного ключа идемпотентности; возвращает <c>null</c>,
+    /// если ключ корректен.
+    /// </summary>
+    /// <param name="idempotencyKey">Нормализованный ключ или <c>null</c>.</param>
+    public static Error? ValidateIdempotencyKey(string? idempotencyKey)
+    {
+        if (idempotencyKey is { Length: > Constants.MAX_IDEMPOTENCY_KEY_LENGTH })
+        {
+            return Error.Validation(
+                IDEMPOTENCY_KEY_INVALID_CODE,
+                $"""
+                 Idempotency key cannot be longer than
+                 {Constants.MAX_IDEMPOTENCY_KEY_LENGTH} characters.
+                 """,
+                nameof(idempotencyKey));
+        }
+
+        return null;
+    }
+
     private static void ValidateBody(string body, List<Error> errors, string invalidField)
     {
         if (body.Length == 0)
@@ -419,6 +472,14 @@ public class SupportRequest : AggregateRoot
                 CLIENT_MESSAGE_ID_INVALID_CODE,
                 $"clientMessageId must be 1..{Constants.MAX_SUPPORT_CLIENT_MESSAGE_ID_LENGTH} characters.",
                 "clientMessageId"));
+        }
+    }
+
+    private static void AddIdempotencyKeyErrors(string? idempotencyKey, List<Error> errors)
+    {
+        if (ValidateIdempotencyKey(idempotencyKey) is { } error)
+        {
+            errors.Add(error);
         }
     }
 

@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using BarberSearch.Contracts.BarberProfiles.GetBarberSlots;
 using BarberSearch.Contracts.Bookings.CreateBooking;
 using BarberSearch.Contracts.Bookings.GetBookings;
@@ -62,8 +63,20 @@ public interface IBookingsApi
     /// </remarks>
     /// <param name="bookingId">Идентификатор брони.</param>
     /// <param name="cancellationToken">Токен отмены.</param>
+    /// <param name="idempotencyKey">
+    /// Ключ идемпотентности отмены либо <c>null</c>. С ключом повтор после уже выполненной
+    /// отмены возвращает <c>204</c> без повторных уведомлений; без ключа тело не отправляется
+    /// и прежнее поведение сохраняется.
+    /// </param>
     /// <exception cref="BarberSearchApiException">Запись не найдена или уже не отменяется.</exception>
-    Task CancelBookingAsync(Guid bookingId, CancellationToken cancellationToken = default);
+    [SuppressMessage(
+        "Design",
+        "CA1068",
+        Justification = "Ключ идемпотентности идёт после токена отмены, чтобы сохранить прежние позиционные вызовы; именованный аргумент outbox.")]
+    Task CancelBookingAsync(
+        Guid bookingId,
+        CancellationToken cancellationToken = default,
+        string? idempotencyKey = null);
 
     /// <summary>
     /// Свободные слоты для переноса записи на дату салона.

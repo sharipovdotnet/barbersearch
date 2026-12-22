@@ -153,6 +153,27 @@
                     </Label.Triggers>
                 </Label>
 
+                <!--
+                    Неподтверждённое состояние избранного: строка статуса очереди и, для
+                    отклонённой операции, повтор/удаление. Тексты готовые, новых цветов нет.
+                -->
+                <controls:OutboxStatusView
+                    Margin="0,0,0,12"
+                    IsVisible="{Binding Favorite.HasPendingOperation}"
+                    Text="{Binding Favorite.PendingStatusText}" />
+
+                <HorizontalStackLayout
+                    Margin="0,0,0,12"
+                    IsVisible="{Binding Favorite.HasFailedOperation}"
+                    Spacing="8">
+                    <Button
+                        Command="{Binding Favorite.RetryFailedCommand}"
+                        Text="{loc:Translate Key='Повторить'}" />
+                    <Button
+                        Command="{Binding Favorite.DeleteFailedCommand}"
+                        Text="{loc:Translate Key='Удалить'}" />
+                </HorizontalStackLayout>
+
                 <!-- Работы: квадратные плитки в две колонки; пустое портфолио секции не создаёт. -->
                 <Border
                     Margin="0,0,0,12"

@@ -264,6 +264,27 @@
                                 TextColor="{AppThemeBinding Light={StaticResource SecondaryForeground}, Dark={StaticResource SecondaryForegroundDark}}" />
                         </FlexLayout>
 
+                        <controls:OutboxStatusView
+                            IsVisible="{Binding HasPendingOperation}"
+                            Text="{Binding PendingStatusText}" />
+
+                        <FlexLayout
+                            AlignItems="Center"
+                            Direction="Row"
+                            IsVisible="{Binding HasPendingFailure}"
+                            Wrap="Wrap">
+                            <Button
+                                Margin="0,0,8,8"
+                                Command="{Binding RetryPendingCommand}"
+                                Text="{loc:Translate Key='Повторить'}" />
+                            <Button
+                                Margin="0,0,8,8"
+                                BackgroundColor="{AppThemeBinding Light={StaticResource Secondary}, Dark={StaticResource SecondaryDark}}"
+                                Clicked="OnDeletePendingClicked"
+                                Text="{loc:Translate Key='Удалить'}"
+                                TextColor="{AppThemeBinding Light={StaticResource SecondaryForeground}, Dark={StaticResource SecondaryForegroundDark}}" />
+                        </FlexLayout>
+
                         <Label
                             FontSize="12"
                             IsVisible="{Binding HasAnnouncement}"

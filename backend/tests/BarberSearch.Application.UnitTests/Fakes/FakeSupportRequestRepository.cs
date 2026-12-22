@@ -34,6 +34,12 @@ public sealed class FakeSupportRequestRepository
 
     public Func<SupportRequest, UnitResult<Failure>>? UpdateBehavior { get; set; }
 
+    /// <summary>
+    /// Подмена чтения по ключу идемпотентности — тест задаёт разные ответы до и после
+    /// проигранной вставки.
+    /// </summary>
+    public Func<Guid, string, Result<SupportRequest, Failure>>? OnGetByIdempotencyKey { get; set; }
+
     /// <summary>Ответ <see cref="CountAwaitingAsync"/>: сколько обращений ждёт ответа.</summary>
     public int AwaitingCount { get; set; }
 
@@ -93,6 +99,30 @@ public sealed class FakeSupportRequestRepository
                     ApiErrorCodes.Support.NotFound,
                     $"Support request '{id}' was not found.",
                     id)));
+
+    public Task<Result<SupportRequest, Failure>> GetByIdempotencyKeyAsync(
+        Guid userId,
+        string idempotencyKey,
+        CancellationToken cancellationToken = default)
+    {
+        if (OnGetByIdempotencyKey is { } read)
+        {
+            return Task.FromResult(read(userId, idempotencyKey));
+        }
+
+        var key = SupportRequest.NormalizeIdempotencyKey(idempotencyKey);
+        var request = _requests.Values.FirstOrDefault(
+            x => x.UserId == userId && x.IdempotencyKey == key);
+
+        if (request is null)
+        {
+            return Task.FromResult<Result<SupportRequest, Failure>>(new Failure(Error.NotFound(
+                ApiErrorCodes.Support.NotFound,
+                $"Support request with idempotency key was not found for user '{userId}'.")));
+        }
+
+        return Task.FromResult<Result<SupportRequest, Failure>>(request);
+    }
 
     public Task<Result<SupportRequest?, Failure>> GetActiveByUserAsync(
         Guid userId,
@@ -266,7 +296,14 @@ public sealed class FakeSupportRequestRepository
         }
 
         // Аналог частичного уникального индекса ux_support_requests_active_user.
-        if (_requests.Values.Any(other =>
+        var duplicateKey = request.IdempotencyKey is not null
+            && _requests.Values.Any(other =>
+                other.Id != request.Id
+                && other.UserId == request.UserId
+                && other.IdempotencyKey == request.IdempotencyKey);
+
+        if (duplicateKey
+            || _requests.Values.Any(other =>
                 other.Id != request.Id
                 && other.UserId == request.UserId
                 && other.Status != SupportRequestStatus.Closed))

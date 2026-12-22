@@ -86,6 +86,56 @@ public sealed class ReviewsApiTests
     }
 
     [Fact]
+    public async Task CreateReviewAsync_WithIdempotencyKey_SendsKeyInBody()
+    {
+        var handler = new StubHandler(HttpStatusCode.Created, CreatedJson());
+        using var httpClient = new HttpClient(handler) { BaseAddress = new Uri("http://localhost:5243/") };
+        var api = new ReviewsApi(httpClient);
+
+        await api.CreateReviewAsync(BookingId, 5, null, default, "review-key");
+
+        using var document = JsonDocument.Parse(handler.LastBody!);
+        var root = document.RootElement;
+
+        Assert.Equal("review-key", root.GetProperty("idempotencyKey").GetString());
+
+        var parsed = JsonSerializer.Deserialize<CreateReviewRequest>(
+            handler.LastBody!,
+            ApiJson.Options);
+
+        Assert.NotNull(parsed);
+        Assert.Equal("review-key", parsed.IdempotencyKey);
+    }
+
+    [Fact]
+    public async Task CreateReviewAsync_WithoutKey_KeepsPreviousRequestShape()
+    {
+        var handler = new StubHandler(HttpStatusCode.Created, CreatedJson());
+        using var httpClient = new HttpClient(handler) { BaseAddress = new Uri("http://localhost:5243/") };
+        var api = new ReviewsApi(httpClient);
+
+        await api.CreateReviewAsync(BookingId, 4, "Текст");
+
+        using var document = JsonDocument.Parse(handler.LastBody!);
+        var root = document.RootElement;
+
+        Assert.Equal(JsonValueKind.Null, root.GetProperty("idempotencyKey").ValueKind);
+    }
+
+    [Fact]
+    public async Task CreateReviewAsync_ReplayedOk_ParsesSameId()
+    {
+        var handler = new StubHandler(HttpStatusCode.OK, CreatedJson());
+        using var httpClient = new HttpClient(handler) { BaseAddress = new Uri("http://localhost:5243/") };
+        var api = new ReviewsApi(httpClient);
+
+        // Повтор с тем же ключом сервер отвечает 200 с тем же id: это успех, а не ошибка.
+        var id = await api.CreateReviewAsync(BookingId, 5, "Отличная стрижка", default, "review-key");
+
+        Assert.Equal(ReviewId, id);
+    }
+
+    [Fact]
     public async Task CreateReviewAsync_Created_ParsesId()
     {
         var handler = new StubHandler(HttpStatusCode.Created, CreatedJson());

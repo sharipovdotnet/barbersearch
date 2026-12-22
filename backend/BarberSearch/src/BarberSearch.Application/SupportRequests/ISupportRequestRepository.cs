@@ -35,6 +35,22 @@ public interface ISupportRequestRepository
         CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Обращение по ключу идемпотентности в рамках владельца вместе с сообщениями;
+    /// <c>404 support.request.notFound</c>, если обращения с таким ключом нет.
+    /// </summary>
+    /// <remarks>
+    /// Ключ скоупится владельцем: чужое обращение по ключу не читается. Возвращаются и
+    /// закрытые обращения — повтор создания после закрытия должен вернуть то же обращение.
+    /// </remarks>
+    /// <param name="userId">Владелец обращения.</param>
+    /// <param name="idempotencyKey">Нормализованный ключ идемпотентности.</param>
+    /// <param name="cancellationToken">Токен отмены.</param>
+    Task<Result<SupportRequest, Failure>> GetByIdempotencyKeyAsync(
+        Guid userId,
+        string idempotencyKey,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Активное обращение пользователя (статус не <c>Closed</c>) с сообщениями без отслеживания;
     /// <c>null</c> — активного обращения нет.
     /// </summary>

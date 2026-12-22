@@ -835,6 +835,73 @@ server is unreachable. Online behavior is unchanged.
   and check that saved data appears under the notice; writes must still fail with the usual
   network error, and signing out must clear `user:` data.
 
+## Offline writes (stage 2)
+
+Stage 2 adds an outbox: the safe user writes are first stored locally and then sent to the server
+idempotently, so an action taken offline is not lost. Stage 1 reading is unchanged; the outbox
+never writes optimistic data into `ILocalCache` and the cache keeps only confirmed server responses.
+
+- **Storage.** A separate `offline-outbox.db` in the app's private data directory (not the cache
+  database): `outbox_operation` with `seq` AUTOINCREMENT, owner, kind, entity key, JSON payload
+  (`ApiJson.Options`), `payload_version`, idempotency key, status (`Pending`/`InFlight`/`Failed`),
+  attempts, timestamps and last error; `outbox_meta` with `schema_version` and the last resolved
+  `owner_id`. Indexes: unique `(owner_id, idempotency_key)`, `(owner_id, entity_key, seq)` and
+  `(owner_id, status, seq)`. Same `Microsoft.Data.Sqlite` package, no ORM, no encryption. An
+  unknown schema version fails closed (no sends, no automatic deletion).
+- **Operations.** `FavoriteSet`, `BookingCancel`, `ReviewCreate`, `ReviewUpdate`, `ReviewDelete`,
+  `SupportMessageSend`, `SupportRequestCreate` and `ProfileUpdate`. Every one of them goes
+  through `IOutbox.EnqueueAsync` in production even when the network is available; a sync run is
+  requested immediately. `IOutbox` is optional in ViewModel constructors so the old direct-API
+  path remains for tests and screens without DI. Booking creation/rescheduling, barber cabinet,
+  admin, avatar/media, auth, push registration and support `MarkReadAsync` stay online-only.
+- **Idempotency keys.** One key per row, `Guid.NewGuid().ToString("N")`, created at enqueue and
+  never changed by retries, recovery or manual retry. Server-checked keys are request fields:
+  `POST reviews` and `POST support/requests` carry `idempotencyKey` (a replay with the same body
+  returns `200` with the same entity, a different body returns `409 ...idempotencyConflict`);
+  `POST bookings/{id}/cancellation` carries `idempotencyKey` (a replay returns `204` without new
+  notifications). Support messages use the existing `clientMessageId`; creating a support request
+  uses the same value for `idempotencyKey` and the first `clientMessageId`. Favorites use
+  `409 user.addFavorite.duplicate` / `404 user.removeFavorite.notFound` as success; review
+  update/delete and profile update are naturally idempotent and keep local-only keys.
+- **Ordering, retries, triggers.** One single-flight worker: operations of one entity
+  (`owner_id + entity_key`) are sent strictly FIFO, different entities do not block each other, and
+  only one HTTP request runs at a time. Retryable failures (transport, timeout, 408, 429, 5xx)
+  stay `Pending` with a growing delay (5 s, 15 s, 60 s, 5 min, 15 min, 1 h, then 1 h); terminal
+  failures become `Failed` with a public code and are never retried automatically. `InFlight`
+  rows return to `Pending` on the next start with the same key. Triggers: app start, app resume,
+  connectivity change, enqueue, manual retry, pull-to-refresh, the existing screen timers and a
+  15 s foreground-only app timer. There is no OS background sync and no delta sync.
+- **Session and logout.** Owner comes from the JWT `sub`, then cached `auth/me` or `me`, then an
+  online `GET users/me`. Rows are owner-scoped: another account cannot see or send them. A `401`
+  with an ended session pauses the queue and keeps it (`auth.401`, no `Failed`); after signing in
+  again as the same user the same keys resume. Explicit logout on the Profile screen warns when
+  the current owner's queue is not empty and, after confirmation, clears that owner's rows before
+  the session is cleared; cancel keeps everything. A session-less start does not clear the outbox.
+- **Profile.** Only name, last name and phone are queued; before `PUT users/me/profile` the engine
+  does `GET users/me` and keeps the current `avatarUrl`, so a delayed save does not erase an
+  avatar uploaded elsewhere. Name fields are last-write-wins; there is no server version or
+  partial update, so concurrent edits from another device can be overwritten.
+- **UI.** Each screen overlays its own pending operations from the outbox in memory (no cache
+  writes): `Controls/OutboxStatusView` with «Ожидает отправки» / «Отправляется…» /
+  «Не отправлено», a human-readable reason and «Повторить» / «Удалить». Text-bearing operations
+  (message, review, profile) ask before deleting an unsent change. Success banners and removals
+  happen only after the server confirms, and the screen then does its normal silent re-read.
+  `FavoritesPage` keeps a row until the removal is confirmed; bookings, reviews and the support
+  feed keep pending rows/items until then. New strings are the twelve pairs added to `en.json`
+  for stage 2.
+- **Not in stage 2.** OS background sync (WorkManager/BGTaskScheduler), delta/`updatedAt`/
+  tombstones, realtime, database or payload encryption, media in the outbox, booking creation or
+  rescheduling, barber/admin operations, and the write operations listed as online-only above.
+- **How to verify.** `dotnet test tests/BarberSearch.Mobile.Core.Tests` covers the outbox store,
+  service, sync engine, owner/session and text (`SqliteOutboxStoreTests`, `OutboxServiceTests`,
+  `OutboxSyncServiceTests`, `OutboxOwnerProviderTests`, `OutboxSessionTests`, `OutboxTextTests`)
+  plus the per-screen `*OutboxTests`. On a device: load the screens online, enable airplane mode,
+  favorite a barber, cancel a booking, send/create a support request, write/edit/delete a review
+  and save profile fields; check the pending statuses, kill the app offline and reopen it, then
+  enable the network and check that the queue drains once without duplicates, that terminal errors
+  offer Retry/Delete, that a `401` keeps the queue and that logout warns and clears only the
+  current owner.
+
 ## Build and run
 
 The app builds against the production stand by default, so no local backend is needed. On Windows

@@ -58,6 +58,33 @@ public sealed class SupportRequestRepository
     }
 
     /// <inheritdoc />
+    public async Task<Result<SupportRequest, Failure>> GetByIdempotencyKeyAsync(
+        Guid userId,
+        string idempotencyKey,
+        CancellationToken cancellationToken = default)
+    {
+        var key = SupportRequest.NormalizeIdempotencyKey(idempotencyKey);
+
+        // Поиск скоупится владельцем: чужое обращение по ключу не читается. Сообщения нужны
+        // для сверки первого сообщения при повторе; закрытое обращение тоже возвращается.
+        var request = await Context.SupportRequests
+            .AsNoTracking()
+            .Include(x => x.Messages)
+            .FirstOrDefaultAsync(
+                x => x.UserId == userId && x.IdempotencyKey == key,
+                cancellationToken);
+
+        if (request is null)
+        {
+            return new Failure(Error.NotFound(
+                ApiErrorCodes.Support.NotFound,
+                $"Support request with idempotency key was not found for user '{userId}'."));
+        }
+
+        return request;
+    }
+
+    /// <inheritdoc />
     public async Task<Result<SupportRequest?, Failure>> GetActiveByUserAsync(
         Guid userId,
         CancellationToken cancellationToken = default)

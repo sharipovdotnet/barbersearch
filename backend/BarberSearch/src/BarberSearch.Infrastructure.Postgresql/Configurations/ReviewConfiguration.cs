@@ -22,6 +22,10 @@ public class ReviewConfiguration : IEntityTypeConfiguration<Review>
                 "ck_reviews_text",
                 FormattableString.Invariant(
                     $"text IS NULL OR char_length(text) <= {Constants.MAX_TEXT_LENGTH}"));
+            table.HasCheckConstraint(
+                "ck_reviews_idempotency_key",
+                FormattableString.Invariant(
+                    $"idempotency_key IS NULL OR char_length(idempotency_key) BETWEEN 1 AND {Constants.MAX_IDEMPOTENCY_KEY_LENGTH}"));
         });
 
         builder.HasKey(x => x.Id).HasName("pk_reviews");
@@ -41,6 +45,9 @@ public class ReviewConfiguration : IEntityTypeConfiguration<Review>
             .HasColumnName("text")
             .HasMaxLength(Constants.MAX_TEXT_LENGTH);
         builder.Property(x => x.IsPublished).HasColumnName("is_published");
+        builder.Property(x => x.IdempotencyKey)
+            .HasColumnName("idempotency_key")
+            .HasMaxLength(Constants.MAX_IDEMPOTENCY_KEY_LENGTH);
 
         // У одной брони может быть только один отзыв: правило домен не выражает.
         builder.HasIndex(x => x.BookingId)
@@ -73,5 +80,12 @@ public class ReviewConfiguration : IEntityTypeConfiguration<Review>
         builder.HasIndex(x => new { x.UserId, x.CreatedAt, x.Id })
             .IsDescending(false, true, false)
             .HasDatabaseName("ix_reviews_user_id_created_at_id");
+
+        // Ключ идемпотентности уникален в пределах автора; отзывы без ключа в индекс не
+        // попадают — старые строки и запросы без поля не конфликтуют между собой.
+        builder.HasIndex(x => new { x.UserId, x.IdempotencyKey })
+            .IsUnique()
+            .HasFilter("idempotency_key IS NOT NULL")
+            .HasDatabaseName("ux_reviews_user_id_idempotency_key");
     }
 }

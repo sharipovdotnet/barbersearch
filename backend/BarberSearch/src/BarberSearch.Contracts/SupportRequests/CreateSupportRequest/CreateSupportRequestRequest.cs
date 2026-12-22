@@ -13,7 +13,12 @@ namespace BarberSearch.Contracts.SupportRequests.CreateSupportRequest;
 /// <param name="Topic">Тема обращения.</param>
 /// <param name="Message">Текст первого сообщения.</param>
 /// <param name="ClientMessageId">Ключ идемпотентности первого сообщения.</param>
+/// <param name="IdempotencyKey">
+/// Ключ идемпотентности создания обращения; пусто/пробелы — как отсутствие, 1..128 символов.
+/// Повтор с тем же ключом и тем же телом возвращает существующее обращение.
+/// </param>
 public record CreateSupportRequestRequest(
     SupportTopic Topic,
     string? Message,
-    string? ClientMessageId);
+    string? ClientMessageId,
+    string? IdempotencyKey = null);

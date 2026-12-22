@@ -222,7 +222,13 @@ public sealed partial class BarberCardViewModel : ObservableObject
     /// </param>
     /// <param name="offline">
     /// Локальный кэш чтений; <c>null</c> — прежнее поведение без кэша, все чтения идут в сеть.
-    /// Параметр последний и необязательный, чтобы существующие позиционные вызовы не менялись.
+    /// Необязательный параметр, чтобы существующие позиционные вызовы не менялись.
+    /// </param>
+    /// <param name="outbox">
+    /// Очередь исходящих операций; <c>null</c> — избранное по-прежнему пишется прямо в API.
+    /// </param>
+    /// <param name="outboxSync">
+    /// Движок очереди: передаётся переключателю избранного для вежливого запроса синхронизации.
     /// </param>
     public BarberCardViewModel(
         IBarberSearchApi api,
@@ -234,7 +240,9 @@ public sealed partial class BarberCardViewModel : ObservableObject
         IFavoritesApi favoritesApi,
         AutoRetryLoop? autoRetry = null,
         AutoRetryLoop? reviewsAutoRetry = null,
-        IOfflineReader? offline = null)
+        IOfflineReader? offline = null,
+        IOutbox? outbox = null,
+        IOutboxSync? outboxSync = null)
     {
         ArgumentNullException.ThrowIfNull(api);
         ArgumentNullException.ThrowIfNull(apiOptions);
@@ -258,7 +266,13 @@ public sealed partial class BarberCardViewModel : ObservableObject
 
         // Кнопка избранного — отдельная секция: у неё свои занятость, причина сбоя и
         // идемпотентность, и карточке не нужно знать про эти состояния больше, чем «она есть».
-        Favorite = new BarberFavoriteToggle(favoritesApi, accountApi, session, offline);
+        Favorite = new BarberFavoriteToggle(
+            favoritesApi,
+            accountApi,
+            session,
+            offline,
+            outbox,
+            outboxSync);
 
         // Пометка о сохранённых данных собирается из всех показанных частей, поэтому карточка
         // узнаёт о смене происхождения у секций, а не только в момент своей загрузки.
@@ -941,6 +955,12 @@ public sealed partial class BarberCardViewModel : ObservableObject
             {
                 await Favorite.InitializeAsync(barberId.Value, cancellationToken);
             }
+            else if (Favorite.HasPendingOperation)
+            {
+                // Пока страница была скрыта, подписки на очередь не было: операция могла
+                // завершиться или исчезнуть. Тихое перечитывание сверяет сердечко с сервером.
+                await Favorite.ReconcileAsync(cancellationToken);
+            }
 
             SyncOfflineNotice();
 
@@ -948,6 +968,24 @@ public sealed partial class BarberCardViewModel : ObservableObject
         }
 
         await LoadProfileAsync(barberId.Value, cancellationToken);
+    }
+
+    /// <summary>
+    /// Применяет изменение очереди к показанному состоянию карточки.
+    /// </summary>
+    /// <remarks>
+    /// Карточка только делегирует: у избранного своё состояние и своё тихое перечитывание.
+    /// Страница зовёт метод из обработчика <c>IOutboxEvents.Changed</c> на UI-потоке.
+    /// </remarks>
+    /// <param name="args">Изменение очереди.</param>
+    /// <param name="cancellationToken">Токен отмены.</param>
+    public Task OnOutboxChangedAsync(
+        OutboxChangedEventArgs args,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(args);
+
+        return Favorite.OnOutboxChangedAsync(args, cancellationToken);
     }
 
     /// <summary>

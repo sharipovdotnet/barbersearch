@@ -1293,7 +1293,8 @@ public sealed class MyReviewsViewModelTests
             Guid bookingId,
             int rating,
             string? text,
-            CancellationToken cancellationToken = default) =>
+            CancellationToken cancellationToken = default,
+            string? idempotencyKey = null) =>
             throw new NotSupportedException("Экран «Мои отзывы» не создаёт отзывы.");
 
         public Task<PagedResponse<MyReviewResponse>> GetMyReviewsAsync(

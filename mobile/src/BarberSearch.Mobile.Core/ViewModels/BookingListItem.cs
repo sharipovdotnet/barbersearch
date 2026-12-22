@@ -4,6 +4,7 @@ using BarberSearch.Contracts.BarberProfiles.GetBarberSlots;
 using BarberSearch.Contracts.Bookings.GetBookings;
 using BarberSearch.Domain.Bookings;
 using BarberSearch.Mobile.Core.Formatting;
+using BarberSearch.Mobile.Core.Offline;
 using CommunityToolkit.Mvvm.ComponentModel;
 
 namespace BarberSearch.Mobile.Core.ViewModels;
@@ -32,6 +33,16 @@ public sealed partial class BookingListItem : ObservableObject
     private DateTimeOffset _endAt;
     private DateTimeOffset _now;
     private TimeZoneInfo? _timeZone;
+
+    /// <summary>
+    /// Неподтверждённая операция очереди по этой брони; <c>null</c> — операций нет.
+    /// </summary>
+    /// <remarks>
+    /// Очередь — источник истины для неподтверждённых изменений: строка лишь показывает
+    /// наложение её состояния поверх серверных данных и не меняет из-за него
+    /// <see cref="CanReview"/>/<see cref="ShowReviewSent"/>, кроме запрета повторного действия.
+    /// </remarks>
+    private OutboxOperation? _pendingOperation;
 
     /// <summary>
     /// Создаёт строку из ответа API.
@@ -224,6 +235,7 @@ public sealed partial class BookingListItem : ObservableObject
     /// </summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanReview))]
+    [NotifyPropertyChangedFor(nameof(ShowReviewSent))]
     private bool _hasReview;
 
     /// <summary>
@@ -292,9 +304,53 @@ public sealed partial class BookingListItem : ObservableObject
     public bool CanCancel => Status is BookingStatus.Pending or BookingStatus.Confirmed;
 
     /// <summary>
-    /// Отзыв доступен только по завершённому визиту без отзыва.
+    /// Отзыв доступен только по завершённому визиту без отзыва и без операции очереди по брони.
     /// </summary>
-    public bool CanReview => Status == BookingStatus.Completed && !HasReview;
+    /// <remarks>
+    /// Пока по брони есть ожидающая, отправляемая или отклонённая операция, повторный отзыв
+    /// не предлагается: второй отзыв на ту же бронь сервер всё равно отклонит.
+    /// </remarks>
+    public bool CanReview =>
+        Status == BookingStatus.Completed && !HasReview && !HasPendingOperation;
+
+    /// <summary>
+    /// По брони есть операция очереди в любом состоянии, включая отклонённую.
+    /// </summary>
+    public bool HasPendingOperation => _pendingOperation is not null;
+
+    /// <summary>
+    /// Подпись состояния операции очереди: «Ожидает отправки», «Отправляется…» или «Не отправлено».
+    /// </summary>
+    public string PendingStatusText =>
+        _pendingOperation is { } operation ? OutboxText.Status(operation.Status) : string.Empty;
+
+    /// <summary>
+    /// Причина отклонения операции очереди для человека; <c>null</c>, пока операции нет или она
+    /// не отклонена.
+    /// </summary>
+    /// <remarks>
+    /// Берётся из <see cref="OutboxText.DescribeFailure"/>: публичные коды и HTTP-статус, но
+    /// никогда английский <c>detail</c> сервера.
+    /// </remarks>
+    public string? PendingFailureText =>
+        _pendingOperation is { Status: OutboxOperationStatus.Failed } operation
+            ? OutboxText.DescribeFailure(operation)
+            : null;
+
+    /// <summary>
+    /// Операция очереди отклонена: показываются причина, «Повторить» и «Удалить».
+    /// </summary>
+    public bool HasPendingFailure => PendingFailureText is not null;
+
+    /// <summary>
+    /// Идентификатор операции очереди для ручного повтора или удаления.
+    /// </summary>
+    public Guid? PendingOperationId => _pendingOperation?.Id;
+
+    /// <summary>
+    /// Вид операции очереди: по нему страница решает, нужно ли подтверждение удаления.
+    /// </summary>
+    public OutboxOperationKind? PendingOperationKind => _pendingOperation?.Kind;
 
     /// <summary>
     /// Показывать ли «Отзыв отправлен» вместо кнопки отзыва.
@@ -410,6 +466,33 @@ public sealed partial class BookingListItem : ObservableObject
     /// Отмечает, что отзыв отправлен: кнопка навсегда становится «Отзыв отправлен».
     /// </summary>
     public void ApplyReviewed() => HasReview = true;
+
+    /// <summary>
+    /// Показывает неподтверждённую операцию очереди по этой брони либо снимает её.
+    /// </summary>
+    /// <remarks>
+    /// Строка ничего не пишет в кэш и не меняет серверные данные: меняется только наложение
+    /// состояния очереди. <see cref="HasReview"/> и <see cref="ShowReviewSent"/> по-прежнему
+    /// меняются лишь по данным сервера; запрет повторного отзыва даёт <see cref="CanReview"/>.
+    /// </remarks>
+    /// <param name="operation">Операция очереди либо <c>null</c>, когда её больше нет.</param>
+    public void ApplyPendingOperation(OutboxOperation? operation)
+    {
+        if (_pendingOperation == operation)
+        {
+            return;
+        }
+
+        _pendingOperation = operation;
+
+        OnPropertyChanged(nameof(HasPendingOperation));
+        OnPropertyChanged(nameof(PendingStatusText));
+        OnPropertyChanged(nameof(PendingFailureText));
+        OnPropertyChanged(nameof(HasPendingFailure));
+        OnPropertyChanged(nameof(PendingOperationId));
+        OnPropertyChanged(nameof(PendingOperationKind));
+        OnPropertyChanged(nameof(CanReview));
+    }
 
     /// <summary>
     /// Пересчитывает время, дату, отсчёт и доступность переноса.

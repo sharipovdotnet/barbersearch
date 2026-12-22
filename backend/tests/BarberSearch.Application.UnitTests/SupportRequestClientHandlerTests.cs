@@ -45,7 +45,7 @@ public class SupportRequestClientHandlerTests
             CancellationToken.None);
 
         Assert.True(result.IsSuccess);
-        var detail = result.Value;
+        var detail = result.Value.Value;
         Assert.Equal(SupportRequestStatus.AwaitingSupport, detail.Status);
         Assert.Equal(SupportTopic.Booking, detail.Topic);
         Assert.Equal(Now, detail.CreatedAt);
@@ -79,8 +79,8 @@ public class SupportRequestClientHandlerTests
                 "Второе",
                 "c-2")),
             CancellationToken.None);
-        // Повторное создание с тем же первым clientMessageId тоже 409: идемпотентного
-        // возврата у создания нет, клиент загружает активное обращение.
+        // Без ключа идемпотентности повторное создание с тем же первым clientMessageId —
+        // тоже 409: клиент загружает активное обращение.
         var sameFirstMessage = await handler.Handle(
             new CreateSupportRequestCommand(new CreateSupportRequestRequest(
                 SupportTopic.Booking,
@@ -261,11 +261,12 @@ public class SupportRequestClientHandlerTests
     }
 
     [Fact]
-    public async Task Send_ToClosedRequest_ReturnsClosedEvenForReplay()
+    public async Task Send_ToClosedRequest_ReplayReturnsExistingAndNewMessageIsClosed()
     {
         var request = SeedRequest();
         Assert.True(request.Close(Now.AddMinutes(1)).IsSuccess);
         var handler = CreateSendHandler();
+        var firstMessage = Assert.Single(request.Messages);
 
         var newMessage = await handler.Handle(
             new SendSupportMessageCommand(
@@ -280,8 +281,9 @@ public class SupportRequestClientHandlerTests
 
         Assert.True(newMessage.IsFailure);
         Assert.Equal(ApiErrorCodes.Support.Closed, newMessage.Error.Errors[0].Code);
-        Assert.True(replay.IsFailure);
-        Assert.Equal(ApiErrorCodes.Support.Closed, replay.Error.Errors[0].Code);
+        Assert.True(replay.IsSuccess);
+        Assert.False(replay.Value.IsNew);
+        Assert.Equal(firstMessage.Id, replay.Value.Message.Id);
         Assert.Equal(0, _repository.UpdateCallCount);
         Assert.Empty(_notifier.Calls);
     }

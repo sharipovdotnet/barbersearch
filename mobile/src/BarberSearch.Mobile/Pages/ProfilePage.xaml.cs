@@ -38,7 +38,8 @@ public partial class ProfilePage : ContentPage
     private bool _isOpeningPinSetup;
 
     /// <summary>
-    /// Флаг открытого подтверждения выхода: второй тап не показывает второй диалог.
+    /// Флаг открытого подтверждения выхода: второй тап не показывает ни второй диалог о
+    /// неотправленном, ни второй диалог быстрого входа, пока первый ещё на экране.
     /// </summary>
     private bool _isConfirmingLogout;
 
@@ -203,12 +204,15 @@ public partial class ProfilePage : ContentPage
     }
 
     /// <summary>
-    /// Выходит из аккаунта, предупредив, что быстрый вход будет отключён.
+    /// Выходит из аккаунта, предупредив о неотправленных изменениях и отключении быстрого входа.
     /// </summary>
     /// <remarks>
     /// Диалог спрашивает страница, а не ViewModel: <c>DisplayAlertAsync</c> — платформенный
-    /// вызов, а Core про MAUI не знает. Предупреждение нужно только когда привязка жива:
-    /// без неё выход ничего не теряет и лишний диалог был бы шумом.
+    /// вызов, а Core про MAUI не знает. Перед выходом число неотправленных операций
+    /// перечитывается заново: предупреждение нужно, только когда очередь действительно
+    /// непустая. «Отмена» оставляет и сессию, и очередь; «Выйти» идёт дальше, к следующему
+    /// диалогу (быстрый вход), а очистку очереди выполняет уже команда выхода. Предупреждение
+    /// о быстром входе показывается только когда привязка жива: без неё выход ничего не теряет.
     /// </remarks>
     private async void OnLogoutTapped(object? sender, TappedEventArgs e)
     {
@@ -217,11 +221,31 @@ public partial class ProfilePage : ContentPage
             return;
         }
 
-        if (_viewModel.HasQuickSignInBinding)
-        {
-            _isConfirmingLogout = true;
+        _isConfirmingLogout = true;
 
-            try
+        try
+        {
+            // Счётчик читается до первого диалога: выход мог пройти пока экран был скрыт,
+            // а очередь успела появиться или опустеть.
+            await _viewModel.RefreshUnsentAsync();
+
+            if (_viewModel.HasUnsentChanges)
+            {
+                var accepted = await DisplayAlertAsync(
+                    Loc.T("Выйти из аккаунта?"),
+                    Loc.T(
+                        "Есть неотправленные изменения ({0}). Если выйти из аккаунта, они будут потеряны.",
+                        _viewModel.UnsentCount),
+                    Loc.T("Выйти"),
+                    Loc.T("Отмена"));
+
+                if (!accepted)
+                {
+                    return;
+                }
+            }
+
+            if (_viewModel.HasQuickSignInBinding)
             {
                 var accepted = await DisplayAlertAsync(
                     Loc.T("Выйти из аккаунта?"),
@@ -235,10 +259,10 @@ public partial class ProfilePage : ContentPage
                     return;
                 }
             }
-            finally
-            {
-                _isConfirmingLogout = false;
-            }
+        }
+        finally
+        {
+            _isConfirmingLogout = false;
         }
 
         await _viewModel.LogoutCommand.ExecuteAsync(null);

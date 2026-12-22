@@ -1,6 +1,8 @@
 using System.Globalization;
+using System.Diagnostics.CodeAnalysis;
 using System.Net.Http.Json;
 using BarberSearch.Contracts.BarberProfiles.GetBarberSlots;
+using BarberSearch.Contracts.Bookings.CancelBooking;
 using BarberSearch.Contracts.Bookings.CreateBooking;
 using BarberSearch.Contracts.Bookings.GetBookings;
 using BarberSearch.Contracts.Bookings.RescheduleBooking;
@@ -107,11 +109,27 @@ public sealed class BookingsApi : IBookingsApi
     }
 
     /// <inheritdoc />
-    public async Task CancelBookingAsync(Guid bookingId, CancellationToken cancellationToken = default)
+    [SuppressMessage(
+        "Design",
+        "CA1068",
+        Justification = "Ключ идемпотентности идёт после токена отмены, чтобы сохранить прежние позиционные вызовы; именованный аргумент outbox.")]
+    public async Task CancelBookingAsync(
+        Guid bookingId,
+        CancellationToken cancellationToken = default,
+        string? idempotencyKey = null)
     {
         using var httpRequest = new HttpRequestMessage(
             HttpMethod.Post,
             BuildBookingPath(bookingId, "cancellation"));
+
+        if (!string.IsNullOrWhiteSpace(idempotencyKey))
+        {
+            // Ключ — часть тела контракта, а не общий заголовок. Без ключа тело остаётся
+            // пустым, чтобы старые вызовы и тесты не меняли запрос.
+            httpRequest.Content = JsonContent.Create(
+                new CancelBookingRequest(null, idempotencyKey),
+                options: ApiJson.Options);
+        }
 
         httpRequest.Headers.Add(ClientSurfaceHeaderName, ClientSurfaceAppValue);
 

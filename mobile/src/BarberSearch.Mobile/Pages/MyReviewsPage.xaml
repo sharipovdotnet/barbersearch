@@ -100,6 +100,73 @@
                     RemainingItemsThreshold="3"
                     RemainingItemsThresholdReachedCommand="{Binding LoadMoreCommand}">
 
+                    <!-- Pending-создание отзыва: только оценка, текст и статус, без мастера и визита. -->
+                    <CollectionView.Header>
+                        <VerticalStackLayout
+                            BindableLayout.ItemsSource="{Binding PendingCreates}"
+                            IsVisible="{Binding HasPendingCreates}"
+                            Spacing="8">
+                            <BindableLayout.ItemTemplate>
+                                <DataTemplate x:DataType="vm:PendingReviewCreateItem">
+                                    <Border
+                                        Margin="0,0,0,8"
+                                        Padding="12"
+                                        Stroke="{AppThemeBinding Light={StaticResource Border}, Dark={StaticResource BorderDark}}"
+                                        StrokeShape="RoundRectangle 10">
+                                        <VerticalStackLayout Spacing="6">
+                                            <FlexLayout
+                                                AlignItems="Center"
+                                                Direction="Row"
+                                                Wrap="Wrap">
+                                                <Label
+                                                    Margin="0,0,8,0"
+                                                    FontSize="14"
+                                                    Text="{Binding Stars}"
+                                                    TextColor="{AppThemeBinding Light={StaticResource Warning}, Dark={StaticResource WarningDark}}"
+                                                    VerticalOptions="Center" />
+                                                <Label
+                                                    FontSize="12"
+                                                    Text="{Binding RatingText}"
+                                                    TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}"
+                                                    VerticalOptions="Center" />
+                                            </FlexLayout>
+                                            <Label
+                                                LineBreakMode="WordWrap"
+                                                Text="{Binding BodyText}" />
+                                            <controls:OutboxStatusView
+                                                IsVisible="{Binding HasPendingOperation}"
+                                                Text="{Binding PendingStatusText}" />
+                                            <Label
+                                                IsVisible="{Binding HasPendingFailure}"
+                                                LineBreakMode="WordWrap"
+                                                Text="{Binding PendingFailureText}"
+                                                TextColor="{AppThemeBinding Light={StaticResource Destructive}, Dark={StaticResource DestructiveDark}}" />
+                                            <FlexLayout
+                                                AlignItems="Center"
+                                                Direction="Row"
+                                                Wrap="Wrap">
+                                                <Button
+                                                    Margin="0,0,8,8"
+                                                    BackgroundColor="{AppThemeBinding Light={StaticResource Secondary}, Dark={StaticResource SecondaryDark}}"
+                                                    Clicked="OnRetryCreateOperationClicked"
+                                                    IsVisible="{Binding HasPendingFailure}"
+                                                    Text="{loc:Translate Key='Повторить'}"
+                                                    TextColor="{AppThemeBinding Light={StaticResource SecondaryForeground}, Dark={StaticResource SecondaryForegroundDark}}" />
+                                                <Button
+                                                    Margin="0,0,8,8"
+                                                    BackgroundColor="{AppThemeBinding Light={StaticResource Secondary}, Dark={StaticResource SecondaryDark}}"
+                                                    Clicked="OnDeleteCreateOperationClicked"
+                                                    IsVisible="{Binding HasPendingFailure}"
+                                                    Text="{loc:Translate Key='Удалить'}"
+                                                    TextColor="{AppThemeBinding Light={StaticResource Destructive}, Dark={StaticResource DestructiveDark}}" />
+                                            </FlexLayout>
+                                        </VerticalStackLayout>
+                                    </Border>
+                                </DataTemplate>
+                            </BindableLayout.ItemTemplate>
+                        </VerticalStackLayout>
+                    </CollectionView.Header>
+
                     <CollectionView.ItemTemplate>
                         <DataTemplate x:DataType="vm:MyReviewListItem">
                             <Border
@@ -192,6 +259,16 @@
                                         LineBreakMode="WordWrap"
                                         Text="{Binding BodyText}" />
 
+                                    <!-- Статус операции очереди: строка остаётся серверной. -->
+                                    <controls:OutboxStatusView
+                                        IsVisible="{Binding HasPendingOperation}"
+                                        Text="{Binding PendingStatusText}" />
+                                    <Label
+                                        IsVisible="{Binding HasPendingFailure}"
+                                        LineBreakMode="WordWrap"
+                                        Text="{Binding PendingFailureText}"
+                                        TextColor="{AppThemeBinding Light={StaticResource Destructive}, Dark={StaticResource DestructiveDark}}" />
+
                                     <FlexLayout
                                         AlignItems="Center"
                                         Direction="Row"
@@ -200,14 +277,28 @@
                                             Margin="0,0,8,8"
                                             BackgroundColor="{AppThemeBinding Light={StaticResource Secondary}, Dark={StaticResource SecondaryDark}}"
                                             Clicked="OnEditClicked"
-                                            IsEnabled="{Binding IsNotDeleting}"
+                                            IsEnabled="{Binding CanModify}"
                                             Text="{loc:Translate Key='Изменить'}"
                                             TextColor="{AppThemeBinding Light={StaticResource SecondaryForeground}, Dark={StaticResource SecondaryForegroundDark}}" />
                                         <Button
                                             Margin="0,0,8,8"
                                             BackgroundColor="{AppThemeBinding Light={StaticResource Secondary}, Dark={StaticResource SecondaryDark}}"
                                             Clicked="OnDeleteClicked"
-                                            IsEnabled="{Binding IsNotDeleting}"
+                                            IsEnabled="{Binding CanModify}"
+                                            Text="{loc:Translate Key='Удалить'}"
+                                            TextColor="{AppThemeBinding Light={StaticResource Destructive}, Dark={StaticResource DestructiveDark}}" />
+                                        <Button
+                                            Margin="0,0,8,8"
+                                            BackgroundColor="{AppThemeBinding Light={StaticResource Secondary}, Dark={StaticResource SecondaryDark}}"
+                                            Clicked="OnRetryOperationClicked"
+                                            IsVisible="{Binding HasPendingFailure}"
+                                            Text="{loc:Translate Key='Повторить'}"
+                                            TextColor="{AppThemeBinding Light={StaticResource SecondaryForeground}, Dark={StaticResource SecondaryForegroundDark}}" />
+                                        <Button
+                                            Margin="0,0,8,8"
+                                            BackgroundColor="{AppThemeBinding Light={StaticResource Secondary}, Dark={StaticResource SecondaryDark}}"
+                                            Clicked="OnDeleteOperationClicked"
+                                            IsVisible="{Binding HasPendingFailure}"
                                             Text="{loc:Translate Key='Удалить'}"
                                             TextColor="{AppThemeBinding Light={StaticResource Destructive}, Dark={StaticResource DestructiveDark}}" />
                                     </FlexLayout>

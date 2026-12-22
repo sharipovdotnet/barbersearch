@@ -41,6 +41,18 @@ public sealed class FakeReviewRepository : IReviewRepository, IFakeTransactionPa
     /// <summary>Лимит последнего запроса страницы: сводка просит ровно одну строку.</summary>
     public int? LastModerationLimit { get; private set; }
 
+    /// <summary>
+    /// Подмена поведения вставки — для проверки гонки по ключу идемпотентности, которую
+    /// в памяти не воспроизвести.
+    /// </summary>
+    public Func<Review, UnitResult<Failure>>? AddBehavior { get; set; }
+
+    /// <summary>
+    /// Подмена чтения по ключу идемпотентности — тест задаёт разные ответы до и после
+    /// проигранной вставки.
+    /// </summary>
+    public Func<Guid, string, Result<Review, Failure>>? OnGetByIdempotencyKey { get; set; }
+
     public void Add(Review review) => _reviews[review.Id] = review;
 
     public void AddAdminReview(AdminReviewResponse review) => _adminReviews.Add(review);
@@ -92,6 +104,30 @@ public sealed class FakeReviewRepository : IReviewRepository, IFakeTransactionPa
                 ApiErrorCodes.Review.NotFound,
                 $"Review of booking '{bookingId}' was not found.",
                 bookingId)));
+        }
+
+        return Task.FromResult<Result<Review, Failure>>(review);
+    }
+
+    public Task<Result<Review, Failure>> GetByIdempotencyKeyAsync(
+        Guid userId,
+        string idempotencyKey,
+        CancellationToken cancellationToken = default)
+    {
+        if (OnGetByIdempotencyKey is { } read)
+        {
+            return Task.FromResult(read(userId, idempotencyKey));
+        }
+
+        var key = Review.NormalizeIdempotencyKey(idempotencyKey);
+        var review = _reviews.Values.FirstOrDefault(
+            x => x.UserId == userId && x.IdempotencyKey == key);
+
+        if (review is null)
+        {
+            return Task.FromResult<Result<Review, Failure>>(new Failure(Error.NotFound(
+                ApiErrorCodes.Review.NotFound,
+                $"Review with idempotency key was not found for user '{userId}'.")));
         }
 
         return Task.FromResult<Result<Review, Failure>>(review);
@@ -338,7 +374,16 @@ public sealed class FakeReviewRepository : IReviewRepository, IFakeTransactionPa
         Review review,
         CancellationToken cancellationToken = default)
     {
-        if (_reviews.Values.Any(x => x.BookingId == review.BookingId))
+        if (AddBehavior is { } behavior)
+        {
+            return Task.FromResult(behavior(review));
+        }
+
+        var duplicateKey = review.IdempotencyKey is not null
+            && _reviews.Values.Any(x =>
+                x.UserId == review.UserId && x.IdempotencyKey == review.IdempotencyKey);
+
+        if (duplicateKey || _reviews.Values.Any(x => x.BookingId == review.BookingId))
         {
             return Task.FromResult(UnitResult.Failure<Failure>(new Failure(Error.Conflict(
                 ApiErrorCodes.Review.AddUniqueViolation,

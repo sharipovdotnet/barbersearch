@@ -9,4 +9,8 @@ namespace BarberSearch.Contracts.Bookings.CancelBooking;
 /// <see cref="Reason"/>, иначе сервер отвечает <c>400 booking.cancel.reasonRequired</c>.
 /// </remarks>
 /// <param name="Reason">Причина отмены; до <c>500</c> символов.</param>
-public record CancelBookingRequest(string? Reason);
+/// <param name="IdempotencyKey">
+/// Ключ идемпотентности отмены; пусто/пробелы — как отсутствие, 1..128 символов. Повтор
+/// отмены с тем же ключом после уже выполненной отмены — <c>204</c> без повторных уведомлений.
+/// </param>
+public record CancelBookingRequest(string? Reason, string? IdempotencyKey = null);

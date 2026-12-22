@@ -170,6 +170,39 @@
                                         StrokeShape="RoundRectangle 6">
                                         <Label FontSize="12" Text="{Binding StatusText}" />
                                     </Border>
+
+                                    <!-- Снятие ещё не подтверждено сервером: строка остаётся на месте. -->
+                                    <controls:OutboxStatusView
+                                        Margin="0,4,0,0"
+                                        HorizontalOptions="Start"
+                                        IsVisible="{Binding HasPendingOperation}"
+                                        Text="{Binding PendingStatusText}" />
+
+                                    <!-- Окончательный отказ: причина и ручные действия. -->
+                                    <Label
+                                        FontSize="12"
+                                        IsVisible="{Binding HasPendingFailure}"
+                                        LineBreakMode="WordWrap"
+                                        Text="{Binding PendingFailureText}"
+                                        TextColor="{AppThemeBinding Light={StaticResource Destructive}, Dark={StaticResource DestructiveDark}}" />
+                                    <FlexLayout
+                                        AlignItems="Center"
+                                        Direction="Row"
+                                        IsVisible="{Binding ShowPendingActions}"
+                                        Wrap="Wrap">
+                                        <Button
+                                            Margin="0,0,8,8"
+                                            BackgroundColor="{AppThemeBinding Light={StaticResource Secondary}, Dark={StaticResource SecondaryDark}}"
+                                            Command="{Binding RetryPendingCommand}"
+                                            Text="{loc:Translate Key='Повторить'}"
+                                            TextColor="{AppThemeBinding Light={StaticResource SecondaryForeground}, Dark={StaticResource SecondaryForegroundDark}}" />
+                                        <Button
+                                            Margin="0,0,8,8"
+                                            BackgroundColor="{AppThemeBinding Light={StaticResource Secondary}, Dark={StaticResource SecondaryDark}}"
+                                            Command="{Binding DeletePendingCommand}"
+                                            Text="{loc:Translate Key='Удалить'}"
+                                            TextColor="{AppThemeBinding Light={StaticResource Destructive}, Dark={StaticResource DestructiveDark}}" />
+                                    </FlexLayout>
                                 </VerticalStackLayout>
 
                                 <Label

@@ -90,6 +90,26 @@ public class ApiErrorCodesTests
             BarberProfile.FIND_SALON_NOT_FOUND);
 
     [Fact]
+    public void IdempotencyCodes_HaveStableValues()
+    {
+        Assert.Equal(
+            "review.create.idempotencyKey",
+            ApiErrorCodes.Review.CreateIdempotencyKeyInvalid);
+        Assert.Equal(
+            "review.create.idempotencyConflict",
+            ApiErrorCodes.Review.CreateIdempotencyConflict);
+        Assert.Equal(
+            "support.request.idempotencyKey",
+            ApiErrorCodes.Support.RequestIdempotencyKeyInvalid);
+        Assert.Equal(
+            "support.request.idempotencyConflict",
+            ApiErrorCodes.Support.RequestIdempotencyConflict);
+        Assert.Equal(
+            "booking.cancel.idempotencyKey",
+            ApiErrorCodes.Booking.CancelIdempotencyKeyInvalid);
+    }
+
+    [Fact]
     public void OnlyInternalCode_IsInternalDatabaseError()
     {
         var internalCodes = GetAllConstants()

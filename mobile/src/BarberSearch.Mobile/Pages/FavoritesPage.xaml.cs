@@ -1,4 +1,5 @@
 using BarberSearch.Mobile.Core.Auth;
+using BarberSearch.Mobile.Core.Offline;
 using BarberSearch.Mobile.Core.ViewModels;
 
 namespace BarberSearch.Mobile.Pages;
@@ -27,6 +28,7 @@ public partial class FavoritesPage : ContentPage
 
     private readonly FavoritesViewModel _viewModel;
     private readonly TokenSession _session;
+    private readonly IOutboxEvents _outboxEvents;
 
     /// <summary>
     /// Область «страница видна»: из неё растёт автоповтор, пока экран на виду.
@@ -40,15 +42,21 @@ public partial class FavoritesPage : ContentPage
     /// </summary>
     /// <param name="viewModel">Состояние экрана.</param>
     /// <param name="session">Сессия, чьё завершение возвращает карточку входа.</param>
-    public FavoritesPage(FavoritesViewModel viewModel, TokenSession session)
+    /// <param name="outboxEvents">Поток изменений очереди для пересчёта пометок строк.</param>
+    public FavoritesPage(
+        FavoritesViewModel viewModel,
+        TokenSession session,
+        IOutboxEvents outboxEvents)
     {
         ArgumentNullException.ThrowIfNull(viewModel);
         ArgumentNullException.ThrowIfNull(session);
+        ArgumentNullException.ThrowIfNull(outboxEvents);
 
         InitializeComponent();
 
         _viewModel = viewModel;
         _session = session;
+        _outboxEvents = outboxEvents;
 
         BindingContext = viewModel;
     }
@@ -67,6 +75,9 @@ public partial class FavoritesPage : ContentPage
 
         _session.SessionEnded -= OnSessionEnded;
         _session.SessionEnded += OnSessionEnded;
+
+        _outboxEvents.Changed -= OnOutboxChanged;
+        _outboxEvents.Changed += OnOutboxChanged;
 
         _visibility?.Dispose();
         _visibility = PageVisibility.Watch(
@@ -87,6 +98,7 @@ public partial class FavoritesPage : ContentPage
         _visibility?.Dispose();
         _visibility = null;
 
+        _outboxEvents.Changed -= OnOutboxChanged;
         _session.SessionEnded -= OnSessionEnded;
 
         base.OnDisappearing();
@@ -138,4 +150,16 @@ public partial class FavoritesPage : ContentPage
     /// </remarks>
     private void OnSessionEnded(object? sender, EventArgs e) =>
         Dispatcher.Dispatch(() => _viewModel.ApplySignedOutState());
+
+    /// <summary>
+    /// Передаёт событие очереди во ViewModel на UI-поток.
+    /// </summary>
+    /// <remarks>
+    /// Событие поднимается на том потоке, где изменилась очередь (часто фоновом). Переход —
+    /// работа страницы: Core про диспетчер MAUI не знает.
+    /// </remarks>
+    /// <param name="sender">Источник события.</param>
+    /// <param name="e">Что изменилось в очереди.</param>
+    private void OnOutboxChanged(object? sender, OutboxChangedEventArgs e) =>
+        Dispatcher.Dispatch(() => _ = _viewModel.OnOutboxChangedAsync(e));
 }
