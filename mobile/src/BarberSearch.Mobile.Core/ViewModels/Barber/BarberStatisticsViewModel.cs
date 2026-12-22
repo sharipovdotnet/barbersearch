@@ -7,6 +7,7 @@ using BarberSearch.Mobile.Core.Api.Barber;
 using BarberSearch.Mobile.Core.Auth;
 using BarberSearch.Mobile.Core.Formatting;
 using BarberSearch.Mobile.Core.Localization;
+using BarberSearch.Mobile.Core.Offline;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 
@@ -32,6 +33,13 @@ namespace BarberSearch.Mobile.Core.ViewModels.Barber;
 /// загрузка с индикатором, а не тихое обновление: числа другого периода нельзя выдавать
 /// за текущие. Ответ прошлого периода не применяется — смена периода отменяет прежний
 /// <see cref="CancellationTokenSource"/> и двигает поколение ответов.
+/// </para>
+/// <para>
+/// Каждый ответ за период сохраняется через <see cref="IOfflineReader"/> в локальный кэш
+/// под ключом из периода и режима сравнения. В офлайне экран показывает сохранённый период
+/// с пометкой о сохранённых данных; смена периода, для которого записи нет, ведёт себя как
+/// раньше — ошибка связи и повтор. <c>401</c>, <c>403</c> и <c>400</c> кэшем не подменяются.
+/// Без ридера (<c>offline: null</c>) экран читает API напрямую, как до офлайн-режима.
 /// </para>
 /// <para>
 /// Состояния ошибок повторяют кабинет: <c>401</c> завершает пару и показывает карточку
@@ -82,6 +90,7 @@ public sealed partial class BarberStatisticsViewModel : ObservableObject, IDispo
     private readonly TokenSession _session;
     private readonly TimeProvider _timeProvider;
     private readonly AutoRetryLoop _autoRetry;
+    private readonly IOfflineReader? _offline;
 
     private Guid _profileId = Guid.Empty;
     private bool _isInitialized;
@@ -114,6 +123,11 @@ public sealed partial class BarberStatisticsViewModel : ObservableObject, IDispo
     private ApiFailureKind _failureKind;
 
     /// <summary>
+    /// Момент сохранения показанных данных в кэше; <c>null</c>, когда показано свежее.
+    /// </summary>
+    private DateTimeOffset? _offlineSavedAt;
+
+    /// <summary>
     /// Период пуст: ни визитов, ни записей, ни отмен, ни клиентов.
     /// </summary>
     private bool _isEmpty = true;
@@ -132,11 +146,15 @@ public sealed partial class BarberStatisticsViewModel : ObservableObject, IDispo
     /// <param name="autoRetry">
     /// Цикл автоповтора упавшего чтения; <c>null</c> — собственный цикл с обычным расписанием.
     /// </param>
+    /// <param name="offline">
+    /// Офлайн-чтение с локальным кэшем; <c>null</c> — читать API напрямую, как до офлайн-режима.
+    /// </param>
     public BarberStatisticsViewModel(
         IBarberStatisticsApi api,
         TokenSession session,
         TimeProvider timeProvider,
-        AutoRetryLoop? autoRetry = null)
+        AutoRetryLoop? autoRetry = null,
+        IOfflineReader? offline = null)
     {
         ArgumentNullException.ThrowIfNull(api);
         ArgumentNullException.ThrowIfNull(session);
@@ -145,6 +163,7 @@ public sealed partial class BarberStatisticsViewModel : ObservableObject, IDispo
         _api = api;
         _session = session;
         _timeProvider = timeProvider;
+        _offline = offline;
 
         _autoRetry = autoRetry ?? new AutoRetryLoop();
         _autoRetry.StateChanged += OnAutoRetryStateChanged;
@@ -430,6 +449,17 @@ public sealed partial class BarberStatisticsViewModel : ObservableObject, IDispo
     public bool ShowFirstRun => IsReady && !_isEmpty && _visits == 0;
 
     /// <summary>
+    /// Пометка «показаны сохранённые данные» с моментом сохранения; <c>null</c>, когда
+    /// показан свежий ответ или данных нет.
+    /// </summary>
+    public string? OfflineNotice => _offlineSavedAt is { } at ? OfflineText.Notice(at) : null;
+
+    /// <summary>
+    /// Показаны ли сохранённые данные: тогда над содержимым видна пометка.
+    /// </summary>
+    public bool HasOfflineNotice => _offlineSavedAt is not null;
+
+    /// <summary>
     /// Цикл автоповтора: тестам нужен счётчик попыток и завершение.
     /// </summary>
     internal AutoRetryLoop AutoRetry => _autoRetry;
@@ -580,6 +610,10 @@ public sealed partial class BarberStatisticsViewModel : ObservableObject, IDispo
         IsReady = false;
         ErrorMessage = null;
         RefreshError = null;
+
+        // Пока идёт повтор, числа не видны: пометка о сохранённых данных не должна
+        // пережить экран, на котором этих данных уже нет.
+        SetOfflineSavedAt(null);
 
         await LoadAsync(LoadMode.Initial, CancellationToken.None);
     }
@@ -761,7 +795,7 @@ public sealed partial class BarberStatisticsViewModel : ObservableObject, IDispo
 
         try
         {
-            var response = await _api.GetAsync(_from, _to, Compare, cts.Token);
+            var read = await ReadStatisticsAsync(cts.Token);
 
             // Поздний ответ прошлого периода не применяется: иначе он вернул бы числа
             // периода, который человек уже сменил.
@@ -770,7 +804,12 @@ public sealed partial class BarberStatisticsViewModel : ObservableObject, IDispo
                 return ApiFailureKind.None;
             }
 
-            Apply(response);
+            Apply(read.Value);
+
+            // Пометка показывает самый старый момент среди показанных сохранённых данных;
+            // данных за период один ответ, поэтому берётся его момент. Свежий ответ,
+            // заменивший сохранённый, пометку снимает.
+            SetOfflineSavedAt(read.FromCache ? read.SavedAt : null);
 
             _failureKind = ApiFailureKind.None;
             IsForbidden = false;
@@ -819,6 +858,68 @@ public sealed partial class BarberStatisticsViewModel : ObservableObject, IDispo
         }
 
         return kind;
+    }
+
+    /// <summary>
+    /// Читает статистику за применённый период: через офлайн-ридер или напрямую у API.
+    /// </summary>
+    /// <remarks>
+    /// Период и сравнение запоминаются до чтения: ключ кэша и запрос должны говорить об
+    /// одном и том же окне, даже если человек сменит период, пока чтение ещё идёт.
+    /// </remarks>
+    /// <param name="cancellationToken">Токен отмены текущего чтения.</param>
+    /// <returns>Ответ статистики и признак, взят ли он из кэша.</returns>
+    private async Task<OfflineResult<BarberStatisticsResponse>> ReadStatisticsAsync(
+        CancellationToken cancellationToken)
+    {
+        var from = _from;
+        var to = _to;
+        var compare = Compare;
+
+        if (_offline is null)
+        {
+            var response = await _api.GetAsync(from, to, compare, cancellationToken);
+
+            return new OfflineResult<BarberStatisticsResponse>(response, false, null);
+        }
+
+        return await _offline.ReadAsync(
+            StatisticsCacheKey(from, to, compare),
+            ct => _api.GetAsync(from, to, compare, ct),
+            CacheDurations.UserData,
+            cancellationToken);
+    }
+
+    /// <summary>
+    /// Ключ кэша ответа статистики за период.
+    /// </summary>
+    /// <remarks>
+    /// В ключ входят обе границы периода и режим сравнения: ответ с прошлым периодом и
+    /// без него — разные числа, и один ключ отдал бы их за другие.
+    /// </remarks>
+    /// <param name="from">Первый день периода включительно.</param>
+    /// <param name="to">Последний день периода включительно.</param>
+    /// <param name="compare">Считался ли прошлый период.</param>
+    /// <returns>Ключ вида <c>user:barber-statistics:2026-10-17:2026-11-15:True</c>.</returns>
+    private static string StatisticsCacheKey(DateOnly from, DateOnly to, bool compare) =>
+        CacheKeys.User(FormattableString.Invariant(
+            $"barber-statistics:{from:yyyy-MM-dd}:{to:yyyy-MM-dd}:{compare}"));
+
+    /// <summary>
+    /// Ставит или снимает пометку о сохранённых данных и уведомляет привязки.
+    /// </summary>
+    /// <param name="savedAt">Момент сохранения показанных данных; <c>null</c> — данные свежие.</param>
+    private void SetOfflineSavedAt(DateTimeOffset? savedAt)
+    {
+        if (_offlineSavedAt == savedAt)
+        {
+            return;
+        }
+
+        _offlineSavedAt = savedAt;
+
+        OnPropertyChanged(nameof(OfflineNotice));
+        OnPropertyChanged(nameof(HasOfflineNotice));
     }
 
     /// <summary>
@@ -1241,6 +1342,9 @@ public sealed partial class BarberStatisticsViewModel : ObservableObject, IDispo
 
         TimeZoneText = string.Empty;
         UpdatedAtText = null;
+
+        // Данных на экране больше нет: пометка о сохранённых данных тоже снимается.
+        SetOfflineSavedAt(null);
 
         NotifyDataState();
     }

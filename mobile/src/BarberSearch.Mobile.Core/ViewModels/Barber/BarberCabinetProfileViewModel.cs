@@ -10,6 +10,7 @@ using BarberSearch.Mobile.Core.Api.Barber;
 using BarberSearch.Mobile.Core.Formatting;
 using BarberSearch.Mobile.Core.Localization;
 using BarberSearch.Mobile.Core.Media;
+using BarberSearch.Mobile.Core.Offline;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 
@@ -51,6 +52,13 @@ namespace BarberSearch.Mobile.Core.ViewModels.Barber;
 /// ошибку: раздел остаётся с тем, что дала карточка. Загрузка и удаление — записи, они
 /// не повторяются автоматически.
 /// </para>
+/// <para>
+/// Офлайн-чтение проходит через <see cref="IOfflineReader"/>: своя карточка (вместе со
+/// скрытыми услугами и метаданными фото) и состояние аватара из <c>GET api/users/me</c>
+/// показываются из локального кэша с пометкой <see cref="OfflineNotice"/>. Сами изображения
+/// не кэшируются, а загрузка, удаление, услуги и специализации остаются сетевыми записями:
+/// их ошибка не меняет ни кэш, ни показанную карточку. Без ридера поведение прежнее.
+/// </para>
 /// </remarks>
 public sealed partial class BarberCabinetProfileViewModel : ObservableObject, IBarberCabinetSection
 {
@@ -61,14 +69,26 @@ public sealed partial class BarberCabinetProfileViewModel : ObservableObject, IB
     private static string SpecializationSyncFailedText =>
         Loc.T("Не удалось обновить специализации. Попробуйте ещё раз.");
 
+    /// <summary>
+    /// Имя ресурса кэша собственной карточки: одно на все её чтения этого раздела.
+    /// </summary>
+    private const string OwnProfileCacheResource = "barber-own-profile";
+
     private readonly IBarberProfileApi _profileApi;
     private readonly IAccountAvatarApi _avatarApi;
     private readonly IPortfolioPhotoPicker _photoPicker;
     private readonly TimeProvider _timeProvider;
     private readonly AutoRetryLoop _autoRetry;
+    private readonly IOfflineReader? _offline;
 
     private ApiFailureKind _lastFailureKind;
     private bool _isPageVisible;
+
+    // Происхождение показанных данных: момент сохранения карточки и состояния аватара.
+    // Пометка берёт самый ранний из них, а свежее чтение обнуляет свой источник.
+    private DateTimeOffset? _cardCachedAt;
+    private DateTimeOffset? _avatarCachedAt;
+    private DateTimeOffset? _offlineSavedAt;
 
     // Аватар из /me: null, пока профиль аккаунта не прочитан. Карточка даёт только
     // одобренный кадр, поэтому её URL — запасной вариант на случай сбоя этого чтения.
@@ -89,12 +109,16 @@ public sealed partial class BarberCabinetProfileViewModel : ObservableObject, IB
     /// <param name="autoRetry">
     /// Цикл автоповтора карточки; <c>null</c> — собственный цикл с обычным расписанием.
     /// </param>
+    /// <param name="offline">
+    /// Офлайн-ридер карточки и состояния аватара; <c>null</c> — прежний прямой запрос к API.
+    /// </param>
     public BarberCabinetProfileViewModel(
         IBarberProfileApi profileApi,
         IAccountAvatarApi avatarApi,
         IPortfolioPhotoPicker photoPicker,
         TimeProvider timeProvider,
-        AutoRetryLoop? autoRetry = null)
+        AutoRetryLoop? autoRetry = null,
+        IOfflineReader? offline = null)
     {
         ArgumentNullException.ThrowIfNull(profileApi);
         ArgumentNullException.ThrowIfNull(avatarApi);
@@ -105,6 +129,7 @@ public sealed partial class BarberCabinetProfileViewModel : ObservableObject, IB
         _avatarApi = avatarApi;
         _photoPicker = photoPicker;
         _timeProvider = timeProvider;
+        _offline = offline;
 
         _autoRetry = autoRetry ?? new AutoRetryLoop();
         _autoRetry.StateChanged += OnAutoRetryStateChanged;
@@ -195,6 +220,16 @@ public sealed partial class BarberCabinetProfileViewModel : ObservableObject, IB
     /// </summary>
     [ObservableProperty]
     private string? _updatedAtText;
+
+    /// <summary>
+    /// Пометка «показаны сохранённые данные»; <c>null</c>, когда всё на экране свежее.
+    /// </summary>
+    public string? OfflineNotice => _offlineSavedAt is { } at ? OfflineText.Notice(at) : null;
+
+    /// <summary>
+    /// На экране есть данные из локального кэша: пора показать пометку.
+    /// </summary>
+    public bool HasOfflineNotice => _offlineSavedAt is not null;
 
     /// <summary>
     /// Причина сбоя мутации; карточка при этом остаётся на экране.
@@ -572,6 +607,8 @@ public sealed partial class BarberCabinetProfileViewModel : ObservableObject, IB
         IsForbidden = false;
         IsNotFound = false;
         IsSignInRequired = false;
+        _cardCachedAt = null;
+        _avatarCachedAt = null;
         _accountAvatar = null;
         _cardAvatarUrl = null;
         IsAvatarUploading = false;
@@ -581,6 +618,7 @@ public sealed partial class BarberCabinetProfileViewModel : ObservableObject, IB
         NotifyAvatarState();
         Profile = null;
         ClearCollections();
+        UpdateOfflineNotice();
     }
 
     /// <summary>
@@ -847,8 +885,10 @@ public sealed partial class BarberCabinetProfileViewModel : ObservableObject, IB
                 uploaded.ModerationStatus,
                 RejectionReason: null);
 
+            _avatarCachedAt = null;
             AvatarAnnouncement = Loc.T("Аватар загружен и ждёт проверки.");
             NotifyAvatarState();
+            UpdateOfflineNotice();
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -893,8 +933,10 @@ public sealed partial class BarberCabinetProfileViewModel : ObservableObject, IB
             await _avatarApi.DeleteAvatarAsync(cancellationToken);
 
             _accountAvatar = new(null, false, PhotoModerationStatus.Approved, null);
+            _avatarCachedAt = null;
             AvatarAnnouncement = Loc.T("Аватар удалён.");
             NotifyAvatarState();
+            UpdateOfflineNotice();
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -953,14 +995,14 @@ public sealed partial class BarberCabinetProfileViewModel : ObservableObject, IB
 
         try
         {
-            var profile = await _profileApi.GetOwnAsync(profileId, cancellationToken);
+            var read = await ReadOwnProfileAsync(profileId, cancellationToken);
 
             if (syncSpecializations)
             {
-                profile = await SyncSpecializationsAsync(profile, cancellationToken);
+                read = await SyncSpecializationsAsync(read, cancellationToken);
             }
 
-            ApplyProfile(profile);
+            ApplyProfile(read.Value, read.FromCache ? read.SavedAt : null);
             await LoadAvatarAsync(cancellationToken);
             _lastFailureKind = ApiFailureKind.None;
             ErrorMessage = null;
@@ -1030,20 +1072,32 @@ public sealed partial class BarberCabinetProfileViewModel : ObservableObject, IB
     /// а блок остаётся таким, каким его вернул сервер.
     /// </para>
     /// </remarks>
-    /// <param name="profile">Карточка, прочитанная перед сверкой.</param>
+    /// <param name="read">Карточка, прочитанная перед сверкой, и её происхождение.</param>
     /// <param name="cancellationToken">Токен отмены.</param>
-    /// <returns>Карточка после сверки: свежая, если специализации менялись, иначе исходная.</returns>
-    private async Task<BarberProfileResponse> SyncSpecializationsAsync(
-        BarberProfileResponse profile,
+    /// <returns>
+    /// Карточка после сверки: свежая, если специализации менялись, иначе исходная вместе с
+    /// её происхождением из кэша или сети.
+    /// </returns>
+    private async Task<OfflineResult<BarberProfileResponse>> SyncSpecializationsAsync(
+        OfflineResult<BarberProfileResponse> read,
         CancellationToken cancellationToken)
     {
+        // Сверка — это записи тегов, а не чтение: по сохранённой копии её не строим, иначе
+        // устаревший кэш решал бы, какие специализации менять, а офлайн-записи всё равно
+        // не прошли бы. Карточка при этом просто показывается как есть.
+        if (read.FromCache)
+        {
+            return read;
+        }
+
+        var profile = read.Value;
         var changes = BarberSpecializationSync.Compute(
             profile.Services,
             profile.Specializations);
 
         if (changes.IsEmpty)
         {
-            return profile;
+            return read;
         }
 
         var failed = false;
@@ -1103,15 +1157,21 @@ public sealed partial class BarberCabinetProfileViewModel : ObservableObject, IB
 
         // Перечитываем карточку, а не правим коллекцию руками: сервер — источник имён и описаний
         // специализаций, а частичный успех сверки виден только в его ответе.
-        return await _profileApi.GetOwnAsync(BarberProfileId, cancellationToken);
+        return await ReadOwnProfileAsync(BarberProfileId, cancellationToken);
     }
 
     /// <summary>
     /// Записывает карточку в состояние раздела.
     /// </summary>
     /// <param name="profile">Карточка мастера.</param>
-    private void ApplyProfile(BarberProfileResponse profile)
+    /// <param name="offlineSavedAt">
+    /// Момент сохранения карточки в кэше; <c>null</c> для свежего ответа сети.
+    /// </param>
+    private void ApplyProfile(
+        BarberProfileResponse profile,
+        DateTimeOffset? offlineSavedAt = null)
     {
+        _cardCachedAt = offlineSavedAt;
         Profile = profile;
         IsReady = true;
         IsFirstLoading = false;
@@ -1156,6 +1216,64 @@ public sealed partial class BarberCabinetProfileViewModel : ObservableObject, IB
         _cardAvatarUrl = profile.AvatarUrl;
         NotifyProfileState();
         NotifyAvatarState();
+        UpdateOfflineNotice();
+    }
+
+    /// <summary>
+    /// Читает собственную карточку через локальный кэш либо напрямую, если ридер не передан.
+    /// </summary>
+    /// <remarks>
+    /// Ключ один на раздел: в карточке есть скрытые услуги и фото, которых нет в публичном
+    /// кэше мастера. Без ридера остаётся прежний прямой запрос — тесты и старые вызовы без
+    /// кэша ведут себя ровно так же, как до офлайн-среза.
+    /// </remarks>
+    /// <param name="profileId">Идентификатор профиля мастера.</param>
+    /// <param name="cancellationToken">Токен отмены.</param>
+    /// <returns>Карточка и сведения о том, взята ли она из кэша.</returns>
+    private async Task<OfflineResult<BarberProfileResponse>> ReadOwnProfileAsync(
+        Guid profileId,
+        CancellationToken cancellationToken)
+    {
+        if (_offline is null)
+        {
+            return new OfflineResult<BarberProfileResponse>(
+                await _profileApi.GetOwnAsync(profileId, cancellationToken),
+                false,
+                null);
+        }
+
+        return await _offline.ReadAsync(
+            CacheKeys.User(OwnProfileCacheResource),
+            token => _profileApi.GetOwnAsync(profileId, token),
+            CacheDurations.UserData,
+            cancellationToken);
+    }
+
+    /// <summary>
+    /// Читает профиль аккаунта с состоянием аватара через кэш либо напрямую.
+    /// </summary>
+    /// <remarks>
+    /// Ключ общий с другими экранами профиля: аватар и его модерация приходят одним ответом
+    /// <c>GET api/users/me</c>, и отдельного ключа у аватара нет. Без ридера — прямой запрос.
+    /// </remarks>
+    /// <param name="cancellationToken">Токен отмены.</param>
+    /// <returns>Профиль аккаунта и сведения о том, взят ли он из кэша.</returns>
+    private async Task<OfflineResult<MyProfileResponse>> ReadAvatarProfileAsync(
+        CancellationToken cancellationToken)
+    {
+        if (_offline is null)
+        {
+            return new OfflineResult<MyProfileResponse>(
+                await _avatarApi.GetMyProfileAsync(cancellationToken),
+                false,
+                null);
+        }
+
+        return await _offline.ReadAsync(
+            CacheKeys.User(CacheKeys.Me),
+            token => _avatarApi.GetMyProfileAsync(token),
+            CacheDurations.UserData,
+            cancellationToken);
     }
 
     /// <summary>
@@ -1173,8 +1291,10 @@ public sealed partial class BarberCabinetProfileViewModel : ObservableObject, IB
     {
         try
         {
-            var me = await _avatarApi.GetMyProfileAsync(cancellationToken);
+            var read = await ReadAvatarProfileAsync(cancellationToken);
+            var me = read.Value;
 
+            _avatarCachedAt = read.FromCache ? read.SavedAt : null;
             _accountAvatar = new AccountAvatar(
                 me.AvatarUrl,
                 me.IsAvatarBlocked,
@@ -1192,6 +1312,7 @@ public sealed partial class BarberCabinetProfileViewModel : ObservableObject, IB
         finally
         {
             NotifyAvatarState();
+            UpdateOfflineNotice();
         }
     }
 
@@ -1369,6 +1490,52 @@ public sealed partial class BarberCabinetProfileViewModel : ObservableObject, IB
     {
         OnPropertyChanged(nameof(IsAvatarBusy));
         OnPropertyChanged(nameof(CanChangeAvatar));
+    }
+
+    /// <summary>
+    /// Пересчитывает пометку по реально показанным данным.
+    /// </summary>
+    /// <remarks>
+    /// Пока карточка не показана, помечать нечего. Когда видны и карточка, и состояние
+    /// аватара, берётся самый ранний момент сохранения: пометка честно говорит о худшем
+    /// возрасте данных на экране. Свежие чтения в расчёт не входят, а успешная запись
+    /// аватара снимает его кэшированный источник: показанное состояние теперь местное.
+    /// </remarks>
+    private void UpdateOfflineNotice()
+    {
+        var savedAt = Profile is null
+            ? null
+            : Earliest(_cardCachedAt, _avatarCachedAt);
+
+        if (savedAt == _offlineSavedAt)
+        {
+            return;
+        }
+
+        _offlineSavedAt = savedAt;
+        OnPropertyChanged(nameof(OfflineNotice));
+        OnPropertyChanged(nameof(HasOfflineNotice));
+    }
+
+    /// <summary>
+    /// Выбирает более ранний из двух моментов сохранения.
+    /// </summary>
+    /// <param name="left">Первый момент или <c>null</c>.</param>
+    /// <param name="right">Второй момент или <c>null</c>.</param>
+    /// <returns>Самый ранний из заданных моментов либо <c>null</c>.</returns>
+    private static DateTimeOffset? Earliest(DateTimeOffset? left, DateTimeOffset? right)
+    {
+        if (left is null)
+        {
+            return right;
+        }
+
+        if (right is null)
+        {
+            return left;
+        }
+
+        return left <= right ? left : right;
     }
 
     /// <summary>

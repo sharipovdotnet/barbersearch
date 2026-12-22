@@ -21,6 +21,7 @@ namespace BarberSearch.Mobile.Core.Auth;
 public sealed class TokenSession : IDisposable
 {
     private readonly ITokenStore _tokenStore;
+    private readonly ISessionDataCleaner? _dataCleaner;
 
     /// <summary>
     /// Сериализует ленивую загрузку и записи: два запроса, стартовавших одновременно, не должны
@@ -41,11 +42,16 @@ public sealed class TokenSession : IDisposable
     /// Создаёт сессию над хранилищем.
     /// </summary>
     /// <param name="tokenStore">Хранилище пары между запусками.</param>
-    public TokenSession(ITokenStore tokenStore)
+    /// <param name="dataCleaner">
+    /// Очистка пользовательского локального кэша при завершении сессии; <c>null</c> — кэша
+    /// нет, сессия работает как раньше (старые вызовы и тесты).
+    /// </param>
+    public TokenSession(ITokenStore tokenStore, ISessionDataCleaner? dataCleaner = null)
     {
         ArgumentNullException.ThrowIfNull(tokenStore);
 
         _tokenStore = tokenStore;
+        _dataCleaner = dataCleaner;
     }
 
     /// <summary>
@@ -254,8 +260,15 @@ public sealed class TokenSession : IDisposable
     /// Завершает сессию и стирает пару.
     /// </summary>
     /// <remarks>
+    /// <para>
     /// Хранилище чистится в любом случае, даже если в памяти пары уже нет: refresh мог остаться
     /// с прошлого запуска, когда загрузка ещё не успела произойти.
+    /// </para>
+    /// <para>
+    /// После хранилища пары стирается пользовательский локальный кэш, если передан очиститель.
+    /// Очистка не отменяется вместе с сессией и её сбой не отменяет <see cref="SessionEnded"/>:
+    /// пользовательские данные не должны пережить выход, а сам кэш — вспомогательная копия.
+    /// </para>
     /// </remarks>
     /// <param name="cancellationToken">Токен отмены.</param>
     public async Task ClearAsync(CancellationToken cancellationToken = default)
@@ -282,6 +295,20 @@ public sealed class TokenSession : IDisposable
         }
 
         await _tokenStore.ClearAsync(cancellationToken).ConfigureAwait(false);
+
+        if (_dataCleaner is not null)
+        {
+            try
+            {
+                // Кэш чистится без отмены: иначе мёртвые пользовательские данные пережили бы
+                // выход, если экран уже закрыт. Сбой базы тоже не должен отменять выход.
+                await _dataCleaner.ClearAsync(CancellationToken.None).ConfigureAwait(false);
+            }
+            catch (Exception)
+            {
+                // Пользовательский кэш — вспомогательная копия; SessionEnded поднимается ниже.
+            }
+        }
 
         if (wasAuthenticated)
         {

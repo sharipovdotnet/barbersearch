@@ -6,6 +6,7 @@ using BarberSearch.Mobile.Core.Api;
 using BarberSearch.Mobile.Core.Api.Reviews;
 using BarberSearch.Mobile.Core.Auth;
 using BarberSearch.Mobile.Core.Localization;
+using BarberSearch.Mobile.Core.Offline;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 
@@ -37,6 +38,13 @@ namespace BarberSearch.Mobile.Core.ViewModels;
 /// причиной при этом видна строка «Пробуем снова…», а «Повторить» остаётся и значит
 /// «повторить сейчас». Удаление отзыва — запись: оно не повторяется никогда.
 /// </para>
+/// <para>
+/// Список и его курсор сохраняются снимком в локальном кэше: после первой страницы и после
+/// каждой успешной догрузки. Без сети экран показывает снимок с пометкой, а догрузка ведёт
+/// себя как прежняя сетевая ошибка: сохранённый снимок — это уже показанные строки, а не
+/// следующая страница. Удаление остаётся онлайн, и после успеха снимок перезаписывается
+/// текущими строками.
+/// </para>
 /// </remarks>
 public sealed partial class MyReviewsViewModel : ObservableObject
 {
@@ -58,6 +66,11 @@ public sealed partial class MyReviewsViewModel : ObservableObject
     private static string DeleteFailedText => Loc.T("Не удалось удалить отзыв.");
 
     /// <summary>
+    /// Ключ снимка списка и курсора: один на пользователя, курсор лежит внутри снимка.
+    /// </summary>
+    private static readonly string CacheKey = CacheKeys.User("reviews:mine");
+
+    /// <summary>
     /// Текст пустого состояния.
     /// </summary>
     public static string EmptyTitle => Loc.T("Пока нет отзывов.");
@@ -70,12 +83,23 @@ public sealed partial class MyReviewsViewModel : ObservableObject
 
     private readonly IReviewsApi _reviewsApi;
     private readonly TokenSession _session;
+    private readonly IOfflineReader? _offline;
 
     private readonly AutoRetryLoop _autoRetry;
     private readonly AutoRetryLoop _loadMoreAutoRetry;
 
+    /// <summary>
+    /// Сырые ответы показанных строк: из них собирается снимок для локального кэша.
+    /// </summary>
+    private List<MyReviewResponse> _loadedReviews = [];
+
     private string? _nextCursor;
     private int _generation;
+
+    /// <summary>
+    /// Момент сохранения показанных данных из кэша; <c>null</c> — все показанные данные свежие.
+    /// </summary>
+    private DateTimeOffset? _offlineSavedAt;
 
     /// <summary>
     /// Вид последнего сбоя первой страницы: по нему решает цикл автоповтора.
@@ -117,20 +141,27 @@ public sealed partial class MyReviewsViewModel : ObservableObject
     /// </param>
     /// <param name="loadMoreAutoRetry">
     /// Цикл автоповтора догрузки, отдельный от цикла первой страницы; <c>null</c> — собственный
-    /// цикл с обычным расписанием. Параметр необязательный и стоит последним, чтобы
-    /// существующие позиционные вызовы (DI и тесты) не менялись.
+    /// цикл с обычным расписанием. Параметр необязательный, чтобы существующие позиционные
+    /// вызовы (DI и тесты) не менялись.
+    /// </param>
+    /// <param name="offline">
+    /// Чтение с переходом на локальный кэш; <c>null</c> — прежний прямой путь в API. Параметр
+    /// необязательный и стоит последним, чтобы существующие позиционные вызовы (DI и тесты)
+    /// не менялись.
     /// </param>
     public MyReviewsViewModel(
         IReviewsApi reviewsApi,
         TokenSession session,
         AutoRetryLoop? autoRetry = null,
-        AutoRetryLoop? loadMoreAutoRetry = null)
+        AutoRetryLoop? loadMoreAutoRetry = null,
+        IOfflineReader? offline = null)
     {
         ArgumentNullException.ThrowIfNull(reviewsApi);
         ArgumentNullException.ThrowIfNull(session);
 
         _reviewsApi = reviewsApi;
         _session = session;
+        _offline = offline;
 
         _autoRetry = autoRetry ?? new AutoRetryLoop();
         _autoRetry.StateChanged += OnAutoRetryStateChanged;
@@ -271,6 +302,16 @@ public sealed partial class MyReviewsViewModel : ObservableObject
     public bool HasAnnouncement => !string.IsNullOrEmpty(Announcement);
 
     /// <summary>
+    /// Пометка о показанных сохранённых данных; <c>null</c>, когда все данные свежие.
+    /// </summary>
+    public string? OfflineNotice => _offlineSavedAt is { } at ? OfflineText.Notice(at) : null;
+
+    /// <summary>
+    /// Показаны ли сохранённые данные: от этого зависит видимость пометки.
+    /// </summary>
+    public bool HasOfflineNotice => _offlineSavedAt is not null;
+
+    /// <summary>
     /// Проверяет сессию и читает первую страницу один раз за визит страницы.
     /// </summary>
     /// <remarks>
@@ -394,7 +435,9 @@ public sealed partial class MyReviewsViewModel : ObservableObject
         ErrorMessage = null;
         LoadMoreError = null;
         Announcement = null;
+        SetOfflineSavedAt(null);
 
+        _loadedReviews.Clear();
         Items.Clear();
 
         NotifyViewState();
@@ -417,6 +460,29 @@ public sealed partial class MyReviewsViewModel : ObservableObject
         ArgumentNullException.ThrowIfNull(response);
 
         item.ApplyUpdated(response, rating, text);
+
+        // Снимок кэша хранит сырые ответы: правка строки на месте должна попасть и туда, иначе
+        // следующая перезапись снимка (догрузка или удаление) вернула бы в кэш старый текст.
+        for (var index = 0; index < _loadedReviews.Count; index++)
+        {
+            var review = _loadedReviews[index];
+
+            if (review.Id != item.Id)
+            {
+                continue;
+            }
+
+            _loadedReviews[index] = review with
+            {
+                Rating = rating,
+                Text = text,
+                IsPublished = response.IsPublished,
+                UpdatedAt = response.UpdatedAt,
+            };
+
+            break;
+        }
+
         Announcement = UpdatedAnnouncement;
     }
 
@@ -448,6 +514,8 @@ public sealed partial class MyReviewsViewModel : ObservableObject
             RemoveItem(item);
             Announcement = DeletedAnnouncement;
 
+            await SyncCachedSnapshotAsync();
+
             await FillEmptiedPageAsync();
 
             return null;
@@ -465,6 +533,8 @@ public sealed partial class MyReviewsViewModel : ObservableObject
                 // Отзыв уже удалён — например, с другого устройства: для списка это успех.
                 RemoveItem(item);
                 Announcement = AlreadyDeletedAnnouncement;
+
+                await SyncCachedSnapshotAsync();
 
                 await FillEmptiedPageAsync();
 
@@ -653,21 +723,33 @@ public sealed partial class MyReviewsViewModel : ObservableObject
 
         try
         {
-            var page = await _reviewsApi.GetMyReviewsAsync(cursor: null, PageSize, cancellationToken);
+            var result = await ReadReviewsAsync(
+                async ct =>
+                {
+                    var page = await _reviewsApi.GetMyReviewsAsync(cursor: null, PageSize, ct);
+
+                    return new MyReviewsSnapshot(page.Items, page.NextCursor);
+                },
+                cancellationToken);
 
             if (generation != _generation)
             {
                 return ApiFailureKind.None;
             }
 
-            Items.Clear();
+            var snapshot = result.Value;
 
-            foreach (var review in page.Items)
+            Items.Clear();
+            _loadedReviews.Clear();
+
+            foreach (var review in snapshot.Items)
             {
+                _loadedReviews.Add(review);
                 Items.Add(new MyReviewListItem(review));
             }
 
-            _nextCursor = page.NextCursor;
+            _nextCursor = snapshot.NextCursor;
+            SetOfflineSavedAt(result.FromCache ? result.SavedAt : null);
             IsFirstLoading = false;
             ErrorMessage = null;
             LoadMoreError = null;
@@ -833,9 +915,37 @@ public sealed partial class MyReviewsViewModel : ObservableObject
         var generation = _generation;
         var kind = ApiFailureKind.None;
 
+        // Снимок дополняется новой страницей поверх строк на момент старта: запоздавший ответ
+        // не должен склеить строки уже перечитанного списка с устаревшей страницей.
+        var loaded = _loadedReviews.ToList();
+
         try
         {
-            var page = await _reviewsApi.GetMyReviewsAsync(cursor, PageSize, cancellationToken);
+            var result = await ReadReviewsAsync(
+                async ct =>
+                {
+                    var page = await _reviewsApi.GetMyReviewsAsync(cursor, PageSize, ct);
+
+                    return new MyReviewsSnapshot(
+                        MergeLoadedReviews(loaded, page.Items),
+                        page.NextCursor);
+                },
+                cancellationToken);
+
+            if (result.FromCache)
+            {
+                // Кэш — это уже показанный снимок, а не следующая страница: принять его за
+                // догрузку значило бы продублировать строки. Поэтому офлайн даёт прежнюю сетевую
+                // ошибку, а строки и курсор остаются на месте.
+                kind = ApiFailureKind.Transport;
+
+                if (generation == _generation && _nextCursor == cursor)
+                {
+                    SetLoadMoreFailure(cursor, NetworkErrorText, kind);
+                }
+
+                return kind;
+            }
 
             if (generation != _generation || _nextCursor != cursor)
             {
@@ -845,8 +955,9 @@ public sealed partial class MyReviewsViewModel : ObservableObject
                 return ApiFailureKind.None;
             }
 
-            AppendItems(page.Items);
-            _nextCursor = page.NextCursor;
+            AppendItems(result.Value.Items);
+            _loadedReviews = result.Value.Items.ToList();
+            _nextCursor = result.Value.NextCursor;
             LoadMoreError = null;
             _loadMoreFailureKind = ApiFailureKind.None;
             _loadMoreRetryCursor = null;
@@ -1029,6 +1140,7 @@ public sealed partial class MyReviewsViewModel : ObservableObject
     private void RemoveItem(MyReviewListItem item)
     {
         Items.Remove(item);
+        _loadedReviews.RemoveAll(review => review.Id == item.Id);
         NotifyViewState();
     }
 
@@ -1054,6 +1166,108 @@ public sealed partial class MyReviewsViewModel : ObservableObject
         }
 
         NotifyViewState();
+    }
+
+    /// <summary>
+    /// Читает отзывы через ридер: онлайн — из API и с записью снимка, офлайн — из кэша.
+    /// </summary>
+    /// <remarks>
+    /// Отключённый параметр <c>offline</c> возвращает прежний прямой путь в API: экран ведёт
+    /// себя ровно как до этапа, без кэша и пометки.
+    /// </remarks>
+    /// <typeparam name="T">Тип значения, которое экран показывает.</typeparam>
+    /// <param name="fetchAsync">Запрос к API, возвращающий значение для кэша.</param>
+    /// <param name="cancellationToken">Токен отмены.</param>
+    /// <returns>Значение и признак, пришло ли оно из локального кэша.</returns>
+    private async Task<OfflineResult<T>> ReadReviewsAsync<T>(
+        Func<CancellationToken, Task<T>> fetchAsync,
+        CancellationToken cancellationToken)
+    {
+        if (_offline is null)
+        {
+            var value = await fetchAsync(cancellationToken);
+
+            return new OfflineResult<T>(value, false, null);
+        }
+
+        return await _offline.ReadAsync(CacheKey, fetchAsync, CacheDurations.UserData, cancellationToken);
+    }
+
+    /// <summary>
+    /// Перезаписывает сохранённый снимок текущими строками и курсором.
+    /// </summary>
+    /// <remarks>
+    /// Нужен после успешного удаления: строка уже убрана из списка, и снимок должен совпасть
+    /// с показанным. Ридер пишет кэш только при доступной сети; локальный сбой записи или
+    /// отсутствие сети не превращают состоявшееся удаление в ошибку экрана.
+    /// </remarks>
+    private async Task SyncCachedSnapshotAsync()
+    {
+        if (_offline is null || !_session.IsAuthenticated)
+        {
+            return;
+        }
+
+        try
+        {
+            await _offline.ReadAsync(
+                CacheKey,
+                _ => Task.FromResult(new MyReviewsSnapshot(_loadedReviews.ToList(), _nextCursor)),
+                CacheDurations.UserData,
+                CancellationToken.None);
+        }
+        catch (Exception)
+        {
+            // Кэш — вспомогательная копия: удаление уже состоялось, и его результат не должен
+            // зависеть от того, удалось ли перезаписать снимок.
+        }
+    }
+
+    /// <summary>
+    /// Собирает снимок из уже загруженных строк и новой страницы без дублей.
+    /// </summary>
+    /// <remarks>
+    /// Повтор упавшей догрузки тем же курсором может вернуть уже показанный отзыв: в снимок
+    /// он попадает один раз и остаётся на своём месте в порядке списка.
+    /// </remarks>
+    /// <param name="loaded">Уже загруженные сырые ответы.</param>
+    /// <param name="page">Строки новой страницы.</param>
+    /// <returns>Склеенный список без повторов.</returns>
+    private static List<MyReviewResponse> MergeLoadedReviews(
+        IReadOnlyList<MyReviewResponse> loaded,
+        IReadOnlyList<MyReviewResponse> page)
+    {
+        var merged = loaded.ToList();
+
+        foreach (var review in page)
+        {
+            if (merged.All(item => item.Id != review.Id))
+            {
+                merged.Add(review);
+            }
+        }
+
+        return merged;
+    }
+
+    /// <summary>
+    /// Запоминает момент сохранения показанных данных из кэша и поднимает уведомления пометки.
+    /// </summary>
+    /// <remarks>
+    /// Свежее чтение передаёт <c>null</c> и снимает пометку; сбой чтения её не трогает, потому
+    /// что показанные строки при этом остаются прежними.
+    /// </remarks>
+    /// <param name="savedAt">Момент сохранения кэша либо <c>null</c>, если данные свежие.</param>
+    private void SetOfflineSavedAt(DateTimeOffset? savedAt)
+    {
+        if (_offlineSavedAt == savedAt)
+        {
+            return;
+        }
+
+        _offlineSavedAt = savedAt;
+        OnPropertyChanged(nameof(OfflineNotice));
+        OnPropertyChanged(nameof(HasOfflineNotice));
     }
 
     /// <summary>
@@ -1118,3 +1332,17 @@ public sealed partial class MyReviewsViewModel : ObservableObject
         Retry,
     }
 }
+
+/// <summary>
+/// Снимок списка «Мои отзывы» для локального кэша: загруженные строки и курсор следующей.
+/// </summary>
+/// <remarks>
+/// Курсор лежит внутри снимка, а ключ кэша один на список: так офлайн восстанавливаются и
+/// строки, и догрузка. Хранятся сырые ответы API, чтобы после восстановления карточки
+/// собирались тем же <see cref="MyReviewListItem"/>, что и онлайн.
+/// </remarks>
+/// <param name="Items">Загруженные отзывы в порядке списка.</param>
+/// <param name="NextCursor">Курсор следующей страницы либо <c>null</c>, если она последняя.</param>
+public sealed record MyReviewsSnapshot(
+    IReadOnlyList<MyReviewResponse> Items,
+    string? NextCursor);

@@ -6,6 +6,7 @@ using BarberSearch.Mobile.Core.Api.Admin;
 using BarberSearch.Mobile.Core.Auth;
 using BarberSearch.Mobile.Core.Formatting;
 using BarberSearch.Mobile.Core.Localization;
+using BarberSearch.Mobile.Core.Offline;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 
@@ -36,6 +37,13 @@ namespace BarberSearch.Mobile.Core.ViewModels.Admin;
 /// Состояния: первая загрузка, сбой с повтором, отказ в доступе, конец сессии и «отзыв уже
 /// разобрали». Отказ не повторяется, а конец сессии возвращает на «Профиль».
 /// </para>
+/// <para>
+/// С сохранённым <see cref="IOfflineReader"/> карточка читается через локальный кэш под ключом
+/// <c>user:admin:review:{id}</c>: в офлайне показывается последний сохранённый отзыв с пометкой
+/// <see cref="OfflineNotice"/>, а терминальные ответы (<c>401</c>, <c>403</c>, <c>404</c>)
+/// кэшем не подменяются. Публикация и скрытие — записи идут только в сеть; без ридера (параметр
+/// не передан) поведение и тексты прежние.
+/// </para>
 /// </remarks>
 public sealed partial class AdminReviewViewModel : ObservableObject
 {
@@ -46,12 +54,14 @@ public sealed partial class AdminReviewViewModel : ObservableObject
     private readonly IAdminReviewsApi _reviewsApi;
     private readonly TokenSession _session;
     private readonly AutoRetryLoop _autoRetry;
+    private readonly IOfflineReader? _offline;
 
     private Guid _reviewId;
     private int _generation;
     private bool _isPageVisible;
     private bool _hasLoaded;
     private ApiFailureKind _failureKind;
+    private DateTimeOffset? _offlineSavedAt;
 
     /// <summary>
     /// Создаёт карточку.
@@ -59,16 +69,21 @@ public sealed partial class AdminReviewViewModel : ObservableObject
     /// <param name="reviewsApi">Чтение отзыва и решение модератора.</param>
     /// <param name="session">Сессия: конец сессии при <c>401</c>.</param>
     /// <param name="autoRetry">Цикл повтора чтения; в тестах — расписание без ожидания.</param>
+    /// <param name="offline">
+    /// Ридер с локальным кэшем; <c>null</c> — читать отзыв напрямую из API, как до офлайн-режима.
+    /// </param>
     public AdminReviewViewModel(
         IAdminReviewsApi reviewsApi,
         TokenSession session,
-        AutoRetryLoop? autoRetry = null)
+        AutoRetryLoop? autoRetry = null,
+        IOfflineReader? offline = null)
     {
         ArgumentNullException.ThrowIfNull(reviewsApi);
         ArgumentNullException.ThrowIfNull(session);
 
         _reviewsApi = reviewsApi;
         _session = session;
+        _offline = offline;
 
         _autoRetry = autoRetry ?? new AutoRetryLoop();
         _autoRetry.StateChanged += OnAutoRetryStateChanged;
@@ -322,6 +337,21 @@ public sealed partial class AdminReviewViewModel : ObservableObject
     public bool HasUpdatedAt => UpdatedAtText is not null;
 
     /// <summary>
+    /// Пометка «данные из кэша» для показанной карточки; <c>null</c>, когда отзыв свежий.
+    /// </summary>
+    /// <remarks>
+    /// Карточка показывает один отзыв, поэтому это момент сохранения именно его копии.
+    /// После свежего чтения сети и при любом сбое, скрывшем карточку, пометка снимается:
+    /// она объясняет только реально показанные сохранённые данные.
+    /// </remarks>
+    public string? OfflineNotice => _offlineSavedAt is { } at ? OfflineText.Notice(at) : null;
+
+    /// <summary>
+    /// Показывать пометку о сохранённых данных.
+    /// </summary>
+    public bool HasOfflineNotice => _offlineSavedAt is not null;
+
+    /// <summary>
     /// Читает карточку отзыва один раз за визит страницы.
     /// </summary>
     /// <param name="reviewId">Идентификатор отзыва из маршрута.</param>
@@ -379,6 +409,7 @@ public sealed partial class AdminReviewViewModel : ObservableObject
         IsHideConfirmationOpen = false;
         ErrorMessage = null;
         ActionError = null;
+        _offlineSavedAt = null;
 
         NotifyViewState();
     }
@@ -579,18 +610,23 @@ public sealed partial class AdminReviewViewModel : ObservableObject
             IsFirstLoading = true;
         }
 
+        // Пометка относится к показанным данным: пока идёт чтение с заменой карточки,
+        // прежняя пометка не должна пережить ответ.
+        _offlineSavedAt = null;
+
         NotifyViewState();
 
         try
         {
-            var review = await _reviewsApi.GetReviewAsync(_reviewId, cancellationToken);
+            var result = await ReadReviewAsync(cancellationToken);
 
             if (generation != _generation)
             {
                 return ApiFailureKind.None;
             }
 
-            Apply(review);
+            Apply(result.Value);
+            _offlineSavedAt = result.FromCache ? result.SavedAt : null;
 
             _failureKind = ApiFailureKind.None;
             ErrorMessage = null;
@@ -623,6 +659,41 @@ public sealed partial class AdminReviewViewModel : ObservableObject
 
         return kind;
     }
+
+    /// <summary>
+    /// Читает отзыв из сети или из кэша.
+    /// </summary>
+    /// <remarks>
+    /// Без ридера остаётся прежний прямой запрос, чтобы поведение и существующие тесты не
+    /// менялись. С ридером ключ включает идентификатор отзыва: у разных отзывов своя
+    /// сохранённая копия, а срок жизни общий для личных данных текущей сессии.
+    /// </remarks>
+    /// <param name="cancellationToken">Токен отмены.</param>
+    /// <returns>Отзыв и признак, взят ли он из кэша.</returns>
+    private async Task<OfflineResult<AdminReviewResponse>> ReadReviewAsync(
+        CancellationToken cancellationToken)
+    {
+        if (_offline is null)
+        {
+            var review = await _reviewsApi.GetReviewAsync(_reviewId, cancellationToken);
+
+            return new OfflineResult<AdminReviewResponse>(review, false, null);
+        }
+
+        return await _offline.ReadAsync(
+            ReviewCacheKey(_reviewId),
+            token => _reviewsApi.GetReviewAsync(_reviewId, token),
+            CacheDurations.UserData,
+            cancellationToken);
+    }
+
+    /// <summary>
+    /// Ключ кэша карточки отзыва в пользовательском пространстве.
+    /// </summary>
+    /// <param name="reviewId">Идентификатор отзыва.</param>
+    /// <returns>Ключ <c>user:admin:review:{id}</c>.</returns>
+    private static string ReviewCacheKey(Guid reviewId) =>
+        CacheKeys.User($"admin:review:{reviewId:D}");
 
     /// <summary>
     /// Раскладывает сбой чтения по состояниям экрана.
@@ -821,6 +892,8 @@ public sealed partial class AdminReviewViewModel : ObservableObject
         OnPropertyChanged(nameof(IsReviewTextEmpty));
         OnPropertyChanged(nameof(HasBarberFlags));
         OnPropertyChanged(nameof(HasUpdatedAt));
+        OnPropertyChanged(nameof(OfflineNotice));
+        OnPropertyChanged(nameof(HasOfflineNotice));
     }
 
     /// <summary>

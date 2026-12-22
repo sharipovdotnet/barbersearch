@@ -3,6 +3,7 @@
     x:Class="BarberSearch.Mobile.Views.Barber.BarberBookingsView"
     xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
     xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+    xmlns:controls="clr-namespace:BarberSearch.Mobile.Controls"
     xmlns:loc="clr-namespace:BarberSearch.Mobile.Localization"
     xmlns:vm="clr-namespace:BarberSearch.Mobile.Core.ViewModels.Barber;assembly=BarberSearch.Mobile.Core"
     x:DataType="vm:BarberBookingsViewModel">
@@ -20,29 +21,39 @@
     -->
     <Grid RowDefinitions="Auto,Auto,Auto,Auto,*" RowSpacing="8">
 
-        <!-- Баннер о результате действия: подтверждение, завершение, отмена, заметка. -->
-        <Border
-            Grid.Row="0"
-            Padding="12"
-            BackgroundColor="{AppThemeBinding Light={StaticResource Muted}, Dark={StaticResource MutedDark}}"
-            IsVisible="{Binding HasAnnouncement}"
-            Stroke="Transparent"
-            StrokeShape="RoundRectangle 10">
-            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-                <Label
-                    LineBreakMode="WordWrap"
-                    Text="{Binding Announcement}"
-                    VerticalOptions="Center" />
-                <Button
-                    Grid.Column="1"
-                    BackgroundColor="{AppThemeBinding Light={StaticResource Secondary}, Dark={StaticResource SecondaryDark}}"
-                    Command="{Binding DismissAnnouncementCommand}"
-                    MinimumHeightRequest="44"
-                    MinimumWidthRequest="44"
-                    Text="{loc:Translate Key='Закрыть'}"
-                    TextColor="{AppThemeBinding Light={StaticResource SecondaryForeground}, Dark={StaticResource SecondaryForegroundDark}}" />
-            </Grid>
-        </Border>
+        <!--
+            Пометка о сохранённых данных и баннер о результате действия делят строку:
+            у пустой пометки нет собственной высоты, а отдельная строка сетки добавила бы
+            зазор даже тогда, когда показывать в ней нечего.
+        -->
+        <VerticalStackLayout Grid.Row="0" Spacing="8">
+            <controls:OfflineNoticeView
+                IsVisible="{Binding HasOfflineNotice}"
+                Text="{Binding OfflineNotice}" />
+
+            <!-- Баннер о результате действия: подтверждение, завершение, отмена, заметка. -->
+            <Border
+                Padding="12"
+                BackgroundColor="{AppThemeBinding Light={StaticResource Muted}, Dark={StaticResource MutedDark}}"
+                IsVisible="{Binding HasAnnouncement}"
+                Stroke="Transparent"
+                StrokeShape="RoundRectangle 10">
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                    <Label
+                        LineBreakMode="WordWrap"
+                        Text="{Binding Announcement}"
+                        VerticalOptions="Center" />
+                    <Button
+                        Grid.Column="1"
+                        BackgroundColor="{AppThemeBinding Light={StaticResource Secondary}, Dark={StaticResource SecondaryDark}}"
+                        Command="{Binding DismissAnnouncementCommand}"
+                        MinimumHeightRequest="44"
+                        MinimumWidthRequest="44"
+                        Text="{loc:Translate Key='Закрыть'}"
+                        TextColor="{AppThemeBinding Light={StaticResource SecondaryForeground}, Dark={StaticResource SecondaryForegroundDark}}" />
+                </Grid>
+            </Border>
+        </VerticalStackLayout>
 
         <!-- Три вида записей: выбранный сегмент красится SegmentButtonSelected. -->
         <Grid

@@ -46,6 +46,7 @@ public sealed class AdminSupportItem
 
         var customer = summary.Customer;
 
+        Summary = summary;
         Id = summary.Id;
         CustomerName = AdminSupportText.CustomerName(customer.FullName, customer.Email);
         CustomerEmail = customer.Email;
@@ -69,6 +70,15 @@ public sealed class AdminSupportItem
     /// Идентификатор обращения: по нему открывается карточка.
     /// </summary>
     public Guid Id { get; }
+
+    /// <summary>
+    /// Исходная строка ответа сервера, из которой собрана эта строка экрана.
+    /// </summary>
+    /// <remarks>
+    /// Нужна для снимка локального кэша: экран хранит готовые подписи, а кэш должен
+    /// сохранить сырые данные, чтобы после восстановления строки выглядели так же.
+    /// </remarks>
+    internal AdminSupportRequestSummaryResponse Summary { get; }
 
     /// <summary>
     /// Имя клиента для строки: полное имя либо email.

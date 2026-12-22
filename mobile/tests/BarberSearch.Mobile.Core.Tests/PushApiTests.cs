@@ -55,7 +55,7 @@ public sealed class PushApiTests
         Assert.Equal("/api/v1/push/devices/unregister", handler.LastRequestUri!.AbsolutePath);
 
         // Токен в теле, а не в пути: иначе он попал бы в журналы прокси и историю URL.
-        Assert.Equal(DeviceToken, JsonDocument.Parse(handler.LastBody!).RootElement.GetProperty("token").GetString());
+        Assert.Equal(DeviceToken, JsonElement.Parse(handler.LastBody!).GetProperty("token").GetString());
     }
 
     [Fact]

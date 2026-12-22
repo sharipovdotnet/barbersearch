@@ -88,10 +88,19 @@
             </Button>
         </Grid>
 
-        <Grid Grid.Row="2">
+        <Grid Grid.Row="2" RowDefinitions="Auto,*" RowSpacing="0">
+
+            <!-- Пометка о сохранённых данных: над содержимым вкладки, не перекрывая список,
+                 кнопки и шапку; текст приходит готовой строкой из ViewModel. Скрытая
+                 пометка высоты не занимает, поэтому отступ несёт её собственный Margin. -->
+            <controls:OfflineNoticeView
+                Grid.Row="0"
+                Margin="0,0,0,12"
+                IsVisible="{Binding HasOfflineNotice}"
+                Text="{Binding OfflineNotice}" />
 
             <!-- Гейт входа: без сессии списка нет и запросов нет. -->
-            <ScrollView IsVisible="{Binding ShowGate}" VerticalOptions="Center">
+            <ScrollView Grid.Row="1" IsVisible="{Binding ShowGate}" VerticalOptions="Center">
                 <VerticalStackLayout Spacing="12">
                     <Label
                         FontFamily="GeistSemiBold"
@@ -133,6 +142,7 @@
 
             <!-- Первая загрузка активной вкладки. -->
             <VerticalStackLayout
+                Grid.Row="1"
                 IsVisible="{Binding ShowLoading}"
                 Spacing="8"
                 VerticalOptions="Center">
@@ -147,6 +157,7 @@
 
             <!-- Ошибка первой страницы: причина второй строкой и повтор. -->
             <VerticalStackLayout
+                Grid.Row="1"
                 IsVisible="{Binding ShowError}"
                 Spacing="12"
                 VerticalOptions="Center">
@@ -172,6 +183,7 @@
 
             <!-- Список активной вкладки: свайп вниз обновляет, прокрутка догружает. -->
             <RefreshView
+                Grid.Row="1"
                 Command="{Binding RefreshCommand}"
                 IsRefreshing="{Binding IsRefreshing}"
                 IsVisible="{Binding ShowList}">

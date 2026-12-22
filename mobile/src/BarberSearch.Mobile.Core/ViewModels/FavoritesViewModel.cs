@@ -1,10 +1,12 @@
 using System.Collections.ObjectModel;
 using System.Net;
+using BarberSearch.Contracts.Users.Favorites;
 using BarberSearch.Mobile.Core.Api;
 using BarberSearch.Mobile.Core.Api.Favorites;
 using BarberSearch.Mobile.Core.Auth;
 using BarberSearch.Mobile.Core.Formatting;
 using BarberSearch.Mobile.Core.Localization;
+using BarberSearch.Mobile.Core.Offline;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 
@@ -32,6 +34,11 @@ namespace BarberSearch.Mobile.Core.ViewModels;
 /// «Профиль» — нажатие, а не автоматический переход: страница остаётся на месте, как
 /// кабинет мастера при истёкшей сессии.
 /// </para>
+/// <para>
+/// Офлайн экран показывает последний сохранённый список — тот же ключ, что читает карточка
+/// мастера, — и помечает его датой сохранения. Без сохранённой копии остаётся обычная ошибка
+/// связи с прежним повтором.
+/// </para>
 /// </remarks>
 public sealed partial class FavoritesViewModel : ObservableObject
 {
@@ -39,10 +46,17 @@ public sealed partial class FavoritesViewModel : ObservableObject
 
     private readonly IFavoritesApi _favoritesApi;
     private readonly TokenSession _session;
+    private readonly IOfflineReader? _offline;
 
     private readonly AutoRetryLoop _autoRetry;
 
     private int _generation;
+
+    /// <summary>
+    /// Момент сохранения данных из кэша, которые сейчас показаны; <c>null</c> — данные свежие
+    /// или списка на экране нет.
+    /// </summary>
+    private DateTimeOffset? _offlineSavedAt;
 
     /// <summary>
     /// Вид последнего сбоя чтения: по нему решает цикл автоповтора.
@@ -63,17 +77,23 @@ public sealed partial class FavoritesViewModel : ObservableObject
     /// Цикл автоповтора чтения; <c>null</c> — собственный цикл с обычным расписанием.
     /// Параметр необязательный, чтобы существующие позиционные вызовы (DI и тесты) не менялись.
     /// </param>
+    /// <param name="offline">
+    /// Ридер офлайн-чтения; <c>null</c> — чтение идёт прямо в API, как до появления кэша.
+    /// Параметр последний и необязательный: существующие вызовы остаются прежними.
+    /// </param>
     /// <exception cref="ArgumentNullException">Зависимость не передана.</exception>
     public FavoritesViewModel(
         IFavoritesApi favoritesApi,
         TokenSession session,
-        AutoRetryLoop? autoRetry = null)
+        AutoRetryLoop? autoRetry = null,
+        IOfflineReader? offline = null)
     {
         ArgumentNullException.ThrowIfNull(favoritesApi);
         ArgumentNullException.ThrowIfNull(session);
 
         _favoritesApi = favoritesApi;
         _session = session;
+        _offline = offline;
 
         _autoRetry = autoRetry ?? new AutoRetryLoop();
         _autoRetry.StateChanged += OnAutoRetryStateChanged;
@@ -172,6 +192,17 @@ public sealed partial class FavoritesViewModel : ObservableObject
     /// Цикл автоповтора: тестам нужен счётчик попыток, приложению — нет.
     /// </summary>
     internal AutoRetryLoop AutoRetry => _autoRetry;
+
+    /// <summary>
+    /// Пометка «показаны сохранённые данные» с датой сохранения; <c>null</c>, когда показаны
+    /// свежие данные или списка нет.
+    /// </summary>
+    public string? OfflineNotice => _offlineSavedAt is { } at ? OfflineText.Notice(at) : null;
+
+    /// <summary>
+    /// Показывать ли пометку о сохранённых данных.
+    /// </summary>
+    public bool HasOfflineNotice => _offlineSavedAt is not null;
 
     /// <summary>
     /// Проверяет сессию и читает список один раз за визит страницы.
@@ -281,6 +312,7 @@ public sealed partial class FavoritesViewModel : ObservableObject
         ErrorMessage = null;
 
         Items.Clear();
+        SetOfflineSavedAt(null);
 
         NotifyViewState();
     }
@@ -373,7 +405,7 @@ public sealed partial class FavoritesViewModel : ObservableObject
 
         try
         {
-            var favorites = await _favoritesApi.GetFavoritesAsync(cancellationToken);
+            var favorites = await ReadFavoritesAsync(cancellationToken);
 
             if (generation != _generation)
             {
@@ -382,11 +414,12 @@ public sealed partial class FavoritesViewModel : ObservableObject
 
             Items.Clear();
 
-            foreach (var favorite in favorites.Items)
+            foreach (var favorite in favorites.Value.Items)
             {
                 Items.Add(new FavoriteBarberItem(favorite));
             }
 
+            SetOfflineSavedAt(favorites.SavedAt);
             IsFirstLoading = false;
             ErrorMessage = null;
             _failureKind = ApiFailureKind.None;
@@ -424,6 +457,34 @@ public sealed partial class FavoritesViewModel : ObservableObject
         }
 
         return kind;
+    }
+
+    /// <summary>
+    /// Читает список избранного: через ридер, если он подключён, иначе прямо из API.
+    /// </summary>
+    /// <remarks>
+    /// Ключ и срок жизни общие с карточкой мастера: она читает тот же список, чтобы знать
+    /// состояние сердечка, и офлайн оба экрана должны видеть одну и ту же сохранённую копию.
+    /// Момент сохранения возвращается только для данных из кэша — свежий ответ пометки не
+    /// требует.
+    /// </remarks>
+    /// <param name="cancellationToken">Токен отмены.</param>
+    /// <returns>Список и момент сохранения, если он взят из кэша.</returns>
+    private async Task<(MyFavoritesResponse Value, DateTimeOffset? SavedAt)> ReadFavoritesAsync(
+        CancellationToken cancellationToken)
+    {
+        if (_offline is null)
+        {
+            return (await _favoritesApi.GetFavoritesAsync(cancellationToken), null);
+        }
+
+        var result = await _offline.ReadAsync(
+            CacheKeys.User(CacheKeys.Favorites),
+            ct => _favoritesApi.GetFavoritesAsync(ct),
+            CacheDurations.UserData,
+            cancellationToken);
+
+        return (result.Value, result.FromCache ? result.SavedAt : null);
     }
 
     /// <summary>
@@ -516,6 +577,24 @@ public sealed partial class FavoritesViewModel : ObservableObject
         ApplySignedOutState();
 
         await _session.ClearAsync(CancellationToken.None);
+    }
+
+    /// <summary>
+    /// Запоминает момент сохранения показанных данных и поднимает уведомления пометки.
+    /// </summary>
+    /// <param name="savedAt">
+    /// Момент из кэша; <c>null</c> — показаны свежие данные, список пуст или экран закрыт входом.
+    /// </param>
+    private void SetOfflineSavedAt(DateTimeOffset? savedAt)
+    {
+        if (_offlineSavedAt == savedAt)
+        {
+            return;
+        }
+
+        _offlineSavedAt = savedAt;
+        OnPropertyChanged(nameof(OfflineNotice));
+        OnPropertyChanged(nameof(HasOfflineNotice));
     }
 
     /// <summary>

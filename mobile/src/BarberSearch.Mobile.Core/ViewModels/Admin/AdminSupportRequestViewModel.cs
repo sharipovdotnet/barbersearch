@@ -8,6 +8,7 @@ using BarberSearch.Mobile.Core.Api.Admin;
 using BarberSearch.Mobile.Core.Auth;
 using BarberSearch.Mobile.Core.Formatting;
 using BarberSearch.Mobile.Core.Localization;
+using BarberSearch.Mobile.Core.Offline;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 
@@ -50,6 +51,15 @@ namespace BarberSearch.Mobile.Core.ViewModels.Admin;
 /// молча. Поколения отбрасывают запоздавшие ответы: они не должны вернуть чужую переписку
 /// после смены обращения или завершения сессии.
 /// </para>
+/// <para>
+/// С переданным <see cref="IOfflineReader"/> карточка целиком (шапка, контекст клиента, лента и
+/// брони) читается через локальный кэш под ключом <c>user:admin:support-request:{id}</c>: в
+/// офлайне показывается последняя сохранённая копия с пометкой <see cref="OfflineNotice"/>, а
+/// терминальные ответы (<c>401</c>, <c>403</c>, <c>404</c>) кэшем не подменяются. Ответ,
+/// закрытие, переоткрытие и отметка прочтения — записи и идут только в сеть: карточка из кэша
+/// отметку прочтения не отправляет, а неудачное действие не меняет ни кэш, ни показанное
+/// состояние. Без ридера (<c>offline: null</c>) поведение и тексты прежние.
+/// </para>
 /// </remarks>
 public sealed partial class AdminSupportRequestViewModel : ObservableObject
 {
@@ -77,12 +87,14 @@ public sealed partial class AdminSupportRequestViewModel : ObservableObject
     private readonly TokenSession _session;
     private readonly TimeProvider _timeProvider;
     private readonly AutoRetryLoop _autoRetry;
+    private readonly IOfflineReader? _offline;
 
     private Guid _requestId;
     private bool _hasRequestId;
     private bool _hasLoaded;
     private int _generation;
     private bool _isPageVisible;
+    private DateTimeOffset? _offlineSavedAt;
 
     /// <summary>
     /// Идёт чтение карточки: первое, тихое или попытка цикла.
@@ -139,11 +151,16 @@ public sealed partial class AdminSupportRequestViewModel : ObservableObject
     /// <param name="autoRetry">
     /// Цикл автоповтора чтения; <c>null</c> — собственный цикл с обычным расписанием.
     /// </param>
+    /// <param name="offline">
+    /// Ридер с локальным кэшем; <c>null</c> — читать карточку напрямую из API, как до
+    /// офлайн-режима.
+    /// </param>
     public AdminSupportRequestViewModel(
         IAdminSupportApi api,
         TokenSession session,
         TimeProvider? timeProvider = null,
-        AutoRetryLoop? autoRetry = null)
+        AutoRetryLoop? autoRetry = null,
+        IOfflineReader? offline = null)
     {
         ArgumentNullException.ThrowIfNull(api);
         ArgumentNullException.ThrowIfNull(session);
@@ -151,6 +168,7 @@ public sealed partial class AdminSupportRequestViewModel : ObservableObject
         _api = api;
         _session = session;
         _timeProvider = timeProvider ?? TimeProvider.System;
+        _offline = offline;
 
         _autoRetry = autoRetry ?? new AutoRetryLoop();
         _autoRetry.StateChanged += OnAutoRetryStateChanged;
@@ -466,6 +484,22 @@ public sealed partial class AdminSupportRequestViewModel : ObservableObject
     /// Подсказка «Обращение закрыто. Переоткройте, чтобы ответить.» видна.
     /// </summary>
     public bool ShowClosedNotice => ShowContent && IsClosed;
+
+    /// <summary>
+    /// Пометка «данные из кэша» для показанной карточки; <c>null</c>, когда карточка свежая.
+    /// </summary>
+    /// <remarks>
+    /// Карточка читается одной деталью, поэтому это момент сохранения именно её копии — со
+    /// всей перепиской и контекстом клиента. Пометка снимается после свежего чтения сети, а
+    /// также когда карточка скрыта (сбой, отказ, «не найдено», вход) или заменена ответом
+    /// действия: она объясняет только реально показанные сохранённые данные.
+    /// </remarks>
+    public string? OfflineNotice => _offlineSavedAt is { } at ? OfflineText.Notice(at) : null;
+
+    /// <summary>
+    /// Показывать пометку о сохранённых данных.
+    /// </summary>
+    public bool HasOfflineNotice => _offlineSavedAt is not null;
 
     /// <summary>
     /// Завершается, когда цикл автоповтора останавливается: тесты ждут его вместо пауз.
@@ -881,7 +915,12 @@ public sealed partial class AdminSupportRequestViewModel : ObservableObject
 
             ApplyDetail(detail);
             ApplyState(PageState.Content);
+            SetOfflineSavedAt(null);
             Announcement = isClose ? ClosedText : ReopenedText;
+
+            // Сервер вернул обновлённую карточку, отдельного чтения после действия нет:
+            // без этой записи офлайн показал бы состояние «до» закрытия или переоткрытия.
+            await SyncDetailCacheAsync(_requestId, detail);
         }
         catch (BarberSearchApiException exception) when (exception.StatusCode == HttpStatusCode.Unauthorized)
         {
@@ -934,7 +973,9 @@ public sealed partial class AdminSupportRequestViewModel : ObservableObject
     /// <para>
     /// После успешного чтения непрочитанное обращение отмечается прочитанным один раз за
     /// жизнь экрана. Контент показывается до отметки: ожидание её ответа не должно задерживать
-    /// карточку, а сбой отметки, кроме <c>401</c>/<c>403</c>, молча игнорируется.
+    /// карточку, а сбой отметки, кроме <c>401</c>/<c>403</c>, молча игнорируется. Карточка,
+    /// показанная из кэша, отметку не отправляет: это сетевая запись, и следующее свежее
+    /// чтение отметит обращение как обычно.
     /// </para>
     /// </remarks>
     /// <param name="mode">Показать индикатор, обновить молча или повторить в фоне.</param>
@@ -968,12 +1009,14 @@ public sealed partial class AdminSupportRequestViewModel : ObservableObject
 
         try
         {
-            var detail = await _api.GetRequestAsync(_requestId, cancellationToken);
+            var result = await ReadDetailAsync(cancellationToken);
 
             if (generation != _generation)
             {
                 return ApiFailureKind.None;
             }
+
+            var detail = result.Value;
 
             ApplyDetail(detail);
             _hasLoaded = true;
@@ -982,8 +1025,15 @@ public sealed partial class AdminSupportRequestViewModel : ObservableObject
             RefreshError = null;
 
             ApplyState(PageState.Content);
+            SetOfflineSavedAt(result.FromCache ? result.SavedAt : null);
 
-            await MarkReadOnceAsync(detail.HasUnread, generation, cancellationToken);
+            // Отметка прочтения — сетевая запись: для карточки из кэша её не шлём, иначе
+            // офлайн-просмотр пытался бы достучаться до сервера и запомнил бы попытку до
+            // того, как обращение действительно увидено в сети.
+            await MarkReadOnceAsync(
+                detail.HasUnread && !result.FromCache,
+                generation,
+                cancellationToken);
         }
         catch (Exception exception)
         {
@@ -1061,6 +1111,99 @@ public sealed partial class AdminSupportRequestViewModel : ObservableObject
         }
 
         return LoadDetailAsync(LoadMode.Retry, cancellationToken);
+    }
+
+    /// <summary>
+    /// Читает карточку из сети или из кэша.
+    /// </summary>
+    /// <remarks>
+    /// Без ридера остаётся прежний прямой запрос, чтобы поведение и существующие тесты не
+    /// менялись. С ридером ключ включает идентификатор обращения: у разных обращений своя
+    /// сохранённая копия, а срок жизни общий для личных данных текущей сессии. Терминальные
+    /// отказы ридер кэшем не подменяет, поэтому состояния «не найдено», «отказ» и «вход»
+    /// экран по-прежнему разбирает сам.
+    /// </remarks>
+    /// <param name="cancellationToken">Токен отмены.</param>
+    /// <returns>Деталь обращения и признак, взята ли она из кэша.</returns>
+    private async Task<OfflineResult<AdminSupportRequestDetailResponse>> ReadDetailAsync(
+        CancellationToken cancellationToken)
+    {
+        if (_offline is null)
+        {
+            var detail = await _api.GetRequestAsync(_requestId, cancellationToken);
+
+            return new OfflineResult<AdminSupportRequestDetailResponse>(detail, false, null);
+        }
+
+        return await _offline.ReadAsync(
+            DetailCacheKey(_requestId),
+            token => _api.GetRequestAsync(_requestId, token),
+            CacheDurations.UserData,
+            cancellationToken);
+    }
+
+    /// <summary>
+    /// Ключ кэша карточки обращения в пользовательском пространстве.
+    /// </summary>
+    /// <param name="requestId">Идентификатор обращения.</param>
+    /// <returns>Ключ <c>user:admin:support-request:{id}</c>.</returns>
+    private static string DetailCacheKey(Guid requestId) =>
+        CacheKeys.User($"admin:support-request:{requestId:D}");
+
+    /// <summary>
+    /// Перезаписывает сохранённую карточку снимком, который вернуло успешное действие.
+    /// </summary>
+    /// <remarks>
+    /// Закрытие и переоткрытие отвечают обновлённой карточкой и не перечитывают её, поэтому
+    /// без этой записи офлайн-копия осталась бы со старым статусом. Ридер пишет её только при
+    /// доступной сети; отсутствие ридера, сети или сбой записи не превращают состоявшееся
+    /// действие в ошибку экрана, а неудачное действие сюда не попадает вовсе.
+    /// </remarks>
+    /// <param name="requestId">Обращение, к которому относится снимок.</param>
+    /// <param name="detail">Карточка из ответа действия.</param>
+    /// <returns>Задача записи.</returns>
+    private async Task SyncDetailCacheAsync(
+        Guid requestId,
+        AdminSupportRequestDetailResponse detail)
+    {
+        if (_offline is null)
+        {
+            return;
+        }
+
+        try
+        {
+            await _offline.ReadAsync(
+                DetailCacheKey(requestId),
+                _ => Task.FromResult(detail),
+                CacheDurations.UserData,
+                CancellationToken.None);
+        }
+        catch (Exception)
+        {
+            // Кэш — вспомогательная копия: действие уже состоялось, и его результат не должен
+            // зависеть от того, удалось ли перезаписать снимок.
+        }
+    }
+
+    /// <summary>
+    /// Запоминает момент сохранения показанных данных из кэша и поднимает уведомления пометки.
+    /// </summary>
+    /// <remarks>
+    /// Свежее чтение или скрытие карточки передают <c>null</c> и снимают пометку; сбой тихого
+    /// чтения её не трогает, потому что показанные данные при этом остаются прежними.
+    /// </remarks>
+    /// <param name="savedAt">Момент сохранения кэша либо <c>null</c>, если данные свежие.</param>
+    private void SetOfflineSavedAt(DateTimeOffset? savedAt)
+    {
+        if (_offlineSavedAt == savedAt)
+        {
+            return;
+        }
+
+        _offlineSavedAt = savedAt;
+        OnPropertyChanged(nameof(OfflineNotice));
+        OnPropertyChanged(nameof(HasOfflineNotice));
     }
 
     /// <summary>
@@ -1287,8 +1430,10 @@ public sealed partial class AdminSupportRequestViewModel : ObservableObject
     {
         if (state != PageState.Content)
         {
-            // Ошибка тихого обновления относится к содержимому; без него она не нужна.
+            // Ошибка тихого обновления и пометка о сохранённых данных относятся к содержимому;
+            // без него они не нужны.
             RefreshError = null;
+            SetOfflineSavedAt(null);
         }
 
         ShowLoading = state == PageState.Loading;

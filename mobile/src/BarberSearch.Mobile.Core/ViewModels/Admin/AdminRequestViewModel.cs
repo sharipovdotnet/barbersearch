@@ -7,6 +7,7 @@ using BarberSearch.Mobile.Core.Api.Admin;
 using BarberSearch.Mobile.Core.Auth;
 using BarberSearch.Mobile.Core.Formatting;
 using BarberSearch.Mobile.Core.Localization;
+using BarberSearch.Mobile.Core.Offline;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 
@@ -34,6 +35,13 @@ namespace BarberSearch.Mobile.Core.ViewModels.Admin;
 /// уходит назад, где очередь перечитывается. Ошибка возвращается текстом и остаётся на экране:
 /// человек должен видеть, что заявка не изменилась.
 /// </para>
+/// <para>
+/// С сохранённым <see cref="IOfflineReader"/> карточка читается через локальный кэш под ключом
+/// <c>user:admin:request:{id}</c>: в офлайне показывается последняя сохранённая заявка с пометкой
+/// <see cref="OfflineNotice"/>, а терминальные ответы (<c>401</c>, <c>403</c>, <c>404</c>)
+/// кэшем не подменяются. Решения — записи и идут только в сеть; без ридера (параметр не передан)
+/// поведение и тексты прежние.
+/// </para>
 /// </remarks>
 public sealed partial class AdminRequestViewModel : ObservableObject
 {
@@ -57,12 +65,14 @@ public sealed partial class AdminRequestViewModel : ObservableObject
     private readonly TokenSession _session;
     private readonly TimeProvider _timeProvider;
     private readonly AutoRetryLoop _autoRetry;
+    private readonly IOfflineReader? _offline;
 
     private Guid _requestId;
     private bool _hasRequestId;
     private bool _hasLoaded;
     private int _generation;
     private bool _isPageVisible;
+    private DateTimeOffset? _offlineSavedAt;
 
     /// <summary>
     /// Вид последнего сбоя чтения: по нему решает цикл автоповтора.
@@ -78,11 +88,15 @@ public sealed partial class AdminRequestViewModel : ObservableObject
     /// <param name="autoRetry">
     /// Цикл автоповтора чтения; <c>null</c> — собственный цикл с обычным расписанием.
     /// </param>
+    /// <param name="offline">
+    /// Ридер с локальным кэшем; <c>null</c> — читать заявку напрямую из API, как до офлайн-режима.
+    /// </param>
     public AdminRequestViewModel(
         IAdminRequestsApi api,
         TokenSession session,
         TimeProvider? timeProvider = null,
-        AutoRetryLoop? autoRetry = null)
+        AutoRetryLoop? autoRetry = null,
+        IOfflineReader? offline = null)
     {
         ArgumentNullException.ThrowIfNull(api);
         ArgumentNullException.ThrowIfNull(session);
@@ -90,6 +104,7 @@ public sealed partial class AdminRequestViewModel : ObservableObject
         _api = api;
         _session = session;
         _timeProvider = timeProvider ?? TimeProvider.System;
+        _offline = offline;
 
         _autoRetry = autoRetry ?? new AutoRetryLoop();
         _autoRetry.StateChanged += OnAutoRetryStateChanged;
@@ -401,6 +416,21 @@ public sealed partial class AdminRequestViewModel : ObservableObject
     internal AutoRetryLoop AutoRetry => _autoRetry;
 
     /// <summary>
+    /// Пометка «данные из кэша» для показанной карточки; <c>null</c>, когда заявка свежая.
+    /// </summary>
+    /// <remarks>
+    /// Карточка показывает одну заявку, поэтому это момент сохранения именно её копии.
+    /// После свежего чтения сети и при любом сбое, скрывшем карточку, пометка снимается:
+    /// она объясняет только реально показанные сохранённые данные.
+    /// </remarks>
+    public string? OfflineNotice => _offlineSavedAt is { } at ? OfflineText.Notice(at) : null;
+
+    /// <summary>
+    /// Показывать пометку о сохранённых данных.
+    /// </summary>
+    public bool HasOfflineNotice => _offlineSavedAt is not null;
+
+    /// <summary>
     /// Запоминает заявку, которую показывает страница.
     /// </summary>
     /// <remarks>
@@ -670,14 +700,15 @@ public sealed partial class AdminRequestViewModel : ObservableObject
 
         try
         {
-            var request = await _api.GetRequestAsync(_requestId, cancellationToken);
+            var result = await ReadRequestAsync(cancellationToken);
 
             if (generation != _generation)
             {
                 return ApiFailureKind.None;
             }
 
-            ApplyRequest(request);
+            ApplyRequest(result.Value);
+            SetOfflineSavedAt(result.FromCache ? result.SavedAt : null);
 
             _hasLoaded = true;
             _readFailureKind = ApiFailureKind.None;
@@ -783,6 +814,42 @@ public sealed partial class AdminRequestViewModel : ObservableObject
     }
 
     /// <summary>
+    /// Читает заявку из сети или из кэша.
+    /// </summary>
+    /// <remarks>
+    /// Без ридера остаётся прежний прямой запрос, чтобы поведение и существующие тесты не
+    /// менялись. С ридером ключ включает идентификатор заявки: у разных заявок своя
+    /// сохранённая копия, а срок жизни общий для личных данных текущей сессии. Решения
+    /// администратора в этот путь не входят: они всегда идут только в сеть.
+    /// </remarks>
+    /// <param name="cancellationToken">Токен отмены.</param>
+    /// <returns>Заявка и признак, взята ли она из кэша.</returns>
+    private async Task<OfflineResult<AdminBarberRequestResponse>> ReadRequestAsync(
+        CancellationToken cancellationToken)
+    {
+        if (_offline is null)
+        {
+            var request = await _api.GetRequestAsync(_requestId, cancellationToken);
+
+            return new OfflineResult<AdminBarberRequestResponse>(request, false, null);
+        }
+
+        return await _offline.ReadAsync(
+            RequestCacheKey(_requestId),
+            token => _api.GetRequestAsync(_requestId, token),
+            CacheDurations.UserData,
+            cancellationToken);
+    }
+
+    /// <summary>
+    /// Ключ кэша карточки заявки в пользовательском пространстве.
+    /// </summary>
+    /// <param name="requestId">Идентификатор заявки.</param>
+    /// <returns>Ключ <c>user:admin:request:{id}</c>.</returns>
+    private static string RequestCacheKey(Guid requestId) =>
+        CacheKeys.User($"admin:request:{requestId:D}");
+
+    /// <summary>
     /// Одна попытка цикла: перечитать заявку, не гася причину ошибки.
     /// </summary>
     /// <param name="cancellationToken">Токен отмены.</param>
@@ -885,6 +952,7 @@ public sealed partial class AdminRequestViewModel : ObservableObject
         if (state != PageState.Content)
         {
             ClearPhone();
+            SetOfflineSavedAt(null);
         }
 
         ShowLoading = state == PageState.Loading;
@@ -893,6 +961,22 @@ public sealed partial class AdminRequestViewModel : ObservableObject
         ShowNotFound = state == PageState.NotFound;
         ShowForbidden = state == PageState.Forbidden;
         ShowSignInRequired = state == PageState.SignInRequired;
+    }
+
+    /// <summary>
+    /// Запоминает момент сохранения показанной копии и поднимает уведомления о пометке.
+    /// </summary>
+    /// <param name="savedAt">Момент сохранения в UTC; <c>null</c> — данные свежие или скрыты.</param>
+    private void SetOfflineSavedAt(DateTimeOffset? savedAt)
+    {
+        if (_offlineSavedAt == savedAt)
+        {
+            return;
+        }
+
+        _offlineSavedAt = savedAt;
+        OnPropertyChanged(nameof(OfflineNotice));
+        OnPropertyChanged(nameof(HasOfflineNotice));
     }
 
     /// <summary>

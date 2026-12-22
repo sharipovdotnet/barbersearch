@@ -3,6 +3,7 @@
     x:Class="BarberSearch.Mobile.Pages.AdminHubPage"
     xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
     xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+    xmlns:controls="clr-namespace:BarberSearch.Mobile.Controls"
     xmlns:loc="clr-namespace:BarberSearch.Mobile.Localization"
     xmlns:vm="clr-namespace:BarberSearch.Mobile.Core.ViewModels.Admin;assembly=BarberSearch.Mobile.Core"
     x:DataType="vm:AdminHubViewModel"
@@ -108,6 +109,15 @@
             IsVisible="{Binding ShowContent}">
             <ScrollView>
                 <VerticalStackLayout Spacing="8">
+
+                    <!--
+                        Сохранённые данные: плашка над списком внутри области, видимой только
+                        при показанном снимке, — пометка не спорит с ошибкой и не перекрывает
+                        шапку. Свежий ответ её снимает.
+                    -->
+                    <controls:OfflineNoticeView
+                        IsVisible="{Binding HasOfflineNotice}"
+                        Text="{Binding OfflineNotice}" />
 
                     <VerticalStackLayout BindableLayout.ItemsSource="{Binding Sections}" Spacing="8">
                         <BindableLayout.ItemTemplate>

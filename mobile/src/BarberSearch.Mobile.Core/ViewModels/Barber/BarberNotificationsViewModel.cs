@@ -1,9 +1,11 @@
 using System.Collections.ObjectModel;
 using System.Net;
+using BarberSearch.Contracts.Notifications;
 using BarberSearch.Mobile.Core.Api;
 using BarberSearch.Mobile.Core.Api.Barber;
 using BarberSearch.Mobile.Core.Formatting;
 using BarberSearch.Mobile.Core.Localization;
+using BarberSearch.Mobile.Core.Offline;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 
@@ -50,10 +52,24 @@ public sealed partial class BarberNotificationsViewModel : ObservableObject, IBa
     private static string MarkAllFailedText => Loc.T("Не удалось прочитать уведомления.");
     private static string MarkAllDoneText => Loc.T("Все уведомления прочитаны.");
 
+    /// <summary>
+    /// Ключ снимка инбокса: все загруженные строки и курсор следующей страницы.
+    /// </summary>
+    private static readonly string NotificationsCacheKey =
+        CacheKeys.User("barber-notifications");
+
+    /// <summary>
+    /// Ключ счётчика непрочитанных: общий с шапкой кабинета мастера.
+    /// </summary>
+    private static readonly string UnreadCacheKey =
+        CacheKeys.User(CacheKeys.BarberNotificationsUnread);
+
     private readonly IBarberNotificationsApi _api;
     private readonly TimeProvider _timeProvider;
+    private readonly IOfflineReader? _offline;
     private readonly AutoRetryLoop _firstPageAutoRetry;
     private readonly AutoRetryLoop _nextPageAutoRetry;
+    private readonly List<BarberNotificationResponse> _loadedNotifications = [];
 
     private Guid _profileId = Guid.Empty;
     private bool _isActive;
@@ -66,6 +82,9 @@ public sealed partial class BarberNotificationsViewModel : ObservableObject, IBa
     private int _nextPageGeneration;
     private ApiFailureKind _firstPageFailureKind;
     private ApiFailureKind _nextPageFailureKind;
+    private DateTimeOffset? _itemsSavedAt;
+    private DateTimeOffset? _unreadSavedAt;
+    private DateTimeOffset? _offlineSavedAt;
 
     /// <summary>
     /// Создаёт инбокс уведомлений.
@@ -78,17 +97,22 @@ public sealed partial class BarberNotificationsViewModel : ObservableObject, IBa
     /// <param name="nextPageAutoRetry">
     /// Цикл повтора следующей страницы; <c>null</c> — собственный цикл.
     /// </param>
+    /// <param name="offline">
+    /// Чтение с переходом на локальный кэш; <c>null</c> — прежнее прямое чтение API.
+    /// </param>
     public BarberNotificationsViewModel(
         IBarberNotificationsApi api,
         TimeProvider timeProvider,
         AutoRetryLoop? firstPageAutoRetry = null,
-        AutoRetryLoop? nextPageAutoRetry = null)
+        AutoRetryLoop? nextPageAutoRetry = null,
+        IOfflineReader? offline = null)
     {
         ArgumentNullException.ThrowIfNull(api);
         ArgumentNullException.ThrowIfNull(timeProvider);
 
         _api = api;
         _timeProvider = timeProvider;
+        _offline = offline;
 
         _firstPageAutoRetry = firstPageAutoRetry ?? new AutoRetryLoop();
         _nextPageAutoRetry = nextPageAutoRetry ?? new AutoRetryLoop();
@@ -210,6 +234,17 @@ public sealed partial class BarberNotificationsViewModel : ObservableObject, IBa
     public string EmptyText => ShowEmpty ? Loc.T("Уведомлений пока нет.") : string.Empty;
 
     /// <summary>
+    /// Пометка о показанных сохранённых данных; <c>null</c>, когда показано только свежее.
+    /// </summary>
+    public string? OfflineNotice =>
+        _offlineSavedAt is { } savedAt ? OfflineText.Notice(savedAt) : null;
+
+    /// <summary>
+    /// На экране есть сохранённые данные: пометка над содержимым видна.
+    /// </summary>
+    public bool HasOfflineNotice => _offlineSavedAt is not null;
+
+    /// <summary>
     /// У сервера есть следующая страница.
     /// </summary>
     public bool HasMore => _nextCursor is not null;
@@ -296,9 +331,12 @@ public sealed partial class BarberNotificationsViewModel : ObservableObject, IBa
         _nextPageGeneration++;
 
         Items.Clear();
+        _loadedNotifications.Clear();
         _nextCursor = null;
         _hasLoaded = false;
         _hasUnreadCount = false;
+        _itemsSavedAt = null;
+        _unreadSavedAt = null;
 
         IsFirstLoading = false;
         IsRefreshing = false;
@@ -317,6 +355,7 @@ public sealed partial class BarberNotificationsViewModel : ObservableObject, IBa
 
         NotifyListState();
         NotifyUnreadState();
+        NotifyOfflineState();
         OnPropertyChanged(nameof(BarberProfileId));
     }
 
@@ -489,6 +528,8 @@ public sealed partial class BarberNotificationsViewModel : ObservableObject, IBa
 
             _hasUnreadCount = true;
             UnreadCount = 0;
+            _unreadSavedAt = null;
+            NotifyOfflineState();
             Announcement = MarkAllDoneText;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -597,26 +638,58 @@ public sealed partial class BarberNotificationsViewModel : ObservableObject, IBa
 
         try
         {
-            var page = await _api.GetAsync(
-                cursor: null,
-                PageSize,
-                cancellationToken: cts.Token);
+            BarberNotificationsSnapshot snapshot;
+            DateTimeOffset? cachedSavedAt = null;
+
+            if (_offline is null)
+            {
+                var page = await _api.GetAsync(
+                    cursor: null,
+                    PageSize,
+                    cancellationToken: cts.Token);
+
+                snapshot = new BarberNotificationsSnapshot(page.Items, page.NextCursor);
+            }
+            else
+            {
+                var read = await _offline.ReadAsync(
+                    NotificationsCacheKey,
+                    async token =>
+                    {
+                        var page = await _api.GetAsync(
+                            cursor: null,
+                            PageSize,
+                            cancellationToken: token);
+
+                        return new BarberNotificationsSnapshot(page.Items, page.NextCursor);
+                    },
+                    CacheDurations.UserData,
+                    cts.Token);
+
+                snapshot = read.Value;
+                cachedSavedAt = read.FromCache ? read.SavedAt : null;
+            }
 
             if (generation != _generation)
             {
                 return ApiFailureKind.None;
             }
 
+            _itemsSavedAt = cachedSavedAt;
+            NotifyOfflineState();
+
             Items.Clear();
+            _loadedNotifications.Clear();
 
             var now = _timeProvider.GetUtcNow();
 
-            foreach (var notification in page.Items)
+            foreach (var notification in snapshot.Items)
             {
                 Items.Add(new BarberNotificationItem(notification, now));
+                _loadedNotifications.Add(notification);
             }
 
-            _nextCursor = page.NextCursor;
+            _nextCursor = snapshot.NextCursor;
             _hasLoaded = true;
             loaded = true;
             ErrorMessage = null;
@@ -633,6 +706,9 @@ public sealed partial class BarberNotificationsViewModel : ObservableObject, IBa
             {
                 // Удалённый или ещё не созданный инбокс — пустое состояние, а не ошибка.
                 Items.Clear();
+                _loadedNotifications.Clear();
+                _itemsSavedAt = null;
+                NotifyOfflineState();
                 _nextCursor = null;
                 _hasLoaded = true;
                 ErrorMessage = null;
@@ -709,10 +785,50 @@ public sealed partial class BarberNotificationsViewModel : ObservableObject, IBa
 
         try
         {
-            var page = await _api.GetAsync(
-                cursor,
-                PageSize,
-                cancellationToken);
+            List<BarberNotificationResponse> loadedItems = [];
+            string? nextCursor = null;
+
+            // Снимок дополняется новой страницей поверх строк на момент старта: запоздавший
+            // ответ не должен склеить строки уже перечитанного списка с устаревшей страницей.
+            var snapshotItems = _loadedNotifications.ToList();
+
+            if (_offline is null)
+            {
+                var page = await _api.GetAsync(
+                    cursor,
+                    PageSize,
+                    cancellationToken);
+
+                loadedItems.AddRange(page.Items);
+                nextCursor = page.NextCursor;
+            }
+            else
+            {
+                var read = await _offline.ReadAsync(
+                    NotificationsCacheKey,
+                    async token =>
+                    {
+                        var page = await _api.GetAsync(
+                            cursor,
+                            PageSize,
+                            token);
+
+                        loadedItems.AddRange(page.Items);
+                        nextCursor = page.NextCursor;
+
+                        return MergeSnapshot(snapshotItems, page.Items, page.NextCursor);
+                    },
+                    CacheDurations.UserData,
+                    cancellationToken);
+
+                if (read.FromCache)
+                {
+                    // «Дальше» офлайн не восстанавливается из снимка: человек получает
+                    // обычную ошибку догрузки, а строки и курсор остаются на месте.
+                    throw new HttpRequestException(
+                        "Сети нет, а следующая страница уведомлений не загружена.");
+                }
+            }
 
             if (generation != _nextPageGeneration)
             {
@@ -722,16 +838,17 @@ public sealed partial class BarberNotificationsViewModel : ObservableObject, IBa
             var now = _timeProvider.GetUtcNow();
             var known = Items.Select(item => item.Id).ToHashSet();
 
-            foreach (var notification in page.Items)
+            foreach (var notification in loadedItems)
             {
                 // Повтор страницы не должен дописать уже показанную строку второй раз.
                 if (known.Add(notification.Id))
                 {
                     Items.Add(new BarberNotificationItem(notification, now));
+                    _loadedNotifications.Add(notification);
                 }
             }
 
-            _nextCursor = page.NextCursor;
+            _nextCursor = nextCursor;
             LoadMoreError = null;
             _nextPageFailureKind = ApiFailureKind.None;
         }
@@ -782,12 +899,38 @@ public sealed partial class BarberNotificationsViewModel : ObservableObject, IBa
     /// <param name="cancellationToken">Токен отмены.</param>
     private async Task RefreshUnreadAsync(CancellationToken cancellationToken)
     {
+        if (_offline is null)
+        {
+            try
+            {
+                var count = await _api.GetUnreadCountAsync(cancellationToken);
+
+                _hasUnreadCount = true;
+                UnreadCount = Math.Max(count, UnreadItemsCount());
+            }
+            catch (Exception)
+            {
+                if (!_hasUnreadCount)
+                {
+                    UnreadCount = UnreadItemsCount();
+                }
+            }
+
+            return;
+        }
+
         try
         {
-            var count = await _api.GetUnreadCountAsync(cancellationToken);
+            var read = await _offline.ReadAsync(
+                UnreadCacheKey,
+                token => _api.GetUnreadCountAsync(token),
+                CacheDurations.UserData,
+                cancellationToken);
 
             _hasUnreadCount = true;
-            UnreadCount = Math.Max(count, UnreadItemsCount());
+            UnreadCount = Math.Max(read.Value, UnreadItemsCount());
+            _unreadSavedAt = read.FromCache ? read.SavedAt : null;
+            NotifyOfflineState();
         }
         catch (Exception)
         {
@@ -812,6 +955,71 @@ public sealed partial class BarberNotificationsViewModel : ObservableObject, IBa
     /// </summary>
     /// <returns>Число непрочитанных строк.</returns>
     private int UnreadItemsCount() => Items.Count(item => item.IsUnread);
+
+    /// <summary>
+    /// Собирает снимок уже показанного инбокса вместе с новой страницей.
+    /// </summary>
+    /// <remarks>
+    /// Ключ кэша один и не содержит курсор: снимок хранит все загруженные строки и курсор
+    /// следующей страницы. Повтор строки отбрасывается, иначе повтор страницы раздул бы снимок.
+    /// </remarks>
+    /// <param name="loadedItems">Строки инбокса на момент старта догрузки.</param>
+    /// <param name="pageItems">Строки только что загруженной страницы.</param>
+    /// <param name="nextCursor">Курсор следующей страницы из ответа.</param>
+    /// <returns>Снимок для записи в кэш.</returns>
+    private static BarberNotificationsSnapshot MergeSnapshot(
+        List<BarberNotificationResponse> loadedItems,
+        IReadOnlyList<BarberNotificationResponse> pageItems,
+        string? nextCursor)
+    {
+        var known = loadedItems.Select(notification => notification.Id).ToHashSet();
+        var items = new List<BarberNotificationResponse>(loadedItems.Count + pageItems.Count);
+
+        items.AddRange(loadedItems);
+
+        foreach (var notification in pageItems)
+        {
+            if (known.Add(notification.Id))
+            {
+                items.Add(notification);
+            }
+        }
+
+        return new BarberNotificationsSnapshot(items, nextCursor);
+    }
+
+    /// <summary>
+    /// Пересчитывает пометку по самому старому из показанных сохранённых чтений.
+    /// </summary>
+    /// <remarks>
+    /// Строки и счётчик непрочитанных приходят двумя независимыми чтениями, поэтому пометка
+    /// показывает самый старый момент: более свежая дата скрыла бы, что список старше. Свежий
+    /// ответ снимает вклад только своего чтения.
+    /// </remarks>
+    private void NotifyOfflineState()
+    {
+        DateTimeOffset? earliest;
+
+        if (_itemsSavedAt is { } itemsSavedAt)
+        {
+            earliest = _unreadSavedAt is { } unreadSavedAt && unreadSavedAt < itemsSavedAt
+                ? unreadSavedAt
+                : itemsSavedAt;
+        }
+        else
+        {
+            earliest = _unreadSavedAt;
+        }
+
+        if (earliest == _offlineSavedAt)
+        {
+            return;
+        }
+
+        _offlineSavedAt = earliest;
+        OnPropertyChanged(nameof(OfflineNotice));
+        OnPropertyChanged(nameof(HasOfflineNotice));
+    }
 
     /// <summary>
     /// Запускает цикл первой страницы, если раздел виден и сбой повторяемый.
@@ -980,3 +1188,18 @@ public sealed partial class BarberNotificationsViewModel : ObservableObject, IBa
     partial void OnAnnouncementChanged(string? value) =>
         OnPropertyChanged(nameof(HasAnnouncement));
 }
+
+/// <summary>
+/// Снимок загруженных страниц инбокса для локального кэша.
+/// </summary>
+/// <remarks>
+/// Инбокс курсорный, а ключ кэша не содержит курсор: снимок хранит и все уже загруженные
+/// строки, и курсор следующей страницы. Так офлайн восстанавливается ровно показанный список,
+/// а после возврата сети «Дальше» продолжает с того же места. Снимок перезаписывается после
+/// успешной первой страницы и после каждой успешной догрузки.
+/// </remarks>
+/// <param name="Items">Загруженные уведомления в порядке сервера.</param>
+/// <param name="NextCursor">Курсор следующей страницы либо <c>null</c>.</param>
+public sealed record BarberNotificationsSnapshot(
+    IReadOnlyList<BarberNotificationResponse> Items,
+    string? NextCursor);

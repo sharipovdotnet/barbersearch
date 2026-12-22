@@ -3,6 +3,7 @@
     x:Class="BarberSearch.Mobile.Pages.AdminRequestsPage"
     xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
     xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+    xmlns:controls="clr-namespace:BarberSearch.Mobile.Controls"
     xmlns:loc="clr-namespace:BarberSearch.Mobile.Localization"
     xmlns:vm="clr-namespace:BarberSearch.Mobile.Core.ViewModels.Admin;assembly=BarberSearch.Mobile.Core"
     x:DataType="vm:AdminRequestsViewModel"
@@ -105,6 +106,14 @@
             RowSpacing="12">
 
             <VerticalStackLayout Grid.Row="0" Spacing="8">
+
+                <!--
+                    Пометка о сохранённых данных: над описанием и фильтром, не перекрывая
+                    кнопки и строки; скрытая пометка высоты не занимает.
+                -->
+                <controls:OfflineNoticeView
+                    IsVisible="{Binding HasOfflineNotice}"
+                    Text="{Binding OfflineNotice}" />
 
                 <Label
                     FontSize="14"

@@ -3,12 +3,14 @@ using System.Net;
 using BarberSearch.Contracts.Addresses.SuggestCities;
 using BarberSearch.Contracts.BarberRequests;
 using BarberSearch.Contracts.BarberRequests.CreateBarberRequest;
+using BarberSearch.Contracts.BarberRequests.GetMyBarberRequest;
 using BarberSearch.Domain.BarberRequests;
 using BarberSearch.Mobile.Core.Api;
 using BarberSearch.Mobile.Core.Api.BarberRequests;
 using BarberSearch.Mobile.Core.Auth;
 using BarberSearch.Mobile.Core.Formatting;
 using BarberSearch.Mobile.Core.Localization;
+using BarberSearch.Mobile.Core.Offline;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using DomainPhoneNumber = BarberSearch.Domain.Common.ValueObjects.PhoneNumber;
@@ -111,6 +113,15 @@ public sealed partial class BarberRequestViewModel : ObservableObject, IDisposab
     private readonly TokenSession _session;
 
     /// <summary>
+    /// Ридер с локальным кэшем: с ним своя заявка читается через него, без него — прямо из API.
+    /// </summary>
+    /// <remarks>
+    /// Необязателен, чтобы прежние вызовы и тесты экрана не менялись: при <c>null</c> экран
+    /// ходит в API как раньше и пометку о сохранённых данных не показывает.
+    /// </remarks>
+    private readonly IOfflineReader? _offline;
+
+    /// <summary>
     /// Часы: моменты подачи и рассмотрения показываются в поясе устройства, а правило «год
     /// только у момента не текущего года» проверяется без ожидания нового года.
     /// </summary>
@@ -136,15 +147,25 @@ public sealed partial class BarberRequestViewModel : ObservableObject, IDisposab
     /// </summary>
     private bool _isPageVisible;
 
+    /// <summary>
+    /// Момент сохранения показанных данных, если они взяты из кэша; иначе <c>null</c>.
+    /// </summary>
+    /// <remarks>
+    /// Одно чтение экрана — одна заявка, поэтому минимум по нескольким чтениям брать не из чего.
+    /// Значение живёт только пока кэшированные данные реально видны: свежий ответ, ошибка,
+    /// истёкшая сессия и локальная форма его сбрасывают.
+    /// </remarks>
+    private DateTimeOffset? _offlineSavedAt;
+
     private bool _disposed;
 
     /// <summary>
     /// Создаёт экран заявки на роль мастера.
     /// </summary>
     /// <remarks>
-    /// <paramref name="timeProvider"/> и <paramref name="autoRetry"/> необязательны и стоят
-    /// последними: DI создаёт экран по первым трём зависимостям, а тест подставляет свои часы
-    /// и своё расписание повторов, не собирая ничего лишнего.
+    /// <paramref name="timeProvider"/>, <paramref name="autoRetry"/> и <paramref name="offline"/>
+    /// необязательны и стоят последними: DI создаёт экран по первым трём зависимостям, а тест
+    /// подставляет свои часы, своё расписание повторов и свой ридер, не собирая ничего лишнего.
     /// </remarks>
     /// <param name="api">Чтение своей заявки и её создание.</param>
     /// <param name="session">Сессия: по ней выполняется выход после одобрения заявки.</param>
@@ -156,12 +177,16 @@ public sealed partial class BarberRequestViewModel : ObservableObject, IDisposab
     /// <param name="autoRetry">
     /// Цикл автоповтора чтения; <c>null</c> — собственный цикл с обычным расписанием.
     /// </param>
+    /// <param name="offline">
+    /// Ридер с локальным кэшем; <c>null</c> — чтение напрямую из API, как до офлайн-этапа.
+    /// </param>
     public BarberRequestViewModel(
         IBarberRequestsApi api,
         TokenSession session,
         CitySuggestions citySuggestions,
         TimeProvider? timeProvider = null,
-        AutoRetryLoop? autoRetry = null)
+        AutoRetryLoop? autoRetry = null,
+        IOfflineReader? offline = null)
     {
         ArgumentNullException.ThrowIfNull(api);
         ArgumentNullException.ThrowIfNull(session);
@@ -169,6 +194,7 @@ public sealed partial class BarberRequestViewModel : ObservableObject, IDisposab
 
         _api = api;
         _session = session;
+        _offline = offline;
         CitySuggestions = citySuggestions;
         _timeProvider = timeProvider ?? TimeProvider.System;
 
@@ -470,6 +496,20 @@ public sealed partial class BarberRequestViewModel : ObservableObject, IDisposab
         : Loc.T("Отправить заявку");
 
     /// <summary>
+    /// Пометка «данные из кэша» для верхней плашки экрана; <c>null</c>, когда данные свежие.
+    /// </summary>
+    /// <remarks>
+    /// Текст собирает <see cref="OfflineText.Notice"/>: экран не хранит ни одной собственной
+    /// строки, а момент показывается по местному времени устройства.
+    /// </remarks>
+    public string? OfflineNotice => _offlineSavedAt is { } at ? OfflineText.Notice(at) : null;
+
+    /// <summary>
+    /// Видна ли пометка: на экране показаны данные, прочитанные из кэша.
+    /// </summary>
+    public bool HasOfflineNotice => _offlineSavedAt is not null;
+
+    /// <summary>
     /// Подсказки города под полем «Город» — тот же общий класс, что у «Поиска» и формы салона.
     /// </summary>
     /// <remarks>
@@ -699,6 +739,12 @@ public sealed partial class BarberRequestViewModel : ObservableObject, IDisposab
                 CancellationToken.None);
 
             ApplyRequest(request, justCreated: true);
+
+            // Ответ 201 — свежие данные сервера: пометка о сохранённой копии снимается, а сам
+            // снимок обновляется этим ответом, чтобы офлайн после отправки не показал старую
+            // форму «заявки нет».
+            SetOfflineSavedAt(null);
+            await StoreCreatedRequestAsync(request);
         }
         catch (BarberSearchApiException exception) when (exception.StatusCode == HttpStatusCode.Unauthorized)
         {
@@ -786,6 +832,10 @@ public sealed partial class BarberRequestViewModel : ObservableObject, IDisposab
         // на это нельзя — поле могло остаться нетронутым.
         CitySuggestions.Close();
 
+        // Форма после отказа заполняется человеком заново, а не показывает сохранённые данные:
+        // пометка о кэше уходит вместе с карточкой статуса.
+        SetOfflineSavedAt(null);
+
         ApplyState(PageState.Form);
     }
 
@@ -826,6 +876,73 @@ public sealed partial class BarberRequestViewModel : ObservableObject, IDisposab
     }
 
     /// <summary>
+    /// Читает свою заявку через локальный кэш, если ридер подключён, иначе прямо из API.
+    /// </summary>
+    /// <remarks>
+    /// <c>request: null</c> — законный результат и кэшируется наравне с заявкой: офлайн тогда
+    /// показывается форма, а отправка всё равно требует сети. Момент сохранения возвращается
+    /// только для данных из кэша — свежий ответ пометки не требует. Терминальные отказы и
+    /// отсутствие кэша ридер пробрасывает исходным исключением, поэтому ошибку, «Повторить»
+    /// и автоповтор экран показывает так же, как до офлайн-этапа.
+    /// </remarks>
+    /// <param name="cancellationToken">Токен отмены.</param>
+    /// <returns>
+    /// Ответ чтения и момент сохранения копии, если она взята из кэша; иначе <c>null</c>.
+    /// </returns>
+    private async Task<(MyBarberRequestResponse Response, DateTimeOffset? OfflineSavedAt)>
+        ReadMineAsync(CancellationToken cancellationToken)
+    {
+        if (_offline is null)
+        {
+            return (await _api.GetMineAsync(cancellationToken), null);
+        }
+
+        var result = await _offline.ReadAsync(
+            CacheKeys.User(CacheKeys.BarberRequestMine),
+            token => _api.GetMineAsync(token),
+            CacheDurations.UserData,
+            cancellationToken);
+
+        return (result.Value, result.FromCache ? result.SavedAt : null);
+    }
+
+    /// <summary>
+    /// Обновляет снимок заявки ответом <c>201</c>, не делая второго чтения.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// <c>201</c> уже содержит заявку, и штатное чтение только гоняло бы сеть впустую. Ридеру
+    /// отдаётся этот же ответ как «свежее значение»: так снимок обновляется тем же путём, что и
+    /// при обычном чтении, а ViewModel не обращается к хранилищу напрямую.
+    /// </para>
+    /// <para>
+    /// Без ридера обновлять нечего. Сбой кэша не должен превращать уже показанную карточку
+    /// «Заявка отправлена» в ошибку отправки.
+    /// </para>
+    /// </remarks>
+    /// <param name="request">Заявка из ответа <c>201</c>.</param>
+    private async Task StoreCreatedRequestAsync(BarberRequestResponse request)
+    {
+        if (_offline is null)
+        {
+            return;
+        }
+
+        try
+        {
+            await _offline.ReadAsync(
+                CacheKeys.User(CacheKeys.BarberRequestMine),
+                _ => Task.FromResult(new MyBarberRequestResponse(request)),
+                CacheDurations.UserData,
+                CancellationToken.None);
+        }
+        catch (Exception)
+        {
+            // Кэш — вспомогательная копия: человек уже видит созданную заявку.
+        }
+    }
+
+    /// <summary>
     /// Читает свою заявку и раскладывает ответ по экрану.
     /// </summary>
     /// <remarks>
@@ -853,11 +970,12 @@ public sealed partial class BarberRequestViewModel : ObservableObject, IDisposab
 
         try
         {
-            var response = await _api.GetMineAsync(cancellationToken);
+            var (response, offlineSavedAt) = await ReadMineAsync(cancellationToken);
 
             ReadError = string.Empty;
             _readFailureKind = ApiFailureKind.None;
 
+            SetOfflineSavedAt(offlineSavedAt);
             ApplyRequest(response.Request, justCreated: false);
         }
         catch (BarberSearchApiException exception) when (exception.StatusCode == HttpStatusCode.Unauthorized)
@@ -999,11 +1117,40 @@ public sealed partial class BarberRequestViewModel : ObservableObject, IDisposab
             CitySuggestions.Close();
         }
 
+        // Пометка о сохранённых данных живёт только рядом с ними: индикатор, ошибка и
+        // истёкшая сессия кэшированных данных не показывают. Форма и карточка статуса
+        // пометку сохраняют — её ставит чтение, когда данные действительно пришли из кэша.
+        if (state is PageState.Loading or PageState.Error or PageState.SessionExpired)
+        {
+            SetOfflineSavedAt(null);
+        }
+
         ShowLoading = state == PageState.Loading;
         ShowForm = state == PageState.Form;
         ShowStatus = state == PageState.Status;
         ShowError = state == PageState.Error;
         ShowSessionExpired = state == PageState.SessionExpired;
+    }
+
+    /// <summary>
+    /// Ставит или снимает пометку о показанных сохранённых данных.
+    /// </summary>
+    /// <remarks>
+    /// Вычисляемые свойства пометки не генерируются <c>[ObservableProperty]</c>, поэтому
+    /// уведомления поднимаются здесь, и подписки страницы видят и появление, и снятие.
+    /// </remarks>
+    /// <param name="savedAt">Момент сохранения показанных данных; <c>null</c> — они свежие.</param>
+    private void SetOfflineSavedAt(DateTimeOffset? savedAt)
+    {
+        if (_offlineSavedAt == savedAt)
+        {
+            return;
+        }
+
+        _offlineSavedAt = savedAt;
+
+        OnPropertyChanged(nameof(OfflineNotice));
+        OnPropertyChanged(nameof(HasOfflineNotice));
     }
 
     /// <summary>
@@ -1093,7 +1240,7 @@ public sealed partial class BarberRequestViewModel : ObservableObject, IDisposab
     {
         try
         {
-            var response = await _api.GetMineAsync(CancellationToken.None);
+            var (response, offlineSavedAt) = await ReadMineAsync(CancellationToken.None);
 
             if (response.Request is null)
             {
@@ -1108,6 +1255,7 @@ public sealed partial class BarberRequestViewModel : ObservableObject, IDisposab
             ReadError = string.Empty;
             _readFailureKind = ApiFailureKind.None;
 
+            SetOfflineSavedAt(offlineSavedAt);
             ApplyRequest(response.Request, justCreated: false);
         }
         catch (BarberSearchApiException exception) when (exception.StatusCode == HttpStatusCode.Unauthorized)

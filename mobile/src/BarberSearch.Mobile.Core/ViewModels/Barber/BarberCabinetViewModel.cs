@@ -6,6 +6,7 @@ using BarberSearch.Mobile.Core.Api.Barber;
 using BarberSearch.Mobile.Core.Auth;
 using BarberSearch.Mobile.Core.Formatting;
 using BarberSearch.Mobile.Core.Localization;
+using BarberSearch.Mobile.Core.Offline;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 
@@ -31,6 +32,13 @@ namespace BarberSearch.Mobile.Core.ViewModels.Barber;
 /// кабинет в экран ошибки. Повторяемый сбой <c>/me</c> лечится циклом автоповтора, но
 /// только пока экран виден; записи здесь не повторяются вовсе.
 /// </para>
+/// <para>
+/// С переданным <see cref="IOfflineReader"/> гейт <c>/me</c> и счётчик непрочитанных читаются
+/// через локальный кэш: без сети кабинет открывается по сохранённому ответу, а
+/// <see cref="OfflineNotice"/> говорит, что показанное состояние гейта или бейдж взяты из
+/// кэша. Терминальные отказы кэшем не подменяются, а без сохранённой копии экран ведёт себя
+/// как прежде.
+/// </para>
 /// </remarks>
 public sealed partial class BarberCabinetViewModel : ObservableObject
 {
@@ -40,6 +48,29 @@ public sealed partial class BarberCabinetViewModel : ObservableObject
     private readonly IBarberNotificationsApi _notificationsApi;
     private readonly TokenSession _session;
     private readonly AutoRetryLoop _autoRetry;
+
+    /// <summary>
+    /// Чтение гейта и счётчика с переходом на локальный кэш; <c>null</c> — экран ходит в API
+    /// напрямую, как до появления кэша.
+    /// </summary>
+    private readonly IOfflineReader? _offline;
+
+    /// <summary>
+    /// Момент сохранения показанного гейта <c>/me</c>, если он пришёл из кэша; <c>null</c> —
+    /// гейт свежий либо ещё не применён.
+    /// </summary>
+    private DateTimeOffset? _meCachedAt;
+
+    /// <summary>
+    /// Момент сохранения показанного числа непрочитанных, если оно пришло из кэша.
+    /// </summary>
+    private DateTimeOffset? _unreadCachedAt;
+
+    /// <summary>
+    /// Самая ранняя метка сохранения среди реально показанных кэшированных данных; <c>null</c> —
+    /// на экране только свежее.
+    /// </summary>
+    private DateTimeOffset? _offlineSavedAt;
 
     /// <summary>
     /// Вид последнего сбоя <c>/me</c>: по нему решает цикл автоповтора.
@@ -60,11 +91,16 @@ public sealed partial class BarberCabinetViewModel : ObservableObject
     /// <param name="autoRetry">
     /// Цикл автоповтора <c>/me</c>; <c>null</c> — собственный цикл с обычным расписанием.
     /// </param>
+    /// <param name="offline">
+    /// Офлайн-чтение гейта и счётчика; <c>null</c> — прежнее поведение без кэша. Параметр
+    /// необязательный и стоит последним, чтобы существующие вызовы (DI и тесты) не менялись.
+    /// </param>
     public BarberCabinetViewModel(
         IAccountApi accountApi,
         IBarberNotificationsApi notificationsApi,
         TokenSession session,
-        AutoRetryLoop? autoRetry = null)
+        AutoRetryLoop? autoRetry = null,
+        IOfflineReader? offline = null)
     {
         ArgumentNullException.ThrowIfNull(accountApi);
         ArgumentNullException.ThrowIfNull(notificationsApi);
@@ -73,6 +109,7 @@ public sealed partial class BarberCabinetViewModel : ObservableObject
         _accountApi = accountApi;
         _notificationsApi = notificationsApi;
         _session = session;
+        _offline = offline;
 
         _autoRetry = autoRetry ?? new AutoRetryLoop();
         _autoRetry.StateChanged += OnAutoRetryStateChanged;
@@ -160,6 +197,20 @@ public sealed partial class BarberCabinetViewModel : ObservableObject
     public string UnreadBadgeText => BarberProfileText.BadgeCount(UnreadCount);
 
     /// <summary>
+    /// Пометка о показанных сохранённых данных; <c>null</c>, когда на экране только свежее.
+    /// </summary>
+    /// <remarks>
+    /// Текст собирается при чтении свойства, а не при загрузке: так пометка следует за текущим
+    /// языком интерфейса, как и остальные подписи экрана.
+    /// </remarks>
+    public string? OfflineNotice => _offlineSavedAt is { } at ? OfflineText.Notice(at) : null;
+
+    /// <summary>
+    /// Показывать ли пометку «данные из кэша» над содержимым кабинета.
+    /// </summary>
+    public bool HasOfflineNotice => _offlineSavedAt is not null;
+
+    /// <summary>
     /// Проверяет сессию и профиль.
     /// </summary>
     /// <param name="cancellationToken">Токен отмены.</param>
@@ -207,14 +258,17 @@ public sealed partial class BarberCabinetViewModel : ObservableObject
 
         try
         {
-            UnreadCount = Math.Max(
-                await _notificationsApi.GetUnreadCountAsync(cancellationToken),
-                0);
+            var result = await ReadUnreadAsync(cancellationToken);
+
+            _unreadCachedAt = result.FromCache ? result.SavedAt : null;
+            UnreadCount = Math.Max(result.Value, 0);
         }
         catch (Exception)
         {
             // Сбой счётчика не должен всплывать: бейдж просто остаётся прежним.
         }
+
+        UpdateOfflineNotice();
     }
 
     /// <summary>
@@ -266,6 +320,7 @@ public sealed partial class BarberCabinetViewModel : ObservableObject
     {
         OnPropertyChanged(nameof(HasUnread));
         OnPropertyChanged(nameof(UnreadBadgeText));
+        UpdateOfflineNotice();
     }
 
     /// <summary>
@@ -282,6 +337,9 @@ public sealed partial class BarberCabinetViewModel : ObservableObject
         DisplayName = string.Empty;
         UnreadCount = 0;
         _lastFailureKind = ApiFailureKind.None;
+        _meCachedAt = null;
+        _unreadCachedAt = null;
+        UpdateOfflineNotice();
     }
 
     /// <summary>
@@ -300,15 +358,20 @@ public sealed partial class BarberCabinetViewModel : ObservableObject
         {
             IsSignInRequired = true;
             IsReady = false;
+            _meCachedAt = null;
+            _unreadCachedAt = null;
+            UpdateOfflineNotice();
 
             return ApiFailureKind.None;
         }
 
         try
         {
-            var me = await _accountApi.GetMeAsync(cancellationToken);
+            var me = await ReadMeAsync(cancellationToken);
 
-            ApplyMe(me);
+            ApplyMe(me.Value);
+            _meCachedAt = me.FromCache ? me.SavedAt : null;
+            UpdateOfflineNotice();
 
             // Гейт ответил — скелетон больше не нужен. Признак снимается здесь, до чтения
             // счётчика: бейдж уже не часть первой проверки, а скелетон, оставленный на
@@ -343,6 +406,9 @@ public sealed partial class BarberCabinetViewModel : ObservableObject
                 IsSignInRequired = true;
                 IsReady = false;
                 ErrorMessage = null;
+                _meCachedAt = null;
+                _unreadCachedAt = null;
+                UpdateOfflineNotice();
 
                 return kind;
             }
@@ -352,6 +418,9 @@ public sealed partial class BarberCabinetViewModel : ObservableObject
                 IsForbidden = true;
                 IsReady = false;
                 ErrorMessage = null;
+                _meCachedAt = null;
+                _unreadCachedAt = null;
+                UpdateOfflineNotice();
 
                 return kind;
             }
@@ -401,6 +470,116 @@ public sealed partial class BarberCabinetViewModel : ObservableObject
 
         BarberProfileId = profileId;
         IsReady = true;
+    }
+
+    /// <summary>
+    /// Читает <c>/me</c> через кэш либо напрямую, если ридер экрану не передан.
+    /// </summary>
+    /// <remarks>
+    /// Без <see cref="_offline"/> остаётся прежний прямой запрос, чтобы старые вызовы и тесты
+    /// вели себя ровно так же, как до появления кэша. С ридером гейт читается под общим ключом
+    /// <c>user:auth-me</c> со сроком личных данных: без сети кабинет откроется по сохранённому
+    /// ответу, а терминальный отказ (<c>401</c>, <c>403</c>) уйдёт наверх как есть.
+    /// </remarks>
+    /// <param name="cancellationToken">Токен отмены.</param>
+    /// <returns>Ответ <c>/me</c> и сведения о том, взят ли он из кэша.</returns>
+    private async Task<OfflineResult<MeResponse>> ReadMeAsync(CancellationToken cancellationToken)
+    {
+        if (_offline is null)
+        {
+            return new OfflineResult<MeResponse>(
+                await _accountApi.GetMeAsync(cancellationToken),
+                false,
+                null);
+        }
+
+        return await _offline.ReadAsync(
+            CacheKeys.User(CacheKeys.AuthMe),
+            token => _accountApi.GetMeAsync(token),
+            CacheDurations.UserData,
+            cancellationToken);
+    }
+
+    /// <summary>
+    /// Читает счётчик непрочитанных через кэш либо напрямую, если ридер экрану не передан.
+    /// </summary>
+    /// <remarks>
+    /// Ключ общий с инбоксом уведомлений: оба экрана показывают одно число. Офлайн с валидной
+    /// записью бейдж получает последнее сохранённое число, а промах кэша приходит исключением,
+    /// которое <see cref="RefreshUnreadAsync"/> по-прежнему гасит молча.
+    /// </remarks>
+    /// <param name="cancellationToken">Токен отмены.</param>
+    /// <returns>Число непрочитанных и сведения о том, взято ли оно из кэша.</returns>
+    private async Task<OfflineResult<int>> ReadUnreadAsync(CancellationToken cancellationToken)
+    {
+        if (_offline is null)
+        {
+            return new OfflineResult<int>(
+                await _notificationsApi.GetUnreadCountAsync(cancellationToken),
+                false,
+                null);
+        }
+
+        return await _offline.ReadAsync(
+            CacheKeys.User(CacheKeys.BarberNotificationsUnread),
+            token => _notificationsApi.GetUnreadCountAsync(token),
+            CacheDurations.UserData,
+            cancellationToken);
+    }
+
+    /// <summary>
+    /// Пересчитывает пометку о сохранённых данных по тому, что реально показано на экране.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Учитывается гейт: показанное состояние (кабинет, отказ по роли или онбординг) задаёт
+    /// сохранённый <c>/me</c>, поэтому его кэш включает пометку. Счётчик непрочитанных
+    /// добавляет свой момент, только пока бейдж виден: скрытое число пометки не требует.
+    /// </para>
+    /// <para>
+    /// Если показано несколько кэшированных ответов, берётся самый ранний: пометка говорит о
+    /// худшем возрасте данных на экране, а не о лучшем.
+    /// </para>
+    /// </remarks>
+    private void UpdateOfflineNotice()
+    {
+        var earliest = _meCachedAt;
+
+        if (IsReady && HasUnread)
+        {
+            earliest = Earliest(earliest, _unreadCachedAt);
+        }
+
+        if (earliest == _offlineSavedAt)
+        {
+            return;
+        }
+
+        _offlineSavedAt = earliest;
+
+        OnPropertyChanged(nameof(OfflineNotice));
+        OnPropertyChanged(nameof(HasOfflineNotice));
+    }
+
+    /// <summary>
+    /// Выбирает более ранний из двух моментов сохранения.
+    /// </summary>
+    /// <param name="left">Первый момент или <c>null</c>.</param>
+    /// <param name="right">Второй момент или <c>null</c>.</param>
+    /// <returns>Самый ранний из заданных моментов либо <c>null</c>.</returns>
+    private static DateTimeOffset? Earliest(DateTimeOffset? left, DateTimeOffset? right)
+    {
+        if (left is null)
+        {
+            return right;
+        }
+
+        if (right is null)
+        {
+            return left;
+        }
+
+        return left < right ? left : right;
     }
 
     /// <summary>

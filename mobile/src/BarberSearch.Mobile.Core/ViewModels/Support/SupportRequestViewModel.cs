@@ -6,6 +6,7 @@ using BarberSearch.Mobile.Core.Api.Support;
 using BarberSearch.Mobile.Core.Auth;
 using BarberSearch.Mobile.Core.Formatting;
 using BarberSearch.Mobile.Core.Localization;
+using BarberSearch.Mobile.Core.Offline;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 
@@ -26,6 +27,13 @@ namespace BarberSearch.Mobile.Core.ViewModels.Support;
 /// Без сессии запросов нет. Смена аккаунта по <see cref="TokenSession.SessionGeneration"/>
 /// забывает прошлое обращение до загрузки; <c>401</c> гасит сессию и показывает гейт входа.
 /// </para>
+/// <para>
+/// С сохранённым <see cref="IOfflineReader"/> деталь читается через локальный кэш под ключом
+/// <c>user:support:request:{id}</c>: в офлайне показывается последняя сохранённая переписка
+/// с пометкой <see cref="OfflineNotice"/>, а без записи — прежняя ошибка или «не найдено».
+/// Отметка прочтения отправляется только для свежего ответа сети: офлайн-просмотр кэша её не
+/// вызывает. Без ридера (параметр не передан) поведение прежнее.
+/// </para>
 /// </remarks>
 public sealed partial class SupportRequestViewModel : ObservableObject
 {
@@ -33,6 +41,7 @@ public sealed partial class SupportRequestViewModel : ObservableObject
 
     private readonly ISupportApi _supportApi;
     private readonly TokenSession _session;
+    private readonly IOfflineReader? _offline;
     private readonly SupportReadGate _readGate = new();
 
     private SupportRequestDetailResponse? _detail;
@@ -41,19 +50,27 @@ public sealed partial class SupportRequestViewModel : ObservableObject
     private int _stateVersion;
     private int? _loadedGeneration;
     private bool _isVisible = true;
+    private DateTimeOffset? _offlineSavedAt;
 
     /// <summary>
     /// Создаёт страницу обращения.
     /// </summary>
     /// <param name="supportApi">Чтение обращения и отметка прочтения.</param>
     /// <param name="session">Сессия — источник правды о входе.</param>
-    public SupportRequestViewModel(ISupportApi supportApi, TokenSession session)
+    /// <param name="offline">
+    /// Ридер с локальным кэшем; <c>null</c> — читать напрямую из API, как до офлайн-режима.
+    /// </param>
+    public SupportRequestViewModel(
+        ISupportApi supportApi,
+        TokenSession session,
+        IOfflineReader? offline = null)
     {
         ArgumentNullException.ThrowIfNull(supportApi);
         ArgumentNullException.ThrowIfNull(session);
 
         _supportApi = supportApi;
         _session = session;
+        _offline = offline;
     }
 
     /// <summary>
@@ -146,6 +163,20 @@ public sealed partial class SupportRequestViewModel : ObservableObject
         IsSignedIn && !IsLoading && LoadError is null && _detail is not null;
 
     /// <summary>
+    /// Пометка «данные из кэша» для показанной переписки; <c>null</c>, когда данные свежие.
+    /// </summary>
+    /// <remarks>
+    /// Здесь показывается одна деталь обращения, поэтому это момент сохранения именно её
+    /// копии. После свежего чтения сети пометка снимается.
+    /// </remarks>
+    public string? OfflineNotice => _offlineSavedAt is { } at ? OfflineText.Notice(at) : null;
+
+    /// <summary>
+    /// Показывать пометку о сохранённых данных.
+    /// </summary>
+    public bool HasOfflineNotice => _offlineSavedAt is not null;
+
+    /// <summary>
     /// Страница только для чтения: композера у неё нет.
     /// </summary>
     [SuppressMessage(
@@ -201,6 +232,7 @@ public sealed partial class SupportRequestViewModel : ObservableObject
         _loadedGeneration = _session.SessionGeneration;
         _requestId = requestId;
         _detail = null;
+        _offlineSavedAt = null;
         TopicLabel = null;
         StatusLabel = null;
         IsClosed = false;
@@ -279,24 +311,34 @@ public sealed partial class SupportRequestViewModel : ObservableObject
         IsLoading = true;
         LoadError = null;
         IsNotFound = false;
+        _offlineSavedAt = null;
         NotifyViewState();
 
         try
         {
-            var detail = await _supportApi.GetRequestAsync(requestId, cancellationToken);
+            var result = await ReadDetailAsync(requestId, cancellationToken);
 
             if (generation != _generation)
             {
                 return;
             }
 
+            var detail = result.Value;
+
             _detail = detail;
+            _offlineSavedAt = result.FromCache ? result.SavedAt : null;
             TopicLabel = SupportText.Topic(detail.Topic);
             StatusLabel = SupportText.Status(detail.Status);
             IsClosed = detail.Status == SupportRequestStatus.Closed;
             SupportMessageSync.Sync(Messages, detail.Messages);
             NotifyViewState();
-            await MarkReadIfNeededAsync(detail, cancellationToken);
+
+            // Отметка прочтения — сетевая запись: для переписки из кэша её не шлём, иначе
+            // офлайн-просмотр молча пытался бы достучаться до сервера.
+            if (!result.FromCache)
+            {
+                await MarkReadIfNeededAsync(detail, cancellationToken);
+            }
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -383,11 +425,49 @@ public sealed partial class SupportRequestViewModel : ObservableObject
         }
     }
 
+    /// <summary>
+    /// Читает деталь обращения из сети или из кэша.
+    /// </summary>
+    /// <remarks>
+    /// Без ридера остаётся прежний прямой запрос, чтобы поведение и существующие тесты не
+    /// менялись. С ридером ключ включает идентификатор обращения: у разных обращений своя
+    /// сохранённая копия, а срок жизни общий для личных данных пользователя.
+    /// </remarks>
+    /// <param name="requestId">Идентификатор обращения.</param>
+    /// <param name="cancellationToken">Токен отмены.</param>
+    /// <returns>Деталь и признак, взята ли она из кэша.</returns>
+    private async Task<OfflineResult<SupportRequestDetailResponse>> ReadDetailAsync(
+        Guid requestId,
+        CancellationToken cancellationToken)
+    {
+        if (_offline is null)
+        {
+            var detail = await _supportApi.GetRequestAsync(requestId, cancellationToken);
+
+            return new OfflineResult<SupportRequestDetailResponse>(detail, false, null);
+        }
+
+        return await _offline.ReadAsync(
+            RequestCacheKey(requestId),
+            token => _supportApi.GetRequestAsync(requestId, token),
+            CacheDurations.UserData,
+            cancellationToken);
+    }
+
+    /// <summary>
+    /// Ключ кэша детали обращения в пользовательском пространстве.
+    /// </summary>
+    /// <param name="requestId">Идентификатор обращения.</param>
+    /// <returns>Ключ <c>user:support:request:{id}</c>.</returns>
+    private static string RequestCacheKey(Guid requestId) =>
+        CacheKeys.User($"support:request:{requestId:D}");
+
     private void ForgetAccountState()
     {
         _stateVersion++;
         _generation++;
         _detail = null;
+        _offlineSavedAt = null;
         _requestId = null;
         _readGate.Clear();
         Messages.Clear();
@@ -419,5 +499,7 @@ public sealed partial class SupportRequestViewModel : ObservableObject
         OnPropertyChanged(nameof(IsReadOnly));
         OnPropertyChanged(nameof(HasMessages));
         OnPropertyChanged(nameof(ShowMessagesEmpty));
+        OnPropertyChanged(nameof(OfflineNotice));
+        OnPropertyChanged(nameof(HasOfflineNotice));
     }
 }

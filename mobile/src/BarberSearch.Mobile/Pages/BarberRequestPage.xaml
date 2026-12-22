@@ -5,6 +5,7 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
     xmlns:behaviors="clr-namespace:BarberSearch.Mobile.Behaviors"
     xmlns:city="clr-namespace:BarberSearch.Contracts.Addresses.SuggestCities;assembly=BarberSearch.Contracts"
+    xmlns:controls="clr-namespace:BarberSearch.Mobile.Controls"
     xmlns:loc="clr-namespace:BarberSearch.Mobile.Localization"
     xmlns:vm="clr-namespace:BarberSearch.Mobile.Core.ViewModels;assembly=BarberSearch.Mobile.Core"
     x:DataType="vm:BarberRequestViewModel"
@@ -32,6 +33,11 @@
         <!-- Форма: заявки ещё нет. Поля и подсказки — дословно из веб-формы. -->
         <ScrollView IsVisible="{Binding ShowForm}">
             <VerticalStackLayout Padding="0,0,0,24" Spacing="8">
+
+                <!-- Пометка о сохранённых данных: форма показана из кэша, отправка всё равно онлайн. -->
+                <controls:OfflineNoticeView
+                    IsVisible="{Binding HasOfflineNotice}"
+                    Text="{Binding OfflineNotice}" />
 
                 <Label
                     FontFamily="GeistSemiBold"
@@ -215,6 +221,12 @@
         <!-- Статус: заявка есть или только что создана. -->
         <ScrollView IsVisible="{Binding ShowStatus}">
             <VerticalStackLayout Padding="0,0,0,24" Spacing="16">
+
+                <!-- Пометка о сохранённых данных: карточка статуса могла прийти из кэша. -->
+                <controls:OfflineNoticeView
+                    IsVisible="{Binding HasOfflineNotice}"
+                    Text="{Binding OfflineNotice}" />
+
                 <Border
                     Padding="16"
                     StrokeShape="RoundRectangle 10">

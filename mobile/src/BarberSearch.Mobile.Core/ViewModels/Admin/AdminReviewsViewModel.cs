@@ -7,6 +7,7 @@ using BarberSearch.Mobile.Core.Api.Admin;
 using BarberSearch.Mobile.Core.Auth;
 using BarberSearch.Mobile.Core.Formatting;
 using BarberSearch.Mobile.Core.Localization;
+using BarberSearch.Mobile.Core.Offline;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 
@@ -24,7 +25,9 @@ namespace BarberSearch.Mobile.Core.ViewModels.Admin;
 /// <para>
 /// Очередь перечитывается при каждом появлении страницы: возврат из карточки после решения —
 /// это и есть обновление. Поэтому разрешённая строка исчезает без отдельного события
-/// «очередь изменилась», а список не кэшируется между визитами.
+/// «очередь изменилась». Снимок уже загруженных строк и курсора лежит в локальном кэше:
+/// без сети экран показывает его для выбранного фильтра с пометкой, а следующее появление
+/// с сетью перечитывает свежую первую страницу.
 /// </para>
 /// <para>
 /// Чтения повторяются сами, пока страница видна: у первой страницы и у догрузки свои циклы,
@@ -51,6 +54,17 @@ public sealed partial class AdminReviewsViewModel : ObservableObject
     private readonly AutoRetryLoop _autoRetry;
     private readonly AutoRetryLoop _loadMoreAutoRetry;
     private readonly TimeProvider _timeProvider;
+    private readonly IOfflineReader? _offline;
+
+    /// <summary>
+    /// Сырые ответы показанных строк: из них собирается снимок для локального кэша.
+    /// </summary>
+    private List<AdminReviewResponse> _loadedReviews = [];
+
+    /// <summary>
+    /// Момент сохранения показанных данных из кэша; <c>null</c> — все показанные данные свежие.
+    /// </summary>
+    private DateTimeOffset? _offlineSavedAt;
 
     private string? _nextCursor;
     private int _generation;
@@ -80,12 +94,17 @@ public sealed partial class AdminReviewsViewModel : ObservableObject
     /// <param name="timeProvider">Часы: ожидание в очереди считается от них.</param>
     /// <param name="autoRetry">Цикл повтора первой страницы; в тестах — расписание без ожидания.</param>
     /// <param name="loadMoreAutoRetry">Цикл повтора догрузки, отдельный от первого.</param>
+    /// <param name="offline">
+    /// Чтение с переходом на локальный кэш; <c>null</c> — прежний прямой путь в API. Параметр
+    /// необязательный и стоит последним, чтобы существующие позиционные вызовы не менялись.
+    /// </param>
     public AdminReviewsViewModel(
         IAdminReviewsApi reviewsApi,
         TokenSession session,
         TimeProvider timeProvider,
         AutoRetryLoop? autoRetry = null,
-        AutoRetryLoop? loadMoreAutoRetry = null)
+        AutoRetryLoop? loadMoreAutoRetry = null,
+        IOfflineReader? offline = null)
     {
         ArgumentNullException.ThrowIfNull(reviewsApi);
         ArgumentNullException.ThrowIfNull(session);
@@ -94,6 +113,7 @@ public sealed partial class AdminReviewsViewModel : ObservableObject
         _reviewsApi = reviewsApi;
         _session = session;
         _timeProvider = timeProvider;
+        _offline = offline;
 
         _autoRetry = autoRetry ?? new AutoRetryLoop();
         _autoRetry.StateChanged += OnAutoRetryStateChanged;
@@ -244,6 +264,16 @@ public sealed partial class AdminReviewsViewModel : ObservableObject
     public bool HasUpdatedAt => UpdatedAtText is not null;
 
     /// <summary>
+    /// Пометка «показаны сохранённые данные»: момент сохранения самого старого показанного снимка.
+    /// </summary>
+    public string? OfflineNotice => _offlineSavedAt is { } at ? OfflineText.Notice(at) : null;
+
+    /// <summary>
+    /// Показаны ли данные из локального кэша.
+    /// </summary>
+    public bool HasOfflineNotice => _offlineSavedAt is not null;
+
+    /// <summary>
     /// Читает первую страницу: первый раз с индикатором, дальше тихо.
     /// </summary>
     /// <remarks>
@@ -324,6 +354,8 @@ public sealed partial class AdminReviewsViewModel : ObservableObject
         LoadMoreError = null;
         UpdatedAtText = null;
 
+        _loadedReviews.Clear();
+        SetOfflineSavedAt(null);
         Items.Clear();
 
         NotifyViewState();
@@ -485,10 +517,19 @@ public sealed partial class AdminReviewsViewModel : ObservableObject
 
         try
         {
-            var page = await _reviewsApi.GetReviewsAsync(
-                SelectedStatus,
-                cursor: null,
-                PageSize,
+            var status = SelectedStatus;
+            var result = await ReadSnapshotAsync(
+                status,
+                async token =>
+                {
+                    var page = await _reviewsApi.GetReviewsAsync(
+                        status,
+                        cursor: null,
+                        PageSize,
+                        token);
+
+                    return new AdminReviewsSnapshot(page.Items, page.NextCursor);
+                },
                 cancellationToken);
 
             // Устаревший ответ не применяется: смену сегмента или обновление уже перечитали.
@@ -497,16 +538,19 @@ public sealed partial class AdminReviewsViewModel : ObservableObject
                 return ApiFailureKind.None;
             }
 
+            var snapshot = result.Value;
             var now = _timeProvider.GetUtcNow();
 
             Items.Clear();
+            _loadedReviews.Clear();
 
-            foreach (var review in page.Items)
+            foreach (var review in snapshot.Items)
             {
-                Items.Add(new AdminReviewItem(review, SelectedStatus, now));
+                _loadedReviews.Add(review);
+                Items.Add(new AdminReviewItem(review, status, now));
             }
 
-            _nextCursor = page.NextCursor;
+            _nextCursor = snapshot.NextCursor;
             _hasLoaded = true;
             _failureKind = ApiFailureKind.None;
             _loadMoreFailureKind = ApiFailureKind.None;
@@ -515,7 +559,8 @@ public sealed partial class AdminReviewsViewModel : ObservableObject
             LoadMoreError = null;
             IsForbidden = false;
             IsSignInRequired = false;
-            UpdatedAtText = AdminText.UpdatedAt(now);
+            UpdatedAtText = AdminText.UpdatedAt(result.FromCache ? result.SavedAt ?? now : now);
+            SetOfflineSavedAt(result.FromCache ? result.SavedAt : null);
 
             NotifyViewState();
         }
@@ -573,6 +618,7 @@ public sealed partial class AdminReviewsViewModel : ObservableObject
 
             IsForbidden = true;
             ErrorMessage = null;
+            SetOfflineSavedAt(null);
 
             NotifyViewState();
 
@@ -637,13 +683,58 @@ public sealed partial class AdminReviewsViewModel : ObservableObject
         var generation = _generation;
         var kind = ApiFailureKind.None;
 
+        // Снимок дополняется новой страницей поверх строк на момент старта: запоздавший ответ
+        // не должен склеить строки уже перечитанного списка с устаревшей страницей.
+        var status = SelectedStatus;
+        var loaded = _loadedReviews.ToList();
+        Exception? failure = null;
+
         try
         {
-            var page = await _reviewsApi.GetReviewsAsync(
-                SelectedStatus,
-                cursor,
-                PageSize,
+            var result = await ReadSnapshotAsync(
+                status,
+                async token =>
+                {
+                    try
+                    {
+                        var page = await _reviewsApi.GetReviewsAsync(
+                            status,
+                            cursor,
+                            PageSize,
+                            token);
+
+                        return new AdminReviewsSnapshot(
+                            MergeLoadedReviews(loaded, page.Items),
+                            page.NextCursor);
+                    }
+                    catch (Exception exception)
+                    {
+                        failure = exception;
+                        throw;
+                    }
+                },
                 cancellationToken);
+
+            if (result.FromCache)
+            {
+                // Кэш — это уже показанный снимок, а не следующая страница: принять его за
+                // догрузку значило бы продублировать строки. Поэтому офлайн даёт прежнюю сетевую
+                // ошибку, а строки и курсор остаются на месте.
+                kind = failure is null
+                    ? ApiFailureKind.Transport
+                    : ApiFailureClassifier.Classify(failure, cancellationToken);
+
+                if (generation == _generation && _nextCursor == cursor)
+                {
+                    LoadMoreError = failure is null
+                        ? AdminErrorText.Network
+                        : AdminErrorText.Read(failure, kind, LoadMoreErrorText);
+                    _loadMoreFailureKind = kind;
+                    _loadMoreRetryCursor = cursor;
+                }
+
+                return kind;
+            }
 
             // За время чтения могли переключить сегмент или перечитать первую страницу:
             // запоздавшая страница не имеет права попасть в чужой список.
@@ -654,9 +745,10 @@ public sealed partial class AdminReviewsViewModel : ObservableObject
 
             var now = _timeProvider.GetUtcNow();
 
-            AppendItems(page.Items, now);
+            AppendItems(result.Value.Items, now);
+            _loadedReviews = result.Value.Items.ToList();
 
-            _nextCursor = page.NextCursor;
+            _nextCursor = result.Value.NextCursor;
             LoadMoreError = null;
             _loadMoreFailureKind = ApiFailureKind.None;
             _loadMoreRetryCursor = null;
@@ -797,6 +889,99 @@ public sealed partial class AdminReviewsViewModel : ObservableObject
     }
 
     /// <summary>
+    /// Читает снимок очереди через ридер: онлайн — из API и с записью кэша, офлайн — из кэша.
+    /// </summary>
+    /// <remarks>
+    /// Отключённый параметр <c>offline</c> возвращает прежний прямой путь в API: экран ведёт
+    /// себя ровно как до этапа, без кэша и пометки.
+    /// </remarks>
+    /// <param name="status">Очередь, чей снимок читается.</param>
+    /// <param name="fetchAsync">Запрос к API, возвращающий снимок для кэша.</param>
+    /// <param name="cancellationToken">Токен отмены.</param>
+    /// <returns>Снимок и признак, пришёл ли он из локального кэша.</returns>
+    private async Task<OfflineResult<AdminReviewsSnapshot>> ReadSnapshotAsync(
+        AdminReviewStatusFilter status,
+        Func<CancellationToken, Task<AdminReviewsSnapshot>> fetchAsync,
+        CancellationToken cancellationToken)
+    {
+        if (_offline is null)
+        {
+            var snapshot = await fetchAsync(cancellationToken);
+
+            return new OfflineResult<AdminReviewsSnapshot>(snapshot, false, null);
+        }
+
+        return await _offline.ReadAsync(
+            CacheKey(status),
+            fetchAsync,
+            CacheDurations.UserData,
+            cancellationToken);
+    }
+
+    /// <summary>
+    /// Ключ снимка очереди: фильтр входит в ключ, чтобы вкладки не смешивались.
+    /// </summary>
+    /// <param name="status">Очередь отзывов.</param>
+    /// <returns>Ключ пользовательского кэша.</returns>
+    private static string CacheKey(AdminReviewStatusFilter status) => CacheKeys.User(
+        status switch
+        {
+            AdminReviewStatusFilter.Pending => "admin:reviews:pending",
+            AdminReviewStatusFilter.Published => "admin:reviews:published",
+            _ => throw new ArgumentOutOfRangeException(
+                nameof(status),
+                status,
+                "Unknown admin review status."),
+        });
+
+    /// <summary>
+    /// Собирает снимок из уже загруженных строк и новой страницы без дублей.
+    /// </summary>
+    /// <remarks>
+    /// Повтор упавшей догрузки тем же курсором может вернуть уже показанный отзыв: в снимок
+    /// он попадает один раз и остаётся на своём месте в порядке списка.
+    /// </remarks>
+    /// <param name="loaded">Уже загруженные сырые ответы.</param>
+    /// <param name="page">Строки новой страницы.</param>
+    /// <returns>Склеенный список без повторов.</returns>
+    private static List<AdminReviewResponse> MergeLoadedReviews(
+        IReadOnlyList<AdminReviewResponse> loaded,
+        IReadOnlyList<AdminReviewResponse> page)
+    {
+        var merged = loaded.ToList();
+
+        foreach (var review in page)
+        {
+            if (merged.All(item => item.Id != review.Id))
+            {
+                merged.Add(review);
+            }
+        }
+
+        return merged;
+    }
+
+    /// <summary>
+    /// Запоминает момент сохранения показанных данных из кэша и поднимает уведомления пометки.
+    /// </summary>
+    /// <remarks>
+    /// Свежее чтение передаёт <c>null</c> и снимает пометку; сбой чтения её не трогает, потому
+    /// что показанные строки при этом остаются прежними.
+    /// </remarks>
+    /// <param name="savedAt">Момент сохранения кэша либо <c>null</c>, если данные свежие.</param>
+    private void SetOfflineSavedAt(DateTimeOffset? savedAt)
+    {
+        if (_offlineSavedAt == savedAt)
+        {
+            return;
+        }
+
+        _offlineSavedAt = savedAt;
+        OnPropertyChanged(nameof(OfflineNotice));
+        OnPropertyChanged(nameof(HasOfflineNotice));
+    }
+
+    /// <summary>
     /// Поднимает уведомления обо всех вычисляемых свойствах экрана.
     /// </summary>
     private void NotifyViewState()
@@ -853,3 +1038,17 @@ public sealed partial class AdminReviewsViewModel : ObservableObject
         Retry,
     }
 }
+
+/// <summary>
+/// Снимок очереди отзывов для локального кэша: загруженные строки и курсор следующей.
+/// </summary>
+/// <remarks>
+/// Курсор лежит внутри снимка, а ключ кэша один на фильтр: так офлайн восстанавливаются и
+/// строки, и догрузка. Хранятся сырые ответы API, чтобы после восстановления строки
+/// собирались тем же <see cref="AdminReviewItem"/>, что и онлайн.
+/// </remarks>
+/// <param name="Items">Загруженные отзывы в порядке списка.</param>
+/// <param name="NextCursor">Курсор следующей страницы либо <c>null</c>, если она последняя.</param>
+public sealed record AdminReviewsSnapshot(
+    IReadOnlyList<AdminReviewResponse> Items,
+    string? NextCursor);

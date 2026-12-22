@@ -10,6 +10,7 @@ using BarberSearch.Mobile.Core.Api;
 using BarberSearch.Mobile.Core.Api.Barber;
 using BarberSearch.Mobile.Core.Formatting;
 using BarberSearch.Mobile.Core.Localization;
+using BarberSearch.Mobile.Core.Offline;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 
@@ -93,6 +94,7 @@ public sealed partial class BarberScheduleViewModel : ObservableObject, IBarberC
     private readonly IBarberScheduleApi _api;
     private readonly TimeProvider _timeProvider;
     private readonly AutoRetryLoop _readAutoRetry;
+    private readonly IOfflineReader? _offline;
 
     private Guid _profileId = Guid.Empty;
     private BarberScheduleResponse? _schedule;
@@ -103,6 +105,7 @@ public sealed partial class BarberScheduleViewModel : ObservableObject, IBarberC
     private int _generation;
     private ApiFailureKind _lastFailureKind;
     private Func<Task>? _pendingWrite;
+    private DateTimeOffset? _offlineSavedAt;
 
     /// <summary>
     /// Создаёт раздел расписания.
@@ -114,10 +117,15 @@ public sealed partial class BarberScheduleViewModel : ObservableObject, IBarberC
     /// <param name="api">Клиент расписания мастера.</param>
     /// <param name="timeProvider">Часы: «сегодня» в поясе салона зависит от момента.</param>
     /// <param name="readAutoRetry">Цикл повтора чтения; <c>null</c> — обычное расписание пауз.</param>
+    /// <param name="offline">
+    /// Чтение с переходом на сохранённую неделю при сбое сети; <c>null</c> — прежний прямой
+    /// запрос к API, как до этапа офлайн-чтения.
+    /// </param>
     public BarberScheduleViewModel(
         IBarberScheduleApi api,
         TimeProvider timeProvider,
-        AutoRetryLoop? readAutoRetry = null)
+        AutoRetryLoop? readAutoRetry = null,
+        IOfflineReader? offline = null)
     {
         ArgumentNullException.ThrowIfNull(api);
         ArgumentNullException.ThrowIfNull(timeProvider);
@@ -126,6 +134,7 @@ public sealed partial class BarberScheduleViewModel : ObservableObject, IBarberC
         _timeProvider = timeProvider;
         _readAutoRetry = readAutoRetry ?? new AutoRetryLoop();
         _readAutoRetry.StateChanged += OnReadAutoRetryStateChanged;
+        _offline = offline;
     }
 
     /// <inheritdoc />
@@ -424,6 +433,17 @@ public sealed partial class BarberScheduleViewModel : ObservableObject, IBarberC
     /// Есть ли объявление для баннера.
     /// </summary>
     public bool HasAnnouncement => Announcement.Length > 0;
+
+    /// <summary>
+    /// Пометка о показанных сохранённых данных с моментом сохранения; <c>null</c>, когда
+    /// на экране свежий ответ.
+    /// </summary>
+    public string? OfflineNotice => _offlineSavedAt is { } at ? OfflineText.Notice(at) : null;
+
+    /// <summary>
+    /// Показана ли пометка о сохранённых данных.
+    /// </summary>
+    public bool HasOfflineNotice => _offlineSavedAt is not null;
 
     /// <summary>
     /// Минимальная дата исключения: сегодня в поясе салона.
@@ -740,6 +760,34 @@ public sealed partial class BarberScheduleViewModel : ObservableObject, IBarberC
         SalonClock.Today(SalonTimeZone, _timeProvider.GetUtcNow());
 
     /// <summary>
+    /// Ключ кэша недельного расписания на текущую календарную неделю.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Неделя начинается в понедельник, как и шаблон в редакторе. Окно исключений сервер по
+    /// умолчанию считает от сегодняшнего дня, поэтому снимок прошлой недели содержит уже
+    /// другой набор дат: с началом новой недели ключ меняется, и без её кэша экран показывает
+    /// сегодняшнюю ошибку, а не прошлонедельный снимок.
+    /// </para>
+    /// <para>
+    /// Внутри недели ключ постоянен, поэтому повтор, возврат на раздел и обновление читают тот
+    /// же снимок. Время берётся по UTC, а не в поясе салона: пояс появляется только вместе с
+    /// ответом, и ключ не должен меняться после первого чтения.
+    /// </para>
+    /// </remarks>
+    /// <returns>Ключ пользовательского кэша.</returns>
+    private string ScheduleCacheKey()
+    {
+        var today = DateOnly.FromDateTime(_timeProvider.GetUtcNow().UtcDateTime);
+        var daysSinceMonday = ((int)today.DayOfWeek + 6) % 7;
+        var startDate = today.AddDays(-daysSinceMonday);
+
+        return CacheKeys.User(string.Concat(
+            "barber-schedule:",
+            startDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)));
+    }
+
+    /// <summary>
     /// Выбранный салон из ответа сервера: неделя и исключения.
     /// </summary>
     private BarberScheduleSalonResponse? SelectedSalonSource =>
@@ -792,16 +840,17 @@ public sealed partial class BarberScheduleViewModel : ObservableObject, IBarberC
 
         try
         {
-            var schedule = await _api.GetAsync(_profileId, cancellationToken: cts.Token);
+            var result = await ReadScheduleAsync(cts.Token);
 
             if (generation != _generation)
             {
                 return ApiFailureKind.None;
             }
 
-            _schedule = schedule;
+            _schedule = result.Value;
             ErrorMessage = null;
             _lastFailureKind = ApiFailureKind.None;
+            SetOfflineSavedAt(result.FromCache ? result.SavedAt : null);
 
             RebuildFromResponse();
         }
@@ -846,6 +895,33 @@ public sealed partial class BarberScheduleViewModel : ObservableObject, IBarberC
         }
 
         return kind;
+    }
+
+    /// <summary>
+    /// Читает неделю через офлайн-ридер или напрямую, если ридер не подключён.
+    /// </summary>
+    /// <remarks>
+    /// Снимок — полный ответ расписания со всеми салонами, недельными шаблонами, исключениями
+    /// и отпусками: экран показывает их вместе, и разносить их по разным ключам незачем.
+    /// Без ридера путь и исключения ровно прежние.
+    /// </remarks>
+    /// <param name="cancellationToken">Токен отмены запроса.</param>
+    /// <returns>Ответ с признаком источника и моментом сохранения.</returns>
+    private async Task<OfflineResult<BarberScheduleResponse>> ReadScheduleAsync(
+        CancellationToken cancellationToken)
+    {
+        if (_offline is null)
+        {
+            var schedule = await _api.GetAsync(_profileId, cancellationToken: cancellationToken);
+
+            return new OfflineResult<BarberScheduleResponse>(schedule, false, null);
+        }
+
+        return await _offline.ReadAsync(
+            ScheduleCacheKey(),
+            token => _api.GetAsync(_profileId, cancellationToken: token),
+            CacheDurations.UserData,
+            cancellationToken);
     }
 
     /// <summary>
@@ -1503,6 +1579,23 @@ public sealed partial class BarberScheduleViewModel : ObservableObject, IBarberC
     /// </summary>
     private void OnReadAutoRetryStateChanged(object? sender, EventArgs e) =>
         IsAutoRetrying = _readAutoRetry.IsRunning;
+
+    /// <summary>
+    /// Запоминает момент сохранения показанных данных или снимает пометку после свежего чтения.
+    /// </summary>
+    /// <param name="savedAt">Момент сохранения из кэша; <c>null</c> — данные свежие.</param>
+    private void SetOfflineSavedAt(DateTimeOffset? savedAt)
+    {
+        if (_offlineSavedAt == savedAt)
+        {
+            return;
+        }
+
+        _offlineSavedAt = savedAt;
+
+        OnPropertyChanged(nameof(OfflineNotice));
+        OnPropertyChanged(nameof(HasOfflineNotice));
+    }
 
     /// <summary>
     /// Сообщает об изменении всего, что зависит от недели и правок.

@@ -369,6 +369,15 @@
         <ScrollView IsVisible="{Binding IsProfileVisible}">
             <VerticalStackLayout Spacing="12">
 
+                <!--
+                    Пометка о сохранённых данных: стоит над карточкой личности и видна только
+                    тогда, когда показан хотя бы один кэшированный ответ. Плашка прозрачна для
+                    нажатий, поэтому не мешает строкам и кнопкам под ней.
+                -->
+                <controls:OfflineNoticeView
+                    IsVisible="{Binding HasOfflineNotice}"
+                    Text="{Binding OfflineNotice}" />
+
                 <!-- Карточка личности: инициалы вместо аватара, имя, email, роль и статус. -->
                 <Border
                     Padding="16"

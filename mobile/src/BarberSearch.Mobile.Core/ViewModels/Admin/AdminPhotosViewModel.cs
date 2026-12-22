@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.ComponentModel;
 using System.Net;
 using BarberSearch.Contracts.Admin;
 using BarberSearch.Contracts.Common;
@@ -7,6 +8,7 @@ using BarberSearch.Mobile.Core.Api.Admin;
 using BarberSearch.Mobile.Core.Auth;
 using BarberSearch.Mobile.Core.Localization;
 using BarberSearch.Mobile.Core.Media;
+using BarberSearch.Mobile.Core.Offline;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 
@@ -49,6 +51,11 @@ public enum AdminPhotosSegment
 /// <c>401</c> гасит сессию и показывает просьбу войти снова, <c>403</c> — отказ в доступе
 /// без предложения повторить: роль не появится от повтора.
 /// </para>
+/// <para>
+/// Чтения идут через <see cref="IOfflineReader"/>: каждая очередь хранит свой снимок строк и
+/// курсора, без сети показывает последний снимок с пометкой, а решения остаются только онлайн.
+/// Пометка относится к выбранному сегменту: данные скрытой вкладки на экране не видны.
+/// </para>
 /// </remarks>
 public sealed partial class AdminPhotosViewModel : ObservableObject
 {
@@ -74,6 +81,11 @@ public sealed partial class AdminPhotosViewModel : ObservableObject
     /// Чтение превью тем же авторизованным клиентом, что и списки; <c>null</c> — очередь
     /// работает без превью (подложка вместо кадра), как в проверках без сети.
     /// </param>
+    /// <param name="offline">
+    /// Чтение с переходом на локальный кэш; <c>null</c> — прежний прямой путь в API. Параметр
+    /// необязательный и стоит последним, чтобы существующие позиционные вызовы (DI и тесты)
+    /// не менялись.
+    /// </param>
     public AdminPhotosViewModel(
         IAdminPhotosApi photosApi,
         BarberSearchApiOptions apiOptions,
@@ -82,7 +94,8 @@ public sealed partial class AdminPhotosViewModel : ObservableObject
         AutoRetryLoop? avatarsLoadMoreAutoRetry = null,
         AutoRetryLoop? portfolioAutoRetry = null,
         AutoRetryLoop? portfolioLoadMoreAutoRetry = null,
-        IAdminMediaApi? mediaApi = null)
+        IAdminMediaApi? mediaApi = null,
+        IOfflineReader? offline = null)
     {
         ArgumentNullException.ThrowIfNull(photosApi);
         ArgumentNullException.ThrowIfNull(apiOptions);
@@ -95,7 +108,8 @@ public sealed partial class AdminPhotosViewModel : ObservableObject
             session,
             avatarsAutoRetry,
             avatarsLoadMoreAutoRetry,
-            mediaApi);
+            mediaApi,
+            offline);
 
         Portfolio = new AdminPhotoModerationList(
             AdminPhotosSegment.Portfolio,
@@ -104,10 +118,13 @@ public sealed partial class AdminPhotosViewModel : ObservableObject
             session,
             portfolioAutoRetry,
             portfolioLoadMoreAutoRetry,
-            mediaApi);
+            mediaApi,
+            offline);
 
         Avatars.SessionEnded += OnQueueSessionEnded;
         Portfolio.SessionEnded += OnQueueSessionEnded;
+        Avatars.PropertyChanged += OnQueuePropertyChanged;
+        Portfolio.PropertyChanged += OnQueuePropertyChanged;
     }
 
     /// <summary>
@@ -126,6 +143,8 @@ public sealed partial class AdminPhotosViewModel : ObservableObject
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsAvatarsSelected))]
     [NotifyPropertyChangedFor(nameof(IsPortfolioSelected))]
+    [NotifyPropertyChangedFor(nameof(OfflineNotice))]
+    [NotifyPropertyChangedFor(nameof(HasOfflineNotice))]
     private AdminPhotosSegment _selectedSegment = AdminPhotosSegment.Avatars;
 
     /// <summary>
@@ -155,6 +174,24 @@ public sealed partial class AdminPhotosViewModel : ObservableObject
     /// Основное содержимое страницы видно: сессия ещё действует.
     /// </summary>
     public bool ShowPage => !IsSignInRequired;
+
+    /// <summary>
+    /// Пометка о показанных сохранённых данных выбранной очереди; <c>null</c>, когда они свежие.
+    /// </summary>
+    /// <remarks>
+    /// Сегменты показываются по одному, поэтому пометка принадлежит выбранной очереди: данные
+    /// скрытой вкладки на экране не видны и не должны её включать.
+    /// </remarks>
+    public string? OfflineNotice => SelectedSegment == AdminPhotosSegment.Avatars
+        ? Avatars.OfflineNotice
+        : Portfolio.OfflineNotice;
+
+    /// <summary>
+    /// Показаны ли сохранённые данные выбранной очереди: от этого зависит видимость пометки.
+    /// </summary>
+    public bool HasOfflineNotice => SelectedSegment == AdminPhotosSegment.Avatars
+        ? Avatars.HasOfflineNotice
+        : Portfolio.HasOfflineNotice;
 
     /// <summary>
     /// Читает выбранную очередь: первый раз с индикатором, при возврате — тихо.
@@ -239,6 +276,26 @@ public sealed partial class AdminPhotosViewModel : ObservableObject
     /// <param name="sender">Очередь.</param>
     /// <param name="e">Аргументы события.</param>
     private void OnQueueSessionEnded(object? sender, EventArgs e) => ApplySignedOutState();
+
+    /// <summary>
+    /// Пометка выбранной очереди изменилась: экранные свойства пометки поднимают уведомление.
+    /// </summary>
+    /// <param name="sender">Очередь, изменившая свойство.</param>
+    /// <param name="e">Имя изменившегося свойства.</param>
+    private void OnQueuePropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (sender is not AdminPhotoModerationList queue || queue.Segment != SelectedSegment)
+        {
+            return;
+        }
+
+        if (e.PropertyName is nameof(AdminPhotoModerationList.OfflineNotice)
+            or nameof(AdminPhotoModerationList.HasOfflineNotice))
+        {
+            OnPropertyChanged(nameof(OfflineNotice));
+            OnPropertyChanged(nameof(HasOfflineNotice));
+        }
+    }
 }
 
 /// <summary>
@@ -259,6 +316,11 @@ public sealed partial class AdminPhotosViewModel : ObservableObject
 /// У первой страницы и догрузки свои циклы автоповтора: это два разных снимка с разными
 /// курсорами. Решения не повторяются: <c>POST</c> с причиной не идемпотентен с точки
 /// зрения человека, который ждёт ответа.
+/// </para>
+/// <para>
+/// В локальном кэше лежит снимок уже загруженных строк и текущего курсора: он пишется после
+/// первой страницы и каждой успешной догрузки и восстанавливается без сети. Превью — медиа,
+/// оно не кэшируется и при восстановлении снимка не запрашивается.
 /// </para>
 /// </remarks>
 public sealed partial class AdminPhotoModerationList : ObservableObject
@@ -310,8 +372,34 @@ public sealed partial class AdminPhotoModerationList : ObservableObject
     private readonly BarberSearchApiOptions _apiOptions;
     private readonly TokenSession _session;
     private readonly IAdminMediaApi? _mediaApi;
+    private readonly IOfflineReader? _offline;
     private readonly AutoRetryLoop _autoRetry;
     private readonly AutoRetryLoop _loadMoreAutoRetry;
+
+    /// <summary>
+    /// Ключ снимка аватаров: один на очередь, курсор лежит внутри снимка.
+    /// </summary>
+    private static readonly string AvatarsCacheKey = CacheKeys.User("admin:photos:avatars");
+
+    /// <summary>
+    /// Ключ снимка портфолио: отдельный от аватаров, очереди независимы.
+    /// </summary>
+    private static readonly string PortfolioCacheKey = CacheKeys.User("admin:photos:portfolio");
+
+    /// <summary>
+    /// Загруженные сырые ответы аватаров: из них собирается снимок для локального кэша.
+    /// </summary>
+    private List<AdminAvatarPhotoResponse> _loadedAvatars = [];
+
+    /// <summary>
+    /// Загруженные сырые ответы портфолио: из них собирается снимок для локального кэша.
+    /// </summary>
+    private List<AdminPortfolioPhotoResponse> _loadedPortfolio = [];
+
+    /// <summary>
+    /// Момент сохранения показанных данных из кэша; <c>null</c> — все показанные данные свежие.
+    /// </summary>
+    private DateTimeOffset? _offlineSavedAt;
 
     private string? _nextCursor;
     private int _generation;
@@ -333,6 +421,10 @@ public sealed partial class AdminPhotoModerationList : ObservableObject
     /// <param name="mediaApi">
     /// Чтение превью с Bearer; <c>null</c> — очередь не грузит превью вовсе.
     /// </param>
+    /// <param name="offline">
+    /// Чтение с переходом на локальный кэш; <c>null</c> — прежний прямой путь в API. Параметр
+    /// необязательный и стоит последним, чтобы существующие позиционные вызовы не менялись.
+    /// </param>
     public AdminPhotoModerationList(
         AdminPhotosSegment segment,
         IAdminPhotosApi api,
@@ -340,7 +432,8 @@ public sealed partial class AdminPhotoModerationList : ObservableObject
         TokenSession session,
         AutoRetryLoop? autoRetry = null,
         AutoRetryLoop? loadMoreAutoRetry = null,
-        IAdminMediaApi? mediaApi = null)
+        IAdminMediaApi? mediaApi = null,
+        IOfflineReader? offline = null)
     {
         ArgumentNullException.ThrowIfNull(api);
         ArgumentNullException.ThrowIfNull(apiOptions);
@@ -351,6 +444,7 @@ public sealed partial class AdminPhotoModerationList : ObservableObject
         _apiOptions = apiOptions;
         _session = session;
         _mediaApi = mediaApi;
+        _offline = offline;
 
         _autoRetry = autoRetry ?? new AutoRetryLoop();
         _autoRetry.StateChanged += OnAutoRetryStateChanged;
@@ -497,6 +591,21 @@ public sealed partial class AdminPhotoModerationList : ObservableObject
     public bool HasAnnouncement => !string.IsNullOrEmpty(Announcement);
 
     /// <summary>
+    /// Пометка о показанных сохранённых данных; <c>null</c>, когда все данные свежие.
+    /// </summary>
+    public string? OfflineNotice => _offlineSavedAt is { } at ? OfflineText.Notice(at) : null;
+
+    /// <summary>
+    /// Показаны ли сохранённые данные: от этого зависит видимость пометки.
+    /// </summary>
+    public bool HasOfflineNotice => _offlineSavedAt is not null;
+
+    /// <summary>
+    /// Ключ локального кэша этой очереди: у аватаров и портфолио снимки независимы.
+    /// </summary>
+    private string CacheKey => IsPortfolio ? PortfolioCacheKey : AvatarsCacheKey;
+
+    /// <summary>
     /// Цикл автоповтора первой страницы: нужен тестам, приложению — нет.
     /// </summary>
     internal AutoRetryLoop AutoRetry => _autoRetry;
@@ -617,6 +726,9 @@ public sealed partial class AdminPhotoModerationList : ObservableObject
         LoadMoreError = null;
         Announcement = null;
 
+        _loadedAvatars.Clear();
+        _loadedPortfolio.Clear();
+        SetOfflineSavedAt(null);
         Items.Clear();
 
         NotifyViewState();
@@ -946,12 +1058,14 @@ public sealed partial class AdminPhotoModerationList : ObservableObject
 
         try
         {
-            var page = await FetchPageAsync(cursor: null, cancellationToken);
+            var result = await ReadFirstPageAsync(cancellationToken);
 
             if (generation != _generation)
             {
                 return ApiFailureKind.None;
             }
+
+            var page = result.Value;
 
             Items.Clear();
 
@@ -960,6 +1074,7 @@ public sealed partial class AdminPhotoModerationList : ObservableObject
                 Items.Add(item);
             }
 
+            RememberLoaded(page);
             _nextCursor = page.NextCursor;
             ErrorMessage = null;
             LoadMoreError = null;
@@ -967,9 +1082,16 @@ public sealed partial class AdminPhotoModerationList : ObservableObject
             _failureKind = ApiFailureKind.None;
             _loadMoreFailureKind = ApiFailureKind.None;
             _loadMoreRetryCursor = null;
+            SetOfflineSavedAt(result.FromCache ? result.SavedAt : null);
 
             NotifyViewState();
-            StartPreviews(page.Items, generation);
+
+            // Сохранённые строки показываются без сети: превью — медиа, оно не кэшируется,
+            // и повторный поход за байтами только затянул бы показ подложек.
+            if (!result.FromCache)
+            {
+                StartPreviews(page.Items, generation);
+            }
         }
         catch (Exception exception)
         {
@@ -985,6 +1107,7 @@ public sealed partial class AdminPhotoModerationList : ObservableObject
                 {
                     IsForbidden = true;
                     ErrorMessage = null;
+                    SetOfflineSavedAt(null);
 
                     NotifyViewState();
                 }
@@ -1036,16 +1159,43 @@ public sealed partial class AdminPhotoModerationList : ObservableObject
         var generation = _generation;
         var kind = ApiFailureKind.None;
 
+        // Снимок дополняется новой страницей поверх строк на момент старта: запоздавший ответ
+        // не должен склеить строки уже перечитанного списка с устаревшей страницей.
+        var loadedAvatars = _loadedAvatars.ToList();
+        var loadedPortfolio = _loadedPortfolio.ToList();
+
         try
         {
-            var page = await FetchPageAsync(cursor, cancellationToken);
+            var result = await ReadLoadMorePageAsync(
+                cursor,
+                loadedAvatars,
+                loadedPortfolio,
+                cancellationToken);
+
+            if (result.FromCache)
+            {
+                // Кэш — это уже показанный снимок, а не следующая страница: принять его за
+                // догрузку значило бы продублировать строки. Поэтому офлайн даёт прежнюю сетевую
+                // ошибку, а строки и курсор остаются на месте.
+                kind = ApiFailureKind.Transport;
+
+                if (generation == _generation && _nextCursor == cursor)
+                {
+                    SetLoadMoreFailure(cursor, NetworkErrorText, kind);
+                }
+
+                return kind;
+            }
 
             if (generation != _generation || _nextCursor != cursor)
             {
                 return ApiFailureKind.None;
             }
 
+            var page = result.Value;
+
             AppendItems(page.Items);
+            RememberLoaded(page);
             _nextCursor = page.NextCursor;
             LoadMoreError = null;
             _loadMoreFailureKind = ApiFailureKind.None;
@@ -1083,37 +1233,255 @@ public sealed partial class AdminPhotoModerationList : ObservableObject
     }
 
     /// <summary>
-    /// Читает одну страницу нужной очереди и собирает строки карточек.
+    /// Читает первую страницу через ридер: онлайн — запрос и снимок в кэш, офлайн — снимок.
     /// </summary>
-    /// <param name="cursor">Курсор страницы либо <c>null</c>.</param>
     /// <param name="cancellationToken">Токен отмены.</param>
-    /// <returns>Строки страницы и курсор продолжения.</returns>
-    private async Task<PhotoPage> FetchPageAsync(
-        string? cursor,
+    /// <returns>Строки страницы, курсор и сырые ответы для будущего снимка.</returns>
+    private async Task<OfflineResult<PhotoPage>> ReadFirstPageAsync(
         CancellationToken cancellationToken)
     {
         if (IsPortfolio)
         {
-            var page = await _api.GetPortfolioAsync(cursor, PageSize, cancellationToken);
-            var items = new List<AdminPhotoItem>(page.Items.Count);
+            var result = await ReadAsync<PagedResponse<AdminPortfolioPhotoResponse>>(
+                ct => _api.GetPortfolioAsync(cursor: null, PageSize, ct),
+                cancellationToken);
 
-            foreach (var photo in page.Items)
-            {
-                items.Add(AdminPhotoItem.FromPortfolio(this, photo, _apiOptions.BaseAddress));
-            }
-
-            return new PhotoPage(items, page.NextCursor);
+            return new OfflineResult<PhotoPage>(
+                new PhotoPage(
+                    BuildPortfolioItems(result.Value.Items),
+                    result.Value.NextCursor,
+                    Array.Empty<AdminAvatarPhotoResponse>(),
+                    result.Value.Items),
+                result.FromCache,
+                result.SavedAt);
         }
 
-        var avatars = await _api.GetAvatarsAsync(cursor, PageSize, cancellationToken);
-        var avatarItems = new List<AdminPhotoItem>(avatars.Items.Count);
+        var avatars = await ReadAsync<PagedResponse<AdminAvatarPhotoResponse>>(
+            ct => _api.GetAvatarsAsync(cursor: null, PageSize, ct),
+            cancellationToken);
 
-        foreach (var photo in avatars.Items)
+        return new OfflineResult<PhotoPage>(
+            new PhotoPage(
+                BuildAvatarItems(avatars.Value.Items),
+                avatars.Value.NextCursor,
+                avatars.Value.Items,
+                Array.Empty<AdminPortfolioPhotoResponse>()),
+            avatars.FromCache,
+            avatars.SavedAt);
+    }
+
+    /// <summary>
+    /// Читает следующую страницу и пишет снимок уже загруженного: строки и новый курсор.
+    /// </summary>
+    /// <remarks>
+    /// В снимок попадает склейка прежних загруженных строк с пришедшей страницей, а не одна
+    /// страница: ключ кэша не содержит курсор, и офлайн должен восстановить всё показанное.
+    /// </remarks>
+    /// <param name="cursor">Курсор страницы.</param>
+    /// <param name="loadedAvatars">Загруженные сырые ответы аватаров на момент старта.</param>
+    /// <param name="loadedPortfolio">Загруженные сырые ответы портфолио на момент старта.</param>
+    /// <param name="cancellationToken">Токен отмены.</param>
+    /// <returns>Строки склеенного снимка, курсор и сырые ответы.</returns>
+    private async Task<OfflineResult<PhotoPage>> ReadLoadMorePageAsync(
+        string cursor,
+        IReadOnlyList<AdminAvatarPhotoResponse> loadedAvatars,
+        IReadOnlyList<AdminPortfolioPhotoResponse> loadedPortfolio,
+        CancellationToken cancellationToken)
+    {
+        if (IsPortfolio)
         {
-            avatarItems.Add(AdminPhotoItem.FromAvatar(this, photo, _apiOptions.BaseAddress));
+            var result = await ReadAsync<PagedResponse<AdminPortfolioPhotoResponse>>(
+                async ct =>
+                {
+                    var page = await _api.GetPortfolioAsync(cursor, PageSize, ct);
+
+                    return new PagedResponse<AdminPortfolioPhotoResponse>(
+                        MergeLoaded(loadedPortfolio, page.Items, photo => photo.PhotoId),
+                        page.NextCursor);
+                },
+                cancellationToken);
+
+            return new OfflineResult<PhotoPage>(
+                new PhotoPage(
+                    BuildPortfolioItems(result.Value.Items),
+                    result.Value.NextCursor,
+                    Array.Empty<AdminAvatarPhotoResponse>(),
+                    result.Value.Items),
+                result.FromCache,
+                result.SavedAt);
         }
 
-        return new PhotoPage(avatarItems, avatars.NextCursor);
+        var avatars = await ReadAsync<PagedResponse<AdminAvatarPhotoResponse>>(
+            async ct =>
+            {
+                var page = await _api.GetAvatarsAsync(cursor, PageSize, ct);
+
+                return new PagedResponse<AdminAvatarPhotoResponse>(
+                    MergeLoaded(loadedAvatars, page.Items, photo => photo.UserId),
+                    page.NextCursor);
+            },
+            cancellationToken);
+
+        return new OfflineResult<PhotoPage>(
+            new PhotoPage(
+                BuildAvatarItems(avatars.Value.Items),
+                avatars.Value.NextCursor,
+                avatars.Value.Items,
+                Array.Empty<AdminPortfolioPhotoResponse>()),
+            avatars.FromCache,
+            avatars.SavedAt);
+    }
+
+    /// <summary>
+    /// Собирает строки карточек аватаров из сырых ответов.
+    /// </summary>
+    /// <param name="photos">Строки ответа API.</param>
+    /// <returns>Строки очереди в порядке ответа.</returns>
+    private List<AdminPhotoItem> BuildAvatarItems(
+        IReadOnlyList<AdminAvatarPhotoResponse> photos)
+    {
+        var items = new List<AdminPhotoItem>(photos.Count);
+
+        foreach (var photo in photos)
+        {
+            items.Add(AdminPhotoItem.FromAvatar(this, photo, _apiOptions.BaseAddress));
+        }
+
+        return items;
+    }
+
+    /// <summary>
+    /// Собирает строки карточек портфолио из сырых ответов.
+    /// </summary>
+    /// <param name="photos">Строки ответа API.</param>
+    /// <returns>Строки очереди в порядке ответа.</returns>
+    private List<AdminPhotoItem> BuildPortfolioItems(
+        IReadOnlyList<AdminPortfolioPhotoResponse> photos)
+    {
+        var items = new List<AdminPhotoItem>(photos.Count);
+
+        foreach (var photo in photos)
+        {
+            items.Add(AdminPhotoItem.FromPortfolio(this, photo, _apiOptions.BaseAddress));
+        }
+
+        return items;
+    }
+
+    /// <summary>
+    /// Запоминает сырые ответы показанного снимка: из них собирается следующая запись кэша.
+    /// </summary>
+    /// <param name="page">Прочитанная страница или восстановленный снимок.</param>
+    private void RememberLoaded(PhotoPage page)
+    {
+        if (IsPortfolio)
+        {
+            _loadedPortfolio = page.PortfolioItems.ToList();
+            _loadedAvatars.Clear();
+
+            return;
+        }
+
+        _loadedAvatars = page.AvatarItems.ToList();
+        _loadedPortfolio.Clear();
+    }
+
+    /// <summary>
+    /// Убирает решённый кадр из сырых загруженных строк: иначе снимок догрузки вернул бы его.
+    /// </summary>
+    /// <param name="item">Строка, которую убрали из очереди решением.</param>
+    private void ForgetLoaded(AdminPhotoItem item)
+    {
+        if (IsPortfolio)
+        {
+            _loadedPortfolio.RemoveAll(photo => photo.PhotoId == item.Id);
+
+            return;
+        }
+
+        _loadedAvatars.RemoveAll(photo => photo.UserId == item.Id);
+    }
+
+    /// <summary>
+    /// Читает значение через ридер либо напрямую, если офлайн-чтение отключено.
+    /// </summary>
+    /// <remarks>
+    /// Отключённый параметр <c>offline</c> возвращает прежний прямой путь в API: экран ведёт
+    /// себя ровно как до этапа, без кэша и пометки.
+    /// </remarks>
+    /// <typeparam name="T">Тип значения, которое экран показывает.</typeparam>
+    /// <param name="fetchAsync">Запрос к API, возвращающий значение для кэша.</param>
+    /// <param name="cancellationToken">Токен отмены.</param>
+    /// <returns>Значение и признак, пришло ли оно из локального кэша.</returns>
+    private async Task<OfflineResult<T>> ReadAsync<T>(
+        Func<CancellationToken, Task<T>> fetchAsync,
+        CancellationToken cancellationToken)
+    {
+        if (_offline is null)
+        {
+            var value = await fetchAsync(cancellationToken);
+
+            return new OfflineResult<T>(value, false, null);
+        }
+
+        return await _offline.ReadAsync(
+            CacheKey,
+            fetchAsync,
+            CacheDurations.UserData,
+            cancellationToken);
+    }
+
+    /// <summary>
+    /// Склеивает уже загруженные строки с новой страницей без повторов.
+    /// </summary>
+    /// <remarks>
+    /// Повтор упавшей догрузки тем же курсором может вернуть уже показанный кадр: в снимок
+    /// он попадает один раз и остаётся на своём месте в порядке списка.
+    /// </remarks>
+    /// <typeparam name="T">Тип строки ответа API.</typeparam>
+    /// <param name="loaded">Уже загруженные сырые ответы.</param>
+    /// <param name="page">Строки новой страницы.</param>
+    /// <param name="idSelector">Идентификатор строки для сравнения.</param>
+    /// <returns>Склеенный список без повторов.</returns>
+    private static List<T> MergeLoaded<T>(
+        IReadOnlyList<T> loaded,
+        IReadOnlyList<T> page,
+        Func<T, Guid> idSelector)
+    {
+        var merged = loaded.ToList();
+
+        foreach (var item in page)
+        {
+            var id = idSelector(item);
+
+            if (merged.All(existing => idSelector(existing) != id))
+            {
+                merged.Add(item);
+            }
+        }
+
+        return merged;
+    }
+
+    /// <summary>
+    /// Запоминает момент сохранения показанных данных из кэша и поднимает уведомления пометки.
+    /// </summary>
+    /// <remarks>
+    /// Свежее чтение передаёт <c>null</c> и снимает пометку. Сбой чтения её не трогает, пока
+    /// прежние строки остаются на экране, и снимает, когда экран заменяет их ошибкой или
+    /// отказом в доступе: тогда сохранённых данных на экране уже нет.
+    /// </remarks>
+    /// <param name="savedAt">Момент сохранения кэша либо <c>null</c>, если данные свежие.</param>
+    private void SetOfflineSavedAt(DateTimeOffset? savedAt)
+    {
+        if (_offlineSavedAt == savedAt)
+        {
+            return;
+        }
+
+        _offlineSavedAt = savedAt;
+        OnPropertyChanged(nameof(OfflineNotice));
+        OnPropertyChanged(nameof(HasOfflineNotice));
     }
 
     /// <summary>
@@ -1135,6 +1503,7 @@ public sealed partial class AdminPhotoModerationList : ObservableObject
         if (Items.Count == 0)
         {
             ErrorMessage = message;
+            SetOfflineSavedAt(null);
         }
 
         NotifyViewState();
@@ -1192,6 +1561,7 @@ public sealed partial class AdminPhotoModerationList : ObservableObject
     private async Task RemoveDecidedItemAsync(AdminPhotoItem item)
     {
         Items.Remove(item);
+        ForgetLoaded(item);
 
         NotifyViewState();
 
@@ -1568,13 +1938,17 @@ public sealed partial class AdminPhotoModerationList : ObservableObject
         exception.ErrorCodes.Contains(code, StringComparer.Ordinal);
 
     /// <summary>
-    /// Одна страница очереди после сборки строк.
+    /// Одна страница очереди после сборки строк вместе с сырыми ответами для снимка кэша.
     /// </summary>
     /// <param name="Items">Строки страницы.</param>
     /// <param name="NextCursor">Курсор следующей страницы либо <c>null</c>.</param>
+    /// <param name="AvatarItems">Сырые ответы аватаров; пусто у портфолио.</param>
+    /// <param name="PortfolioItems">Сырые ответы портфолио; пусто у аватаров.</param>
     private sealed record PhotoPage(
         IReadOnlyList<AdminPhotoItem> Items,
-        string? NextCursor);
+        string? NextCursor,
+        IReadOnlyList<AdminAvatarPhotoResponse> AvatarItems,
+        IReadOnlyList<AdminPortfolioPhotoResponse> PortfolioItems);
 
     /// <summary>
     /// Как показывать чтение первой страницы.

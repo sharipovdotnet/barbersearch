@@ -6,6 +6,7 @@ using BarberSearch.Mobile.Core.Api.Admin;
 using BarberSearch.Mobile.Core.Auth;
 using BarberSearch.Mobile.Core.Formatting;
 using BarberSearch.Mobile.Core.Localization;
+using BarberSearch.Mobile.Core.Offline;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 
@@ -30,6 +31,10 @@ namespace BarberSearch.Mobile.Core.ViewModels.Admin;
 /// следующей страницы не стирает уже показанные строки: причина и «Повторить» живут в футере.
 /// Пока страница видна, повторяемый сбой чтения лечится сам; записи не повторяются никогда.
 /// </para>
+/// <para>
+/// Показанные строки и курсор сохраняются снимком под ключом выбранного фильтра: в офлайне
+/// экран восстанавливает последний снимок и помечает его, а догрузка остаётся онлайн-чтением.
+/// </para>
 /// </remarks>
 public sealed partial class AdminMastersViewModel : ObservableObject
 {
@@ -47,9 +52,20 @@ public sealed partial class AdminMastersViewModel : ObservableObject
     private readonly TimeProvider _timeProvider;
     private readonly AutoRetryLoop _autoRetry;
     private readonly AutoRetryLoop _loadMoreAutoRetry;
+    private readonly IOfflineReader? _offline;
+
+    /// <summary>
+    /// Сырые ответы показанных строк: из них собирается снимок для локального кэша.
+    /// </summary>
+    private List<AdminBarberResponse> _loadedMasters = [];
 
     private string? _nextCursor;
     private int _generation;
+
+    /// <summary>
+    /// Момент сохранения показанных данных из кэша; <c>null</c> — все показанные данные свежие.
+    /// </summary>
+    private DateTimeOffset? _offlineSavedAt;
 
     /// <summary>
     /// Вид последнего сбоя первой страницы: по нему решает цикл автоповтора.
@@ -89,13 +105,19 @@ public sealed partial class AdminMastersViewModel : ObservableObject
     /// <param name="loadMoreAutoRetry">
     /// Цикл автоповтора догрузки, отдельный от первой страницы; <c>null</c> — обычное расписание.
     /// </param>
+    /// <param name="offline">
+    /// Чтение с переходом на локальный кэш; <c>null</c> — прежний прямой путь в API. Параметр
+    /// необязательный и стоит последним, чтобы существующие позиционные вызовы (DI и тесты)
+    /// не менялись.
+    /// </param>
     public AdminMastersViewModel(
         IAdminMastersApi mastersApi,
         BarberSearchApiOptions apiOptions,
         TokenSession session,
         TimeProvider timeProvider,
         AutoRetryLoop? autoRetry = null,
-        AutoRetryLoop? loadMoreAutoRetry = null)
+        AutoRetryLoop? loadMoreAutoRetry = null,
+        IOfflineReader? offline = null)
     {
         ArgumentNullException.ThrowIfNull(mastersApi);
         ArgumentNullException.ThrowIfNull(apiOptions);
@@ -106,6 +128,7 @@ public sealed partial class AdminMastersViewModel : ObservableObject
         _apiOptions = apiOptions;
         _session = session;
         _timeProvider = timeProvider;
+        _offline = offline;
 
         _autoRetry = autoRetry ?? new AutoRetryLoop();
         _autoRetry.StateChanged += OnAutoRetryStateChanged;
@@ -277,6 +300,16 @@ public sealed partial class AdminMastersViewModel : ObservableObject
     public bool HasUpdatedAt => UpdatedAtText is not null;
 
     /// <summary>
+    /// Пометка о показанных сохранённых данных; <c>null</c>, когда все данные свежие.
+    /// </summary>
+    public string? OfflineNotice => _offlineSavedAt is { } at ? OfflineText.Notice(at) : null;
+
+    /// <summary>
+    /// Показаны ли сохранённые данные: от этого зависит видимость пометки.
+    /// </summary>
+    public bool HasOfflineNotice => _offlineSavedAt is not null;
+
+    /// <summary>
     /// Цикл автоповтора первой страницы: тестам нужен счётчик попыток.
     /// </summary>
     internal AutoRetryLoop AutoRetry => _autoRetry;
@@ -346,6 +379,7 @@ public sealed partial class AdminMastersViewModel : ObservableObject
         _loadMoreFailureKind = ApiFailureKind.None;
         _loadMoreRetryCursor = null;
 
+        _loadedMasters.Clear();
         Items.Clear();
 
         IsFirstLoading = false;
@@ -355,6 +389,7 @@ public sealed partial class AdminMastersViewModel : ObservableObject
         ErrorMessage = null;
         LoadMoreError = null;
         UpdatedAtText = null;
+        SetOfflineSavedAt(null);
         IsForbidden = false;
         IsSignInRequired = true;
 
@@ -488,11 +523,13 @@ public sealed partial class AdminMastersViewModel : ObservableObject
         _loadMoreFailureKind = ApiFailureKind.None;
         _loadMoreRetryCursor = null;
 
+        _loadedMasters.Clear();
         Items.Clear();
 
         ErrorMessage = null;
         LoadMoreError = null;
         UpdatedAtText = null;
+        SetOfflineSavedAt(null);
         IsForbidden = false;
         IsSignInRequired = false;
 
@@ -516,6 +553,10 @@ public sealed partial class AdminMastersViewModel : ObservableObject
         var generation = _generation;
         var kind = ApiFailureKind.None;
 
+        // Фильтр запоминается до ожидания: и ключ кэша, и запрос должны говорить об одном
+        // и том же фильтре, даже если человек успеет переключить сегмент.
+        var filter = SelectedFilter;
+
         if (mode != FirstPageMode.Retry)
         {
             ErrorMessage = null;
@@ -532,10 +573,18 @@ public sealed partial class AdminMastersViewModel : ObservableObject
 
         try
         {
-            var page = await _mastersApi.GetMastersAsync(
-                SelectedFilter,
-                cursor: null,
-                PageSize,
+            var result = await ReadMastersAsync(
+                filter,
+                async ct =>
+                {
+                    var page = await _mastersApi.GetMastersAsync(
+                        filter,
+                        cursor: null,
+                        PageSize,
+                        ct);
+
+                    return new AdminMastersSnapshot(page.Items, page.NextCursor);
+                },
                 cancellationToken);
 
             // Поздний ответ прошлой выборки не применяется: иначе он вернул бы строки
@@ -545,14 +594,18 @@ public sealed partial class AdminMastersViewModel : ObservableObject
                 return ApiFailureKind.None;
             }
 
-            Items.Clear();
+            var snapshot = result.Value;
 
-            foreach (var master in page.Items)
+            Items.Clear();
+            _loadedMasters.Clear();
+
+            foreach (var master in snapshot.Items)
             {
+                _loadedMasters.Add(master);
                 Items.Add(new AdminMasterItem(master, _apiOptions));
             }
 
-            _nextCursor = page.NextCursor;
+            _nextCursor = snapshot.NextCursor;
             _firstPageFailureKind = ApiFailureKind.None;
             _loadMoreFailureKind = ApiFailureKind.None;
             _loadMoreRetryCursor = null;
@@ -561,7 +614,12 @@ public sealed partial class AdminMastersViewModel : ObservableObject
             IsForbidden = false;
             IsSignInRequired = false;
             HasLoaded = true;
-            UpdatedAtText = AdminText.UpdatedAt(_timeProvider.GetUtcNow());
+
+            // Сохранённый снимок честно показывает время сохранения, свежий — время чтения.
+            DateTimeOffset? savedAt = result.FromCache ? result.SavedAt : null;
+
+            SetOfflineSavedAt(savedAt);
+            UpdatedAtText = AdminText.UpdatedAt(savedAt ?? _timeProvider.GetUtcNow());
 
             NotifyViewState();
         }
@@ -630,13 +688,62 @@ public sealed partial class AdminMastersViewModel : ObservableObject
         var generation = _generation;
         var kind = ApiFailureKind.None;
 
+        // Снимок и фильтр снимаются на старте: запоздавшая страница не должна склеиться со
+        // строками уже перечитанного списка или попасть в чужой ключ кэша.
+        var filter = SelectedFilter;
+        var loaded = _loadedMasters.ToList();
+        Exception? fetchFailure = null;
+
         try
         {
-            var page = await _mastersApi.GetMastersAsync(
-                SelectedFilter,
-                cursor,
-                PageSize,
+            var result = await ReadMastersAsync(
+                filter,
+                async ct =>
+                {
+                    try
+                    {
+                        var page = await _mastersApi.GetMastersAsync(
+                            filter,
+                            cursor,
+                            PageSize,
+                            ct);
+
+                        return new AdminMastersSnapshot(
+                            MergeLoadedMasters(loaded, page.Items),
+                            page.NextCursor);
+                    }
+                    catch (Exception exception)
+                    {
+                        // Причина нужна после того, как ридер отдаст сохранённый снимок:
+                        // догрузка — не чтение списка, и её ошибка остаётся прежней.
+                        fetchFailure = exception;
+
+                        throw;
+                    }
+                },
                 cancellationToken);
+
+            if (result.FromCache)
+            {
+                // Кэш — это уже показанный снимок, а не следующая страница: принять его за
+                // догрузку значило бы продублировать строки. Поэтому офлайн даёт прежнюю
+                // ошибку догрузки, а строки, курсор и пометка остаются на месте.
+                kind = fetchFailure is null
+                    ? ApiFailureKind.Transport
+                    : ApiFailureClassifier.Classify(fetchFailure, cancellationToken);
+
+                if (generation == _generation && _nextCursor == cursor)
+                {
+                    SetLoadMoreFailure(
+                        cursor,
+                        fetchFailure is null
+                            ? AdminErrorText.Network
+                            : AdminErrorText.Read(fetchFailure, kind, LoadMoreErrorText),
+                        kind);
+                }
+
+                return kind;
+            }
 
             if (generation != _generation || _nextCursor != cursor)
             {
@@ -645,9 +752,10 @@ public sealed partial class AdminMastersViewModel : ObservableObject
                 return ApiFailureKind.None;
             }
 
-            AppendItems(page.Items);
+            _loadedMasters = result.Value.Items.ToList();
+            AppendItems(result.Value.Items);
 
-            _nextCursor = page.NextCursor;
+            _nextCursor = result.Value.NextCursor;
             LoadMoreError = null;
             _loadMoreFailureKind = ApiFailureKind.None;
             _loadMoreRetryCursor = null;
@@ -747,11 +855,13 @@ public sealed partial class AdminMastersViewModel : ObservableObject
         _loadMoreFailureKind = ApiFailureKind.None;
         _loadMoreRetryCursor = null;
 
+        _loadedMasters.Clear();
         Items.Clear();
 
         ErrorMessage = null;
         LoadMoreError = null;
         UpdatedAtText = null;
+        SetOfflineSavedAt(null);
         IsForbidden = true;
         IsSignInRequired = false;
 
@@ -880,6 +990,104 @@ public sealed partial class AdminMastersViewModel : ObservableObject
     }
 
     /// <summary>
+    /// Читает очередь через ридер: онлайн — из API и с записью снимка, офлайн — из кэша.
+    /// </summary>
+    /// <remarks>
+    /// Отключённый параметр <c>offline</c> возвращает прежний прямой путь в API: экран ведёт
+    /// себя ровно как до этапа, без кэша и пометки.
+    /// </remarks>
+    /// <typeparam name="T">Тип значения, которое экран показывает.</typeparam>
+    /// <param name="filter">Фильтр, чей снимок сохраняется под своим ключом.</param>
+    /// <param name="fetchAsync">Запрос к API, возвращающий значение для кэша.</param>
+    /// <param name="cancellationToken">Токен отмены.</param>
+    /// <returns>Значение и признак, пришло ли оно из локального кэша.</returns>
+    private async Task<OfflineResult<T>> ReadMastersAsync<T>(
+        AdminMasterFilter filter,
+        Func<CancellationToken, Task<T>> fetchAsync,
+        CancellationToken cancellationToken)
+    {
+        if (_offline is null)
+        {
+            var value = await fetchAsync(cancellationToken);
+
+            return new OfflineResult<T>(value, false, null);
+        }
+
+        return await _offline.ReadAsync(
+            CacheKey(filter),
+            fetchAsync,
+            CacheDurations.UserData,
+            cancellationToken);
+    }
+
+    /// <summary>
+    /// Ключ снимка очереди для фильтра: один список — один ключ, курсор лежит в снимке.
+    /// </summary>
+    /// <param name="filter">Фильтр очереди.</param>
+    /// <returns>Ключ пользовательского кэша.</returns>
+    private static string CacheKey(AdminMasterFilter filter) =>
+        CacheKeys.User(string.Concat("admin:masters:", FilterStatus(filter)));
+
+    /// <summary>
+    /// Слово статуса в ключе — то же, что уходит в API, а не имя перечисления.
+    /// </summary>
+    /// <param name="filter">Фильтр очереди.</param>
+    /// <returns><c>pending</c>, <c>all</c> или <c>hidden</c>.</returns>
+    private static string FilterStatus(AdminMasterFilter filter) => filter switch
+    {
+        AdminMasterFilter.All => "all",
+        AdminMasterFilter.Hidden => "hidden",
+        _ => "pending",
+    };
+
+    /// <summary>
+    /// Склеивает уже загруженные строки с новой страницей без дублей.
+    /// </summary>
+    /// <remarks>
+    /// Повтор упавшей догрузки тем же курсором может вернуть уже показанную строку: в снимок
+    /// она попадает один раз и остаётся на своём месте в порядке списка.
+    /// </remarks>
+    /// <param name="loaded">Уже загруженные сырые ответы.</param>
+    /// <param name="page">Строки новой страницы.</param>
+    /// <returns>Склеенный список без повторов.</returns>
+    private static List<AdminBarberResponse> MergeLoadedMasters(
+        IReadOnlyList<AdminBarberResponse> loaded,
+        IReadOnlyList<AdminBarberResponse> page)
+    {
+        var merged = loaded.ToList();
+
+        foreach (var master in page)
+        {
+            if (merged.All(item => item.Id != master.Id))
+            {
+                merged.Add(master);
+            }
+        }
+
+        return merged;
+    }
+
+    /// <summary>
+    /// Запоминает момент сохранения показанных данных из кэша и поднимает уведомления пометки.
+    /// </summary>
+    /// <remarks>
+    /// Свежее чтение передаёт <c>null</c> и снимает пометку; сбой чтения её не трогает, потому
+    /// что показанные строки при этом остаются прежними.
+    /// </remarks>
+    /// <param name="savedAt">Момент сохранения кэша либо <c>null</c>, если данные свежие.</param>
+    private void SetOfflineSavedAt(DateTimeOffset? savedAt)
+    {
+        if (_offlineSavedAt == savedAt)
+        {
+            return;
+        }
+
+        _offlineSavedAt = savedAt;
+        OnPropertyChanged(nameof(OfflineNotice));
+        OnPropertyChanged(nameof(HasOfflineNotice));
+    }
+
+    /// <summary>
     /// Гасит сессию: пара мертва, экран вернёт к форме входа.
     /// </summary>
     /// <returns>Задача очистки сессии.</returns>
@@ -948,3 +1156,17 @@ public sealed partial class AdminMastersViewModel : ObservableObject
         Retry,
     }
 }
+
+/// <summary>
+/// Снимок очереди мастеров для локального кэша: загруженные строки и курсор следующей.
+/// </summary>
+/// <remarks>
+/// Курсор лежит внутри снимка, а ключ кэша один на фильтр: так офлайн восстанавливаются и
+/// строки, и догрузка. Хранятся сырые ответы API, чтобы после восстановления строки
+/// собирались тем же <see cref="AdminMasterItem"/>, что и онлайн.
+/// </remarks>
+/// <param name="Items">Загруженные строки в порядке списка.</param>
+/// <param name="NextCursor">Курсор следующей страницы либо <c>null</c>, если она последняя.</param>
+public sealed record AdminMastersSnapshot(
+    IReadOnlyList<AdminBarberResponse> Items,
+    string? NextCursor);

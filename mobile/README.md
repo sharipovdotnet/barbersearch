@@ -782,6 +782,59 @@ status bar itself in edge-to-edge mode, so it keeps its own colour. iOS takes th
 appearance from the same theme. `tests/BarberSearch.Mobile.Core.Tests/ThemingTests.cs` covers the
 stored codes, the System default and the write/read round-trip.
 
+## Offline cache (stage 1)
+
+Stage 1 makes reading screens show the last successful response when the device is offline or the
+server is unreachable. Online behavior is unchanged.
+
+- **Storage.** `Microsoft.Data.Sqlite` (the only new package) lives in
+  `BarberSearch.Mobile.Core`; the database is `offline-cache.db` in the app's private data
+  directory (`FileSystem.AppDataDirectory`). One table
+  `cache_entry(key, payload, saved_at)` stores JSON (`ApiJson.Options`) and UTC timestamps.
+  `InMemoryLocalCache` is the test double.
+- **Read policy.** `IOfflineReader.ReadAsync(key, fetch, maxAge)` is network-first: online it calls
+  the API, writes a successful response and returns fresh data; when the request fails retryably
+  (transport, 5xx, 408/429, timeout with a live caller token) or `IConnectivity.IsOnline` is
+  false it returns a valid cached entry with its `SavedAt`. `400`/`401`/`403`/`404` and caller
+  cancellation pass through untouched. No cache, or an entry older than its TTL, keeps the old
+  error and retry loop.
+- **Keys and TTL.** Public data is under `public:` (`CacheKeys.Public(...)`), the current user's
+  data under `user:` (`CacheKeys.User(...)`). Shared keys include
+  `public:catalog:specializations`, `public:catalog:hair-services`, `public:barber:{id}`,
+  `public:barber:{id}:reviews`, `public:search:...`, `user:auth-me`, `user:me`,
+  `user:favorites`, `user:admin-summary`, `user:barber-request`, `user:support-unread` and
+  `user:barber-notifications-unread`. Screen keys are `user:bookings:upcoming|past`,
+  `user:reviews:mine`, `user:support:active|history|request:{id}`,
+  `user:barber-bookings:upcoming|past`, `user:barber-schedule:{yyyy-MM-dd}`,
+  `user:barber-salons`, `user:barber-own-profile`, `user:barber-notifications`,
+  `user:barber-statistics:{from}:{to}:{compare}`, `user:admin:reviews:{status}`,
+  `user:admin:review:{id}`, `user:admin:photos:avatars|portfolio`,
+  `user:admin:masters:{status}`, `user:admin:master:{id}`, `user:admin:requests:{status}`,
+  `user:admin:request:{id}`, `user:admin:support:{filter}` and
+  `user:admin:support-request:{id}`. TTLs: search results 24 h; catalogs and public barber cards
+  7 days; all user data 30 days. Paginated screens store `{ items, nextCursor }` in one snapshot,
+  so the loaded pages come back offline and loading more resumes online.
+- **Notice.** Screens bind `Controls/OfflineNoticeView` to `OfflineNotice`/`HasOfflineNotice`;
+  the text comes from `OfflineText.Notice(savedAt)`: «Нет доступа к серверу. Показаны сохранённые
+  данные на ДД.ММ.ГГГГ ЧЧ:ММ.» / "Server unavailable. Showing saved data from {0}.". The
+  earliest `SavedAt` among visible cached data wins and a fresh read removes the notice.
+- **Session cleanup.** `TokenSession.ClearAsync` calls `ISessionDataCleaner`
+  (`SessionCacheCleaner`) after clearing the token pair: every `user:` key is deleted, `public:`
+  keys stay, and a cleanup failure never prevents `SessionEnded`. A session-less cold start runs
+  the same cleanup in the background. The user cache survives process restarts and token rotation.
+- **Not in stage 1.** Writes (POST/PUT/DELETE/PATCH) stay online-only and are not queued or
+  applied optimistically. Slots, city suggestions, images/media, tokens, the push token,
+  PIN/biometrics and theme/language are not cached. There is no background sync, outbox,
+  database encryption, image cache or realtime; cached screens refresh through their existing
+  triggers (screen appearance, pull-to-refresh, the 30 s bookings/cabinet timers, the 7 s support
+  timer, search and retry).
+- **How to verify.** `dotnet test tests/BarberSearch.Mobile.Core.Tests` covers the foundation
+  (`OfflineReaderTests`, `SqliteLocalCacheTests`, `SessionCacheCleanerTests`,
+  `TokenSessionCacheCleanupTests`, `OfflineTextTests`, `CacheKeysTests`) and the per-screen
+  `*OfflineTests`. On a device: load the screens online, enable airplane mode, restart the app
+  and check that saved data appears under the notice; writes must still fail with the usual
+  network error, and signing out must clear `user:` data.
+
 ## Build and run
 
 The app builds against the production stand by default, so no local backend is needed. On Windows

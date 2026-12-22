@@ -1,5 +1,7 @@
 using System.Net;
+using BarberSearch.Contracts.Admin;
 using BarberSearch.Contracts.BarberRequests;
+using BarberSearch.Contracts.BarberRequests.GetMyBarberRequest;
 using BarberSearch.Contracts.Common;
 using BarberSearch.Contracts.Users.Me;
 using BarberSearch.Domain.BarberRequests;
@@ -13,6 +15,7 @@ using BarberSearch.Mobile.Core.Auth;
 using BarberSearch.Mobile.Core.Auth.QuickSignIn;
 using BarberSearch.Mobile.Core.Formatting;
 using BarberSearch.Mobile.Core.Localization;
+using BarberSearch.Mobile.Core.Offline;
 using BarberSearch.Mobile.Core.Push;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -91,6 +94,16 @@ public sealed partial class ProfileViewModel : ObservableObject, IPinSetupOwner
     private readonly IAdminSummaryApi? _adminSummaryApi;
     private readonly TokenSession _session;
     private readonly IPushRegistrar _push;
+
+    /// <summary>
+    /// Чтение через локальный кэш; <c>null</c> — экран собран без него, и чтения идут прямо
+    /// в API, как до среза офлайн-режима.
+    /// </summary>
+    /// <remarks>
+    /// Необязательный параметр в конце конструктора: существующие позиционные вызовы (DI и
+    /// тесты без кэша) компилируются как раньше, а их поведение и тексты не меняются.
+    /// </remarks>
+    private readonly IOfflineReader? _offline;
 
     /// <summary>
     /// Быстрый вход: запечатанная сессия и политика попыток; <c>null</c> — экран собран без
@@ -202,6 +215,28 @@ public sealed partial class ProfileViewModel : ObservableObject, IPinSetupOwner
     private bool _isPageVisible;
 
     /// <summary>
+    /// Момент сохранения показанного профиля, если он пришёл из кэша; <c>null</c> — профиль
+    /// свежий либо ещё не загружен.
+    /// </summary>
+    private DateTimeOffset? _profileCachedAt;
+
+    /// <summary>
+    /// Момент сохранения показанной строки заявки на роль мастера, если она из кэша.
+    /// </summary>
+    private DateTimeOffset? _barberRequestCachedAt;
+
+    /// <summary>
+    /// Момент сохранения показанного бейджа администрирования, если сводка из кэша.
+    /// </summary>
+    private DateTimeOffset? _adminSummaryCachedAt;
+
+    /// <summary>
+    /// Самая ранняя метка сохранения среди реально показанных кэшированных данных; <c>null</c> —
+    /// на экране только свежие данные.
+    /// </summary>
+    private DateTimeOffset? _offlineSavedAt;
+
+    /// <summary>
     /// Создаёт экран профиля.
     /// </summary>
     /// <param name="authApi">Вход и выход.</param>
@@ -240,6 +275,10 @@ public sealed partial class ProfileViewModel : ObservableObject, IPinSetupOwner
     /// Память о выборе режима: по ней после входа по паролю показывается предложение включить
     /// быстрый вход снова. Необязательный параметр в конце: прежние вызовы не меняются.
     /// </param>
+    /// <param name="offline">
+    /// Чтение с переходом на локальный кэш; <c>null</c> — кэша нет, поведение экрана остаётся
+    /// прежним. Стоит последним, чтобы прежние вызовы не менялись.
+    /// </param>
     public ProfileViewModel(
         IAuthApi authApi,
         IAccountApi accountApi,
@@ -251,7 +290,8 @@ public sealed partial class ProfileViewModel : ObservableObject, IPinSetupOwner
         IAdminSummaryApi? adminSummaryApi = null,
         QuickSignInService? quickSignIn = null,
         PinSignInService? pinSignIn = null,
-        IQuickSignInIntentStore? quickSignInIntent = null)
+        IQuickSignInIntentStore? quickSignInIntent = null,
+        IOfflineReader? offline = null)
     {
         ArgumentNullException.ThrowIfNull(authApi);
         ArgumentNullException.ThrowIfNull(accountApi);
@@ -267,6 +307,7 @@ public sealed partial class ProfileViewModel : ObservableObject, IPinSetupOwner
         _quickSignIn = quickSignIn;
         _pinSignIn = pinSignIn;
         _quickSignInIntent = quickSignInIntent;
+        _offline = offline;
 
         _pinKeypad = new PinKeypad(CompletePinAsync);
         _pinKeypad.InputStarted += OnPinInputStarted;
@@ -954,6 +995,17 @@ public sealed partial class ProfileViewModel : ObservableObject, IPinSetupOwner
     public bool HasProfileError => ProfileError is not null;
 
     /// <summary>
+    /// Пометка о показанных сохранённых данных; <c>null</c>, когда на экране только свежие
+    /// данные или кэша нет.
+    /// </summary>
+    public string? OfflineNotice => _offlineSavedAt is { } savedAt ? OfflineText.Notice(savedAt) : null;
+
+    /// <summary>
+    /// Видна ли пометка о показанных сохранённых данных.
+    /// </summary>
+    public bool HasOfflineNotice => _offlineSavedAt is not null;
+
+    /// <summary>
     /// Можно ли править поля и нажимать «Войти».
     /// </summary>
     public bool IsFormEnabled => !IsSigningIn;
@@ -1170,6 +1222,13 @@ public sealed partial class ProfileViewModel : ObservableObject, IPinSetupOwner
             : _quickSignIn?.BlockedNotice == true
                 ? QuickSignInText.Blocked
                 : null;
+
+        // Данные прошлого пользователя на экране не остаются, поэтому и метки кэшированных
+        // копий забываются вместе с профилем: пометка не переживает выход.
+        _profileCachedAt = null;
+        _barberRequestCachedAt = null;
+        _adminSummaryCachedAt = null;
+        UpdateOfflineNotice();
     }
 
     /// <summary>
@@ -2204,9 +2263,11 @@ public sealed partial class ProfileViewModel : ObservableObject, IPinSetupOwner
 
         try
         {
-            var profile = await _accountApi.GetMyProfileAsync(cancellationToken);
+            var profile = await ReadProfileAsync(cancellationToken);
 
-            ApplyProfile(profile);
+            _profileCachedAt = profile.FromCache ? profile.SavedAt : null;
+
+            ApplyProfile(profile.Value);
             ProfileError = null;
             _profileFailureKind = ApiFailureKind.None;
 
@@ -2274,6 +2335,32 @@ public sealed partial class ProfileViewModel : ObservableObject, IPinSetupOwner
         TryStartAutoRetry();
 
         return kind;
+    }
+
+    /// <summary>
+    /// Читает профиль через кэш либо напрямую, если кэш экрану не передан.
+    /// </summary>
+    /// <remarks>
+    /// Без <see cref="_offline"/> остаётся прежний прямой запрос: тесты и старые вызовы без
+    /// кэша должны вести себя ровно так же, как до среза.
+    /// </remarks>
+    /// <param name="cancellationToken">Токен отмены.</param>
+    /// <returns>Профиль и сведения о том, взят ли он из кэша.</returns>
+    private async Task<OfflineResult<MyProfileResponse>> ReadProfileAsync(CancellationToken cancellationToken)
+    {
+        if (_offline is null)
+        {
+            return new OfflineResult<MyProfileResponse>(
+                await _accountApi.GetMyProfileAsync(cancellationToken),
+                false,
+                null);
+        }
+
+        return await _offline.ReadAsync(
+            CacheKeys.User(CacheKeys.Me),
+            token => _accountApi.GetMyProfileAsync(token),
+            CacheDurations.UserData,
+            cancellationToken);
     }
 
     /// <summary>
@@ -2358,6 +2445,9 @@ public sealed partial class ProfileViewModel : ObservableObject, IPinSetupOwner
     {
         if (_barberRequestsApi is null || !CanRequestBarberRole)
         {
+            _barberRequestCachedAt = null;
+            UpdateOfflineNotice();
+
             return ApiFailureKind.None;
         }
 
@@ -2365,10 +2455,12 @@ public sealed partial class ProfileViewModel : ObservableObject, IPinSetupOwner
 
         try
         {
-            var response = await _barberRequestsApi.GetMineAsync(cancellationToken);
+            var response = await ReadBarberRequestAsync(cancellationToken);
 
             _barberRequestFailureKind = null;
-            ApplyBarberRequest(response.Request);
+            _barberRequestCachedAt = response.FromCache ? response.SavedAt : null;
+            ApplyBarberRequest(response.Value.Request);
+            UpdateOfflineNotice();
         }
         catch (BarberSearchApiException exception) when (exception.StatusCode == HttpStatusCode.Unauthorized)
         {
@@ -2407,6 +2499,33 @@ public sealed partial class ProfileViewModel : ObservableObject, IPinSetupOwner
         TryStartBarberRequestAutoRetry();
 
         return kind;
+    }
+
+    /// <summary>
+    /// Читает свою заявку через кэш либо напрямую, если кэш экрану не передан.
+    /// </summary>
+    /// <remarks>
+    /// Отсутствие заявки — законный ответ, поэтому <c>null</c> в кэше тоже валидная запись:
+    /// офлайн-хаб не теряет строку и не выдаёт чужой статус за свежий.
+    /// </remarks>
+    /// <param name="cancellationToken">Токен отмены.</param>
+    /// <returns>Заявка и сведения о том, взята ли она из кэша.</returns>
+    private async Task<OfflineResult<MyBarberRequestResponse>> ReadBarberRequestAsync(
+        CancellationToken cancellationToken)
+    {
+        if (_offline is null)
+        {
+            return new OfflineResult<MyBarberRequestResponse>(
+                await _barberRequestsApi!.GetMineAsync(cancellationToken),
+                false,
+                null);
+        }
+
+        return await _offline.ReadAsync(
+            CacheKeys.User(CacheKeys.BarberRequestMine),
+            token => _barberRequestsApi!.GetMineAsync(token),
+            CacheDurations.UserData,
+            cancellationToken);
     }
 
     /// <summary>
@@ -2499,25 +2618,118 @@ public sealed partial class ProfileViewModel : ObservableObject, IPinSetupOwner
         if (_adminSummaryApi is null || !IsAdmin)
         {
             AdminPendingCount = 0;
+            _adminSummaryCachedAt = null;
+            UpdateOfflineNotice();
 
             return;
         }
 
         try
         {
-            var summary = await _adminSummaryApi.GetSummaryAsync(cancellationToken);
+            var summary = await ReadAdminSummaryAsync(cancellationToken);
 
-            AdminPendingCount = summary.Reviews.PendingCount
-                + summary.Photos.PendingAvatarsCount
-                + summary.Photos.PendingPortfolioCount
-                + summary.Barbers.UnverifiedCount
-                + summary.BarberRequests.PendingCount;
+            _adminSummaryCachedAt = summary.FromCache ? summary.SavedAt : null;
+            AdminPendingCount = summary.Value.Reviews.PendingCount
+                + summary.Value.Photos.PendingAvatarsCount
+                + summary.Value.Photos.PendingPortfolioCount
+                + summary.Value.Barbers.UnverifiedCount
+                + summary.Value.BarberRequests.PendingCount;
         }
         catch (Exception)
         {
             // Молча: сводка — украшение строки, у неё нет ни своего состояния, ни «Повторить».
             AdminPendingCount = 0;
+            _adminSummaryCachedAt = null;
         }
+
+        UpdateOfflineNotice();
+    }
+
+    /// <summary>
+    /// Читает сводку очередей через кэш либо напрямую, если кэш экрану не передан.
+    /// </summary>
+    /// <remarks>
+    /// Сводка — единственный источник бейджа, поэтому офлайн она показывает последнее
+    /// сохранённое число, а не обнуляет строку; сбой чтения по-прежнему молча даёт ноль.
+    /// </remarks>
+    /// <param name="cancellationToken">Токен отмены.</param>
+    /// <returns>Сводка и сведения о том, взята ли она из кэша.</returns>
+    private async Task<OfflineResult<AdminSummaryResponse>> ReadAdminSummaryAsync(
+        CancellationToken cancellationToken)
+    {
+        if (_offline is null)
+        {
+            return new OfflineResult<AdminSummaryResponse>(
+                await _adminSummaryApi!.GetSummaryAsync(cancellationToken),
+                false,
+                null);
+        }
+
+        return await _offline.ReadAsync(
+            CacheKeys.User(CacheKeys.AdminSummary),
+            token => _adminSummaryApi!.GetSummaryAsync(token),
+            CacheDurations.UserData,
+            cancellationToken);
+    }
+
+    /// <summary>
+    /// Пересчитывает пометку о сохранённых данных по тому, что реально показано на экране.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Учитываются только видимые источники: профиль (без него хаба нет), строка заявки у
+    /// клиента и бейдж у администратора. Профиль без роли клиента или администратора не
+    /// показывает ни заявки, ни бейджа, поэтому их кэшированные копии пометку не включают.
+    /// </para>
+    /// <para>
+    /// Если показано несколько кэшированных копий, берётся самая старая: пометка должна
+    /// честно говорить о худшем возрасте данных на экране, а не о лучшем.
+    /// </para>
+    /// </remarks>
+    private void UpdateOfflineNotice()
+    {
+        DateTimeOffset? earliest = _profile is null ? null : _profileCachedAt;
+
+        if (CanRequestBarberRole)
+        {
+            earliest = Earliest(earliest, _barberRequestCachedAt);
+        }
+
+        if (IsAdmin && HasAdminPending)
+        {
+            earliest = Earliest(earliest, _adminSummaryCachedAt);
+        }
+
+        if (earliest == _offlineSavedAt)
+        {
+            return;
+        }
+
+        _offlineSavedAt = earliest;
+
+        OnPropertyChanged(nameof(OfflineNotice));
+        OnPropertyChanged(nameof(HasOfflineNotice));
+    }
+
+    /// <summary>
+    /// Выбирает более ранний из двух моментов сохранения.
+    /// </summary>
+    /// <param name="left">Первый момент или <c>null</c>.</param>
+    /// <param name="right">Второй момент или <c>null</c>.</param>
+    /// <returns>Самый ранний из заданных моментов либо <c>null</c>.</returns>
+    private static DateTimeOffset? Earliest(DateTimeOffset? left, DateTimeOffset? right)
+    {
+        if (left is null)
+        {
+            return right;
+        }
+
+        if (right is null)
+        {
+            return left;
+        }
+
+        return left <= right ? left : right;
     }
 
     /// <summary>
@@ -2558,6 +2770,9 @@ public sealed partial class ProfileViewModel : ObservableObject, IPinSetupOwner
         OnPropertyChanged(nameof(ShowLoading));
         OnPropertyChanged(nameof(ShowProfileLoading));
         OnPropertyChanged(nameof(ShowProfileError));
+
+        // Пометка зависит от роли и загруженности профиля: пересчитываем после их смены.
+        UpdateOfflineNotice();
     }
 
     /// <summary>

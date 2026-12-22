@@ -3,6 +3,7 @@
     x:Class="BarberSearch.Mobile.Views.Barber.BarberScheduleView"
     xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
     xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+    xmlns:controls="clr-namespace:BarberSearch.Mobile.Controls"
     xmlns:loc="clr-namespace:BarberSearch.Mobile.Localization"
     xmlns:vm="clr-namespace:BarberSearch.Mobile.Core.ViewModels.Barber;assembly=BarberSearch.Mobile.Core"
     x:DataType="vm:BarberScheduleViewModel">
@@ -20,6 +21,15 @@
 
         <ScrollView>
             <VerticalStackLayout Padding="0,0,0,24" Spacing="12">
+
+                <!--
+                    Офлайн раздел показывает последнюю сохранённую неделю с пометкой о моменте
+                    сохранения. Плашка стоит над содержимым прокрутки: шапка и кнопки остаются
+                    на месте, а дата видна сразу над расписанием.
+                -->
+                <controls:OfflineNoticeView
+                    IsVisible="{Binding HasOfflineNotice}"
+                    Text="{Binding OfflineNotice}" />
 
                 <!-- Баннер о результате правки: сохранено, добавлено, удалено. -->
                 <Border

@@ -9,6 +9,7 @@ using BarberSearch.Mobile.Core.Auth;
 using BarberSearch.Mobile.Core.Auth.QuickSignIn;
 using BarberSearch.Mobile.Core.Formatting;
 using BarberSearch.Mobile.Core.Localization;
+using BarberSearch.Mobile.Core.Offline;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 
@@ -33,6 +34,12 @@ namespace BarberSearch.Mobile.Core.ViewModels;
 /// Профиль читается при каждом появлении экрана — первый раз с индикатором, повторно молча.
 /// Ошибка тихого обновления данные не убирает; <c>401</c> гасит сессию и возвращает на
 /// вкладку «Профиль».
+/// </para>
+/// <para>
+/// С переданным <c>IOfflineReader</c> профиль читается под общим ключом <c>user:me</c>: без
+/// сети email и статус подтверждения берутся из сохранённой копии и помечаются строкой о
+/// данных из кэша. Смена пароля, письмо подтверждения, код и биометрия остаются сетевыми или
+/// локальными, как и прежде.
 /// </para>
 /// </remarks>
 public sealed partial class SecurityViewModel : ObservableObject, IPinSetupOwner
@@ -103,6 +110,11 @@ public sealed partial class SecurityViewModel : ObservableObject, IPinSetupOwner
     private readonly IQuickSignInIntentStore? _quickSignInIntent;
 
     /// <summary>
+    /// Чтение профиля с переходом на локальный кэш; <c>null</c> — экран ходит в API напрямую.
+    /// </summary>
+    private readonly IOfflineReader? _offline;
+
+    /// <summary>
     /// Цикл автоповтора чтения профиля: под причиной ошибки видна строка «Пробуем снова…».
     /// </summary>
     private readonly AutoRetryLoop _autoRetry;
@@ -121,6 +133,11 @@ public sealed partial class SecurityViewModel : ObservableObject, IPinSetupOwner
     /// Страница сейчас видна: цикл автоповтора работает только пока это так.
     /// </summary>
     private bool _isPageVisible;
+
+    /// <summary>
+    /// Момент сохранения показанных из кэша данных; <c>null</c>, когда данные свежие.
+    /// </summary>
+    private DateTimeOffset? _offlineSavedAt;
 
     private MyProfileResponse? _profile;
 
@@ -157,6 +174,10 @@ public sealed partial class SecurityViewModel : ObservableObject, IPinSetupOwner
     /// Память о выборе режима: пишется при включении и стирается при выключении, смене пароля и
     /// блокировке. Необязательный параметр в конце, чтобы прежние вызовы не менялись.
     /// </param>
+    /// <param name="offline">
+    /// Офлайн-чтение профиля; <c>null</c> — прежнее поведение без кэша. Параметр необязательный
+    /// и стоит последним, чтобы существующие вызовы (DI и тесты) не менялись.
+    /// </param>
     public SecurityViewModel(
         IAccountApi accountApi,
         IAuthApi authApi,
@@ -164,7 +185,8 @@ public sealed partial class SecurityViewModel : ObservableObject, IPinSetupOwner
         QuickSignInService quickSignIn,
         AutoRetryLoop? autoRetry = null,
         PinSignInService? pinSignIn = null,
-        IQuickSignInIntentStore? quickSignInIntent = null)
+        IQuickSignInIntentStore? quickSignInIntent = null,
+        IOfflineReader? offline = null)
     {
         ArgumentNullException.ThrowIfNull(accountApi);
         ArgumentNullException.ThrowIfNull(authApi);
@@ -177,6 +199,7 @@ public sealed partial class SecurityViewModel : ObservableObject, IPinSetupOwner
         _quickSignIn = quickSignIn;
         _pinSignIn = pinSignIn;
         _quickSignInIntent = quickSignInIntent;
+        _offline = offline;
 
         _autoRetry = autoRetry ?? new AutoRetryLoop();
         _autoRetry.StateChanged += OnAutoRetryStateChanged;
@@ -559,6 +582,20 @@ public sealed partial class SecurityViewModel : ObservableObject, IPinSetupOwner
     public string? ErrorMessage => ProfileError;
 
     /// <summary>
+    /// Пометка о показанных сохранённых данных; <c>null</c>, когда профиль свежий.
+    /// </summary>
+    /// <remarks>
+    /// Текст собирается при чтении свойства, а не при загрузке: пометка следует за текущим
+    /// языком интерфейса так же, как остальные подписи экрана.
+    /// </remarks>
+    public string? OfflineNotice => _offlineSavedAt is { } at ? OfflineText.Notice(at) : null;
+
+    /// <summary>
+    /// Показывать ли пометку «данные из кэша» над содержимым.
+    /// </summary>
+    public bool HasOfflineNotice => _offlineSavedAt is not null;
+
+    /// <summary>
     /// Подпись статуса: «Адрес подтверждён.» / «Адрес не подтверждён.».
     /// </summary>
     public string IsEmailVerifiedText => IsEmailVerified
@@ -723,6 +760,7 @@ public sealed partial class SecurityViewModel : ObservableObject, IPinSetupOwner
         VerificationError = null;
         IsSendingVerification = false;
         ProfileError = null;
+        SetOfflineSavedAt(null);
 
         _quickSignInAvailability = null;
         IsQuickSignInBusy = false;
@@ -1592,10 +1630,11 @@ public sealed partial class SecurityViewModel : ObservableObject, IPinSetupOwner
 
         try
         {
-            var profile = await _accountApi.GetMyProfileAsync(cancellationToken);
+            var (profile, offlineSavedAt) = await ReadProfileAsync(cancellationToken);
 
             ProfileError = null;
             _profileFailureKind = ApiFailureKind.None;
+            SetOfflineSavedAt(offlineSavedAt);
             _profile = profile;
 
             Email = profile.Email;
@@ -1663,6 +1702,57 @@ public sealed partial class SecurityViewModel : ObservableObject, IPinSetupOwner
         TryStartAutoRetry();
 
         return kind;
+    }
+
+    /// <summary>
+    /// Читает профиль: напрямую или через локальный кэш, если экран открыт с ридером.
+    /// </summary>
+    /// <remarks>
+    /// Без ридера экран ходит в API как раньше. С ридером профиль читается под общим ключом
+    /// <c>user:me</c> со сроком личных данных: без сети экран получает сохранённые email и
+    /// статус подтверждения с пометкой, а сбой сети без кэша приходит тем же исключением, что
+    /// и прежде, поэтому ошибку, «Повторить» и цикл повтора экран показывает сам.
+    /// </remarks>
+    /// <param name="cancellationToken">Токен отмены.</param>
+    /// <returns>
+    /// Профиль и момент сохранения копии, если она взята из кэша; иначе <c>null</c>.
+    /// </returns>
+    private async Task<(MyProfileResponse Profile, DateTimeOffset? OfflineSavedAt)> ReadProfileAsync(
+        CancellationToken cancellationToken)
+    {
+        if (_offline is null)
+        {
+            return (await _accountApi.GetMyProfileAsync(cancellationToken), null);
+        }
+
+        var result = await _offline.ReadAsync(
+            CacheKeys.User(CacheKeys.Me),
+            token => _accountApi.GetMyProfileAsync(token),
+            CacheDurations.UserData,
+            cancellationToken);
+
+        return (result.Value, result.FromCache ? result.SavedAt : (DateTimeOffset?)null);
+    }
+
+    /// <summary>
+    /// Ставит или снимает пометку о показанных сохранённых данных.
+    /// </summary>
+    /// <remarks>
+    /// Пометка следует за тем, что реально видно на экране: свежее чтение её снимает, чтение из
+    /// кэша ставит с моментом сохранения, а сбой чтения уже показанные данные не трогает.
+    /// </remarks>
+    /// <param name="savedAt">Момент сохранения показанных данных; <c>null</c> — данные свежие.</param>
+    private void SetOfflineSavedAt(DateTimeOffset? savedAt)
+    {
+        if (_offlineSavedAt == savedAt)
+        {
+            return;
+        }
+
+        _offlineSavedAt = savedAt;
+
+        OnPropertyChanged(nameof(OfflineNotice));
+        OnPropertyChanged(nameof(HasOfflineNotice));
     }
 
     /// <summary>
