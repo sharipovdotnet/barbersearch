@@ -3,6 +3,7 @@
     x:Class="BarberSearch.Mobile.Pages.AdminSupportRequestsPage"
     xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
     xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+    xmlns:controls="clr-namespace:BarberSearch.Mobile.Controls"
     xmlns:loc="clr-namespace:BarberSearch.Mobile.Localization"
     xmlns:vm="clr-namespace:BarberSearch.Mobile.Core.ViewModels.Admin;assembly=BarberSearch.Mobile.Core"
     x:DataType="vm:AdminSupportRequestsViewModel"
@@ -108,6 +109,10 @@
             RowSpacing="12">
 
             <VerticalStackLayout Grid.Row="0" Spacing="8">
+
+                <controls:OfflineNoticeView
+                    IsVisible="{Binding HasOfflineNotice}"
+                    Text="{Binding OfflineNotice}" />
 
                 <Label
                     FontSize="14"

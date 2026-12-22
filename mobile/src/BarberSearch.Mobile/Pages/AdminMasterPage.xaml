@@ -3,6 +3,7 @@
     x:Class="BarberSearch.Mobile.Pages.AdminMasterPage"
     xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
     xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+    xmlns:controls="clr-namespace:BarberSearch.Mobile.Controls"
     xmlns:loc="clr-namespace:BarberSearch.Mobile.Localization"
     xmlns:vm="clr-namespace:BarberSearch.Mobile.Core.ViewModels.Admin;assembly=BarberSearch.Mobile.Core"
     x:DataType="vm:AdminMasterViewModel"
@@ -26,6 +27,11 @@
 
             <ScrollView IsVisible="{Binding ShowContent}" Padding="16">
                 <VerticalStackLayout Spacing="12">
+
+                    <!-- Пометка о сохранённых данных: над карточкой, не перекрывая шапку и кнопки. -->
+                    <controls:OfflineNoticeView
+                        IsVisible="{Binding HasOfflineNotice}"
+                        Text="{Binding OfflineNotice}" />
 
                     <!-- Личность: аватар, имя, email, грейд и состояние профиля. -->
                     <Border

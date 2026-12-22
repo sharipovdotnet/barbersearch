@@ -5,6 +5,7 @@ using BarberSearch.Contracts.Reviews.GetReviews;
 using BarberSearch.Mobile.Core.Api;
 using BarberSearch.Mobile.Core.Formatting;
 using BarberSearch.Mobile.Core.Localization;
+using BarberSearch.Mobile.Core.Offline;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 
@@ -57,6 +58,7 @@ public sealed partial class BarberReviewsSection : ObservableObject
     private readonly IBarberSearchApi _api;
     private readonly List<ReviewPage> _pages = [];
     private readonly AutoRetryLoop _reviewsAutoRetry;
+    private readonly IOfflineReader? _offline;
 
     private Guid _profileId;
     private TimeZoneInfo? _timeZone;
@@ -64,6 +66,22 @@ public sealed partial class BarberReviewsSection : ObservableObject
     private int _pageIndex;
     private int _generation;
     private CancellationTokenSource? _loadCts;
+
+    /// <summary>
+    /// Момент сохранения первой страницы, если она пришла из локального кэша; <c>null</c>,
+    /// когда страница свежая или сохранённой копии нет.
+    /// </summary>
+    /// <remarks>
+    /// Сохраняется только первая страница: её одну читает ридер, остальные страницы идут
+    /// прямо в сеть, поэтому их происхождение всегда свежее. Пометку показывает карточка,
+    /// а не секция.
+    /// </remarks>
+    private DateTimeOffset? _firstPageSavedAt;
+
+    /// <summary>
+    /// Последний отданный наружу момент сохранения: по сравнению с ним поднимается событие.
+    /// </summary>
+    private DateTimeOffset? _notifiedOfflineSavedAt;
 
     /// <summary>
     /// Снимок упавшего чтения: номер страницы и её курсор; <c>null</c>, когда повторять нечего.
@@ -106,11 +124,19 @@ public sealed partial class BarberReviewsSection : ObservableObject
     /// заводит себе второй жизненный цикл: цикл армит карточка, а параметр нужен, чтобы тест
     /// подменил паузы и не ждал реального времени.
     /// </param>
-    public BarberReviewsSection(IBarberSearchApi api, AutoRetryLoop? reviewsAutoRetry = null)
+    /// <param name="offline">
+    /// Локальный кэш чтений; <c>null</c> — прежнее поведение без кэша, первая страница всегда
+    /// читается из сети. Необязательный параметр последний, чтобы существующие вызовы не менялись.
+    /// </param>
+    public BarberReviewsSection(
+        IBarberSearchApi api,
+        AutoRetryLoop? reviewsAutoRetry = null,
+        IOfflineReader? offline = null)
     {
         ArgumentNullException.ThrowIfNull(api);
 
         _api = api;
+        _offline = offline;
 
         _reviewsAutoRetry = reviewsAutoRetry ?? new AutoRetryLoop();
         _reviewsAutoRetry.StateChanged += OnAutoRetryStateChanged;
@@ -220,6 +246,21 @@ public sealed partial class BarberReviewsSection : ObservableObject
     public event EventHandler? PageChanged;
 
     /// <summary>
+    /// Момент сохранения показанной страницы отзывов, если она пришла из кэша; <c>null</c>,
+    /// когда показана свежая страница, сохранённой копии нет или показана не первая страница.
+    /// </summary>
+    /// <remarks>
+    /// Из кэша приходит только первая страница. На второй и следующих пометка гаснет: строк
+    /// сохранённой первой страницы на экране уже нет, а сама свежая страница кэшу не обязана.
+    /// </remarks>
+    public DateTimeOffset? OfflineSavedAt => _pageIndex == 0 ? _firstPageSavedAt : null;
+
+    /// <summary>
+    /// Происхождение показанной страницы изменилось: карточка пересобирает свою пометку.
+    /// </summary>
+    public event EventHandler? OfflineStateChanged;
+
+    /// <summary>
     /// Загружает первую страницу и запоминает параметры показа.
     /// </summary>
     /// <remarks>
@@ -257,6 +298,7 @@ public sealed partial class BarberReviewsSection : ObservableObject
         IsFirstLoading = false;
         _failedPage = null;
         _lastFailureKind = ApiFailureKind.None;
+        _firstPageSavedAt = null;
         SummaryText = _total > 0 ? summaryText : string.Empty;
         IsEmpty = _total == 0;
 
@@ -493,6 +535,7 @@ public sealed partial class BarberReviewsSection : ObservableObject
             IsPageEmpty = false;
             _failedPage = null;
             _lastFailureKind = ApiFailureKind.None;
+            _firstPageSavedAt = null;
             Items.Clear();
 
             NotifyState();
@@ -502,15 +545,16 @@ public sealed partial class BarberReviewsSection : ObservableObject
 
         try
         {
-            var page = await _api.GetReviewsAsync(_profileId, null, PageSize, cts.Token);
+            var result = await ReadFirstPageAsync(cts.Token);
 
             if (generation != _generation)
             {
                 return ApiFailureKind.None;
             }
 
+            _firstPageSavedAt = result.FromCache ? result.SavedAt : null;
             _pages.Clear();
-            _pages.Add(ToPage(page));
+            _pages.Add(ToPage(result.Value));
             _pageIndex = 0;
             FirstErrorText = null;
             PageErrorText = null;
@@ -535,6 +579,7 @@ public sealed partial class BarberReviewsSection : ObservableObject
                 FirstErrorText = DescribeReadFailure(exception, kind, FirstPageFailedValue);
                 _failedPage = new FailedPage(0, null);
                 _lastFailureKind = kind;
+                _firstPageSavedAt = null;
 
                 NotifyState();
             }
@@ -835,6 +880,43 @@ public sealed partial class BarberReviewsSection : ObservableObject
         OnPropertyChanged(nameof(NextPageButtonText));
         NextPageCommand.NotifyCanExecuteChanged();
         PreviousPageCommand.NotifyCanExecuteChanged();
+
+        var offlineSavedAt = OfflineSavedAt;
+
+        if (offlineSavedAt == _notifiedOfflineSavedAt)
+        {
+            return;
+        }
+
+        _notifiedOfflineSavedAt = offlineSavedAt;
+        OfflineStateChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>
+    /// Читает первую страницу через локальный кэш.
+    /// </summary>
+    /// <remarks>
+    /// Первая страница одна сохраняется на устройстве: при сетевом сбое офлайн показывает
+    /// последние загруженные отзывы. Следующие страницы кэшу не принадлежат и читаются прямо
+    /// в сеть, поэтому «Дальше» без связи остаётся сегодняшней ошибкой догрузки.
+    /// </remarks>
+    /// <param name="cancellationToken">Токен отмены.</param>
+    /// <returns>Страница отзывов и её происхождение.</returns>
+    private async Task<OfflineResult<PagedResponse<ReviewResponse>>> ReadFirstPageAsync(
+        CancellationToken cancellationToken)
+    {
+        if (_offline is null)
+        {
+            var page = await _api.GetReviewsAsync(_profileId, null, PageSize, cancellationToken);
+
+            return new OfflineResult<PagedResponse<ReviewResponse>>(page, false, null);
+        }
+
+        return await _offline.ReadAsync(
+            CacheKeys.Public(CacheKeys.BarberReviews(_profileId)),
+            token => _api.GetReviewsAsync(_profileId, null, PageSize, token),
+            CacheDurations.PublicCard,
+            cancellationToken);
     }
 
     /// <summary>

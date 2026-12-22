@@ -1,14 +1,17 @@
 using System.Collections.ObjectModel;
 using System.Net;
+using System.Runtime.ExceptionServices;
 using BarberSearch.Contracts.BarberProfiles.GetBarberProfile;
 using BarberSearch.Contracts.BarberProfiles.GetBarberSlots;
 using BarberSearch.Contracts.Bookings.GetBookings;
+using BarberSearch.Contracts.Common;
 using BarberSearch.Mobile.Core.Api;
 using BarberSearch.Mobile.Core.Api.Account;
 using BarberSearch.Mobile.Core.Api.Bookings;
 using BarberSearch.Mobile.Core.Auth;
 using BarberSearch.Mobile.Core.Formatting;
 using BarberSearch.Mobile.Core.Localization;
+using BarberSearch.Mobile.Core.Offline;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 
@@ -51,6 +54,13 @@ namespace BarberSearch.Mobile.Core.ViewModels;
 /// Ошибки показываются по статусу и публичным кодам, никогда по английскому <c>detail</c>.
 /// <c>401</c> гасит сессию и возвращает гейт входа; <c>429</c> и сеть — это разные тексты.
 /// </para>
+/// <para>
+/// Чтение списка, карточек мастеров и <c>/me</c> идёт через <see cref="IOfflineReader"/>: для
+/// каждой вкладки сохраняется снимок «строки + курсор следующей страницы», карточки — под
+/// публичным ключом мастера. Без сети экран показывает последний снимок с пометкой
+/// <see cref="OfflineNotice"/>, а догрузка следующей страницы остаётся онлайн-операцией.
+/// Ридер необязателен: без него экран работает как раньше, без кэша.
+/// </para>
 /// </remarks>
 public sealed partial class BookingsViewModel : ObservableObject
 {
@@ -88,16 +98,32 @@ public sealed partial class BookingsViewModel : ObservableObject
     private readonly IAccountApi _accountApi;
     private readonly TokenSession _session;
     private readonly TimeProvider _timeProvider;
+    private readonly IOfflineReader? _offline;
 
     /// <summary>
     /// Кэш карточек мастеров: <c>null</c> — карточка не загрузилась, повторять запрос не нужно.
     /// </summary>
     private readonly Dictionary<Guid, BarberProfileResponse?> _profiles = [];
 
+    /// <summary>
+    /// Момент сохранения карточки, если она пришла из кэша; <c>null</c> — свежая или карточки нет.
+    /// </summary>
+    /// <remarks>
+    /// Живёт рядом с <see cref="_profiles"/>: карточка запрашивается один раз за жизнь
+    /// ViewModel, поэтому и её происхождение не меняется до сброса аккаунта. В пометку о кэше
+    /// попадает только карточка, применённая к строке активной вкладки.
+    /// </remarks>
+    private readonly Dictionary<Guid, DateTimeOffset?> _profileSavedAt = [];
+
     private readonly BookingListState _upcoming;
     private readonly BookingListState _history;
 
     private Guid? _userId;
+
+    /// <summary>
+    /// Момент сохранения самых старых показанных данных, пришедших из кэша; <c>null</c> — свежие.
+    /// </summary>
+    private DateTimeOffset? _offlineSavedAt;
 
     /// <summary>
     /// Поколение сессии, при котором прочитан <see cref="_userId"/>; <c>null</c> — ещё не читали.
@@ -164,6 +190,11 @@ public sealed partial class BookingsViewModel : ObservableObject
     /// <c>null</c> — собственный цикл с обычным расписанием. Параметр необязательный и стоит
     /// последним, чтобы существующие позиционные вызовы (DI и тесты) не менялись.
     /// </param>
+    /// <param name="offline">
+    /// Ридер с локальным кэшем; <c>null</c> — экран работает как раньше, без кэша. Параметр
+    /// необязательный и стоит последним, чтобы существующие позиционные вызовы (DI и тесты)
+    /// не менялись.
+    /// </param>
     public BookingsViewModel(
         IBookingsApi bookingsApi,
         IBarberSearchApi barberApi,
@@ -171,7 +202,8 @@ public sealed partial class BookingsViewModel : ObservableObject
         TokenSession session,
         TimeProvider timeProvider,
         AutoRetryLoop? autoRetry = null,
-        AutoRetryLoop? loadMoreAutoRetry = null)
+        AutoRetryLoop? loadMoreAutoRetry = null,
+        IOfflineReader? offline = null)
     {
         ArgumentNullException.ThrowIfNull(bookingsApi);
         ArgumentNullException.ThrowIfNull(barberApi);
@@ -184,6 +216,7 @@ public sealed partial class BookingsViewModel : ObservableObject
         _accountApi = accountApi;
         _session = session;
         _timeProvider = timeProvider;
+        _offline = offline;
 
         _autoRetry = autoRetry ?? new AutoRetryLoop();
         _autoRetry.StateChanged += OnAutoRetryStateChanged;
@@ -361,6 +394,22 @@ public sealed partial class BookingsViewModel : ObservableObject
     /// Виден ли баннер о результате действия.
     /// </summary>
     public bool IsAnnouncementVisible => !string.IsNullOrEmpty(Announcement);
+
+    /// <summary>
+    /// Пометка о показанных сохранённых данных; <c>null</c>, когда на экране только свежие.
+    /// </summary>
+    /// <remarks>
+    /// Берётся самая ранняя из дат сохранения показанных данных, пришедших из кэша: снимка
+    /// активной вкладки и карточек мастеров её строк. Вкладка, скрытая сейчас, в расчёт не
+    /// входит, как и <c>/me</c>: его человек не видит. Дата форматируется
+    /// <see cref="OfflineText.Notice"/> в местном времени устройства.
+    /// </remarks>
+    public string? OfflineNotice => _offlineSavedAt is { } at ? OfflineText.Notice(at) : null;
+
+    /// <summary>
+    /// Показывать ли пометку о сохранённых данных над списком.
+    /// </summary>
+    public bool HasOfflineNotice => _offlineSavedAt is not null;
 
     private BookingListState ActiveState =>
         _tab == BookingsTab.Upcoming ? _upcoming : _history;
@@ -591,6 +640,7 @@ public sealed partial class BookingsViewModel : ObservableObject
         _userIdGeneration = null;
         _userIdFailureKind = ApiFailureKind.None;
         _profiles.Clear();
+        _profileSavedAt.Clear();
         ShowProfilesWarning = false;
         Announcement = null;
         IsRefreshing = false;
@@ -1028,11 +1078,10 @@ public sealed partial class BookingsViewModel : ObservableObject
 
         try
         {
-            var page = await _bookingsApi.GetBookingsAsync(
-                state.Scope,
+            var result = await ReadFirstPageAsync(
+                state,
                 userId,
-                cursor: null,
-                PageSize,
+                generation,
                 cancellationToken);
 
             if (generation != state.Generation)
@@ -1040,8 +1089,9 @@ public sealed partial class BookingsViewModel : ObservableObject
                 return ApiFailureKind.None;
             }
 
-            ReplaceItems(state, page.Items);
-            state.NextCursor = page.NextCursor;
+            ReplaceItems(state, result.Value.Items);
+            state.NextCursor = result.Value.NextCursor;
+            state.CachedSavedAt = result.FromCache ? result.SavedAt : null;
             state.HasLoaded = true;
             state.IsDirty = false;
             state.IsFirstLoading = false;
@@ -1053,7 +1103,7 @@ public sealed partial class BookingsViewModel : ObservableObject
 
             NotifyViewState();
 
-            await ResolveProfilesAsync(page.Items.Select(booking => booking.BarberProfileId));
+            await ResolveProfilesAsync(result.Value.Items.Select(booking => booking.BarberProfileId));
         }
         catch (Exception exception)
         {
@@ -1233,11 +1283,11 @@ public sealed partial class BookingsViewModel : ObservableObject
 
         try
         {
-            var page = await _bookingsApi.GetBookingsAsync(
-                state.Scope,
+            var result = await ReadNextPageAsync(
+                state,
+                generation,
                 userId,
                 cursor,
-                PageSize,
                 cancellationToken);
 
             if (generation != state.Generation || state.NextCursor != cursor)
@@ -1248,15 +1298,15 @@ public sealed partial class BookingsViewModel : ObservableObject
                 return ApiFailureKind.None;
             }
 
-            AppendItems(state, page.Items);
-            state.NextCursor = page.NextCursor;
+            AppendItems(state, result.Value.Items);
+            state.NextCursor = result.Value.NextCursor;
             state.LoadMoreError = null;
             state.LoadMoreFailureKind = ApiFailureKind.None;
             ClearLoadMoreRetrySnapshot(state);
 
             NotifyViewState();
 
-            await ResolveProfilesAsync(page.Items.Select(booking => booking.BarberProfileId));
+            await ResolveProfilesAsync(result.Value.Items.Select(booking => booking.BarberProfileId));
         }
         catch (Exception exception)
         {
@@ -1618,6 +1668,240 @@ public sealed partial class BookingsViewModel : ObservableObject
     }
 
     /// <summary>
+    /// Ключ снимка вкладки в локальном кэше: курсора в ключе нет, он лежит в самом снимке.
+    /// </summary>
+    /// <param name="scope">Вкладка списка.</param>
+    /// <returns>Ключ пользовательского пространства кэша.</returns>
+    private static string CacheKeyFor(BookingScope scope) =>
+        CacheKeys.User(scope == BookingScope.Upcoming ? "bookings:upcoming" : "bookings:past");
+
+    /// <summary>
+    /// Читает первую страницу вкладки через ридер: онлайн — с записью снимка, офлайн — из него.
+    /// </summary>
+    /// <param name="state">Вкладка: её скоуп, строки и поколение ответов.</param>
+    /// <param name="userId">Пользователь, от имени которого читаем.</param>
+    /// <param name="generation">Поколение ответов на старте чтения.</param>
+    /// <param name="cancellationToken">Токен отмены.</param>
+    /// <returns>Снимок первой страницы и признак, что он взят из кэша.</returns>
+    private async Task<OfflineResult<BookingsCacheSnapshot>> ReadFirstPageAsync(
+        BookingListState state,
+        Guid userId,
+        int generation,
+        CancellationToken cancellationToken)
+    {
+        if (_offline is null)
+        {
+            var page = await _bookingsApi.GetBookingsAsync(
+                state.Scope,
+                userId,
+                cursor: null,
+                PageSize,
+                cancellationToken);
+
+            return new OfflineResult<BookingsCacheSnapshot>(
+                new BookingsCacheSnapshot(page.Items, page.NextCursor),
+                FromCache: false,
+                SavedAt: null);
+        }
+
+        return await _offline.ReadAsync(
+            CacheKeyFor(state.Scope),
+            async token =>
+            {
+                var page = await _bookingsApi.GetBookingsAsync(
+                    state.Scope,
+                    userId,
+                    cursor: null,
+                    PageSize,
+                    token);
+
+                if (generation != state.Generation)
+                {
+                    // Пока страница летела, вкладку перечитали, скрыли или аккаунт сбросили:
+                    // ответ устарел, и снимок из него затёр бы более свежие или чужие данные.
+                    // Ридер не должен его записывать; экран этот сбой не покажет.
+                    throw new HttpRequestException("Страница записей устарела.");
+                }
+
+                return new BookingsCacheSnapshot(page.Items, page.NextCursor);
+            },
+            CacheDurations.UserData,
+            cancellationToken);
+    }
+
+    /// <summary>
+    /// Читает следующую страницу вкладки и обновляет снимок уже загруженного.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Догрузка бывает только онлайн. Снимок пишется после успешной страницы и содержит уже
+    /// весь показанный список с новым курсором; без этого офлайн-восстановление потеряло бы
+    /// догруженные строки.
+    /// </para>
+    /// <para>
+    /// Сохранённая копия здесь — не ответ «Дальше», а признак, что сеть страницу не дала.
+    /// Поэтому при признаке кэша наружу уходит исходный сбой (или транспорт, если сеть не
+    /// трогали вовсе): экран покажет прежнюю ошибку догрузки, строки и курсор останутся.
+    /// </para>
+    /// </remarks>
+    /// <param name="state">Вкладка, чью страницу читаем: из её строк собирается снимок.</param>
+    /// <param name="generation">Поколение ответов на старте чтения.</param>
+    /// <param name="userId">Пользователь, от имени которого читаем.</param>
+    /// <param name="cursor">Курсор следующей страницы.</param>
+    /// <param name="cancellationToken">Токен отмены.</param>
+    /// <returns>Снимок после догрузки и признак, что он взят из кэша.</returns>
+    private async Task<OfflineResult<BookingsCacheSnapshot>> ReadNextPageAsync(
+        BookingListState state,
+        int generation,
+        Guid userId,
+        string cursor,
+        CancellationToken cancellationToken)
+    {
+        if (_offline is null)
+        {
+            var page = await _bookingsApi.GetBookingsAsync(
+                state.Scope,
+                userId,
+                cursor,
+                PageSize,
+                cancellationToken);
+
+            return new OfflineResult<BookingsCacheSnapshot>(
+                new BookingsCacheSnapshot(page.Items, page.NextCursor),
+                FromCache: false,
+                SavedAt: null);
+        }
+
+        Exception? failure = null;
+
+        var result = await _offline.ReadAsync(
+            CacheKeyFor(state.Scope),
+            async token =>
+            {
+                try
+                {
+                    var page = await _bookingsApi.GetBookingsAsync(
+                        state.Scope,
+                        userId,
+                        cursor,
+                        PageSize,
+                        token);
+
+                    if (generation != state.Generation || state.NextCursor != cursor)
+                    {
+                        // Список успели перечитать или курсор сдвинулся: страница устарела,
+                        // и её снимок затёр бы уже показанное. Ридер не должен его писать;
+                        // экран этот сбой тоже не покажет.
+                        throw new HttpRequestException("Страница записей устарела.");
+                    }
+
+                    return MergeSnapshot(state, page);
+                }
+                catch (Exception exception)
+                {
+                    // Ридер сам решит, отдавать ли кэш; исходный сбой нужен, чтобы вернуть
+                    // экрану тот же вид отказа и текст, что был бы без кэша.
+                    failure = exception;
+                    throw;
+                }
+            },
+            CacheDurations.UserData,
+            cancellationToken);
+
+        if (!result.FromCache)
+        {
+            return result;
+        }
+
+        if (failure is not null)
+        {
+            ExceptionDispatchInfo.Capture(failure).Throw();
+        }
+
+        // Сеть не трогали (подсказка «офлайн»): для догрузки это обычный транспортный сбой.
+        throw new HttpRequestException("Сети нет, а следующая страница не загружена.");
+    }
+
+    /// <summary>
+    /// Собирает снимок «все показанные строки + новый курсор» после успешной догрузки.
+    /// </summary>
+    /// <remarks>
+    /// В снимок попадает состояние строк на экране, а не исходный ответ первой страницы:
+    /// перенесённый визит и оставленный отзыв должны пережить офлайн-восстановление. Строка,
+    /// уже показанная, второй раз не добавляется — повтор упавшей догрузки может вернуть ту же
+    /// страницу.
+    /// </remarks>
+    /// <param name="state">Вкладка с уже показанными строками.</param>
+    /// <param name="page">Успешный ответ следующей страницы.</param>
+    /// <returns>Кумулятивный снимок вкладки.</returns>
+    private static BookingsCacheSnapshot MergeSnapshot(
+        BookingListState state,
+        PagedResponse<BookingResponse> page)
+    {
+        var items = new List<BookingResponse>(state.ItemCount + page.Items.Count);
+        var known = new HashSet<Guid>();
+
+        foreach (var item in state.Groups.SelectMany(group => group))
+        {
+            known.Add(item.Id);
+            items.Add(item.Booking with
+            {
+                StartAt = item.StartAt,
+                EndAt = item.EndAt,
+                HasReview = item.HasReview,
+            });
+        }
+
+        foreach (var booking in page.Items)
+        {
+            if (known.Add(booking.Id))
+            {
+                items.Add(booking);
+            }
+        }
+
+        return new BookingsCacheSnapshot(items, page.NextCursor);
+    }
+
+    /// <summary>
+    /// Пересчитывает пометку о сохранённых данных по тому, что реально показано.
+    /// </summary>
+    /// <remarks>
+    /// Берётся самая ранняя дата сохранения среди снимка активной вкладки и карточек её строк.
+    /// Карточка мастера общая для обеих вкладок, но в расчёт идёт, только пока её строка видна:
+    /// скрытая вкладка не должна держать пометку. <c>/me</c> вспомогательный и в расчёт не
+    /// входит, а пустой снимок из кэша — тоже показанный ответ, поэтому пометку ставит.
+    /// </remarks>
+    private void UpdateOfflineNotice()
+    {
+        var state = ActiveState;
+        var earliest = state.CachedSavedAt;
+
+        foreach (var item in state.Groups.SelectMany(group => group))
+        {
+            if (!_profileSavedAt.TryGetValue(item.BarberProfileId, out var savedAt)
+                || savedAt is not { } profileSavedAt)
+            {
+                continue;
+            }
+
+            if (earliest is not { } current || profileSavedAt < current)
+            {
+                earliest = profileSavedAt;
+            }
+        }
+
+        if (earliest == _offlineSavedAt)
+        {
+            return;
+        }
+
+        _offlineSavedAt = earliest;
+        OnPropertyChanged(nameof(OfflineNotice));
+        OnPropertyChanged(nameof(HasOfflineNotice));
+    }
+
+    /// <summary>
     /// Читает <c>/me</c>: идентификатор нужен для <c>userId</c> в списке.
     /// </summary>
     /// <remarks>
@@ -1679,7 +1963,13 @@ public sealed partial class BookingsViewModel : ObservableObject
         {
             var generation = _session.SessionGeneration;
 
-            var me = await _accountApi.GetMeAsync(cancellationToken);
+            var me = _offline is null
+                ? await _accountApi.GetMeAsync(cancellationToken)
+                : (await _offline.ReadAsync(
+                    CacheKeys.User(CacheKeys.AuthMe),
+                    token => _accountApi.GetMeAsync(token),
+                    CacheDurations.UserData,
+                    cancellationToken)).Value;
 
             if (generation != _session.SessionGeneration)
             {
@@ -1757,10 +2047,26 @@ public sealed partial class BookingsViewModel : ObservableObject
     {
         try
         {
-            var profile = await _barberApi.GetBarberProfileAsync(barberProfileId);
+            if (_offline is null)
+            {
+                var profile = await _barberApi.GetBarberProfileAsync(barberProfileId);
 
-            _profiles[barberProfileId] = profile;
-            ApplyProfile(barberProfileId, profile);
+                _profiles[barberProfileId] = profile;
+                _profileSavedAt[barberProfileId] = null;
+                ApplyProfile(barberProfileId, profile);
+
+                return;
+            }
+
+            var result = await _offline.ReadAsync(
+                CacheKeys.Public(CacheKeys.BarberProfile(barberProfileId)),
+                token => _barberApi.GetBarberProfileAsync(barberProfileId, token),
+                CacheDurations.PublicCard,
+                CancellationToken.None);
+
+            _profiles[barberProfileId] = result.Value;
+            _profileSavedAt[barberProfileId] = result.FromCache ? result.SavedAt : null;
+            ApplyProfile(barberProfileId, result.Value);
         }
         catch (BarberSearchApiException)
         {
@@ -1787,6 +2093,7 @@ public sealed partial class BookingsViewModel : ObservableObject
     private void RecordProfileFailure(Guid barberProfileId)
     {
         _profiles[barberProfileId] = null;
+        _profileSavedAt[barberProfileId] = null;
         ShowProfilesWarning = true;
 
         ApplyProfile(barberProfileId, null);
@@ -1822,6 +2129,7 @@ public sealed partial class BookingsViewModel : ObservableObject
         RegroupIfNeeded(_upcoming);
         RegroupIfNeeded(_history);
         UpdateNextBadge();
+        UpdateOfflineNotice();
     }
 
     /// <summary>
@@ -1889,6 +2197,7 @@ public sealed partial class BookingsViewModel : ObservableObject
         state.LoadMoreError = null;
         state.LoadMoreFailureKind = ApiFailureKind.None;
         state.FailureKind = ApiFailureKind.None;
+        state.CachedSavedAt = null;
     }
 
     /// <summary>
@@ -1921,6 +2230,7 @@ public sealed partial class BookingsViewModel : ObservableObject
         OnPropertyChanged(nameof(IsLoadingMore));
         OnPropertyChanged(nameof(CanLoadMore));
         OnPropertyChanged(nameof(ShowLoadMoreError));
+        UpdateOfflineNotice();
     }
 
     /// <summary>
@@ -1990,6 +2300,16 @@ public sealed partial class BookingsViewModel : ObservableObject
         /// Курсор следующей страницы; <c>null</c> — страниц больше нет.
         /// </summary>
         public string? NextCursor { get; set; }
+
+        /// <summary>
+        /// Момент сохранения снимка, из которого показаны строки; <c>null</c> — строки свежие.
+        /// </summary>
+        /// <remarks>
+        /// Не сбрасывается неудачным обновлением или догрузкой: показанные из кэша строки
+        /// остаются на экране и после сбоя. Сбрасывается свежей первой страницей и сбросом
+        /// аккаунта.
+        /// </remarks>
+        public DateTimeOffset? CachedSavedAt { get; set; }
 
         /// <summary>
         /// Первая страница уже загружалась.

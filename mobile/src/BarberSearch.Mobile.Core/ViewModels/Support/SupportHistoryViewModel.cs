@@ -5,6 +5,7 @@ using BarberSearch.Mobile.Core.Api.Support;
 using BarberSearch.Mobile.Core.Auth;
 using BarberSearch.Mobile.Core.Formatting;
 using BarberSearch.Mobile.Core.Localization;
+using BarberSearch.Mobile.Core.Offline;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 
@@ -25,14 +26,33 @@ namespace BarberSearch.Mobile.Core.ViewModels.Support;
 /// забывает строки и курсор до загрузки нового пользователя; <c>401</c> гасит сессию и
 /// показывает гейт входа.
 /// </para>
+/// <para>
+/// История и её курсор сохраняются снимком в локальном кэше: после первой страницы и после
+/// каждой успешной догрузки. Без сети экран показывает снимок с пометкой, а догрузка ведёт
+/// себя как прежняя сетевая ошибка: сохранённый снимок — это уже показанные строки, а не
+/// следующая страница.
+/// </para>
 /// </remarks>
 public sealed partial class SupportHistoryViewModel : ObservableObject
 {
     private static string LoadErrorText => Loc.T("Не удалось загрузить историю обращений.");
     private static string LoadMoreErrorText => Loc.T("Не удалось загрузить историю обращений.");
+    private static string NetworkErrorText => Loc.T(
+        "Нет связи с сервером. Проверьте подключение и повторите попытку.");
+
+    /// <summary>
+    /// Ключ снимка истории и курсора: один на пользователя, курсор лежит внутри снимка.
+    /// </summary>
+    private static readonly string CacheKey = CacheKeys.User("support:history");
 
     private readonly ISupportApi _supportApi;
     private readonly TokenSession _session;
+    private readonly IOfflineReader? _offline;
+
+    /// <summary>
+    /// Сырые ответы показанных строк: из них собирается снимок для локального кэша.
+    /// </summary>
+    private List<SupportRequestSummaryResponse> _loadedSummaries = [];
 
     private string? _nextCursor;
     private int _generation;
@@ -40,17 +60,31 @@ public sealed partial class SupportHistoryViewModel : ObservableObject
     private bool _hasLoaded;
 
     /// <summary>
+    /// Момент сохранения показанных данных из кэша; <c>null</c> — все показанные данные свежие.
+    /// </summary>
+    private DateTimeOffset? _offlineSavedAt;
+
+    /// <summary>
     /// Создаёт страницу истории.
     /// </summary>
     /// <param name="supportApi">Чтение страниц истории.</param>
     /// <param name="session">Сессия — источник правды о входе.</param>
-    public SupportHistoryViewModel(ISupportApi supportApi, TokenSession session)
+    /// <param name="offline">
+    /// Чтение с переходом на локальный кэш; <c>null</c> — прежний прямой путь в API. Параметр
+    /// необязательный и стоит последним, чтобы существующие позиционные вызовы (DI и тесты)
+    /// не менялись.
+    /// </param>
+    public SupportHistoryViewModel(
+        ISupportApi supportApi,
+        TokenSession session,
+        IOfflineReader? offline = null)
     {
         ArgumentNullException.ThrowIfNull(supportApi);
         ArgumentNullException.ThrowIfNull(session);
 
         _supportApi = supportApi;
         _session = session;
+        _offline = offline;
     }
 
     /// <summary>
@@ -151,6 +185,16 @@ public sealed partial class SupportHistoryViewModel : ObservableObject
     /// Показывать ошибку догрузки в футере.
     /// </summary>
     public bool ShowLoadMoreError => LoadMoreError is not null;
+
+    /// <summary>
+    /// Пометка о показанных сохранённых данных; <c>null</c>, когда все данные свежие.
+    /// </summary>
+    public string? OfflineNotice => _offlineSavedAt is { } at ? OfflineText.Notice(at) : null;
+
+    /// <summary>
+    /// Показаны ли сохранённые данные: от этого зависит видимость пометки.
+    /// </summary>
+    public bool HasOfflineNotice => _offlineSavedAt is not null;
 
     /// <summary>
     /// Проверяет сессию и читает первую страницу истории.
@@ -269,9 +313,16 @@ public sealed partial class SupportHistoryViewModel : ObservableObject
 
         try
         {
-            var page = await _supportApi.GetRequestsAsync(
-                cursor: null,
-                SupportText.HistoryPageSize,
+            var result = await ReadHistoryAsync(
+                async ct =>
+                {
+                    var page = await _supportApi.GetRequestsAsync(
+                        cursor: null,
+                        SupportText.HistoryPageSize,
+                        ct);
+
+                    return new SupportHistorySnapshot(page.Items, page.NextCursor);
+                },
                 cancellationToken);
 
             if (generation != _generation)
@@ -279,11 +330,13 @@ public sealed partial class SupportHistoryViewModel : ObservableObject
                 return;
             }
 
-            ReplaceItems(page.Items);
-            _nextCursor = page.NextCursor;
+            var snapshot = result.Value;
+            ReplaceItems(snapshot.Items);
+            _nextCursor = snapshot.NextCursor;
             _hasLoaded = true;
             LoadError = null;
             LoadMoreError = null;
+            SetOfflineSavedAt(result.FromCache ? result.SavedAt : null);
             NotifyViewState();
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -327,11 +380,33 @@ public sealed partial class SupportHistoryViewModel : ObservableObject
         LoadMoreError = null;
         NotifyViewState();
 
+        var loaded = _loadedSummaries.ToList();
+        Exception? requestFailure = null;
+
         try
         {
-            var page = await _supportApi.GetRequestsAsync(
-                cursor,
-                SupportText.HistoryPageSize,
+            var result = await ReadHistoryAsync(
+                async ct =>
+                {
+                    try
+                    {
+                        var page = await _supportApi.GetRequestsAsync(
+                            cursor,
+                            SupportText.HistoryPageSize,
+                            ct);
+
+                        return new SupportHistorySnapshot(
+                            MergeLoaded(loaded, page.Items),
+                            page.NextCursor);
+                    }
+                    catch (Exception exception)
+                    {
+                        // Причина сбоя нужна, чтобы офлайн-ветка показала прежний текст
+                        // ошибки догрузки, а не подменила серверный отказ сетевым.
+                        requestFailure = exception;
+                        throw;
+                    }
+                },
                 cancellationToken);
 
             if (generation != _generation || _nextCursor != cursor)
@@ -339,8 +414,22 @@ public sealed partial class SupportHistoryViewModel : ObservableObject
                 return;
             }
 
-            AppendItems(page.Items);
-            _nextCursor = page.NextCursor;
+            if (result.FromCache)
+            {
+                // Кэш — это уже показанный снимок, а не следующая страница: принять его за
+                // догрузку значило бы продублировать строки. Поэтому офлайн даёт прежнюю
+                // ошибку догрузки, а строки и курсор остаются на месте.
+                LoadMoreError = requestFailure is null
+                    ? NetworkErrorText
+                    : SupportErrors.Describe(requestFailure, LoadMoreErrorText).Message;
+                NotifyViewState();
+                return;
+            }
+
+            var snapshot = result.Value;
+            AppendItems(snapshot.Items);
+            _loadedSummaries = snapshot.Items.ToList();
+            _nextCursor = snapshot.NextCursor;
             LoadMoreError = null;
             NotifyViewState();
         }
@@ -384,9 +473,11 @@ public sealed partial class SupportHistoryViewModel : ObservableObject
     private void ReplaceItems(IReadOnlyList<SupportRequestSummaryResponse> summaries)
     {
         Items.Clear();
+        _loadedSummaries.Clear();
 
         foreach (var summary in summaries)
         {
+            _loadedSummaries.Add(summary);
             Items.Add(new SupportHistoryItem(summary, TimeZoneInfo.Local));
         }
     }
@@ -400,8 +491,81 @@ public sealed partial class SupportHistoryViewModel : ObservableObject
                 continue;
             }
 
+            _loadedSummaries.Add(summary);
             Items.Add(new SupportHistoryItem(summary, TimeZoneInfo.Local));
         }
+    }
+
+    /// <summary>
+    /// Читает историю через ридер: онлайн — из API и с записью снимка, офлайн — из кэша.
+    /// </summary>
+    /// <remarks>
+    /// Отключённый параметр <c>offline</c> возвращает прежний прямой путь в API: экран ведёт
+    /// себя ровно как до этапа, без кэша и пометки.
+    /// </remarks>
+    /// <typeparam name="T">Тип значения, которое экран показывает.</typeparam>
+    /// <param name="fetchAsync">Запрос к API, возвращающий значение для кэша.</param>
+    /// <param name="cancellationToken">Токен отмены.</param>
+    /// <returns>Значение и признак, пришло ли оно из локального кэша.</returns>
+    private async Task<OfflineResult<T>> ReadHistoryAsync<T>(
+        Func<CancellationToken, Task<T>> fetchAsync,
+        CancellationToken cancellationToken)
+    {
+        if (_offline is null)
+        {
+            var value = await fetchAsync(cancellationToken);
+
+            return new OfflineResult<T>(value, false, null);
+        }
+
+        return await _offline.ReadAsync(CacheKey, fetchAsync, CacheDurations.UserData, cancellationToken);
+    }
+
+    /// <summary>
+    /// Собирает снимок из уже загруженных строк и новой страницы без дублей.
+    /// </summary>
+    /// <remarks>
+    /// Повтор упавшей догрузки тем же курсором может вернуть уже показанное обращение: в
+    /// снимок оно попадает один раз и остаётся на своём месте в порядке списка.
+    /// </remarks>
+    /// <param name="loaded">Уже загруженные сырые ответы.</param>
+    /// <param name="page">Строки новой страницы.</param>
+    /// <returns>Склеенный список без повторов.</returns>
+    private static List<SupportRequestSummaryResponse> MergeLoaded(
+        IReadOnlyList<SupportRequestSummaryResponse> loaded,
+        IReadOnlyList<SupportRequestSummaryResponse> page)
+    {
+        var merged = loaded.ToList();
+
+        foreach (var summary in page)
+        {
+            if (merged.All(item => item.Id != summary.Id))
+            {
+                merged.Add(summary);
+            }
+        }
+
+        return merged;
+    }
+
+    /// <summary>
+    /// Запоминает момент сохранения показанных данных из кэша и поднимает уведомления пометки.
+    /// </summary>
+    /// <remarks>
+    /// Свежее чтение передаёт <c>null</c> и снимает пометку; сбой чтения её не трогает, потому
+    /// что показанные строки при этом остаются прежними.
+    /// </remarks>
+    /// <param name="savedAt">Момент сохранения кэша либо <c>null</c>, если данные свежие.</param>
+    private void SetOfflineSavedAt(DateTimeOffset? savedAt)
+    {
+        if (_offlineSavedAt == savedAt)
+        {
+            return;
+        }
+
+        _offlineSavedAt = savedAt;
+        OnPropertyChanged(nameof(OfflineNotice));
+        OnPropertyChanged(nameof(HasOfflineNotice));
     }
 
     private void ForgetAccountState()
@@ -410,10 +574,12 @@ public sealed partial class SupportHistoryViewModel : ObservableObject
         _nextCursor = null;
         _hasLoaded = false;
         Items.Clear();
+        _loadedSummaries.Clear();
         IsLoading = false;
         LoadError = null;
         IsLoadingMore = false;
         LoadMoreError = null;
+        SetOfflineSavedAt(null);
         NotifyViewState();
     }
 
@@ -439,3 +605,17 @@ public sealed partial class SupportHistoryViewModel : ObservableObject
         OnPropertyChanged(nameof(ShowLoadMoreError));
     }
 }
+
+/// <summary>
+/// Снимок истории обращений для локального кэша: загруженные строки и курсор следующей страницы.
+/// </summary>
+/// <remarks>
+/// Курсор лежит внутри снимка, а ключ кэша один на историю: так офлайн восстанавливаются и
+/// строки, и догрузка. Хранятся сырые ответы API, чтобы после восстановления карточки
+/// собирались тем же <see cref="SupportHistoryItem"/>, что и онлайн.
+/// </remarks>
+/// <param name="Items">Загруженные строки истории в порядке списка.</param>
+/// <param name="NextCursor">Курсор следующей страницы либо <c>null</c>, если её нет.</param>
+public sealed record SupportHistorySnapshot(
+    IReadOnlyList<SupportRequestSummaryResponse> Items,
+    string? NextCursor);

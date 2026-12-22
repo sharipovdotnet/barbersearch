@@ -7,6 +7,11 @@
 
   <ItemGroup>
     <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.0" />
+    <!--
+      Локальный кэш офлайн-чтения: единственный новый пакет этапа. Версия 10.0.x — линия
+      .NET 10; SQLitePCLRaw с нативной библиотекой приходит транзитивно вместе с ним.
+    -->
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.16" />
   </ItemGroup>
 
   <ItemGroup>

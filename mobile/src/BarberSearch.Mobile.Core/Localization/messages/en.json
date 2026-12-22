@@ -201,6 +201,7 @@
   "Введите фамилию.": "Enter a last name.",
   "Похоже, в номере опечатка. Нужен российский мобильный номер, например +7 900 000-00-00.": "The number seems to contain a typo. Enter a Russian mobile number, for example +7 900 000-00-00.",
   "Нет связи с сервером. Проверьте подключение и повторите попытку.": "No connection to the server. Check your connection and try again.",
+  "Нет доступа к серверу. Показаны сохранённые данные на {0}.": "Server unavailable. Showing saved data from {0}.",
   "Слишком много запросов. Подождите минуту и повторите.": "Too many requests. Wait a minute and try again.",
   "Сессия истекла — войдите снова.": "Your session has expired — sign in again.",
   "Пробуем снова…": "Trying again…",

@@ -1,7 +1,9 @@
 using System.Collections.ObjectModel;
+using System.Globalization;
 using System.Net;
 using BarberSearch.Contracts.Addresses.SuggestCities;
 using BarberSearch.Contracts.BarberProfiles.SearchBarbers;
+using BarberSearch.Contracts.Common;
 using BarberSearch.Contracts.HairServices.GetHairServices;
 using BarberSearch.Contracts.Specializations.GetSpecializations;
 using BarberSearch.Mobile.Core.Api;
@@ -10,6 +12,7 @@ using BarberSearch.Mobile.Core.Auth;
 using BarberSearch.Mobile.Core.Formatting;
 using BarberSearch.Mobile.Core.Localization;
 using BarberSearch.Mobile.Core.Location;
+using BarberSearch.Mobile.Core.Offline;
 using BarberSearch.Mobile.Core.Search;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -58,9 +61,17 @@ namespace BarberSearch.Mobile.Core.ViewModels;
 /// <para>
 /// Своя карточка в выдаче не показывается: вошедший мастер не должен записываться к себе.
 /// Признак берётся из <c>GET api/auth/me</c> при каждом поиске
-/// (<see cref="ResolveOwnBarberProfileIdAsync"/>), поэтому вход, выход и смена роли действуют
-/// со следующего поиска, без кэша. Без входа и при сбое чтения аккаунта выдача не меняется:
-/// фильтр — удобство, а не условие поиска.
+/// (<see cref="ResolveOwnBarberProfileIdAsync"/>): вход, выход и смена роли применяются к
+/// следующей выдаче без перезапуска экрана, а в офлайне, когда ридер подключён, ответ на сбой
+/// сети берётся из кэша той же сессии и пометку не включает. Без входа и при сбое чтения
+/// аккаунта выдача не меняется: фильтр — удобство, а не условие поиска.
+/// </para>
+/// <para>
+/// С подключённым <see cref="IOfflineReader"/> справочники фильтров и выдача читаются через
+/// него: онлайн ответ обновляет кэш, а при отсутствии сети или повторяемом сбое экран
+/// показывает последние сохранённые данные и пометку <see cref="OfflineNotice"/> с самым
+/// ранним моментом их сохранения. Терминальные отказы кэшем не подменяются, а запросов записи
+/// на этом экране нет. Без ридера (<c>offline: null</c>) экран работает ровно как раньше.
 /// </para>
 /// </remarks>
 public sealed partial class SearchViewModel : ObservableObject
@@ -122,6 +133,16 @@ public sealed partial class SearchViewModel : ObservableObject
     private readonly ICityLocator _cityLocator;
     private readonly TimeProvider _timeProvider;
     private readonly ISearchStateStore _stateStore;
+
+    /// <summary>
+    /// Ридер офлайн-чтения: отдаёт свежий ответ, а при сетевом сбое — сохранённую копию.
+    /// </summary>
+    /// <remarks>
+    /// Необязателен, чтобы прежние вызовы (DI без ридера, существующие тесты) компилировались
+    /// без правок: без него экран работает только через сеть и не показывает пометку о
+    /// сохранённых данных.
+    /// </remarks>
+    private readonly IOfflineReader? _offline;
 
     /// <summary>
     /// Аккаунт текущей сессии: из него берётся профиль мастера, чью карточку не показывать.
@@ -289,6 +310,29 @@ public sealed partial class SearchViewModel : ObservableObject
     private bool _isPageVisible;
 
     /// <summary>
+    /// Момент сохранения показанного справочника специализаций; <c>null</c> — он свежий или
+    /// его нет на экране.
+    /// </summary>
+    private DateTimeOffset? _specializationsCachedAt;
+
+    /// <summary>
+    /// Момент сохранения показанного справочника услуг; <c>null</c> — он свежий или его нет
+    /// на экране.
+    /// </summary>
+    private DateTimeOffset? _hairServicesCachedAt;
+
+    /// <summary>
+    /// Момент сохранения показанной выдачи поиска; <c>null</c> — она свежая или её нет.
+    /// </summary>
+    private DateTimeOffset? _searchResultsCachedAt;
+
+    /// <summary>
+    /// Самый ранний момент сохранения среди показанных кэшированных данных; <c>null</c> —
+    /// показывать пометку не о чем.
+    /// </summary>
+    private DateTimeOffset? _offlineSavedAt;
+
+    /// <summary>
     /// Создаёт ViewModel поиска.
     /// </summary>
     /// <param name="api">Чтения API: поиск и справочники фильтров.</param>
@@ -327,6 +371,9 @@ public sealed partial class SearchViewModel : ObservableObject
     /// Сессия — источник правды о входе. Необязательна вместе с
     /// <paramref name="accountApi"/>: без пары аккаунт не читается.
     /// </param>
+    /// <param name="offline">
+    /// Ридер офлайн-чтения; <c>null</c> — экран работает только через сеть, как раньше.
+    /// </param>
     public SearchViewModel(
         IBarberSearchApi api,
         ILocationService locationService,
@@ -337,7 +384,8 @@ public sealed partial class SearchViewModel : ObservableObject
         AutoRetryLoop? catalogsAutoRetry = null,
         ISearchStateStore? stateStore = null,
         IAccountApi? accountApi = null,
-        TokenSession? session = null)
+        TokenSession? session = null,
+        IOfflineReader? offline = null)
     {
         ArgumentNullException.ThrowIfNull(api);
         ArgumentNullException.ThrowIfNull(locationService);
@@ -352,6 +400,7 @@ public sealed partial class SearchViewModel : ObservableObject
         _stateStore = stateStore ?? new InMemorySearchStateStore();
         _accountApi = accountApi;
         _session = session;
+        _offline = offline;
         CitySuggestions = citySuggestions;
 
         _autoRetry = autoRetry ?? new AutoRetryLoop();
@@ -704,6 +753,22 @@ public sealed partial class SearchViewModel : ObservableObject
     /// Есть ли ошибка загрузки справочников, которую надо показать.
     /// </summary>
     public bool HasCatalogsError => CatalogsErrorText is not null;
+
+    /// <summary>
+    /// Пометка «Нет доступа к серверу. Показаны сохранённые данные на …» для показанных
+    /// сохранённых данных; <c>null</c>, когда пометка не нужна.
+    /// </summary>
+    /// <remarks>
+    /// Текст собирается из самого раннего момента сохранения среди показанных кэшированных
+    /// частей экрана: справочников фильтров и выдачи. Вспомогательное чтение аккаунта пометку
+    /// не включает: человеку показывается выдача, а не идентификатор собственного профиля.
+    /// </remarks>
+    public string? OfflineNotice => _offlineSavedAt is { } at ? OfflineText.Notice(at) : null;
+
+    /// <summary>
+    /// Нужно ли показать плашку о показанных сохранённых данных.
+    /// </summary>
+    public bool HasOfflineNotice => _offlineSavedAt is not null;
 
     /// <summary>
     /// Можно ли выбирать значения справочников: пока они не загрузились или упали — нет.
@@ -1247,6 +1312,8 @@ public sealed partial class SearchViewModel : ObservableObject
             IsLoading = true;
             ErrorMessage = null;
             Barbers.Clear();
+            _searchResultsCachedAt = null;
+            UpdateOfflineNotice();
             NotifyResultsChanged();
         }
 
@@ -1272,12 +1339,14 @@ public sealed partial class SearchViewModel : ObservableObject
                 _stateStore.Write(ToSavedSearch(sentFilters));
             }
 
-            var page = await _api.SearchBarbersAsync(filters, cancellationToken: cancellationToken);
+            var searchResult = await ReadSearchResultsAsync(filters, cancellationToken);
+            var page = searchResult.Value;
 
             // Своя карточка скрывается до раскладки: счётчик и пустое состояние считаются по
             // Barbers, поэтому выдача из одной своей карточки покажет «никого не нашли», а не
             // пустой список. Идентичность читается на каждый поиск — вход, выход и смена роли
-            // применяются к следующей выдаче без кэша.
+            // применяются к следующей выдаче без перезапуска экрана, а в офлайне берётся из
+            // кэша той же сессии.
             var ownBarberProfileId = await ResolveOwnBarberProfileIdAsync(cancellationToken);
 
             Barbers.Clear();
@@ -1295,6 +1364,8 @@ public sealed partial class SearchViewModel : ObservableObject
 
             _appliedFilters = filters;
             _hasSearched = true;
+            _searchResultsCachedAt = searchResult.FromCache ? searchResult.SavedAt : null;
+            UpdateOfflineNotice();
             ErrorMessage = null;
             _retryFilters = null;
         }
@@ -1331,13 +1402,50 @@ public sealed partial class SearchViewModel : ObservableObject
     }
 
     /// <summary>
+    /// Читает выдачу через ридер, если он подключён, иначе напрямую из API.
+    /// </summary>
+    /// <param name="filters">Фильтры запроса; из них строится ключ кэша.</param>
+    /// <param name="cancellationToken">Токен отмены.</param>
+    /// <returns>
+    /// Страница и признак, пришла ли она из кэша; без ридера признак всегда <c>false</c>.
+    /// </returns>
+    private Task<OfflineResult<PagedResponse<BarberSearchItemResponse>>> ReadSearchResultsAsync(
+        BarberSearchFilters filters,
+        CancellationToken cancellationToken) =>
+        _offline is null
+            ? FetchSearchResultsAsync(filters, cancellationToken)
+            : _offline.ReadAsync(
+                SearchResultsCacheKey(filters),
+                ct => _api.SearchBarbersAsync(filters, cancellationToken: ct),
+                CacheDurations.SearchResults,
+                cancellationToken);
+
+    /// <summary>
+    /// Запрашивает выдачу из сети как раньше — без ридера.
+    /// </summary>
+    /// <param name="filters">Фильтры запроса.</param>
+    /// <param name="cancellationToken">Токен отмены.</param>
+    /// <returns>Свежая страница без пометки кэша.</returns>
+    private async Task<OfflineResult<PagedResponse<BarberSearchItemResponse>>> FetchSearchResultsAsync(
+        BarberSearchFilters filters,
+        CancellationToken cancellationToken)
+    {
+        var page = await _api.SearchBarbersAsync(filters, cancellationToken: cancellationToken);
+
+        return new OfflineResult<PagedResponse<BarberSearchItemResponse>>(page, false, null);
+    }
+
+    /// <summary>
     /// Возвращает профиль мастера текущего аккаунта: его карточку поиск не показывает.
     /// </summary>
     /// <remarks>
     /// <para>
-    /// Кэша нет намеренно: идентичность читается на каждый поиск, поэтому вход, выход и смена
-    /// роли применяются к следующей выдаче без перезапуска экрана. Лишнее чтение случается
-    /// только у вошедшего человека — до <c>/me</c> дело доходит после проверки сессии.
+    /// Идентичность читается на каждый поиск, поэтому вход, выход и смена роли применяются к
+    /// следующей выдаче без перезапуска экрана. Лишнее чтение случается только у вошедшего
+    /// человека — до <c>/me</c> дело доходит после проверки сессии. С ридером офлайн-чтения
+    /// ответ на сбой сети берётся из сохранённой копии <c>user:auth-me</c>: она принадлежит
+    /// текущей сессии и очищается при её завершении, а пометку «показаны сохранённые данные»
+    /// это вспомогательное чтение не включает — человеку показывается выдача, а не идентификатор.
     /// </para>
     /// <para>
     /// Сбой чтения аккаунта не роняет поиск и не показывает ошибку: без идентификатора фильтр
@@ -1352,7 +1460,9 @@ public sealed partial class SearchViewModel : ObservableObject
     /// </returns>
     private async Task<Guid?> ResolveOwnBarberProfileIdAsync(CancellationToken cancellationToken)
     {
-        if (_accountApi is null || _session is null)
+        var accountApi = _accountApi;
+
+        if (accountApi is null || _session is null)
         {
             return null;
         }
@@ -1366,7 +1476,13 @@ public sealed partial class SearchViewModel : ObservableObject
                 return null;
             }
 
-            var me = await _accountApi.GetMeAsync(cancellationToken);
+            var me = _offline is null
+                ? await accountApi.GetMeAsync(cancellationToken)
+                : (await _offline.ReadAsync(
+                    CacheKeys.User(CacheKeys.AuthMe),
+                    ct => accountApi.GetMeAsync(ct),
+                    CacheDurations.UserData,
+                    cancellationToken)).Value;
 
             return me.BarberProfileId;
         }
@@ -1654,6 +1770,72 @@ public sealed partial class SearchViewModel : ObservableObject
     }
 
     /// <summary>
+    /// Читает справочник специализаций через ридер, если он подключён, иначе напрямую из API.
+    /// </summary>
+    /// <param name="cancellationToken">Токен отмены.</param>
+    /// <returns>
+    /// Справочник и признак, пришёл ли он из кэша; без ридера признак всегда <c>false</c>.
+    /// </returns>
+    private Task<OfflineResult<IReadOnlyList<SpecializationResponse>>> ReadSpecializationsAsync(
+        CancellationToken cancellationToken) =>
+        _offline is null
+            ? FetchSpecializationsAsync(cancellationToken)
+            : _offline.ReadAsync(
+                CacheKeys.Public(CacheKeys.Specializations),
+                ct => _api.GetSpecializationsAsync(ct),
+                CacheDurations.Catalog,
+                cancellationToken);
+
+    /// <summary>
+    /// Запрашивает справочник специализаций из сети как раньше — без ридера.
+    /// </summary>
+    /// <param name="cancellationToken">Токен отмены.</param>
+    /// <returns>Свежий справочник без пометки кэша.</returns>
+    private async Task<OfflineResult<IReadOnlyList<SpecializationResponse>>> FetchSpecializationsAsync(
+        CancellationToken cancellationToken)
+    {
+        var specializations = await _api.GetSpecializationsAsync(cancellationToken);
+
+        return new OfflineResult<IReadOnlyList<SpecializationResponse>>(
+            specializations,
+            false,
+            null);
+    }
+
+    /// <summary>
+    /// Читает справочник услуг через ридер, если он подключён, иначе напрямую из API.
+    /// </summary>
+    /// <param name="cancellationToken">Токен отмены.</param>
+    /// <returns>
+    /// Справочник и признак, пришёл ли он из кэша; без ридера признак всегда <c>false</c>.
+    /// </returns>
+    private Task<OfflineResult<IReadOnlyList<HairServiceResponse>>> ReadHairServicesAsync(
+        CancellationToken cancellationToken) =>
+        _offline is null
+            ? FetchHairServicesAsync(cancellationToken)
+            : _offline.ReadAsync(
+                CacheKeys.Public(CacheKeys.HairServices),
+                ct => _api.GetHairServicesAsync(ct),
+                CacheDurations.Catalog,
+                cancellationToken);
+
+    /// <summary>
+    /// Запрашивает справочник услуг из сети как раньше — без ридера.
+    /// </summary>
+    /// <param name="cancellationToken">Токен отмены.</param>
+    /// <returns>Свежий справочник без пометки кэша.</returns>
+    private async Task<OfflineResult<IReadOnlyList<HairServiceResponse>>> FetchHairServicesAsync(
+        CancellationToken cancellationToken)
+    {
+        var hairServices = await _api.GetHairServicesAsync(cancellationToken);
+
+        return new OfflineResult<IReadOnlyList<HairServiceResponse>>(
+            hairServices,
+            false,
+            null);
+    }
+
+    /// <summary>
     /// Грузит справочники — оба или только ту часть, которая упала в прошлый раз.
     /// </summary>
     /// <remarks>
@@ -1710,14 +1892,16 @@ public sealed partial class SearchViewModel : ObservableObject
         // Оба запроса уходят параллельно, как и раньше; ждём их по очереди, чтобы сбой одной
         // части не отменял уже полученный ответ другой.
         var specializationsTask = needsSpecializations
-            ? _api.GetSpecializationsAsync(cancellationToken)
+            ? ReadSpecializationsAsync(cancellationToken)
             : null;
         var hairServicesTask = needsHairServices
-            ? _api.GetHairServicesAsync(cancellationToken)
+            ? ReadHairServicesAsync(cancellationToken)
             : null;
 
         IReadOnlyList<SpecializationResponse>? specializations = null;
+        DateTimeOffset? specializationsCachedAt = null;
         IReadOnlyList<HairServiceResponse>? hairServices = null;
+        DateTimeOffset? hairServicesCachedAt = null;
         var specializationsFailure = ApiFailureKind.None;
         var hairServicesFailure = ApiFailureKind.None;
         var rateLimited = false;
@@ -1726,7 +1910,9 @@ public sealed partial class SearchViewModel : ObservableObject
         {
             try
             {
-                specializations = await specializationsTask;
+                var result = await specializationsTask;
+                specializations = result.Value;
+                specializationsCachedAt = result.FromCache ? result.SavedAt : null;
             }
             catch (Exception exception)
             {
@@ -1739,7 +1925,9 @@ public sealed partial class SearchViewModel : ObservableObject
         {
             try
             {
-                hairServices = await hairServicesTask;
+                var result = await hairServicesTask;
+                hairServices = result.Value;
+                hairServicesCachedAt = result.FromCache ? result.SavedAt : null;
             }
             catch (Exception exception)
             {
@@ -1750,13 +1938,13 @@ public sealed partial class SearchViewModel : ObservableObject
 
         if (specializations is not null)
         {
-            ApplySpecializations(specializations);
+            ApplySpecializations(specializations, specializationsCachedAt);
             _catalogsNeedsSpecializations = false;
         }
 
         if (hairServices is not null)
         {
-            ApplyHairServices(hairServices);
+            ApplyHairServices(hairServices, hairServicesCachedAt);
             _catalogsNeedsHairServices = false;
         }
 
@@ -1917,9 +2105,16 @@ public sealed partial class SearchViewModel : ObservableObject
     /// пересобираются здесь же, потому что специализации могли прийти после услуг — порядок
     /// ответов у параллельных запросов не определён.
     /// </remarks>
-    private void ApplySpecializations(IReadOnlyList<SpecializationResponse> specializations)
+    /// <param name="specializations">Загруженный справочник специализаций.</param>
+    /// <param name="cachedAt">
+    /// Момент сохранения, если справочник пришёл из кэша; <c>null</c> — свежий ответ сети.
+    /// </param>
+    private void ApplySpecializations(
+        IReadOnlyList<SpecializationResponse> specializations,
+        DateTimeOffset? cachedAt)
     {
         _specializations = specializations;
+        _specializationsCachedAt = specializations.Count > 0 ? cachedAt : null;
 
         SpecializationGroups.Clear();
 
@@ -1934,6 +2129,7 @@ public sealed partial class SearchViewModel : ObservableObject
         OnPropertyChanged(nameof(ShowSpecializationPicker));
 
         RebuildHairServiceGroups();
+        UpdateOfflineNotice();
     }
 
     /// <summary>
@@ -1944,14 +2140,22 @@ public sealed partial class SearchViewModel : ObservableObject
     /// её специализация, поэтому выбор возвращается к «Любой услуге». Пункт «Любая услуга»
     /// создаётся заново уже с настоящим текстом: до ответа на его месте стояло «Загрузка…».
     /// </remarks>
-    private void ApplyHairServices(IReadOnlyList<HairServiceResponse> hairServices)
+    /// <param name="hairServices">Загруженный справочник услуг.</param>
+    /// <param name="cachedAt">
+    /// Момент сохранения, если справочник пришёл из кэша; <c>null</c> — свежий ответ сети.
+    /// </param>
+    private void ApplyHairServices(
+        IReadOnlyList<HairServiceResponse> hairServices,
+        DateTimeOffset? cachedAt)
     {
         _hairServices = hairServices;
+        _hairServicesCachedAt = hairServices.Count > 0 ? cachedAt : null;
 
         RebuildHairServiceGroups();
 
         _anyHairServiceOption = SearchCatalogOption.Any(AnyServiceText);
         SelectedHairService = _anyHairServiceOption;
+        UpdateOfflineNotice();
     }
 
     /// <summary>
@@ -2094,6 +2298,64 @@ public sealed partial class SearchViewModel : ObservableObject
     };
 
     /// <summary>
+    /// Ключ кэша выдачи поиска: одна сохранённая выдача на один набор фильтров.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// В ключ входят все параметры, от которых зависит ответ: город, дата, время, специализация,
+    /// услуга, дополнительная услуга, тип заведения, координаты и размер страницы. Порядок полей
+    /// фиксирован, числа и даты записаны в инвариантной культуре, строки экранированы: иначе
+    /// разделитель полей склеил бы два разных запроса в один ключ. Языка в фильтрах больше нет
+    /// (<c>AGENT.md</c> §5), поэтому и поля для него нет.
+    /// </para>
+    /// <para>
+    /// Экран читает только первую страницу, поэтому курсора в ключе нет. Размер страницы в
+    /// текущем вызове не передаётся, но параметр оставлен, чтобы ключ не разошёлся, если экран
+    /// начнёт задавать его явно.
+    /// </para>
+    /// </remarks>
+    /// <param name="filters">Фильтры отправленного запроса.</param>
+    /// <param name="pageSize">Размер страницы; <c>null</c> — серверный по умолчанию.</param>
+    /// <returns>Ключ вида <c>public:search:…</c>.</returns>
+    internal static string SearchResultsCacheKey(BarberSearchFilters filters, int? pageSize = null)
+    {
+        ArgumentNullException.ThrowIfNull(filters);
+
+        var query = string.Join(
+            '&',
+            string.Concat("city=", Uri.EscapeDataString(filters.City)),
+            string.Concat(
+                "date=",
+                filters.Date?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? string.Empty),
+            string.Concat(
+                "time=",
+                filters.Time?.ToString("HH:mm", CultureInfo.InvariantCulture) ?? string.Empty),
+            string.Concat(
+                "specializationId=",
+                filters.SpecializationId?.ToString("D", CultureInfo.InvariantCulture) ?? string.Empty),
+            string.Concat(
+                "hairServiceId=",
+                filters.HairServiceId?.ToString("D", CultureInfo.InvariantCulture) ?? string.Empty),
+            string.Concat(
+                "additionalService=",
+                Uri.EscapeDataString(filters.AdditionalService)),
+            string.Concat(
+                "salonType=",
+                filters.SalonType?.ToString() ?? string.Empty),
+            string.Concat(
+                "latitude=",
+                filters.Latitude?.ToString("R", CultureInfo.InvariantCulture) ?? string.Empty),
+            string.Concat(
+                "longitude=",
+                filters.Longitude?.ToString("R", CultureInfo.InvariantCulture) ?? string.Empty),
+            string.Concat(
+                "pageSize=",
+                pageSize?.ToString(CultureInfo.InvariantCulture) ?? string.Empty));
+
+        return CacheKeys.Public(string.Concat("search:", query));
+    }
+
+    /// <summary>
     /// Снимок отправленного запроса: те же фильтры и координаты плюс момент отправки по UTC.
     /// </summary>
     /// <param name="filters">Фильтры, с которыми запрос ушёл в сеть.</param>
@@ -2144,6 +2406,55 @@ public sealed partial class SearchViewModel : ObservableObject
         OnPropertyChanged(nameof(IsCatalogsEnabled));
         OnPropertyChanged(nameof(ShowSpecializationPicker));
         OnPropertyChanged(nameof(ShowHairServicePicker));
+    }
+
+    /// <summary>
+    /// Пересчитывает пометку о сохранённых данных по тому, что сейчас показано.
+    /// </summary>
+    /// <remarks>
+    /// В пометку идёт самый ранний момент сохранения среди показанных кэшированных частей,
+    /// чтобы человек видел срок самых старых данных, а не случайной из них. Свежая часть своего
+    /// момента не даёт; когда кэшированных данных на экране не осталось, пометка снимается.
+    /// Вспомогательное чтение аккаунта в расчёт не входит: оно не показывает пользователю
+    /// никаких кэшированных данных, а лишь скрывает собственную карточку.
+    /// </remarks>
+    private void UpdateOfflineNotice()
+    {
+        var earliest = Earliest(
+            _specializationsCachedAt,
+            _hairServicesCachedAt,
+            _searchResultsCachedAt);
+
+        if (earliest == _offlineSavedAt)
+        {
+            return;
+        }
+
+        _offlineSavedAt = earliest;
+
+        OnPropertyChanged(nameof(OfflineNotice));
+        OnPropertyChanged(nameof(HasOfflineNotice));
+    }
+
+    /// <summary>
+    /// Самый ранний из заданных моментов сохранения.
+    /// </summary>
+    /// <param name="moments">Моменты сохранения показанных кэшированных частей.</param>
+    /// <returns>Самый ранний момент либо <c>null</c>, если моментов нет.</returns>
+    private static DateTimeOffset? Earliest(params DateTimeOffset?[] moments)
+    {
+        DateTimeOffset? earliest = null;
+
+        foreach (var moment in moments)
+        {
+            if (moment is { } value
+                && (earliest is not { } current || value < current))
+            {
+                earliest = value;
+            }
+        }
+
+        return earliest;
     }
 
     partial void OnIsCatalogsLoadingChanged(bool value) => NotifyCatalogOptionsChanged();

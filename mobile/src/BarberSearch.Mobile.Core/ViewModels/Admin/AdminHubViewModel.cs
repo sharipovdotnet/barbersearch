@@ -7,6 +7,7 @@ using BarberSearch.Mobile.Core.Auth;
 using BarberSearch.Mobile.Core.Formatting;
 using BarberSearch.Mobile.Core.Localization;
 using BarberSearch.Mobile.Core.Navigation;
+using BarberSearch.Mobile.Core.Offline;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 
@@ -30,6 +31,14 @@ namespace BarberSearch.Mobile.Core.ViewModels.Admin;
 /// разделов: сводка не может разойтись с очередью. Данные перечитываются при каждом
 /// появлении страницы — возврат из раздела и есть обновление после действия, — а таймера
 /// нет: хаб не меняется сам по себе, как меняется список визитов.
+/// </para>
+/// <para>
+/// Сводка читается через <see cref="IOfflineReader"/> под общим ключом
+/// <c>user:admin-summary</c> — тем же, что у бейджа «Профиля». В офлайне экран показывает
+/// последний сохранённый снимок с пометкой о сохранённых данных, а без записи в кэше —
+/// прежнюю ошибку связи и цикл повтора. <c>401</c> и <c>403</c> кэшем не подменяются:
+/// <c>401</c> по-прежнему завершает сессию. Без ридера (<c>offline: null</c>) экран читает
+/// API напрямую, как до офлайн-режима.
 /// </para>
 /// <para>
 /// Состояния: первая загрузка, сбой с повтором, отказ в доступе и конец сессии. Отказ не
@@ -66,6 +75,7 @@ public sealed partial class AdminHubViewModel : ObservableObject
     private readonly TokenSession _session;
     private readonly AutoRetryLoop _autoRetry;
     private readonly TimeProvider _timeProvider;
+    private readonly IOfflineReader? _offline;
 
     private readonly AdminSectionItem _reviews;
     private readonly AdminSectionItem _photos;
@@ -77,6 +87,7 @@ public sealed partial class AdminHubViewModel : ObservableObject
     private int _generation;
     private bool _isPageVisible;
     private bool _hasLoaded;
+    private DateTimeOffset? _offlineSavedAt;
 
     /// <summary>
     /// Создаёт хаб.
@@ -85,11 +96,15 @@ public sealed partial class AdminHubViewModel : ObservableObject
     /// <param name="session">Сессия: конец сессии при <c>401</c>.</param>
     /// <param name="timeProvider">Часы: ожидание в очереди считается от них.</param>
     /// <param name="autoRetry">Цикл повтора; в тестах подменяется расписанием без ожидания.</param>
+    /// <param name="offline">
+    /// Офлайн-чтение с локальным кэшем; <c>null</c> — читать API напрямую, как до офлайн-режима.
+    /// </param>
     public AdminHubViewModel(
         IAdminSummaryApi summaryApi,
         TokenSession session,
         TimeProvider timeProvider,
-        AutoRetryLoop? autoRetry = null)
+        AutoRetryLoop? autoRetry = null,
+        IOfflineReader? offline = null)
     {
         ArgumentNullException.ThrowIfNull(summaryApi);
         ArgumentNullException.ThrowIfNull(session);
@@ -98,6 +113,7 @@ public sealed partial class AdminHubViewModel : ObservableObject
         _summaryApi = summaryApi;
         _session = session;
         _timeProvider = timeProvider;
+        _offline = offline;
 
         _autoRetry = autoRetry ?? new AutoRetryLoop();
         _autoRetry.StateChanged += OnAutoRetryStateChanged;
@@ -174,6 +190,18 @@ public sealed partial class AdminHubViewModel : ObservableObject
         !IsFirstLoading && !ShowError && !IsForbidden && !IsSignInRequired;
 
     /// <summary>
+    /// Пометка «показаны сохранённые данные» с моментом сохранения; <c>null</c>, когда
+    /// показан свежий снимок или данных нет.
+    /// </summary>
+    public string? OfflineNotice =>
+        _offlineSavedAt is { } savedAt ? OfflineText.Notice(savedAt) : null;
+
+    /// <summary>
+    /// Показаны ли сохранённые данные: тогда над списком видна пометка.
+    /// </summary>
+    public bool HasOfflineNotice => _offlineSavedAt is not null;
+
+    /// <summary>
     /// Сбой чтения виден: причина и «Повторить».
     /// </summary>
     /// <remarks>
@@ -234,6 +262,10 @@ public sealed partial class AdminHubViewModel : ObservableObject
     public void ApplySignedOutState()
     {
         StopAutoRetryLoop();
+
+        // Список с кэшированными числами больше не виден: пометка о нём не должна
+        // пережить карточку входа.
+        SetOfflineSavedAt(null);
 
         IsSignInRequired = true;
 
@@ -296,8 +328,7 @@ public sealed partial class AdminHubViewModel : ObservableObject
 
         try
         {
-            var summary = await _summaryApi
-                .GetSummaryAsync(cancellationToken);
+            var read = await ReadSummaryAsync(cancellationToken);
 
             // Устаревший ответ (страница успела прочитать снимок заново) не применяется:
             // иначе поздний ответ вернул бы старые числа поверх новых.
@@ -306,14 +337,21 @@ public sealed partial class AdminHubViewModel : ObservableObject
                 return ApiFailureKind.None;
             }
 
-            ApplySummary(summary);
+            ApplySummary(read.Value);
+
+            // Пометка говорит о реально показанном снимке: она ставится, когда числа
+            // пришли из кэша, и снимается свежим ответом, заменившим их. Сохранённый
+            // снимок честно показывает время сохранения, свежий — время чтения.
+            var savedAt = read.FromCache ? read.SavedAt : null;
+
+            SetOfflineSavedAt(savedAt);
 
             _hasLoaded = true;
             _failureKind = ApiFailureKind.None;
             ErrorMessage = null;
             IsForbidden = false;
             IsSignInRequired = false;
-            UpdatedAtText = AdminText.UpdatedAt(_timeProvider.GetUtcNow());
+            UpdatedAtText = AdminText.UpdatedAt(savedAt ?? _timeProvider.GetUtcNow());
         }
         catch (Exception exception)
         {
@@ -363,6 +401,9 @@ public sealed partial class AdminHubViewModel : ObservableObject
             ErrorMessage = null;
             UpdatedAtText = null;
 
+            // Список скрыт отказом: сохранённые числа на экране больше не показаны.
+            SetOfflineSavedAt(null);
+
             NotifyViewState();
 
             return;
@@ -376,7 +417,54 @@ public sealed partial class AdminHubViewModel : ObservableObject
         ErrorMessage = AdminErrorText.Read(exception, kind, LoadErrorText);
         _failureKind = kind;
 
+        // Ошибка занимает место списка: кэшированные числа с экрана ушли.
+        SetOfflineSavedAt(null);
+
         NotifyViewState();
+    }
+
+    /// <summary>
+    /// Читает сводку через офлайн-ридер либо напрямую, если ридер экрану не передан.
+    /// </summary>
+    /// <remarks>
+    /// Без <see cref="_offline"/> остаётся прежний прямой запрос: существующие тесты и
+    /// старые вызовы без кэша должны вести себя ровно так же, как до офлайн-режима.
+    /// </remarks>
+    /// <param name="cancellationToken">Токен отмены.</param>
+    /// <returns>Сводка и сведения о том, взята ли она из кэша.</returns>
+    private async Task<OfflineResult<AdminSummaryResponse>> ReadSummaryAsync(
+        CancellationToken cancellationToken)
+    {
+        if (_offline is null)
+        {
+            return new OfflineResult<AdminSummaryResponse>(
+                await _summaryApi.GetSummaryAsync(cancellationToken),
+                false,
+                null);
+        }
+
+        return await _offline.ReadAsync(
+            CacheKeys.User(CacheKeys.AdminSummary),
+            token => _summaryApi.GetSummaryAsync(token),
+            CacheDurations.UserData,
+            cancellationToken);
+    }
+
+    /// <summary>
+    /// Ставит или снимает пометку о сохранённых данных и уведомляет привязки.
+    /// </summary>
+    /// <param name="savedAt">Момент сохранения показанного снимка; <c>null</c> — данные свежие.</param>
+    private void SetOfflineSavedAt(DateTimeOffset? savedAt)
+    {
+        if (_offlineSavedAt == savedAt)
+        {
+            return;
+        }
+
+        _offlineSavedAt = savedAt;
+
+        OnPropertyChanged(nameof(OfflineNotice));
+        OnPropertyChanged(nameof(HasOfflineNotice));
     }
 
     /// <summary>

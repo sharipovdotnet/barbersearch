@@ -3,6 +3,7 @@
     x:Class="BarberSearch.Mobile.Pages.BarberStatisticsPage"
     xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
     xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+    xmlns:controls="clr-namespace:BarberSearch.Mobile.Controls"
     xmlns:loc="clr-namespace:BarberSearch.Mobile.Localization"
     xmlns:vm="clr-namespace:BarberSearch.Mobile.Core.ViewModels.Barber;assembly=BarberSearch.Mobile.Core"
     x:DataType="vm:BarberStatisticsViewModel"
@@ -67,6 +68,15 @@
             IsVisible="{Binding IsReady}">
             <ScrollView>
                 <VerticalStackLayout Padding="16,12,16,24" Spacing="16">
+
+                    <!--
+                        Сохранённые данные: плашка над содержимым, внутри области, которая
+                        видна только при прочитанном периоде, — пометка не спорит с ошибкой
+                        и не перекрывает шапку. Свежий ответ её снимает.
+                    -->
+                    <controls:OfflineNoticeView
+                        IsVisible="{Binding HasOfflineNotice}"
+                        Text="{Binding OfflineNotice}" />
 
                     <!-- Подпись экрана: что вообще показывает статистика. -->
                     <Label

@@ -150,7 +150,19 @@
                 StrokeShape="RoundRectangle 6" />
         </Grid>
 
-        <Grid Grid.Row="2">
+        <Grid Grid.Row="2" RowDefinitions="Auto,*">
+
+            <!--
+                Пометка о сохранённых данных: стоит над содержимым ячейки и видна, только когда
+                показанное состояние гейта (роль, онбординг) или бейдж пришли из кэша. Собственная
+                строка Auto не перекрывает шапку и сегменты, а скрытая плашка схлопывает её
+                в ноль и не сдвигает вёрстку.
+            -->
+            <controls:OfflineNoticeView
+                Grid.Row="0"
+                IsVisible="{Binding HasOfflineNotice}"
+                Margin="0,0,0,12"
+                Text="{Binding OfflineNotice}" />
 
             <!--
                 Первый кадр кабинета: скелетон вместо одного центрированного кружка.
@@ -165,6 +177,7 @@
                 MutedForeground: других цветов в приложении нет (AGENT.md §8.3).
             -->
             <VerticalStackLayout
+                Grid.Row="1"
                 InputTransparent="True"
                 IsVisible="{Binding IsFirstLoading}"
                 SemanticProperties.Description="{loc:Translate Key='Загружаем кабинет…'}"
@@ -294,6 +307,7 @@
             -->
             <VerticalStackLayout
                 x:Name="SectionLoading"
+                Grid.Row="1"
                 HorizontalOptions="Center"
                 IsVisible="False"
                 Spacing="8"
@@ -310,13 +324,13 @@
             </VerticalStackLayout>
 
             <!-- Разделы: страница создаёт каждый из DI при первом открытии; экземпляр живёт до конца страницы. -->
-            <Grid x:Name="SectionsHost" IsVisible="{Binding IsReady}" />
+            <Grid Grid.Row="1" x:Name="SectionsHost" IsVisible="{Binding IsReady}" />
 
             <!--
                 Аноним или истёкшая сессия: форма входа живёт на вкладке «Профиль».
                 Отдельной формы здесь нет — она была бы вторым входом в приложение.
             -->
-            <ScrollView IsVisible="{Binding IsSignInRequired}" VerticalOptions="Center">
+            <ScrollView Grid.Row="1" IsVisible="{Binding IsSignInRequired}" VerticalOptions="Center">
                 <Border
                     Padding="16"
                     Stroke="{AppThemeBinding Light={StaticResource Border}, Dark={StaticResource BorderDark}}"
@@ -342,7 +356,7 @@
             </ScrollView>
 
             <!-- Роль не Barber: кабинет этой учётной записи не принадлежит. -->
-            <ScrollView IsVisible="{Binding IsForbidden}" VerticalOptions="Center">
+            <ScrollView Grid.Row="1" IsVisible="{Binding IsForbidden}" VerticalOptions="Center">
                 <Border
                     Padding="16"
                     Stroke="{AppThemeBinding Light={StaticResource Border}, Dark={StaticResource BorderDark}}"
@@ -364,7 +378,7 @@
             </ScrollView>
 
             <!-- Роль есть, профиля нет: его создают в онбординге, а не на сайте. -->
-            <ScrollView IsVisible="{Binding IsNoProfile}" VerticalOptions="Center">
+            <ScrollView Grid.Row="1" IsVisible="{Binding IsNoProfile}" VerticalOptions="Center">
                 <Border
                     Padding="16"
                     Stroke="{AppThemeBinding Light={StaticResource Border}, Dark={StaticResource BorderDark}}"
@@ -393,7 +407,7 @@
                 Ошибка проверки /me: причина и строка автоповтора.
                 Видимость снимается триггером, показывать причину нечего.
             -->
-            <ScrollView VerticalOptions="Center">
+            <ScrollView Grid.Row="1" VerticalOptions="Center">
                 <ScrollView.Triggers>
                     <DataTrigger
                         Binding="{Binding ErrorMessage}"

@@ -17,6 +17,12 @@ namespace BarberSearch.Mobile.Pages;
 /// как первый пункт селекта в вебе. Заголовки групп — специализации, поэтому список
 /// повторяет сгруппированный селект веба, которого нет у MAUI <c>Picker</c>.
 /// </para>
+/// <para>
+/// Собственных чтений у экрана нет: он показывает <see cref="SearchViewModel.HairServiceGroups"/>
+/// и записывает выбор обратно в ту же ViewModel. Поэтому при отсутствии сети список строится из
+/// сохранённого каталога услуг, а пометка над ним берётся из общего свойства
+/// <see cref="SearchViewModel.OfflineNotice"/> — того же, что на «Поиске».
+/// </para>
 /// </remarks>
 public partial class HairServiceSelectPage : ContentPage, IQueryAttributable
 {

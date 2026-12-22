@@ -1,6 +1,7 @@
 using BarberSearch.Mobile.Core.Api.Support;
 using BarberSearch.Mobile.Core.Auth;
 using BarberSearch.Mobile.Core.Formatting;
+using BarberSearch.Mobile.Core.Offline;
 
 namespace BarberSearch.Mobile.Core.Support;
 
@@ -19,7 +20,13 @@ namespace BarberSearch.Mobile.Core.Support;
 /// Чтение счётчика коалесцируется: пока одно чтение в полёте, одновременные вызовы
 /// <see cref="RefreshAsync"/> не запускают параллельных запросов, а любой вызов во время
 /// чтения заказывает ровно одно повторное чтение после него. Счётчик — подсказка, поэтому
-/// любая ошибка тихо гасит бейдж; наружу из <see cref="RefreshAsync"/> не выходит ничего.
+/// наружу из <see cref="RefreshAsync"/> не выходит ничего: любая ошибка тихо гасит бейдж.
+/// </para>
+/// <para>
+/// Число кэшируется в пользовательском пространстве локального кэша. Успешное чтение
+/// сохраняет ответ, а офлайн или сетевой сбой отдают последнюю сохранённую копию, пока она
+/// не устарела; без неё бейдж, как и раньше, гаснет. Пометки «сохранённые данные» у бейджа
+/// нет: счётчик — подсказка, а не содержимое экрана.
 /// </para>
 /// <para>
 /// <see cref="Changed"/> может подниматься с фонового потока: Core не знает про диспетчер
@@ -30,6 +37,11 @@ public sealed class SupportUnreadService : ISupportUnreadService, IDisposable
 {
     private readonly ISupportApi _supportApi;
     private readonly TokenSession _session;
+
+    /// <summary>
+    /// Ридер локального кэша; <c>null</c> — прежнее поведение без кэша.
+    /// </summary>
+    private readonly IOfflineReader? _offline;
 
     /// <summary>
     /// Защищает счётчик и состояние коалесцирующего цикла обновления.
@@ -60,17 +72,25 @@ public sealed class SupportUnreadService : ISupportUnreadService, IDisposable
     private int _disposed;
 
     /// <summary>
-    /// Создаёт сервис счётчика над клиентом поддержки и сессией.
+    /// Создаёт сервис счётчика над клиентом поддержки, сессией и необязательным ридером кэша.
     /// </summary>
     /// <param name="supportApi">Клиент поддержки, читающий число непрочитанных.</param>
     /// <param name="session">Сессия — источник правды о входе и смене пользователя.</param>
-    public SupportUnreadService(ISupportApi supportApi, TokenSession session)
+    /// <param name="offline">
+    /// Ридер локального кэша; <c>null</c> оставляет прежнее поведение — только сетевой запрос
+    /// и гашение бейджа при любом сбое.
+    /// </param>
+    public SupportUnreadService(
+        ISupportApi supportApi,
+        TokenSession session,
+        IOfflineReader? offline = null)
     {
         ArgumentNullException.ThrowIfNull(supportApi);
         ArgumentNullException.ThrowIfNull(session);
 
         _supportApi = supportApi;
         _session = session;
+        _offline = offline;
 
         _session.SessionEnded += OnSessionEnded;
         _session.SessionStarted += OnSessionStarted;
@@ -232,6 +252,8 @@ public sealed class SupportUnreadService : ISupportUnreadService, IDisposable
     /// Поколение сессии снимается до загрузки и проверяется после ответа: запоздалое число
     /// или сбой прежнего пользователя не должны перезаписать бейдж нового. Без сессии
     /// запрос не уходит, а счётчик сбрасывается в ноль. Любое исключение остаётся здесь.
+    /// С ридером чтение идёт через пользовательский кэш: офлайн и сетевой сбой отдают
+    /// сохранённое число, а промах кэша и терминальный отказ, как и раньше, гасят бейдж.
     /// </remarks>
     private async Task RefreshOnceAsync(CancellationToken cancellationToken)
     {
@@ -252,9 +274,17 @@ public sealed class SupportUnreadService : ISupportUnreadService, IDisposable
                 return;
             }
 
-            var count = await _supportApi
-                .GetUnreadCountAsync(cancellationToken)
-                .ConfigureAwait(false);
+            var count = _offline is null
+                ? await _supportApi
+                    .GetUnreadCountAsync(cancellationToken)
+                    .ConfigureAwait(false)
+                : (await _offline
+                    .ReadAsync(
+                        CacheKeys.User(CacheKeys.SupportUnread),
+                        token => FetchIfCurrentAsync(generation, token),
+                        CacheDurations.UserData,
+                        cancellationToken)
+                    .ConfigureAwait(false)).Value;
 
             ApplyIfCurrent(generation, count);
         }
@@ -265,6 +295,32 @@ public sealed class SupportUnreadService : ISupportUnreadService, IDisposable
             // число нового пользователя благодаря проверке поколения в ApplyIfCurrent.
             ApplyIfCurrent(generation, 0);
         }
+    }
+
+    /// <summary>
+    /// Читает число из сети и не отдаёт его ридеру, если сессия сменилась за время запроса.
+    /// </summary>
+    /// <remarks>
+    /// Проверка поколения в <see cref="ApplyIfCurrent"/> защищает только бейдж: без этого
+    /// предохранителя ридер записал бы число прежнего пользователя в пользовательское
+    /// пространство кэша нового, уже после его очистки. Терминальный сбой ридер кэшем не
+    /// подменяет, поэтому устаревшее число не попадёт ни в бейдж, ни в кэш.
+    /// </remarks>
+    /// <param name="generation">Поколение сессии, снятое перед чтением.</param>
+    /// <param name="cancellationToken">Токен отмены запроса.</param>
+    /// <returns>Число непрочитанных текущей сессии.</returns>
+    private async Task<int> FetchIfCurrentAsync(int generation, CancellationToken cancellationToken)
+    {
+        var count = await _supportApi
+            .GetUnreadCountAsync(cancellationToken)
+            .ConfigureAwait(false);
+
+        if (generation != _session.SessionGeneration)
+        {
+            throw new InvalidOperationException("Сессия сменилась во время чтения счётчика.");
+        }
+
+        return count;
     }
 
     /// <summary>

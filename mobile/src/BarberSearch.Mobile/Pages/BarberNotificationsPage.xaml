@@ -3,6 +3,7 @@
     x:Class="BarberSearch.Mobile.Pages.BarberNotificationsPage"
     xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
     xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+    xmlns:controls="clr-namespace:BarberSearch.Mobile.Controls"
     xmlns:loc="clr-namespace:BarberSearch.Mobile.Localization"
     xmlns:vm="clr-namespace:BarberSearch.Mobile.Core.ViewModels.Barber;assembly=BarberSearch.Mobile.Core"
     x:DataType="vm:BarberNotificationsViewModel"
@@ -52,10 +53,18 @@
                 TextColor="{AppThemeBinding Light={StaticResource Destructive}, Dark={StaticResource DestructiveDark}}" />
         </VerticalStackLayout>
 
-        <Grid Grid.Row="2">
+        <Grid Grid.Row="2" RowDefinitions="Auto,*">
+
+            <!-- Сохранённые данные: пометка над содержимым, нажатия она не перехватывает. -->
+            <controls:OfflineNoticeView
+                Grid.Row="0"
+                Margin="0,0,0,12"
+                IsVisible="{Binding HasOfflineNotice}"
+                Text="{Binding OfflineNotice}" />
 
             <!-- Первое чтение инбокса. -->
             <VerticalStackLayout
+                Grid.Row="1"
                 IsVisible="{Binding IsFirstLoading}"
                 Spacing="8"
                 VerticalOptions="Center">
@@ -70,6 +79,7 @@
 
             <!-- Ошибка первой страницы: причина и строка автоповтора. -->
             <VerticalStackLayout
+                Grid.Row="1"
                 IsVisible="{Binding ShowError}"
                 Spacing="12"
                 VerticalOptions="Center">
@@ -94,6 +104,7 @@
 
             <!-- Список: ключевой набор, свайп вниз обновляет первую страницу. -->
             <RefreshView
+                Grid.Row="1"
                 Command="{Binding RefreshCommand}"
                 IsRefreshing="{Binding IsRefreshing}"
                 IsVisible="{Binding ShowContent}">
@@ -194,7 +205,7 @@
             </RefreshView>
 
             <!-- Пустое состояние: читать удалось, но строк нет. -->
-            <ScrollView IsVisible="{Binding ShowEmpty}">
+            <ScrollView Grid.Row="1" IsVisible="{Binding ShowEmpty}">
                 <VerticalStackLayout
                     Padding="0,24"
                     Spacing="8"

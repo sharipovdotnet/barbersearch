@@ -14,6 +14,15 @@
         <ScrollView x:Name="PageScroll" IsVisible="{Binding IsContentVisible}">
             <VerticalStackLayout Padding="16">
 
+                <!--
+                    Пометка о сохранённых данных: профиль, отзывы или состояние избранного
+                    пришли из локального кэша. Стоит над шапкой и не перехватывает нажатия.
+                -->
+                <controls:OfflineNoticeView
+                    Margin="0,0,0,12"
+                    IsVisible="{Binding HasOfflineNotice}"
+                    Text="{Binding OfflineNotice}" />
+
                 <!-- Шапка: аватар, имя, грейд, «Проверен», рейтинг, стаж и место приёма. -->
                 <Border
                     Margin="0,0,0,12"

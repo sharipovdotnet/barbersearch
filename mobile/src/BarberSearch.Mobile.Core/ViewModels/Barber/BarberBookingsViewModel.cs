@@ -3,11 +3,13 @@ using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using BarberSearch.Contracts.BarberProfiles.GetBarberSlots;
 using BarberSearch.Contracts.Bookings.Barber;
+using BarberSearch.Contracts.Common;
 using BarberSearch.Domain.Bookings;
 using BarberSearch.Mobile.Core.Api;
 using BarberSearch.Mobile.Core.Api.Barber;
 using BarberSearch.Mobile.Core.Formatting;
 using BarberSearch.Mobile.Core.Localization;
+using BarberSearch.Mobile.Core.Offline;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 
@@ -84,6 +86,16 @@ public sealed partial class BarberBookingsViewModel : ObservableObject, IBarberC
     /// </summary>
     public const int MinVisibleGapMinutes = 20;
 
+    /// <summary>
+    /// Имя ресурса кэша для первой страницы «Ближайших».
+    /// </summary>
+    private const string UpcomingCacheResource = "barber-bookings:upcoming";
+
+    /// <summary>
+    /// Имя ресурса кэша для первой страницы «Истории».
+    /// </summary>
+    private const string PastCacheResource = "barber-bookings:past";
+
     private static string LoadErrorText => Loc.T("Не удалось загрузить записи.");
     private static string LoadMoreErrorText => Loc.T("Не удалось загрузить ещё записи.");
     private static string ConfirmFailedText => Loc.T("Не удалось подтвердить запись.");
@@ -99,12 +111,28 @@ public sealed partial class BarberBookingsViewModel : ObservableObject, IBarberC
     private readonly AutoRetryLoop _pastAutoRetry;
     private readonly BookingListState _upcoming;
     private readonly BookingListState _past;
+    private readonly IOfflineReader? _offline;
 
     private Guid? _barberProfileId;
     private bool _isVisible;
     private bool _isActivating;
     private bool _isAutoRefreshing;
     private int _isActionRunning;
+
+    /// <summary>
+    /// Момент сохранения данных, которые сейчас показаны из кэша; <c>null</c> — свежие данные.
+    /// </summary>
+    private DateTimeOffset? _offlineSavedAt;
+
+    /// <summary>
+    /// Момент сохранения показанного снимка «Ближайших»; <c>null</c> — данные свежие.
+    /// </summary>
+    private DateTimeOffset? _upcomingOfflineSavedAt;
+
+    /// <summary>
+    /// Момент сохранения показанного снимка «Истории»; <c>null</c> — данные свежие.
+    /// </summary>
+    private DateTimeOffset? _pastOfflineSavedAt;
 
     /// <summary>
     /// Снимок ленты дня: по нему строятся подпись, сводка и строка следующего клиента.
@@ -120,20 +148,25 @@ public sealed partial class BarberBookingsViewModel : ObservableObject, IBarberC
     /// Цикл повтора «Ближайших»; <c>null</c> — собственный цикл с обычным расписанием.
     /// </param>
     /// <param name="pastAutoRetry">
-    /// Цикл повтора «Истории»; <c>null</c> — собственный цикл. Параметры необязательные
-    /// и стоят последними, чтобы DI и тесты не зависели от их порядка.
+    /// Цикл повтора «Истории»; <c>null</c> — собственный цикл. Необязательные параметры
+    /// стоят последними, чтобы DI и тесты не зависели от их порядка.
+    /// </param>
+    /// <param name="offline">
+    /// Офлайн-чтение: <c>null</c> — раздел ходит только в API, как до появления кэша.
     /// </param>
     public BarberBookingsViewModel(
         IBarberBookingsApi bookingsApi,
         TimeProvider timeProvider,
         AutoRetryLoop? upcomingAutoRetry = null,
-        AutoRetryLoop? pastAutoRetry = null)
+        AutoRetryLoop? pastAutoRetry = null,
+        IOfflineReader? offline = null)
     {
         ArgumentNullException.ThrowIfNull(bookingsApi);
         ArgumentNullException.ThrowIfNull(timeProvider);
 
         _bookingsApi = bookingsApi;
         _timeProvider = timeProvider;
+        _offline = offline;
 
         _upcomingAutoRetry = upcomingAutoRetry ?? new AutoRetryLoop();
         _pastAutoRetry = pastAutoRetry ?? new AutoRetryLoop();
@@ -278,6 +311,16 @@ public sealed partial class BarberBookingsViewModel : ObservableObject, IBarberC
     public string? UpdatedAtText => UpdatedAt is { } moment
         ? Loc.T("Обновлено в {0}", moment.ToLocalTime().ToString("HH:mm", CultureInfo.InvariantCulture))
         : null;
+
+    /// <summary>
+    /// Пометка «данные из кэша»; <c>null</c>, когда показаны только свежие данные.
+    /// </summary>
+    public string? OfflineNotice => _offlineSavedAt is { } at ? OfflineText.Notice(at) : null;
+
+    /// <summary>
+    /// Показывать ли пометку о сохранённых данных.
+    /// </summary>
+    public bool HasOfflineNotice => _offlineSavedAt is not null;
 
     /// <summary>
     /// Первое чтение ещё идёт: список и пустое состояние не показываются.
@@ -475,6 +518,8 @@ public sealed partial class BarberBookingsViewModel : ObservableObject, IBarberC
         _day = DaySnapshot.Empty;
         UpdatedAt = null;
         Announcement = null;
+        _upcomingOfflineSavedAt = null;
+        _pastOfflineSavedAt = null;
         IsFirstLoading = false;
         IsRefreshing = false;
 
@@ -1060,6 +1105,147 @@ public sealed partial class BarberBookingsViewModel : ObservableObject, IBarberC
     }
 
     /// <summary>
+    /// Заменяет первую страницу списка и запоминает, откуда пришли показанные данные.
+    /// </summary>
+    /// <param name="state">Список.</param>
+    /// <param name="bookings">Записи страницы.</param>
+    /// <param name="nextCursor">Курсор следующей страницы.</param>
+    /// <param name="cacheSavedAt">
+    /// Момент сохранения кэша; <c>null</c> — страница пришла из сети.
+    /// </param>
+    private void ApplyFirstPage(
+        BookingListState state,
+        IReadOnlyList<BarberBookingResponse> bookings,
+        string? nextCursor,
+        DateTimeOffset? cacheSavedAt)
+    {
+        var now = _timeProvider.GetUtcNow();
+        var items = bookings
+            .Select(booking => new BarberBookingItem(booking, state.IsUpcoming, now))
+            .ToList();
+
+        state.ReplaceFirstPage(items, nextCursor);
+        state.HasLoaded = true;
+        state.Error = null;
+        state.PageError = null;
+        state.FailureKind = ApiFailureKind.None;
+
+        if (state.IsUpcoming)
+        {
+            _upcomingOfflineSavedAt = cacheSavedAt;
+        }
+        else
+        {
+            _pastOfflineSavedAt = cacheSavedAt;
+        }
+
+        UpdatedAt = cacheSavedAt ?? now;
+        RebuildItems();
+    }
+
+    /// <summary>
+    /// Добавляет прочитанную страницу к списку.
+    /// </summary>
+    /// <param name="state">Список.</param>
+    /// <param name="page">Ответ страницы.</param>
+    /// <param name="cursor">Курсор, которым запрошена страница.</param>
+    private void ApplyNextPage(
+        BookingListState state,
+        PagedResponse<BarberBookingResponse> page,
+        string cursor)
+    {
+        var now = _timeProvider.GetUtcNow();
+        var items = page.Items
+            .Select(booking => new BarberBookingItem(booking, state.IsUpcoming, now))
+            .ToList();
+
+        state.AppendPage(items, cursor, page.NextCursor);
+        state.PageIndex = state.Pages.Count - 1;
+
+        UpdatedAt = now;
+        RebuildItems();
+    }
+
+    /// <summary>
+    /// Собирает снимок уже загруженных записей вместе с новой страницей.
+    /// </summary>
+    /// <param name="state">Список с загруженными страницами.</param>
+    /// <param name="page">Только что прочитанная страница.</param>
+    /// <returns>Снимок всех загруженных записей и курсор следующей страницы.</returns>
+    private static PagedResponse<BarberBookingResponse> BuildNextSnapshot(
+        BookingListState state,
+        PagedResponse<BarberBookingResponse> page)
+    {
+        var loaded = new List<BarberBookingResponse>();
+
+        foreach (var pageItems in state.Pages)
+        {
+            foreach (var item in pageItems)
+            {
+                if (item.Booking is { } booking)
+                {
+                    loaded.Add(booking);
+                }
+            }
+        }
+
+        loaded.AddRange(page.Items);
+
+        return new PagedResponse<BarberBookingResponse>(loaded, page.NextCursor);
+    }
+
+    /// <summary>
+    /// Ключ кэша скоупа: курсор в ключ не входит, он лежит в снимке.
+    /// </summary>
+    /// <param name="state">Список.</param>
+    /// <returns>Ключ данных текущей сессии.</returns>
+    private static string CacheKey(BookingListState state) =>
+        CacheKeys.User(state.IsUpcoming ? UpcomingCacheResource : PastCacheResource);
+
+    /// <summary>
+    /// Пересчитывает пометку о кэше по данным, видимым в текущем виде.
+    /// </summary>
+    private void UpdateOfflineSavedAt()
+    {
+        var savedAt = View switch
+        {
+            BarberBookingsView.Today => Earliest(_upcomingOfflineSavedAt, _pastOfflineSavedAt),
+            BarberBookingsView.Upcoming => _upcomingOfflineSavedAt,
+            _ => _pastOfflineSavedAt,
+        };
+
+        if (_offlineSavedAt == savedAt)
+        {
+            return;
+        }
+
+        _offlineSavedAt = savedAt;
+        OnPropertyChanged(nameof(OfflineNotice));
+        OnPropertyChanged(nameof(HasOfflineNotice));
+    }
+
+    /// <summary>
+    /// Берёт самую старую из двух меток сохранения.
+    /// </summary>
+    /// <param name="first">Первая метка.</param>
+    /// <param name="second">Вторая метка.</param>
+    /// <returns>Самая ранняя метка или <c>null</c>, если обе пусты.</returns>
+    private static DateTimeOffset? Earliest(DateTimeOffset? first, DateTimeOffset? second)
+    {
+        if (first is null)
+        {
+            return second;
+        }
+
+        if (second is null)
+        {
+            return first;
+        }
+
+        return first.Value <= second.Value ? first : second;
+    }
+
+    /// <summary>
     /// Читает первую страницу списка — обычным чтением или тихим повтором.
     /// </summary>
     /// <param name="state">Список.</param>
@@ -1092,32 +1278,44 @@ public sealed partial class BarberBookingsViewModel : ObservableObject, IBarberC
 
         try
         {
-            var page = await _bookingsApi.GetAsync(
-                state.Scope,
-                cursor: null,
-                PageSize,
-                cancellationToken);
-
-            if (generation != state.Generation)
+            if (_offline is null)
             {
-                return ApiFailureKind.None;
+                var page = await _bookingsApi.GetAsync(
+                    state.Scope,
+                    cursor: null,
+                    PageSize,
+                    cancellationToken);
+
+                if (generation != state.Generation)
+                {
+                    return ApiFailureKind.None;
+                }
+
+                ApplyFirstPage(state, page.Items, page.NextCursor, cacheSavedAt: null);
             }
+            else
+            {
+                var result = await _offline.ReadAsync(
+                    CacheKey(state),
+                    token => _bookingsApi.GetAsync(
+                        state.Scope,
+                        cursor: null,
+                        PageSize,
+                        token),
+                    CacheDurations.UserData,
+                    cancellationToken);
 
-            var items = page.Items
-                .Select(booking => new BarberBookingItem(
-                    booking,
-                    state.IsUpcoming,
-                    _timeProvider.GetUtcNow()))
-                .ToList();
+                if (generation != state.Generation)
+                {
+                    return ApiFailureKind.None;
+                }
 
-            state.ReplaceFirstPage(items, page.NextCursor);
-            state.HasLoaded = true;
-            state.Error = null;
-            state.PageError = null;
-            state.FailureKind = ApiFailureKind.None;
-
-            UpdatedAt = _timeProvider.GetUtcNow();
-            RebuildItems();
+                ApplyFirstPage(
+                    state,
+                    result.Value.Items,
+                    result.Value.NextCursor,
+                    result.FromCache ? result.SavedAt : null);
+            }
         }
         catch (Exception exception)
         {
@@ -1191,24 +1389,50 @@ public sealed partial class BarberBookingsViewModel : ObservableObject, IBarberC
 
         try
         {
-            var page = await _bookingsApi.GetAsync(
-                state.Scope,
-                cursor,
-                PageSize,
-                CancellationToken.None);
+            if (_offline is null)
+            {
+                var page = await _bookingsApi.GetAsync(
+                    state.Scope,
+                    cursor,
+                    PageSize,
+                    CancellationToken.None);
 
-            var items = page.Items
-                .Select(booking => new BarberBookingItem(
-                    booking,
-                    state.IsUpcoming,
-                    _timeProvider.GetUtcNow()))
-                .ToList();
+                ApplyNextPage(state, page, cursor);
+            }
+            else
+            {
+                PagedResponse<BarberBookingResponse>? fetchedPage = null;
 
-            state.AppendPage(items, cursor, page.NextCursor);
-            state.PageIndex = state.Pages.Count - 1;
+                var result = await _offline.ReadAsync(
+                    CacheKey(state),
+                    async token =>
+                    {
+                        var page = await _bookingsApi.GetAsync(
+                            state.Scope,
+                            cursor,
+                            PageSize,
+                            token);
 
-            UpdatedAt = _timeProvider.GetUtcNow();
-            RebuildItems();
+                        fetchedPage = page;
+
+                        return BuildNextSnapshot(state, page);
+                    },
+                    CacheDurations.UserData,
+                    CancellationToken.None);
+
+                if (result.FromCache)
+                {
+                    // «Дальше» догружает только онлайн: сохранённый снимок уже показан,
+                    // поэтому офлайн-ответ — обычная ошибка догрузки, а строки остаются.
+                    state.PageError = BarberCabinetText.ReadError(
+                        new HttpRequestException(),
+                        LoadMoreErrorText);
+                }
+                else if (fetchedPage is not null)
+                {
+                    ApplyNextPage(state, fetchedPage, cursor);
+                }
+            }
         }
         catch (Exception exception)
         {
@@ -1529,6 +1753,8 @@ public sealed partial class BarberBookingsViewModel : ObservableObject, IBarberC
     /// </summary>
     private void NotifyViewState()
     {
+        UpdateOfflineSavedAt();
+
         OnPropertyChanged(nameof(IsToday));
         OnPropertyChanged(nameof(IsUpcoming));
         OnPropertyChanged(nameof(IsPast));

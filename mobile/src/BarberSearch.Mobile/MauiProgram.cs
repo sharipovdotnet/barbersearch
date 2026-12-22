@@ -21,6 +21,7 @@ using BarberSearch.Mobile.Core.Legal;
 using BarberSearch.Mobile.Core.Localization;
 using BarberSearch.Mobile.Core.Location;
 using BarberSearch.Mobile.Core.Media;
+using BarberSearch.Mobile.Core.Offline;
 using BarberSearch.Mobile.Core.Push;
 using BarberSearch.Mobile.Core.Search;
 using BarberSearch.Mobile.Core.Support;
@@ -39,6 +40,7 @@ using BarberSearch.Mobile.State;
 using BarberSearch.Mobile.Theming;
 using BarberSearch.Mobile.Views.Barber;
 using BarberBookingsSectionView = BarberSearch.Mobile.Views.Barber.BarberBookingsView;
+using CoreConnectivity = BarberSearch.Mobile.Core.Offline.IConnectivity;
 using Microsoft.Extensions.Logging;
 
 namespace BarberSearch.Mobile;
@@ -330,6 +332,18 @@ public static class MauiProgram
         builder.Services.AddHttpClient<IBarberSearchApi, BarberSearchApi>(ConfigureHttpClient);
 
         builder.Services.AddSingleton(TimeProvider.System);
+
+        // Офлайн-чтение этапа 1: SQLite-кэш в приватной папке приложения, подсказка о сети,
+        // ридер с откатом на сохранённое и очистка пользовательского пространства при выходе.
+        // Всё синглтоны: путь к файлу, состояние базы и состояние сети одни на приложение и должны
+        // переживать создание экранов. ViewModel'и не перерегистрируются — ридер подставится им
+        // последним необязательным параметром конструктора.
+        builder.Services.AddSingleton<CoreConnectivity, MauiConnectivity>();
+        builder.Services.AddSingleton<ILocalCache>(static _ => new SqliteLocalCache(
+            Path.Combine(FileSystem.AppDataDirectory, "offline-cache.db"),
+            TimeProvider.System));
+        builder.Services.AddSingleton<IOfflineReader, OfflineReader>();
+        builder.Services.AddSingleton<ISessionDataCleaner, SessionCacheCleaner>();
 
         // Цикл автоповтора чтения — свой у каждого transient-экрана: общий на приложение
         // повторял бы запрос одного экрана, пока другой уже ушёл. Регистрация явная, хотя

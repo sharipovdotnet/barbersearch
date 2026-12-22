@@ -2069,6 +2069,32 @@ base addresses, `ProductionEndpoints` the production one.
   `SupportText.BadgeCount`. No new package, table, colour or font enters the app; the two
   life-buoy icons are the theme pair `life_buoy_light`/`life_buoy_dark` at 18 pt with stroke 2.
 
+### Offline reading (stage 1)
+
+- Stage 1 is network-first with a cache fallback: `IOfflineReader.ReadAsync` calls the API online
+  and writes a successful response to `ILocalCache`; on a retryable failure (transport, 5xx,
+  408/429, timeout with a live token) or when `IConnectivity.IsOnline` says offline it serves a
+  valid cached entry until its TTL, while `400`/`401`/`403`/`404` and caller cancellation pass
+  through untouched. `IConnectivity` is only a hint: a false "online" still falls back after the
+  failed request.
+- Keys are namespaced `public:` for shared data and `user:` for the current session's data; the
+  user id is deliberately absent from keys because `TokenSession.ClearAsync` clears the whole
+  `user:` space through `ISessionDataCleaner` (a session-less cold start does the same in the
+  background). The public cache survives sign-out and the user cache survives restarts and token
+  rotation.
+- The only new package is `Microsoft.Data.Sqlite` in `BarberSearch.Mobile.Core`; one
+  `cache_entry` table in `offline-cache.db` under the private app data directory, JSON in
+  `ApiJson.Options`, no ORM, no encryption. `InMemoryLocalCache` is the test double.
+- Writes stay online-only and are not queued or applied optimistically. Booking slots, city
+  suggestions, images/media, tokens, the push token, PIN/biometrics and theme/language are not
+  cached. This stage has no background sync, outbox, delta endpoints or realtime; cached screens
+  refresh through their existing triggers (appearance, pull-to-refresh, the existing 30 s/7 s/60 s
+  timers, search and retry).
+- Screens opt in with a trailing optional `IOfflineReader? offline = null`; `null` keeps the old
+  code path and texts. The only new UI string is `OfflineText.Notice` (one pair in
+  `en.json`); `Controls/OfflineNoticeView` is bound to `OfflineNotice`/`HasOfflineNotice`, and a
+  cached read never replaces a terminal response.
+
 ## 6. What the backend still lacks
 
 The mobile MVP is blocked by one backend change (`backend/`) that does not exist yet (item 2). The

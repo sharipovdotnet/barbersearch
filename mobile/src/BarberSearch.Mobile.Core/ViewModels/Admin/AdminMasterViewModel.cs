@@ -10,6 +10,7 @@ using BarberSearch.Mobile.Core.Auth;
 using BarberSearch.Mobile.Core.Formatting;
 using BarberSearch.Mobile.Core.Localization;
 using BarberSearch.Mobile.Core.Media;
+using BarberSearch.Mobile.Core.Offline;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 
@@ -35,6 +36,14 @@ namespace BarberSearch.Mobile.Core.ViewModels.Admin;
 /// Чек-лист готовности остаётся подсказкой, как и у веба: подтвердить профиль можно
 /// и с минусами, и подтверждение не блокируется неполным чек-листом.
 /// </para>
+/// <para>
+/// С сохранённым <see cref="IOfflineReader"/> карточка читается через локальный кэш под ключом
+/// <c>user:admin:master:{id}</c>: в офлайне показывается последний сохранённый профиль с пометкой
+/// <see cref="OfflineNotice"/>, а терминальные ответы (<c>401</c>, <c>403</c>, <c>404</c>)
+/// кэшем не подменяются. Превью — медиа, оно не кэшируется и из сохранённой карточки не
+/// загружается. Подтверждение и снятие — записи идут только в сеть; без ридера (параметр
+/// не передан) поведение и тексты прежние.
+/// </para>
 /// </remarks>
 public sealed partial class AdminMasterViewModel : ObservableObject
 {
@@ -58,6 +67,7 @@ public sealed partial class AdminMasterViewModel : ObservableObject
     private readonly TimeProvider _timeProvider;
     private readonly AutoRetryLoop _autoRetry;
     private readonly IAdminMediaApi? _mediaApi;
+    private readonly IOfflineReader? _offline;
 
     private AdminBarberDetailResponse? _detail;
     private Guid _masterId;
@@ -65,6 +75,7 @@ public sealed partial class AdminMasterViewModel : ObservableObject
     private int _generation;
     private ApiFailureKind _failureKind;
     private bool _isPageVisible;
+    private DateTimeOffset? _offlineSavedAt;
 
     /// <summary>
     /// Текущая фоновая загрузка превью: тесты ждут её, чтобы увидеть результат.
@@ -85,13 +96,17 @@ public sealed partial class AdminMasterViewModel : ObservableObject
     /// Чтение превью с Bearer; <c>null</c> — карточка остаётся без картинок, поля и решения
     /// работают как раньше.
     /// </param>
+    /// <param name="offline">
+    /// Ридер с локальным кэшем; <c>null</c> — читать карточку напрямую из API, как до офлайн-режима.
+    /// </param>
     public AdminMasterViewModel(
         IAdminMastersApi mastersApi,
         BarberSearchApiOptions apiOptions,
         TokenSession session,
         TimeProvider timeProvider,
         AutoRetryLoop? autoRetry = null,
-        IAdminMediaApi? mediaApi = null)
+        IAdminMediaApi? mediaApi = null,
+        IOfflineReader? offline = null)
     {
         ArgumentNullException.ThrowIfNull(mastersApi);
         ArgumentNullException.ThrowIfNull(apiOptions);
@@ -103,6 +118,7 @@ public sealed partial class AdminMasterViewModel : ObservableObject
         _session = session;
         _timeProvider = timeProvider;
         _mediaApi = mediaApi;
+        _offline = offline;
 
         _autoRetry = autoRetry ?? new AutoRetryLoop();
         _autoRetry.StateChanged += OnAutoRetryStateChanged;
@@ -397,6 +413,21 @@ public sealed partial class AdminMasterViewModel : ObservableObject
     public bool HasNoPhotos => Photos.Count == 0;
 
     /// <summary>
+    /// Пометка «данные из кэша» для показанной карточки; <c>null</c>, когда профиль свежий.
+    /// </summary>
+    /// <remarks>
+    /// Карточка показывает один профиль, поэтому это момент сохранения именно его копии.
+    /// Свежий ответ сети и сбой чтения, скрывший карточку, пометку снимают: она объясняет
+    /// только реально показанные сохранённые данные.
+    /// </remarks>
+    public string? OfflineNotice => _offlineSavedAt is { } at ? OfflineText.Notice(at) : null;
+
+    /// <summary>
+    /// Показывать пометку о сохранённых данных.
+    /// </summary>
+    public bool HasOfflineNotice => _offlineSavedAt is not null;
+
+    /// <summary>
     /// Цикл автоповтора чтения: тестам нужен счётчик попыток.
     /// </summary>
     internal AutoRetryLoop AutoRetry => _autoRetry;
@@ -442,6 +473,7 @@ public sealed partial class AdminMasterViewModel : ObservableObject
             IsForbidden = false;
             IsSignInRequired = false;
             AvatarImageBytes = null;
+            SetOfflineSavedAt(null);
 
             NotifyDetailState();
         }
@@ -492,6 +524,7 @@ public sealed partial class AdminMasterViewModel : ObservableObject
         AvatarImageBytes = null;
         AvatarStateText = null;
         AvatarRejectionText = null;
+        SetOfflineSavedAt(null);
 
         ReadinessItems.Clear();
         Photos.Clear();
@@ -677,15 +710,22 @@ public sealed partial class AdminMasterViewModel : ObservableObject
 
         try
         {
-            var detail = await _mastersApi.GetMasterAsync(_masterId, cancellationToken);
+            var result = await ReadMasterAsync(_masterId, cancellationToken);
 
             if (generation != _generation)
             {
                 return ApiFailureKind.None;
             }
 
-            ApplyDetail(detail);
-            StartPreviewLoads(generation);
+            ApplyDetail(result.Value);
+            SetOfflineSavedAt(result.FromCache ? result.SavedAt : null);
+
+            // Сохранённый профиль показывается без сети: превью — медиа, оно не кэшируется,
+            // и повторный поход за байтами только затянул бы показ подложек.
+            if (!result.FromCache)
+            {
+                StartPreviewLoads(generation);
+            }
 
             _loadedId = _masterId;
             _failureKind = ApiFailureKind.None;
@@ -723,6 +763,8 @@ public sealed partial class AdminMasterViewModel : ObservableObject
                 }
                 else if (generation == _generation)
                 {
+                    // Сбой скрывает карточку: сохранённые данные на экране больше не показаны.
+                    SetOfflineSavedAt(null);
                     LoadErrorText = AdminErrorText.Read(exception, kind, LoadFailedText);
                     _failureKind = kind;
 
@@ -743,6 +785,43 @@ public sealed partial class AdminMasterViewModel : ObservableObject
 
         return kind;
     }
+
+    /// <summary>
+    /// Читает карточку из сети или из кэша.
+    /// </summary>
+    /// <remarks>
+    /// Без ридера остаётся прежний прямой запрос, чтобы поведение и существующие тесты не
+    /// менялись. С ридером ключ включает идентификатор профиля: у разных мастеров своя
+    /// сохранённая копия, а срок жизни общий для личных данных текущей сессии.
+    /// </remarks>
+    /// <param name="masterId">Идентификатор профиля.</param>
+    /// <param name="cancellationToken">Токен отмены.</param>
+    /// <returns>Карточка и признак, взята ли она из кэша.</returns>
+    private async Task<OfflineResult<AdminBarberDetailResponse>> ReadMasterAsync(
+        Guid masterId,
+        CancellationToken cancellationToken)
+    {
+        if (_offline is null)
+        {
+            var detail = await _mastersApi.GetMasterAsync(masterId, cancellationToken);
+
+            return new OfflineResult<AdminBarberDetailResponse>(detail, false, null);
+        }
+
+        return await _offline.ReadAsync(
+            MasterCacheKey(masterId),
+            token => _mastersApi.GetMasterAsync(masterId, token),
+            CacheDurations.UserData,
+            cancellationToken);
+    }
+
+    /// <summary>
+    /// Ключ кэша карточки мастера в пользовательском пространстве.
+    /// </summary>
+    /// <param name="masterId">Идентификатор профиля.</param>
+    /// <returns>Ключ <c>user:admin:master:{id}</c>.</returns>
+    private static string MasterCacheKey(Guid masterId) =>
+        CacheKeys.User($"admin:master:{masterId:D}");
 
     /// <summary>
     /// Переносит ответ API в поля карточки.
@@ -1151,6 +1230,7 @@ public sealed partial class AdminMasterViewModel : ObservableObject
         LoadErrorText = null;
         IsForbidden = false;
         IsSignInRequired = false;
+        SetOfflineSavedAt(null);
 
         ReadinessItems.Clear();
         Photos.Clear();
@@ -1175,6 +1255,7 @@ public sealed partial class AdminMasterViewModel : ObservableObject
         LoadErrorText = null;
         IsForbidden = true;
         IsSignInRequired = false;
+        SetOfflineSavedAt(null);
 
         ReadinessItems.Clear();
         Photos.Clear();
@@ -1240,6 +1321,26 @@ public sealed partial class AdminMasterViewModel : ObservableObject
         OnPropertyChanged(nameof(ReadinessDoneText));
         OnPropertyChanged(nameof(HasPhotos));
         OnPropertyChanged(nameof(HasNoPhotos));
+    }
+
+    /// <summary>
+    /// Запоминает момент сохранения показанных данных из кэша и поднимает уведомления пометки.
+    /// </summary>
+    /// <remarks>
+    /// Свежее чтение передаёт <c>null</c> и снимает пометку. Сбой чтения, скрывший карточку,
+    /// тоже снимает её: сохранённых данных на экране уже нет.
+    /// </remarks>
+    /// <param name="savedAt">Момент сохранения кэша либо <c>null</c>, если данные свежие.</param>
+    private void SetOfflineSavedAt(DateTimeOffset? savedAt)
+    {
+        if (_offlineSavedAt == savedAt)
+        {
+            return;
+        }
+
+        _offlineSavedAt = savedAt;
+        OnPropertyChanged(nameof(OfflineNotice));
+        OnPropertyChanged(nameof(HasOfflineNotice));
     }
 
     /// <summary>

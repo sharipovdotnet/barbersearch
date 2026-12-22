@@ -3,6 +3,7 @@
     x:Class="BarberSearch.Mobile.Pages.AdminPhotosPage"
     xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
     xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+    xmlns:controls="clr-namespace:BarberSearch.Mobile.Controls"
     xmlns:loc="clr-namespace:BarberSearch.Mobile.Localization"
     xmlns:vm="clr-namespace:BarberSearch.Mobile.Core.ViewModels.Admin;assembly=BarberSearch.Mobile.Core"
     x:DataType="vm:AdminPhotosViewModel"
@@ -202,25 +203,36 @@
                 `SegmentButtonSelected` красят через `AppThemeBinding`, поэтому сегмент
                 перекрашивается и при смене темы.
             -->
-            <Border
-                Padding="2"
-                SemanticProperties.Description="{loc:Translate Key='Какие фото показать'}"
-                Stroke="{AppThemeBinding Light={StaticResource Border}, Dark={StaticResource BorderDark}}"
-                StrokeShape="RoundRectangle 8">
-                <Grid ColumnDefinitions="*,*" ColumnSpacing="2">
-                    <Button
-                        x:Name="AvatarsButton"
-                        Clicked="OnAvatarsClicked"
-                        Style="{StaticResource SegmentButton}"
-                        Text="{loc:Translate Key='Аватары'}" />
-                    <Button
-                        x:Name="PortfolioButton"
-                        Grid.Column="1"
-                        Clicked="OnPortfolioClicked"
-                        Style="{StaticResource SegmentButton}"
-                        Text="{loc:Translate Key='Портфолио'}" />
-                </Grid>
-            </Border>
+            <VerticalStackLayout Spacing="12">
+                <Border
+                    Padding="2"
+                    SemanticProperties.Description="{loc:Translate Key='Какие фото показать'}"
+                    Stroke="{AppThemeBinding Light={StaticResource Border}, Dark={StaticResource BorderDark}}"
+                    StrokeShape="RoundRectangle 8">
+                    <Grid ColumnDefinitions="*,*" ColumnSpacing="2">
+                        <Button
+                            x:Name="AvatarsButton"
+                            Clicked="OnAvatarsClicked"
+                            Style="{StaticResource SegmentButton}"
+                            Text="{loc:Translate Key='Аватары'}" />
+                        <Button
+                            x:Name="PortfolioButton"
+                            Grid.Column="1"
+                            Clicked="OnPortfolioClicked"
+                            Style="{StaticResource SegmentButton}"
+                            Text="{loc:Translate Key='Портфолио'}" />
+                    </Grid>
+                </Border>
+
+                <!--
+                    Пометка о сохранённых данных выбранной очереди: под сегментами и над
+                    содержимым. При свежих данных не занимает места; при кэше объясняет дату
+                    показанных строк. Текст и видимость даёт ViewModel.
+                -->
+                <controls:OfflineNoticeView
+                    IsVisible="{Binding HasOfflineNotice}"
+                    Text="{Binding OfflineNotice}" />
+            </VerticalStackLayout>
 
             <Grid Grid.Row="1">
 

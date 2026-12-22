@@ -1,10 +1,13 @@
 using System.Net;
+using BarberSearch.Contracts.Auth.Me;
+using BarberSearch.Contracts.Users.Favorites;
 using BarberSearch.Mobile.Core.Api;
 using BarberSearch.Mobile.Core.Api.Account;
 using BarberSearch.Mobile.Core.Api.Favorites;
 using BarberSearch.Mobile.Core.Auth;
 using BarberSearch.Mobile.Core.Formatting;
 using BarberSearch.Mobile.Core.Localization;
+using BarberSearch.Mobile.Core.Offline;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 
@@ -46,9 +49,11 @@ public sealed partial class BarberFavoriteToggle : ObservableObject
     private readonly IFavoritesApi _favoritesApi;
     private readonly IAccountApi _accountApi;
     private readonly TokenSession _session;
+    private readonly IOfflineReader? _offline;
 
     private Guid _barberProfileId;
     private Guid _userId;
+    private DateTimeOffset? _offlineSavedAt;
 
     /// <summary>
     /// Создаёт переключатель.
@@ -56,11 +61,16 @@ public sealed partial class BarberFavoriteToggle : ObservableObject
     /// <param name="favoritesApi">Список и две записи избранного.</param>
     /// <param name="accountApi">Текущий пользователь: <c>userId</c> и свой профиль мастера.</param>
     /// <param name="session">Сессия — источник правды о входе.</param>
+    /// <param name="offline">
+    /// Локальный кэш чтений; <c>null</c> — прежнее поведение без кэша, все чтения идут в сеть.
+    /// Необязательный параметр последний, чтобы существующие вызовы не менялись.
+    /// </param>
     /// <exception cref="ArgumentNullException">Зависимость не передана.</exception>
     public BarberFavoriteToggle(
         IFavoritesApi favoritesApi,
         IAccountApi accountApi,
-        TokenSession session)
+        TokenSession session,
+        IOfflineReader? offline = null)
     {
         ArgumentNullException.ThrowIfNull(favoritesApi);
         ArgumentNullException.ThrowIfNull(accountApi);
@@ -69,7 +79,24 @@ public sealed partial class BarberFavoriteToggle : ObservableObject
         _favoritesApi = favoritesApi;
         _accountApi = accountApi;
         _session = session;
+        _offline = offline;
     }
+
+    /// <summary>
+    /// Момент сохранения списка избранного, если показанное состояние прочитано из кэша;
+    /// <c>null</c>, когда список свежий, не прочитан или кэша нет.
+    /// </summary>
+    /// <remarks>
+    /// Признак «в избранном» — показываемые данные, поэтому сохранённый список обязан включать
+    /// пометку карточки. Вспомогательное чтение <c>/me</c> в этот момент не входит: по нему
+    /// кнопка только решает, показывать ли себя.
+    /// </remarks>
+    public DateTimeOffset? OfflineSavedAt => _offlineSavedAt;
+
+    /// <summary>
+    /// Происхождение показанного состояния изменилось: карточка пересобирает свою пометку.
+    /// </summary>
+    public event EventHandler? OfflineStateChanged;
 
     /// <summary>
     /// Мастер сейчас в избранном.
@@ -162,7 +189,7 @@ public sealed partial class BarberFavoriteToggle : ObservableObject
 
         try
         {
-            var me = await _accountApi.GetMeAsync(cancellationToken);
+            var me = await ReadMeAsync(cancellationToken);
 
             // Свой профиль — не ошибка и не повод для запроса: сервер запретил бы добавление.
             if (me.BarberProfileId == barberProfileId)
@@ -176,12 +203,15 @@ public sealed partial class BarberFavoriteToggle : ObservableObject
 
             try
             {
-                var favorites = await _favoritesApi.GetFavoritesAsync(cancellationToken);
+                var favorites = await ReadFavoritesAsync(cancellationToken);
 
-                IsFavorite = favorites.Items.Any(item => item.BarberProfileId == barberProfileId);
+                SetOfflineSavedAt(favorites.FromCache ? favorites.SavedAt : null);
+                IsFavorite = favorites.Value.Items.Any(item => item.BarberProfileId == barberProfileId);
             }
             catch (Exception exception)
             {
+                SetOfflineSavedAt(null);
+
                 // Отмена — тихий выход, остальное оставляет признак «не в избранном»: список
                 // не прочитан, но первое нажатие уточнит состояние ответом сервера.
                 if (ApiFailureClassifier.Classify(exception, cancellationToken) == ApiFailureKind.None)
@@ -205,6 +235,8 @@ public sealed partial class BarberFavoriteToggle : ObservableObject
         }
         catch (Exception exception)
         {
+            SetOfflineSavedAt(null);
+
             if (ApiFailureClassifier.Classify(exception, cancellationToken) == ApiFailureKind.None)
             {
                 return;
@@ -320,6 +352,7 @@ public sealed partial class BarberFavoriteToggle : ObservableObject
     {
         _userId = Guid.Empty;
 
+        SetOfflineSavedAt(null);
         IsAuthenticated = false;
         IsFavorite = false;
         IsBusy = false;
@@ -334,11 +367,78 @@ public sealed partial class BarberFavoriteToggle : ObservableObject
     {
         _userId = Guid.Empty;
 
+        SetOfflineSavedAt(null);
         IsAuthenticated = false;
         IsFavorite = false;
         IsBusy = false;
         IsAvailable = false;
         ErrorText = null;
+    }
+
+    /// <summary>
+    /// Запоминает происхождение показанного списка и сообщает карточке о смене пометки.
+    /// </summary>
+    /// <param name="savedAt">Момент сохранения из кэша либо <c>null</c> для свежего списка.</param>
+    private void SetOfflineSavedAt(DateTimeOffset? savedAt)
+    {
+        if (_offlineSavedAt == savedAt)
+        {
+            return;
+        }
+
+        _offlineSavedAt = savedAt;
+        OfflineStateChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>
+    /// Читает текущего пользователя через локальный кэш.
+    /// </summary>
+    /// <remarks>
+    /// <c>/me</c> — вспомогательное чтение: по нему кнопка узнаёт <c>userId</c> и свой профиль,
+    /// а его сохранённая копия сама по себе пометку о кэше не включает.
+    /// </remarks>
+    /// <param name="cancellationToken">Токен отмены.</param>
+    /// <returns>Проекция claims текущей сессии.</returns>
+    private async Task<MeResponse> ReadMeAsync(CancellationToken cancellationToken)
+    {
+        if (_offline is null)
+        {
+            return await _accountApi.GetMeAsync(cancellationToken);
+        }
+
+        var result = await _offline.ReadAsync(
+            CacheKeys.User(CacheKeys.AuthMe),
+            token => _accountApi.GetMeAsync(token),
+            CacheDurations.UserData,
+            cancellationToken);
+
+        return result.Value;
+    }
+
+    /// <summary>
+    /// Читает список избранного через локальный кэш.
+    /// </summary>
+    /// <remarks>
+    /// Признак «в избранном» показывается человеку, поэтому сохранённый список возвращается
+    /// вместе с моментом сохранения — карточка покажет его в пометке.
+    /// </remarks>
+    /// <param name="cancellationToken">Токен отмены.</param>
+    /// <returns>Список избранного и его происхождение.</returns>
+    private async Task<OfflineResult<MyFavoritesResponse>> ReadFavoritesAsync(
+        CancellationToken cancellationToken)
+    {
+        if (_offline is null)
+        {
+            var favorites = await _favoritesApi.GetFavoritesAsync(cancellationToken);
+
+            return new OfflineResult<MyFavoritesResponse>(favorites, false, null);
+        }
+
+        return await _offline.ReadAsync(
+            CacheKeys.User(CacheKeys.Favorites),
+            token => _favoritesApi.GetFavoritesAsync(token),
+            CacheDurations.UserData,
+            cancellationToken);
     }
 
     /// <summary>

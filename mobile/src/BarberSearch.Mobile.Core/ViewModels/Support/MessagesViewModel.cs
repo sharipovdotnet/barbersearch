@@ -7,6 +7,7 @@ using BarberSearch.Mobile.Core.Api.Support;
 using BarberSearch.Mobile.Core.Auth;
 using BarberSearch.Mobile.Core.Formatting;
 using BarberSearch.Mobile.Core.Localization;
+using BarberSearch.Mobile.Core.Offline;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 
@@ -48,6 +49,17 @@ namespace BarberSearch.Mobile.Core.ViewModels.Support;
 /// пользователя забываются до загрузки нового. <c>401</c> гасит сессию и показывает гейт
 /// входа, как у «Записей».
 /// </para>
+/// <para>
+/// С подключённым <see cref="IOfflineReader"/> активное обращение и лента закрытого
+/// обращения читаются с локальным кэшем: активное обращение — под ключом
+/// <c>user:support:active</c>, деталь по идентификатору — под <c>user:support:request:{id}</c>
+/// (общий ключ с экраном детали). Ответ <c>null</c> активного обращения — законный результат
+/// и тоже сохраняется: офлайн по нему открывается вводный экран. Показанные данные из кэша
+/// помечаются <see cref="OfflineNotice"/>; опрос офлайн читает кэш без сети и не стирает
+/// ленту, а отправка, создание и отметка прочитанным остаются онлайн-операциями. После
+/// успешной отправки или создания снимок активного обращения перезаписывается текущей
+/// лентой, чтобы следующий офлайн-опрос её не откатил.
+/// </para>
 /// </remarks>
 public sealed partial class MessagesViewModel : ObservableObject
 {
@@ -67,8 +79,13 @@ public sealed partial class MessagesViewModel : ObservableObject
         SupportText.MessageMaxLength);
     private static string TopicInvalidText => Loc.T("Выберите тему обращения.");
 
+    // Ключи ресурсов кэша. Префикс user: добавляет CacheKeys.User: пространство принадлежит
+    // текущей сессии и очищается при её завершении.
+    private const string ActiveResource = "support:active";
+
     private readonly ISupportApi _supportApi;
     private readonly TokenSession _session;
+    private readonly IOfflineReader? _offline;
     private readonly SupportReadGate _readGate = new();
 
     private SupportRequestDetailResponse? _active;
@@ -84,17 +101,31 @@ public sealed partial class MessagesViewModel : ObservableObject
     private bool _isVisible = true;
 
     /// <summary>
+    /// Момент сохранения данных из кэша, которые сейчас показаны; <c>null</c> — показаны
+    /// свежие данные или переписки на экране нет.
+    /// </summary>
+    private DateTimeOffset? _offlineSavedAt;
+
+    /// <summary>
     /// Создаёт экран сообщений.
     /// </summary>
     /// <param name="supportApi">Активное обращение, история, создание и сообщения.</param>
     /// <param name="session">Сессия — источник правды о входе.</param>
-    public MessagesViewModel(ISupportApi supportApi, TokenSession session)
+    /// <param name="offline">
+    /// Ридер офлайн-чтения; <c>null</c> — чтение идёт прямо в API, как до появления кэша.
+    /// Параметр последний и необязательный: существующие вызовы (DI и тесты) остаются прежними.
+    /// </param>
+    public MessagesViewModel(
+        ISupportApi supportApi,
+        TokenSession session,
+        IOfflineReader? offline = null)
     {
         ArgumentNullException.ThrowIfNull(supportApi);
         ArgumentNullException.ThrowIfNull(session);
 
         _supportApi = supportApi;
         _session = session;
+        _offline = offline;
 
         foreach (var topic in TopicOrder)
         {
@@ -286,7 +317,31 @@ public sealed partial class MessagesViewModel : ObservableObject
     /// </summary>
     public bool ShowMessagesEmpty => ShowThread && Messages.Count == 0;
 
+    /// <summary>
+    /// Пометка «показаны сохранённые данные» с датой сохранения; <c>null</c>, когда данные
+    /// свежие или переписки на экране нет.
+    /// </summary>
+    public string? OfflineNotice => _offlineSavedAt is { } at ? OfflineText.Notice(at) : null;
+
+    /// <summary>
+    /// Показывать ли пометку о сохранённых данных.
+    /// </summary>
+    public bool HasOfflineNotice => _offlineSavedAt is not null;
+
     private SupportRequestDetailResponse? VisibleDetail => _closedRequest ?? _active;
+
+    /// <summary>
+    /// Ключ кэша активного обращения.
+    /// </summary>
+    private static string ActiveCacheKey => CacheKeys.User(ActiveResource);
+
+    /// <summary>
+    /// Ключ кэша детали обращения; совпадает с ключом экрана детали.
+    /// </summary>
+    /// <param name="requestId">Идентификатор обращения.</param>
+    /// <returns>Ключ пользовательского пространства кэша.</returns>
+    private static string RequestCacheKey(Guid requestId) =>
+        CacheKeys.User($"support:request:{requestId:D}");
 
     /// <summary>
     /// Проверяет сессию и читает активное обращение при появлении страницы.
@@ -625,12 +680,21 @@ public sealed partial class MessagesViewModel : ObservableObject
             return;
         }
 
+        var closedWasVisible = _closedRequest is not null;
         _closedRequest = null;
         _sendAttempt = null;
         _createAttempt = null;
         Notice = null;
         MessageError = null;
         CanRetryMessage = false;
+
+        // Закрытая переписка больше не на экране: пометка о её сохранённых данных снимается,
+        // если показан вводный экран, а не активный чат.
+        if (closedWasVisible && _active is null)
+        {
+            SetOfflineSavedAt(null);
+        }
+
         ApplyVisibleMessages();
         NotifyViewState();
 
@@ -686,6 +750,7 @@ public sealed partial class MessagesViewModel : ObservableObject
 
                 ApplyVisibleMessages();
                 NotifyViewState();
+                await SyncActiveCacheAsync(_active);
             }
 
             ClearDraftAfterSuccess(draft);
@@ -776,8 +841,10 @@ public sealed partial class MessagesViewModel : ObservableObject
             _closedRequest = null;
             _active = detail;
             _hasLoadedActive = true;
+            SetOfflineSavedAt(null);
             ApplyVisibleMessages();
             NotifyViewState();
+            await SyncActiveCacheAsync(detail);
             ClearDraftAfterSuccess(draft);
             await MarkReadIfNeededAsync(VisibleDetail, CancellationToken.None);
             return true;
@@ -849,12 +916,15 @@ public sealed partial class MessagesViewModel : ObservableObject
 
         try
         {
-            var request = await _supportApi.GetActiveRequestAsync(cancellationToken);
+            var activeResult = await ReadActiveRequestAsync(mutationEpoch, cancellationToken);
 
             if (generation != _activeGeneration || mutationEpoch != _mutationEpoch)
             {
                 return;
             }
+
+            var request = activeResult.Value;
+            var activeSavedAt = activeResult.FromCache ? activeResult.SavedAt : null;
 
             if (request is not null)
             {
@@ -872,9 +942,13 @@ public sealed partial class MessagesViewModel : ObservableObject
                 }
 
                 _hasLoadedActive = true;
+                SetOfflineSavedAt(activeSavedAt);
                 ApplyVisibleMessages();
                 NotifyViewState();
-                await MarkReadIfNeededAsync(VisibleDetail, cancellationToken);
+                await MarkReadIfNeededAsync(
+                    VisibleDetail,
+                    cancellationToken,
+                    activeSavedAt is not null);
                 return;
             }
 
@@ -884,17 +958,31 @@ public sealed partial class MessagesViewModel : ObservableObject
             {
                 _active = null;
                 _hasLoadedActive = true;
+
+                // Без видимой переписки экран показывает вводный. Если закрытое обращение уже
+                // открыто и остаётся на экране, его происхождение пометка не меняет.
+                if (_closedRequest is null)
+                {
+                    SetOfflineSavedAt(activeSavedAt);
+                }
+
                 ApplyVisibleMessages();
                 NotifyViewState();
-                await MarkReadIfNeededAsync(VisibleDetail, cancellationToken);
+                await MarkReadIfNeededAsync(
+                    VisibleDetail,
+                    cancellationToken,
+                    activeSavedAt is not null || HasOfflineNotice);
                 return;
             }
 
             SupportRequestDetailResponse detail;
+            DateTimeOffset? detailSavedAt;
 
             try
             {
-                detail = await _supportApi.GetRequestAsync(previous.Id, cancellationToken);
+                var detailResult = await ReadRequestDetailAsync(previous.Id, cancellationToken);
+                detail = detailResult.Value;
+                detailSavedAt = detailResult.FromCache ? detailResult.SavedAt : null;
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
@@ -925,6 +1013,7 @@ public sealed partial class MessagesViewModel : ObservableObject
                     _active = null;
                     _closedRequest = null;
                     _hasLoadedActive = true;
+                    SetOfflineSavedAt(null);
                     ApplyVisibleMessages();
                     NotifyViewState();
                 }
@@ -952,9 +1041,13 @@ public sealed partial class MessagesViewModel : ObservableObject
             }
 
             _hasLoadedActive = true;
+            SetOfflineSavedAt(detailSavedAt);
             ApplyVisibleMessages();
             NotifyViewState();
-            await MarkReadIfNeededAsync(VisibleDetail, cancellationToken);
+            await MarkReadIfNeededAsync(
+                VisibleDetail,
+                cancellationToken,
+                detailSavedAt is not null);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -983,6 +1076,7 @@ public sealed partial class MessagesViewModel : ObservableObject
             if (!quiet)
             {
                 LoadError = failure.Message;
+                SetOfflineSavedAt(null);
             }
         }
         finally
@@ -995,11 +1089,141 @@ public sealed partial class MessagesViewModel : ObservableObject
         }
     }
 
-    private async Task MarkReadIfNeededAsync(
-        SupportRequestDetailResponse? detail,
+    /// <summary>
+    /// Читает активное обращение через ридер, а без него — прямо из API.
+    /// </summary>
+    /// <remarks>
+    /// Ответ <c>null</c> («активного обращения нет») — законный результат и сохраняется как
+    /// есть, чтобы офлайн открывался вводный экран. Если за время запроса успешная отправка
+    /// или создание уже изменили ленту, в кэш возвращается текущее показанное состояние:
+    /// запоздалый ответ не должен откатить его в локальной копии (экран такой ответ всё равно
+    /// отбрасывает по поколению изменения).
+    /// </remarks>
+    /// <param name="mutationEpoch">Поколение изменений ленты на старте загрузки.</param>
+    /// <param name="cancellationToken">Токен отмены.</param>
+    /// <returns>Активное обращение и признак, пришло ли оно из кэша.</returns>
+    private async Task<OfflineResult<SupportRequestDetailResponse?>> ReadActiveRequestAsync(
+        int mutationEpoch,
         CancellationToken cancellationToken)
     {
-        if (detail is null || !IsSignedIn || !_isVisible || !_readGate.TryBegin(detail))
+        if (_offline is null)
+        {
+            var active = await _supportApi.GetActiveRequestAsync(cancellationToken);
+
+            return new OfflineResult<SupportRequestDetailResponse?>(active, false, null);
+        }
+
+        return await _offline.ReadAsync(
+            ActiveCacheKey,
+            async ct =>
+            {
+                var active = await _supportApi.GetActiveRequestAsync(ct);
+
+                return mutationEpoch != _mutationEpoch ? _active : active;
+            },
+            CacheDurations.UserData,
+            cancellationToken);
+    }
+
+    /// <summary>
+    /// Читает деталь обращения через ридер, а без него — прямо из API.
+    /// </summary>
+    /// <remarks>
+    /// Ключ совпадает с ключом экрана детали: один ресурс — один ключ. Терминальные отказы
+    /// (<c>401</c>, <c>404</c>) ридер кэшем не подменяет, поэтому закрытие и исчезновение
+    /// обращения экран по-прежнему разбирает сам.
+    /// </remarks>
+    /// <param name="requestId">Идентификатор обращения.</param>
+    /// <param name="cancellationToken">Токен отмены.</param>
+    /// <returns>Деталь обращения и признак, пришла ли она из кэша.</returns>
+    private async Task<OfflineResult<SupportRequestDetailResponse>> ReadRequestDetailAsync(
+        Guid requestId,
+        CancellationToken cancellationToken)
+    {
+        if (_offline is null)
+        {
+            var detail = await _supportApi.GetRequestAsync(requestId, cancellationToken);
+
+            return new OfflineResult<SupportRequestDetailResponse>(detail, false, null);
+        }
+
+        return await _offline.ReadAsync(
+            RequestCacheKey(requestId),
+            ct => _supportApi.GetRequestAsync(requestId, ct),
+            CacheDurations.UserData,
+            cancellationToken);
+    }
+
+    /// <summary>
+    /// Перезаписывает сохранённое активное обращение текущей показанной лентой.
+    /// </summary>
+    /// <remarks>
+    /// Нужен после успешной отправки или создания: иначе следующий офлайн-опрос отдал бы
+    /// сохранённую ленту «до» действия и стёр бы новое сообщение с экрана. Ридер пишет кэш
+    /// только при доступной сети; отсутствие ридера, сети или сбой записи не превращают
+    /// состоявшееся действие в ошибку экрана.
+    /// </remarks>
+    /// <param name="active">Текущее активное обращение либо <c>null</c>.</param>
+    private async Task SyncActiveCacheAsync(SupportRequestDetailResponse? active)
+    {
+        if (_offline is null || !_session.IsAuthenticated)
+        {
+            return;
+        }
+
+        try
+        {
+            await _offline.ReadAsync(
+                ActiveCacheKey,
+                _ => Task.FromResult(active),
+                CacheDurations.UserData,
+                CancellationToken.None);
+        }
+        catch (Exception)
+        {
+            // Кэш — вспомогательная копия: действие уже состоялось, и его результат не должен
+            // зависеть от того, удалось ли перезаписать снимок.
+        }
+    }
+
+    /// <summary>
+    /// Запоминает момент сохранения показанных данных из кэша и поднимает уведомления пометки.
+    /// </summary>
+    /// <remarks>
+    /// Свежее чтение или переход к локальному вводному экрану передают <c>null</c> и снимают
+    /// пометку; сбой чтения её не трогает, потому что показанные данные при этом остаются
+    /// прежними.
+    /// </remarks>
+    /// <param name="savedAt">Момент сохранения кэша либо <c>null</c>, если данные свежие.</param>
+    private void SetOfflineSavedAt(DateTimeOffset? savedAt)
+    {
+        if (_offlineSavedAt == savedAt)
+        {
+            return;
+        }
+
+        _offlineSavedAt = savedAt;
+        OnPropertyChanged(nameof(OfflineNotice));
+        OnPropertyChanged(nameof(HasOfflineNotice));
+    }
+
+    /// <summary>
+    /// Отмечает видимое обращение прочитанным, если это нужно и страница видима.
+    /// </summary>
+    /// <remarks>
+    /// Показанные из кэша данные не отмечаются: отметка прочтения — онлайн-операция, а
+    /// офлайн-опрос не должен уходить в сеть. Следующее свежее чтение отметит обращение как
+    /// обычно.
+    /// </remarks>
+    /// <param name="detail">Видимое обращение.</param>
+    /// <param name="cancellationToken">Токен отмены.</param>
+    /// <param name="fromCache">Обращение показано из локального кэша.</param>
+    private async Task MarkReadIfNeededAsync(
+        SupportRequestDetailResponse? detail,
+        CancellationToken cancellationToken,
+        bool fromCache = false)
+    {
+        if (detail is null || fromCache || !IsSignedIn || !_isVisible || !_readGate.TryBegin(detail))
         {
             return;
         }
@@ -1096,6 +1320,7 @@ public sealed partial class MessagesViewModel : ObservableObject
         MessageError = null;
         CanRetryMessage = false;
         Notice = null;
+        SetOfflineSavedAt(null);
 
         NotifyViewState();
     }

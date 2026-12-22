@@ -3,6 +3,7 @@
     x:Class="BarberSearch.Mobile.Pages.MyReviewsPage"
     xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
     xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+    xmlns:controls="clr-namespace:BarberSearch.Mobile.Controls"
     xmlns:loc="clr-namespace:BarberSearch.Mobile.Localization"
     xmlns:vm="clr-namespace:BarberSearch.Mobile.Core.ViewModels;assembly=BarberSearch.Mobile.Core"
     x:DataType="vm:MyReviewsViewModel"
@@ -35,10 +36,18 @@
             </Grid>
         </Border>
 
-        <Grid Grid.Row="1">
+        <Grid Grid.Row="1" RowDefinitions="Auto,*">
+
+            <!-- Пометка о том, что показаны сохранённые данные. -->
+            <controls:OfflineNoticeView
+                Grid.Row="0"
+                Margin="0,0,0,12"
+                IsVisible="{Binding HasOfflineNotice}"
+                Text="{Binding OfflineNotice}" />
 
             <!-- Первая загрузка списка. -->
             <VerticalStackLayout
+                Grid.Row="1"
                 IsVisible="{Binding ShowLoading}"
                 Spacing="8"
                 VerticalOptions="Center">
@@ -53,6 +62,7 @@
 
             <!-- Ошибка первой страницы: причина второй строкой и повтор. -->
             <VerticalStackLayout
+                Grid.Row="1"
                 IsVisible="{Binding ShowError}"
                 Spacing="12"
                 VerticalOptions="Center">
@@ -81,6 +91,7 @@
 
             <!-- Список: свайп вниз обновляет первую страницу, прокрутка догружает. -->
             <RefreshView
+                Grid.Row="1"
                 Command="{Binding RefreshCommand}"
                 IsRefreshing="{Binding IsRefreshing}"
                 IsVisible="{Binding ShowList}">

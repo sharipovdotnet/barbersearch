@@ -1,4 +1,6 @@
+using BarberSearch.Mobile.Core.Auth;
 using BarberSearch.Mobile.Core.Localization;
+using BarberSearch.Mobile.Core.Offline;
 using BarberSearch.Mobile.Core.Push;
 using BarberSearch.Mobile.Core.Support;
 using BarberSearch.Mobile.Push;
@@ -45,6 +47,11 @@ public partial class App : Application
 
 		_services = services;
 		_themes = themes;
+
+		// Страховка от накопления чужого кэша: если на старте сессии нет, пользовательское
+		// пространство прошлого запуска уже никому не принадлежит. Очистка идёт в фоне и не
+		// задерживает окно; залогиненного пользователя не касается — его кэш переживает старт.
+		_ = ClearStaleUserCacheAsync();
 
 		// Системные панели Android не участвуют в AppThemeBinding: их красит PlatformTheme
 		// после каждой смены темы — и по выбору в «Профиле», и когда тему меняет система.
@@ -93,5 +100,33 @@ public partial class App : Application
 		_ = _services.GetRequiredService<ISupportUnreadService>().RefreshAsync();
 
 		await _services.GetRequiredService<IPushRegistrar>().EnsureRegisteredAsync();
+	}
+
+	/// <summary>
+	/// Удаляет сохранённые данные пользователя, если на старте сессии нет.
+	/// </summary>
+	/// <remarks>
+	/// Страховка на случай, когда завершение сессии не успело очистить кэш: процесс убили,
+	/// приложение обновилось или сессия пропала при чтении хранилища. Сбой очистки не мешает
+	/// запуску: кэш — вспомогательная копия, а следующий визит экрана всё равно попробует
+	/// прочитать сеть.
+	/// </remarks>
+	private async Task ClearStaleUserCacheAsync()
+	{
+		try
+		{
+			var session = _services.GetRequiredService<TokenSession>();
+
+			if (await session.IsAuthenticatedAsync().ConfigureAwait(false))
+			{
+				return;
+			}
+
+			await _services.GetRequiredService<ISessionDataCleaner>().ClearAsync().ConfigureAwait(false);
+		}
+		catch (Exception)
+		{
+			// Фоновая страховка: недоступная база или хранилище не должны ронять старт.
+		}
 	}
 }

@@ -1,11 +1,13 @@
 using System.Collections.ObjectModel;
 using System.Net;
+using BarberSearch.Contracts.Auth.Me;
 using BarberSearch.Contracts.BarberProfiles.GetBarberProfileSalons;
 using BarberSearch.Mobile.Core.Api;
 using BarberSearch.Mobile.Core.Api.Account;
 using BarberSearch.Mobile.Core.Api.Barber;
 using BarberSearch.Mobile.Core.Formatting;
 using BarberSearch.Mobile.Core.Localization;
+using BarberSearch.Mobile.Core.Offline;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 
@@ -39,6 +41,13 @@ namespace BarberSearch.Mobile.Core.ViewModels.Barber;
 /// раздел один раз читает <c>/me</c> и сверяет владельца с текущим аккаунтом. Неудача этого
 /// чтения не ломает список: он остаётся рабочим, а правка просто не показывается.
 /// </para>
+/// <para>
+/// С подключённым <see cref="IOfflineReader"/> оба чтения идут через локальный кэш:
+/// список салонов — под ключом <c>user:barber-salons</c>, аккаунт — под общим <c>user:auth-me</c>.
+/// Офлайн раздел показывает последний сохранённый список с датой сохранения; пометку
+/// включает только список, потому что только он виден на экране. Смена основного салона —
+/// запись: она идёт в сеть как раньше, а кэш обновляет следующее штатное перечитывание.
+/// </para>
 /// </remarks>
 public sealed partial class BarberSalonsViewModel : ObservableObject, IBarberCabinetSection
 {
@@ -51,6 +60,7 @@ public sealed partial class BarberSalonsViewModel : ObservableObject, IBarberCab
     private readonly IBarberProfileApi _profileApi;
     private readonly IAccountApi _accountApi;
     private readonly AutoRetryLoop _salonsAutoRetry;
+    private readonly IOfflineReader? _offline;
 
     private Guid _profileId = Guid.Empty;
     private Guid? _currentUserId;
@@ -60,6 +70,12 @@ public sealed partial class BarberSalonsViewModel : ObservableObject, IBarberCab
     private CancellationTokenSource? _loadCts;
     private int _generation;
     private ApiFailureKind _salonsFailureKind;
+
+    /// <summary>
+    /// Момент сохранения показанного из кэша списка салонов; <c>null</c> — список свежий
+    /// или его нет на экране.
+    /// </summary>
+    private DateTimeOffset? _offlineSavedAt;
 
     /// <summary>
     /// Создаёт раздел салонов.
@@ -72,16 +88,22 @@ public sealed partial class BarberSalonsViewModel : ObservableObject, IBarberCab
     /// <param name="salonsAutoRetry">
     /// Цикл повтора чтения салонов; <c>null</c> — собственный цикл.
     /// </param>
+    /// <param name="offline">
+    /// Ридер офлайн-чтения; <c>null</c> — чтение идёт прямо в API, как до появления кэша.
+    /// Параметр последний и необязательный: существующие вызовы остаются прежними.
+    /// </param>
     public BarberSalonsViewModel(
         IBarberProfileApi profileApi,
         IAccountApi accountApi,
-        AutoRetryLoop? salonsAutoRetry = null)
+        AutoRetryLoop? salonsAutoRetry = null,
+        IOfflineReader? offline = null)
     {
         ArgumentNullException.ThrowIfNull(profileApi);
         ArgumentNullException.ThrowIfNull(accountApi);
 
         _profileApi = profileApi;
         _accountApi = accountApi;
+        _offline = offline;
 
         _salonsAutoRetry = salonsAutoRetry ?? new AutoRetryLoop();
         _salonsAutoRetry.StateChanged += OnSalonsAutoRetryStateChanged;
@@ -184,6 +206,17 @@ public sealed partial class BarberSalonsViewModel : ObservableObject, IBarberCab
     public bool HasActionError => ActionError is not null;
 
     /// <summary>
+    /// Пометка «показаны сохранённые данные» с датой сохранения; <c>null</c>, когда список
+    /// свежий или его нет на экране.
+    /// </summary>
+    public string? OfflineNotice => _offlineSavedAt is { } at ? OfflineText.Notice(at) : null;
+
+    /// <summary>
+    /// Показывать ли пометку о сохранённых данных.
+    /// </summary>
+    public bool HasOfflineNotice => _offlineSavedAt is not null;
+
+    /// <summary>
     /// Цикл повтора списка: тестам нужен счётчик попыток и завершение.
     /// </summary>
     internal AutoRetryLoop SalonsAutoRetry => _salonsAutoRetry;
@@ -228,6 +261,7 @@ public sealed partial class BarberSalonsViewModel : ObservableObject, IBarberCab
         Announcement = null;
         IsSettingPrimary = false;
         ActionError = null;
+        SetOfflineSavedAt(null);
 
         NotifySalonState();
         OnPropertyChanged(nameof(BarberProfileId));
@@ -442,7 +476,7 @@ public sealed partial class BarberSalonsViewModel : ObservableObject, IBarberCab
         {
             await ResolveCurrentUserAsync(cts.Token);
 
-            var salons = await _profileApi.GetSalonsAsync(_profileId, cts.Token);
+            var (salons, savedAt) = await ReadSalonsAsync(cts.Token);
 
             if (generation != _generation)
             {
@@ -456,6 +490,7 @@ public sealed partial class BarberSalonsViewModel : ObservableObject, IBarberCab
                 Salons.Add(new BarberSalonItem(salon, IsOwnedByCurrentUser(salon)));
             }
 
+            SetOfflineSavedAt(savedAt);
             _hasLoaded = true;
             ErrorMessage = null;
             _salonsFailureKind = ApiFailureKind.None;
@@ -520,6 +555,34 @@ public sealed partial class BarberSalonsViewModel : ObservableObject, IBarberCab
     }
 
     /// <summary>
+    /// Читает список салонов: через ридер, если он подключён, иначе прямо из API.
+    /// </summary>
+    /// <remarks>
+    /// Момент сохранения возвращается только для данных из кэша: свежий ответ пометки не
+    /// требует. Ключ — один на раздел, без идентификатора профиля: пользовательское
+    /// пространство кэша принадлежит текущей сессии и очищается при её завершении. Срок
+    /// жизни — как у личных данных: без сети лучше показать месячный список, чем ошибку.
+    /// </remarks>
+    /// <param name="cancellationToken">Токен отмены.</param>
+    /// <returns>Список и момент сохранения, если он взят из кэша.</returns>
+    private async Task<(IReadOnlyList<BarberSalonSummaryResponse> Value, DateTimeOffset? SavedAt)> ReadSalonsAsync(
+        CancellationToken cancellationToken)
+    {
+        if (_offline is null)
+        {
+            return (await _profileApi.GetSalonsAsync(_profileId, cancellationToken), null);
+        }
+
+        var result = await _offline.ReadAsync(
+            CacheKeys.User("barber-salons"),
+            ct => _profileApi.GetSalonsAsync(_profileId, ct),
+            CacheDurations.UserData,
+            cancellationToken);
+
+        return (result.Value, result.FromCache ? result.SavedAt : null);
+    }
+
+    /// <summary>
     /// Читает идентификатор текущего аккаунта, если он ещё неизвестен.
     /// </summary>
     /// <remarks>
@@ -534,6 +597,11 @@ public sealed partial class BarberSalonsViewModel : ObservableObject, IBarberCab
     /// Причина не выводится — это не то, что человек пришёл смотреть, а повторять запрос
     /// на каждое обновление списка было бы лишним запросом под невидимой строкой.
     /// </para>
+    /// <para>
+    /// Ответ <c>/me</c> — вспомогательное чтение: сам по себе он на экране не показывается,
+    /// поэтому пометку о сохранённых данных не включает, даже если пришёл из кэша. Ключ
+    /// общий с остальными экранами, которые читают <c>GET api/auth/me</c>.
+    /// </para>
     /// </remarks>
     /// <param name="cancellationToken">Токен отмены чтения.</param>
     private async Task ResolveCurrentUserAsync(CancellationToken cancellationToken)
@@ -545,12 +613,33 @@ public sealed partial class BarberSalonsViewModel : ObservableObject, IBarberCab
 
         try
         {
-            _currentUserId = (await _accountApi.GetMeAsync(cancellationToken)).Id;
+            _currentUserId = (await ReadMeAsync(cancellationToken)).Id;
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
             // Аккаунт не прочитан: список остаётся рабочим, правка — недоступной.
         }
+    }
+
+    /// <summary>
+    /// Читает текущий аккаунт: через ридер, если он подключён, иначе прямо из API.
+    /// </summary>
+    /// <param name="cancellationToken">Токен отмены чтения.</param>
+    /// <returns>Проекция claims текущей сессии.</returns>
+    private async Task<MeResponse> ReadMeAsync(CancellationToken cancellationToken)
+    {
+        if (_offline is null)
+        {
+            return await _accountApi.GetMeAsync(cancellationToken);
+        }
+
+        var result = await _offline.ReadAsync(
+            CacheKeys.User(CacheKeys.AuthMe),
+            ct => _accountApi.GetMeAsync(ct),
+            CacheDurations.UserData,
+            cancellationToken);
+
+        return result.Value;
     }
 
     /// <summary>
@@ -592,6 +681,25 @@ public sealed partial class BarberSalonsViewModel : ObservableObject, IBarberCab
     /// </summary>
     private void OnSalonsAutoRetryStateChanged(object? sender, EventArgs e) =>
         IsAutoRetrying = _salonsAutoRetry.IsRunning;
+
+    /// <summary>
+    /// Запоминает момент сохранения показанного из кэша списка и поднимает уведомления
+    /// пометки.
+    /// </summary>
+    /// <param name="savedAt">
+    /// Момент из кэша; <c>null</c> — показаны свежие данные или списка на экране нет.
+    /// </param>
+    private void SetOfflineSavedAt(DateTimeOffset? savedAt)
+    {
+        if (_offlineSavedAt == savedAt)
+        {
+            return;
+        }
+
+        _offlineSavedAt = savedAt;
+        OnPropertyChanged(nameof(OfflineNotice));
+        OnPropertyChanged(nameof(HasOfflineNotice));
+    }
 
     /// <summary>
     /// Поднимает уведомления обо всём, что зависит от списка салонов.

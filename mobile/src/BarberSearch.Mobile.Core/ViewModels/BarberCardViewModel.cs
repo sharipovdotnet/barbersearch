@@ -13,6 +13,7 @@ using BarberSearch.Mobile.Core.Auth;
 using BarberSearch.Mobile.Core.Formatting;
 using BarberSearch.Mobile.Core.Localization;
 using BarberSearch.Mobile.Core.Media;
+using BarberSearch.Mobile.Core.Offline;
 using BarberSearch.Mobile.Core.Search;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -65,6 +66,12 @@ namespace BarberSearch.Mobile.Core.ViewModels;
 /// причина сбоя. Карточка передаёт ей профиль после загрузки и повторяет чтение только при
 /// смене входа, поэтому возврат на экран не делает лишнего запроса ради вида одной кнопки.
 /// </para>
+/// <para>
+/// Профиль, первая страница отзывов и состояние избранного читаются через локальный кэш: при
+/// сетевом сбое показывается последняя сохранённая копия, а над карточкой появляется пометка
+/// с самой ранней датой сохранения из показанных частей. Слоты и бронь кэшу не принадлежат —
+/// они всегда идут в сеть, и их отказ не стирает показанные профиль и отзывы.
+/// </para>
 /// </remarks>
 public sealed partial class BarberCardViewModel : ObservableObject
 {
@@ -116,10 +123,13 @@ public sealed partial class BarberCardViewModel : ObservableObject
     private readonly IBookingsApi _bookingsApi;
     private readonly TokenSession _session;
     private readonly TimeProvider _timeProvider;
+    private readonly IOfflineReader? _offline;
 
     private Guid _barberProfileId;
     private Guid? _loadedProfileId;
     private BarberProfileResponse? _profile;
+    private DateTimeOffset? _profileSavedAt;
+    private DateTimeOffset? _offlineSavedAt;
     private string _primaryTimeZoneId = string.Empty;
     private string _latePolicy = string.Empty;
 
@@ -210,6 +220,10 @@ public sealed partial class BarberCardViewModel : ObservableObject
     /// страницы, и её сбой не должен повторять сетку. <c>null</c> — обычное расписание.
     /// Параметр последний и необязательный, чтобы существующие позиционные вызовы не менялись.
     /// </param>
+    /// <param name="offline">
+    /// Локальный кэш чтений; <c>null</c> — прежнее поведение без кэша, все чтения идут в сеть.
+    /// Параметр последний и необязательный, чтобы существующие позиционные вызовы не менялись.
+    /// </param>
     public BarberCardViewModel(
         IBarberSearchApi api,
         BarberSearchApiOptions apiOptions,
@@ -219,7 +233,8 @@ public sealed partial class BarberCardViewModel : ObservableObject
         IAccountApi accountApi,
         IFavoritesApi favoritesApi,
         AutoRetryLoop? autoRetry = null,
-        AutoRetryLoop? reviewsAutoRetry = null)
+        AutoRetryLoop? reviewsAutoRetry = null,
+        IOfflineReader? offline = null)
     {
         ArgumentNullException.ThrowIfNull(api);
         ArgumentNullException.ThrowIfNull(apiOptions);
@@ -234,15 +249,21 @@ public sealed partial class BarberCardViewModel : ObservableObject
         _bookingsApi = bookingsApi;
         _session = session;
         _timeProvider = timeProvider;
+        _offline = offline;
 
         _autoRetry = autoRetry ?? new AutoRetryLoop();
         _autoRetry.StateChanged += OnAutoRetryStateChanged;
 
-        Reviews = new BarberReviewsSection(api, reviewsAutoRetry);
+        Reviews = new BarberReviewsSection(api, reviewsAutoRetry, offline);
 
         // Кнопка избранного — отдельная секция: у неё свои занятость, причина сбоя и
         // идемпотентность, и карточке не нужно знать про эти состояния больше, чем «она есть».
-        Favorite = new BarberFavoriteToggle(favoritesApi, accountApi, session);
+        Favorite = new BarberFavoriteToggle(favoritesApi, accountApi, session, offline);
+
+        // Пометка о сохранённых данных собирается из всех показанных частей, поэтому карточка
+        // узнаёт о смене происхождения у секций, а не только в момент своей загрузки.
+        Reviews.OfflineStateChanged += OnOfflineStateChanged;
+        Favorite.OfflineStateChanged += OnOfflineStateChanged;
     }
 
     /// <summary>
@@ -474,6 +495,21 @@ public sealed partial class BarberCardViewModel : ObservableObject
     /// ответу <c>GET api/auth/me</c>, а не по данным публичной карточки.
     /// </remarks>
     public BarberFavoriteToggle Favorite { get; }
+
+    /// <summary>
+    /// Пометка о показанных сохранённых данных; <c>null</c>, пока на экране только свежие.
+    /// </summary>
+    /// <remarks>
+    /// Показываются профиль, отзывы и состояние избранного — пометка появляется, если хотя бы
+    /// одна из этих частей пришла из кэша, и содержит самый ранний момент сохранения. Слоты
+    /// в кэш не пишутся и в пометку не входят.
+    /// </remarks>
+    public string? OfflineNotice => _offlineSavedAt is { } savedAt ? OfflineText.Notice(savedAt) : null;
+
+    /// <summary>
+    /// Показывать ли пометку о показанных сохранённых данных.
+    /// </summary>
+    public bool HasOfflineNotice => _offlineSavedAt is not null;
 
     /// <summary>
     /// Есть ли загруженная карточка.
@@ -887,6 +923,7 @@ public sealed partial class BarberCardViewModel : ObservableObject
             IsNotFound = true;
             IsLoading = false;
             Favorite.ApplySignedOutState();
+            SyncOfflineNotice();
 
             return;
         }
@@ -904,6 +941,8 @@ public sealed partial class BarberCardViewModel : ObservableObject
             {
                 await Favorite.InitializeAsync(barberId.Value, cancellationToken);
             }
+
+            SyncOfflineNotice();
 
             return;
         }
@@ -1396,6 +1435,8 @@ public sealed partial class BarberCardViewModel : ObservableObject
         _barberProfileId = barberProfileId;
         _loadedProfileId = barberProfileId;
         _profile = null;
+        _profileSavedAt = null;
+        SyncOfflineNotice();
 
         if (!silent)
         {
@@ -1412,11 +1453,15 @@ public sealed partial class BarberCardViewModel : ObservableObject
 
         try
         {
-            var profile = await _api.GetBarberProfileAsync(barberProfileId, cancellationToken);
+            var profile = await ReadProfileAsync(barberProfileId, cancellationToken);
 
             _profile = profile;
             ApplyProfile(profile);
             RaiseProfileChanged();
+
+            // Карточка уже на экране: пометка о сохранённом профиле появляется сразу, не
+            // дожидаясь медленного отказа сетки слотов. Секции дополнят её своими датами.
+            SyncOfflineNotice();
 
             // Тихий повтор не стирал причину на старте, поэтому успех снимает её здесь.
             LoadErrorText = null;
@@ -1442,9 +1487,15 @@ public sealed partial class BarberCardViewModel : ObservableObject
             reviewsKind = await reviewsTask;
 
             await favoriteTask;
+
+            // Профиль, отзывы и избранное уже разложены: пометка собирается из всех частей
+            // сразу, поэтому сбой слотов не может скрыть сохранённый профиль и наоборот.
+            SyncOfflineNotice();
         }
         catch (Exception exception)
         {
+            SyncOfflineNotice();
+
             kind = ApiFailureClassifier.Classify(exception, cancellationToken);
 
             if (kind != ApiFailureKind.None)
@@ -1485,6 +1536,39 @@ public sealed partial class BarberCardViewModel : ObservableObject
         }
 
         return failureKind;
+    }
+
+    /// <summary>
+    /// Читает публичную карточку через локальный кэш.
+    /// </summary>
+    /// <remarks>
+    /// Профиль — публичные данные: при сетевом сбое показывается последняя сохранённая копия,
+    /// а недельный срок её жизни проверяет ридер. Терминальные ответы сервера и отмена кэшем
+    /// не подменяются и приходят сюда как есть. Без ридера чтение идёт в API напрямую.
+    /// </remarks>
+    /// <param name="barberProfileId">Профиль, который открыли.</param>
+    /// <param name="cancellationToken">Токен отмены.</param>
+    /// <returns>Карточка мастера; происхождение запоминается для пометки о кэше.</returns>
+    private async Task<BarberProfileResponse> ReadProfileAsync(
+        Guid barberProfileId,
+        CancellationToken cancellationToken)
+    {
+        if (_offline is null)
+        {
+            _profileSavedAt = null;
+
+            return await _api.GetBarberProfileAsync(barberProfileId, cancellationToken);
+        }
+
+        var result = await _offline.ReadAsync(
+            CacheKeys.Public(CacheKeys.BarberProfile(barberProfileId)),
+            token => _api.GetBarberProfileAsync(barberProfileId, token),
+            CacheDurations.PublicCard,
+            cancellationToken);
+
+        _profileSavedAt = result.FromCache ? result.SavedAt : null;
+
+        return result.Value;
     }
 
     /// <summary>
@@ -1868,6 +1952,54 @@ public sealed partial class BarberCardViewModel : ObservableObject
     /// </summary>
     private void OnAutoRetryStateChanged(object? sender, EventArgs e) =>
         IsAutoRetrying = _autoRetry.IsRunning;
+
+    /// <summary>
+    /// Секция сменила происхождение показанных данных: пометка карточки пересобирается.
+    /// </summary>
+    private void OnOfflineStateChanged(object? sender, EventArgs e) => SyncOfflineNotice();
+
+    /// <summary>
+    /// Пересчитывает пометку по показанным частям карточки.
+    /// </summary>
+    /// <remarks>
+    /// Дата пометки — самый ранний момент сохранения среди показанных сохранённых данных:
+    /// профиль, видимая страница отзывов и состояние избранного. Пока профиля нет, показывать
+    /// нечего, и пометка гаснет. Свежие данные в расчёт не входят.
+    /// </remarks>
+    private void SyncOfflineNotice()
+    {
+        var savedAt = _profile is null
+            ? null
+            : Earliest(Earliest(_profileSavedAt, Reviews.OfflineSavedAt), Favorite.OfflineSavedAt);
+
+        if (savedAt == _offlineSavedAt)
+        {
+            return;
+        }
+
+        _offlineSavedAt = savedAt;
+
+        OnPropertyChanged(nameof(OfflineNotice));
+        OnPropertyChanged(nameof(HasOfflineNotice));
+    }
+
+    /// <summary>
+    /// Более ранний из двух моментов сохранения; отсутствие одного из них — не дата.
+    /// </summary>
+    private static DateTimeOffset? Earliest(DateTimeOffset? left, DateTimeOffset? right)
+    {
+        if (left is null)
+        {
+            return right;
+        }
+
+        if (right is null)
+        {
+            return left;
+        }
+
+        return left.Value <= right.Value ? left : right;
+    }
 
     /// <summary>
     /// Показывает ответ сетки: чипы, пустое состояние и признак выбора.
