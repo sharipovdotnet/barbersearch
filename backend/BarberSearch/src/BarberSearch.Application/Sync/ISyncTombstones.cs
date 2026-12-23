@@ -48,4 +48,18 @@ public interface ISyncTombstones
         string resource,
         Guid entityId,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Удаляет tombstone-строки старше <paramref name="cutoff"/> и возвращает их число.
+    /// </summary>
+    /// <remarks>
+    /// Вызывается фоновой очисткой ретенции. Курсор старше окна получает
+    /// <c>409 sync.cursor.reset</c>, поэтому удалённые tombstone уже не нужны: клиент
+    /// всё равно сделает полную синхронизацию. Свежие строки не трогаются.
+    /// </remarks>
+    /// <param name="cutoff">Момент отсечения в UTC: удаляются строки с <c>deleted_at &lt; cutoff</c>.</param>
+    /// <param name="cancellationToken">Токен отмены.</param>
+    Task<int> DeleteOlderThanAsync(
+        DateTimeOffset cutoff,
+        CancellationToken cancellationToken = default);
 }

@@ -14,6 +14,9 @@ namespace BarberSearch.Mobile.Core.Tests;
 public sealed class SqliteLocalCacheTests : IDisposable
 {
     private static readonly DateTimeOffset Now = new(2026, 12, 1, 10, 15, 0, TimeSpan.Zero);
+    private static readonly LocalDatabaseKey TestKey = new(
+        "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+        Convert.FromBase64String("AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="));
 
     private readonly string _directory =
         Path.Combine(Path.GetTempPath(), "klipp-offline-tests-" + Guid.NewGuid().ToString("N"));
@@ -29,7 +32,7 @@ public sealed class SqliteLocalCacheTests : IDisposable
     [Fact]
     public async Task ReadAsync_WrittenDtoWithEnumAndDate_RoundTrips()
     {
-        var cache = new SqliteLocalCache(_databasePath, new FixedTimeProvider(Now));
+        var cache = CreateCache();
         var value = new SampleDto(
             Guid.NewGuid(),
             new DateTimeOffset(2026, 12, 2, 14, 30, 0, TimeSpan.FromHours(3)),
@@ -49,7 +52,7 @@ public sealed class SqliteLocalCacheTests : IDisposable
     public async Task WriteAsync_SameKeyTwice_OverwritesValueAndSavedAt()
     {
         var clock = new FixedTimeProvider(Now);
-        var cache = new SqliteLocalCache(_databasePath, clock);
+        var cache = CreateCache(clock);
 
         await cache.WriteAsync("public:key", "first");
         clock.Now = Now.AddMinutes(5);
@@ -65,7 +68,7 @@ public sealed class SqliteLocalCacheTests : IDisposable
     [Fact]
     public async Task ReadAsync_MissingKey_ReturnsNull()
     {
-        var cache = new SqliteLocalCache(_databasePath, new FixedTimeProvider(Now));
+        var cache = CreateCache();
 
         Assert.Null(await cache.ReadAsync<string>("public:missing"));
     }
@@ -73,7 +76,7 @@ public sealed class SqliteLocalCacheTests : IDisposable
     [Fact]
     public async Task ReadAsync_BrokenJson_ReturnsNullAndRemovesEntry()
     {
-        var cache = new SqliteLocalCache(_databasePath, new FixedTimeProvider(Now));
+        var cache = CreateCache();
 
         await cache.WriteAsync("public:broken", "value");
         await ExecuteAsync("UPDATE cache_entry SET payload = '{not-json' WHERE key = 'public:broken';");
@@ -85,7 +88,7 @@ public sealed class SqliteLocalCacheTests : IDisposable
     [Fact]
     public async Task ReadAsync_NullValue_ReturnsEntryWithDefaultValueAndSavedAt()
     {
-        var cache = new SqliteLocalCache(_databasePath, new FixedTimeProvider(Now));
+        var cache = CreateCache();
 
         await cache.WriteAsync<string?>("public:null", null);
 
@@ -99,7 +102,7 @@ public sealed class SqliteLocalCacheTests : IDisposable
     [Fact]
     public async Task ClearUserDataAsync_UserAndPublicKeys_RemovesOnlyUserData()
     {
-        var cache = new SqliteLocalCache(_databasePath, new FixedTimeProvider(Now));
+        var cache = CreateCache();
 
         await cache.WriteAsync("user:me", "user-value");
         await cache.WriteAsync("user:bookings:upcoming", "bookings");
@@ -115,11 +118,11 @@ public sealed class SqliteLocalCacheTests : IDisposable
     [Fact]
     public async Task ReadAsync_NewInstanceSameFile_ReadsSavedEntry()
     {
-        var first = new SqliteLocalCache(_databasePath, new FixedTimeProvider(Now));
+        var first = CreateCache();
 
         await first.WriteAsync("user:key", "survives");
 
-        var second = new SqliteLocalCache(_databasePath, new FixedTimeProvider(Now));
+        var second = CreateCache();
         var entry = await second.ReadAsync<string>("user:key");
 
         Assert.NotNull(entry);
@@ -129,7 +132,7 @@ public sealed class SqliteLocalCacheTests : IDisposable
     [Fact]
     public async Task CacheOperations_ConcurrentReadsAndWrites_DoNotThrow()
     {
-        var cache = new SqliteLocalCache(_databasePath, new FixedTimeProvider(Now));
+        var cache = CreateCache();
         var tasks = Enumerable.Range(0, 16).Select(index => Task.Run(async () =>
         {
             var key = $"user:{index % 4}";
@@ -156,13 +159,75 @@ public sealed class SqliteLocalCacheTests : IDisposable
         await File.WriteAllTextAsync(blocker, "not a directory");
 
         var cache = new SqliteLocalCache(
-            Path.Combine(blocker, "offline-cache.db"),
+            new SqliteConnectionFactory(blocker, TestKey, new FixedTimeProvider(Now)),
             new FixedTimeProvider(Now));
 
         await cache.WriteAsync("user:key", "value");
         Assert.Null(await cache.ReadAsync<string>("user:key"));
         await cache.RemoveAsync("user:key");
         await cache.ClearUserDataAsync();
+    }
+
+    [Fact]
+    public async Task RemoveOlderThanAsync_PrefixAndMaxAge_RemovesOnlyMatchingExpired()
+    {
+        var clock = new FixedTimeProvider(Now);
+        var cache = CreateCache(clock);
+
+        await cache.WriteAsync("public:slots:old", "value");
+        await cache.WriteAsync("user:reschedule-slots:old", "value");
+        clock.Now = Now.AddHours(2);
+        await cache.WriteAsync("public:slots:new", "value");
+        clock.Now = Now.AddHours(3);
+
+        var removed = await cache.RemoveOlderThanAsync(
+            "public:slots:",
+            TimeSpan.FromHours(1));
+
+        Assert.Equal(1, removed);
+        Assert.Null(await cache.ReadAsync<string>("public:slots:old"));
+        Assert.NotNull(await cache.ReadAsync<string>("public:slots:new"));
+        Assert.NotNull(await cache.ReadAsync<string>("user:reschedule-slots:old"));
+    }
+
+    [Fact]
+    public async Task RemoveOlderThanAsync_NullPrefix_RemovesExpiredEntriesOfAllKinds()
+    {
+        var clock = new FixedTimeProvider(Now);
+        var cache = CreateCache(clock);
+
+        await cache.WriteAsync("public:catalog", "old");
+        await cache.WriteAsync("user:me", "old");
+        clock.Now = Now.AddDays(31);
+        await cache.WriteAsync("public:fresh", "new");
+
+        var removed = await cache.RemoveOlderThanAsync(null, TimeSpan.FromDays(30));
+
+        Assert.Equal(2, removed);
+        Assert.Null(await cache.ReadAsync<string>("public:catalog"));
+        Assert.Null(await cache.ReadAsync<string>("user:me"));
+        Assert.NotNull(await cache.ReadAsync<string>("public:fresh"));
+    }
+
+    [Fact]
+    public async Task RemoveOlderThanAsync_InMemoryCache_RemovesExpiredWithPrefix()
+    {
+        var clock = new FixedTimeProvider(Now);
+        var cache = new InMemoryLocalCache(clock);
+
+        await cache.WriteAsync("public:slots:old", "value");
+        await cache.WriteAsync("user:other", "value");
+        clock.Now = Now.AddHours(2);
+        await cache.WriteAsync("public:slots:kept", "value");
+
+        var removed = await cache.RemoveOlderThanAsync(
+            "public:slots:",
+            TimeSpan.FromHours(1));
+
+        Assert.Equal(1, removed);
+        Assert.Null(await cache.ReadAsync<string>("public:slots:old"));
+        Assert.NotNull(await cache.ReadAsync<string>("public:slots:kept"));
+        Assert.NotNull(await cache.ReadAsync<string>("user:other"));
     }
 
     public void Dispose()
@@ -188,8 +253,7 @@ public sealed class SqliteLocalCacheTests : IDisposable
 
     private async Task ExecuteAsync(string sql)
     {
-        await using var connection = new SqliteConnection(DirectConnectionString());
-        await connection.OpenAsync();
+        await using var connection = await OpenDirectAsync();
         using var command = connection.CreateCommand();
         command.CommandText = sql;
         await command.ExecuteNonQueryAsync();
@@ -197,8 +261,7 @@ public sealed class SqliteLocalCacheTests : IDisposable
 
     private async Task<long> CountRowsAsync(string key)
     {
-        await using var connection = new SqliteConnection(DirectConnectionString());
-        await connection.OpenAsync();
+        await using var connection = await OpenDirectAsync();
         using var command = connection.CreateCommand();
         command.CommandText = "SELECT COUNT(*) FROM cache_entry WHERE key = $key;";
         command.Parameters.AddWithValue("$key", key);
@@ -213,6 +276,39 @@ public sealed class SqliteLocalCacheTests : IDisposable
         DataSource = _databasePath,
         Pooling = false,
     }.ToString();
+
+    private SqliteLocalCache CreateCache(TimeProvider? timeProvider = null)
+    {
+        var clock = timeProvider ?? new FixedTimeProvider(Now);
+
+        return new SqliteLocalCache(
+            new SqliteConnectionFactory(_directory, TestKey, clock),
+            clock);
+    }
+
+    private async Task<SqliteConnection> OpenDirectAsync()
+    {
+        SqlCipherInitializer.EnsureInitialized();
+
+        var connection = new SqliteConnection(DirectConnectionString());
+
+        try
+        {
+            await connection.OpenAsync();
+
+            using var command = connection.CreateCommand();
+            command.CommandText = $"PRAGMA key = \"x'{TestKey.RawKeyHex}'\";";
+            await command.ExecuteNonQueryAsync();
+
+            return connection;
+        }
+        catch
+        {
+            await connection.DisposeAsync();
+
+            throw;
+        }
+    }
 
     /// <summary>
     /// DTO с перечислением, датой и строкой: проверяет настройки <c>ApiJson</c> целиком.

@@ -40,6 +40,10 @@ namespace BarberSearch.Contracts.Bookings.GetBookings;
 /// <c>GET api/bookings</c>, чтобы карточка записи показывала звонок, не дожидаясь отдельного
 /// чтения карточки мастера; личный телефон аккаунта (<c>users.phone_number</c>) сюда не попадает.
 /// </param>
+/// <param name="UpdatedAt">
+/// Версия брони — момент последнего изменения; нужна клиенту для
+/// <c>expectedUpdatedAt</c> переноса. Старые снимки без поля дают <c>default</c>.
+/// </param>
 public record BookingResponse(
     Guid Id,
     Guid? UserId,
@@ -56,4 +60,5 @@ public record BookingResponse(
     string? CancellationReason,
     DateTimeOffset CreatedAt,
     bool HasReview,
-    string? BarberPhoneNumber = null);
+    string? BarberPhoneNumber = null,
+    DateTimeOffset UpdatedAt = default);

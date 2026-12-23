@@ -35,7 +35,9 @@ public sealed partial class PortfolioViewerViewModel : ObservableObject
     /// <summary>
     /// Счётчик кадров: «3 из 12».
     /// </summary>
-    public string CounterText => BarberText.PhotoCounter(Position + 1, _photos.Count);
+    public string CounterText => _photos.Count == 0
+        ? BarberText.PhotoCounter(0, 0)
+        : BarberText.PhotoCounter(Position + 1, _photos.Count);
 
     /// <summary>
     /// Подпись текущего кадра; пустая, если подписи нет.

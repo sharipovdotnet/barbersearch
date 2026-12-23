@@ -49,6 +49,8 @@ public sealed class OutboxTextTests
     [InlineData(OutboxOperationKind.SupportMessageSend, "support.request.closed", "Обращение закрыто. Начните новое, чтобы написать снова.")]
     [InlineData(OutboxOperationKind.SupportMessageSend, "support.request.notFound", "Обращение не найдено.")]
     [InlineData(OutboxOperationKind.SupportRequestCreate, "support.request.alreadyActive", "У вас уже есть активное обращение.")]
+    [InlineData(OutboxOperationKind.CreateBooking, "booking.create.idempotencyKeyConflict", "Не удалось создать запись.")]
+    [InlineData(OutboxOperationKind.RescheduleBooking, "booking.reschedule.idempotencyConflict", "Не удалось перенести запись.")]
     public void DescribeFailure_KnownCode_MapsToExistingRussianText(
         OutboxOperationKind kind,
         string code,
@@ -86,6 +88,8 @@ public sealed class OutboxTextTests
     [InlineData(OutboxOperationKind.SupportMessageSend, "Не удалось отправить сообщение.")]
     [InlineData(OutboxOperationKind.SupportRequestCreate, "Не удалось отправить обращение.")]
     [InlineData(OutboxOperationKind.ProfileUpdate, "Не удалось сохранить профиль.")]
+    [InlineData(OutboxOperationKind.CreateBooking, "Не удалось создать запись.")]
+    [InlineData(OutboxOperationKind.RescheduleBooking, "Не удалось перенести запись.")]
     public void DescribeFailure_UnknownCode_FallsBackByOperationKind(
         OutboxOperationKind kind,
         string expected)

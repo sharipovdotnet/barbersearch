@@ -56,4 +56,12 @@ public sealed class SyncTombstoneStore : ISyncTombstones
                 && tombstone.Resource == resource
                 && tombstone.EntityId == entityId)
             .ExecuteDeleteAsync(cancellationToken);
+
+    /// <inheritdoc />
+    public Task<int> DeleteOlderThanAsync(
+        DateTimeOffset cutoff,
+        CancellationToken cancellationToken = default)
+        => _context.SyncTombstones
+            .Where(tombstone => tombstone.DeletedAt < cutoff)
+            .ExecuteDeleteAsync(cancellationToken);
 }

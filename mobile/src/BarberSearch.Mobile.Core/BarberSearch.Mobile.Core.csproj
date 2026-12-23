@@ -8,10 +8,16 @@
   <ItemGroup>
     <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.0" />
     <!--
-      Локальный кэш офлайн-чтения: единственный новый пакет этапа. Версия 10.0.x — линия
-      .NET 10; SQLitePCLRaw с нативной библиотекой приходит транзитивно вместе с ним.
+      Локальные базы этапа 4 открываются только через SQLCipher: три файла (кэш, очередь,
+      канонический слой) шифруются целиком. Microsoft.Data.Sqlite.Core не тянет нативный
+      провайдер сам, поэтому bundle_e_sqlcipher выбирает SQLCipher вместо обычного SQLite.
+      Версии закреплены точно: 10.0.16 — линия .NET 10, 2.1.11 — последняя стабильная
+      сборка SQLCipher Community Edition на момент этапа. Microsoft.Data.Sqlite.Core
+      требует SQLitePCLRaw.core 2.1.14, а bundle 2.1.11 допускает более новый core;
+      NU1608 не подавляем — несовместимость должна ломать restore.
     -->
-    <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.16" />
+    <PackageReference Include="Microsoft.Data.Sqlite.Core" Version="10.0.16" />
+    <PackageReference Include="SQLitePCLRaw.bundle_e_sqlcipher" Version="2.1.11" />
   </ItemGroup>
 
   <ItemGroup>

@@ -35,6 +35,38 @@
                     Text="{loc:Translate Key='Закрыть'}" />
             </VerticalStackLayout>
 
+            <!-- Конфликт брони этапа 4 решается на отдельном экране с альтернативами. -->
+            <VerticalStackLayout
+                IsVisible="{Binding ShowBookingRedirect}"
+                Spacing="16">
+                <VerticalStackLayout Spacing="4">
+                    <Label
+                        FontFamily="GeistSemiBold"
+                        FontSize="20"
+                        LineBreakMode="WordWrap"
+                        Text="{Binding KindText}" />
+                    <Label
+                        LineBreakMode="WordWrap"
+                        Text="{Binding Description}"
+                        TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
+                </VerticalStackLayout>
+                <FlexLayout
+                    AlignItems="Center"
+                    Direction="Row"
+                    Wrap="Wrap">
+                    <Button
+                        Margin="0,0,8,8"
+                        Clicked="OnOpenBookingConflictClicked"
+                        Text="{loc:Translate Key='Решить'}" />
+                    <Button
+                        Margin="0,0,8,8"
+                        BackgroundColor="{AppThemeBinding Light={StaticResource Secondary}, Dark={StaticResource SecondaryDark}}"
+                        Clicked="OnCloseClicked"
+                        Text="{loc:Translate Key='Закрыть'}"
+                        TextColor="{AppThemeBinding Light={StaticResource SecondaryForeground}, Dark={StaticResource SecondaryForegroundDark}}" />
+                </FlexLayout>
+            </VerticalStackLayout>
+
             <!-- Сравнение и решение. -->
             <VerticalStackLayout
                 IsVisible="{Binding ShowConflict}"

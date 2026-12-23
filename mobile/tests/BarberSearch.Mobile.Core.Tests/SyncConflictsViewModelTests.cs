@@ -1,3 +1,4 @@
+using BarberSearch.Mobile.Core.Navigation;
 using BarberSearch.Mobile.Core.Offline;
 using BarberSearch.Mobile.Core.ViewModels.Sync;
 
@@ -174,13 +175,16 @@ public sealed class SyncConflictsViewModelTests
 
         await viewModel.InitializeAsync();
 
-        Guid? requested = null;
+        SyncConflictResolveRequest? requested = null;
 
-        viewModel.ResolveRequested += (_, operationId) => requested = operationId;
+        viewModel.ResolveRequested += (_, request) => requested = request;
 
         viewModel.ResolveCommand.Execute(viewModel.Items[0]);
 
-        Assert.Equal(operation.Id, requested);
+        Assert.NotNull(requested);
+        Assert.Equal(operation.Id, requested!.OperationId);
+        Assert.Equal(OutboxOperationKind.ReviewUpdate, requested.Kind);
+        Assert.Equal(SyncRoutes.ConflictLocation(operation.Id), requested.Location);
     }
 
     [Fact]

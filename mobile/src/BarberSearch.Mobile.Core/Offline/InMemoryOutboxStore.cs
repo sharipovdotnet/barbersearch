@@ -12,8 +12,10 @@ public sealed class InMemoryOutboxStore : IOutboxStore
 {
     private readonly object _gate = new();
     private readonly List<Row> _rows = [];
+    private readonly List<ReceiptRow> _receipts = [];
     private readonly Dictionary<string, string> _meta = new(StringComparer.Ordinal);
     private long _nextSeq;
+    private long _nextReceiptSeq;
 
     /// <inheritdoc />
     public Task<OutboxOperation> EnqueueAsync(
@@ -207,6 +209,7 @@ public sealed class InMemoryOutboxStore : IOutboxStore
                 .ToList();
 
             _rows.RemoveAll(row => row.OwnerId == ownerId);
+            _receipts.RemoveAll(receipt => receipt.OwnerId == ownerId);
 
             return Task.FromResult<IReadOnlyList<OutboxOperation>>(removed);
         }
@@ -261,6 +264,24 @@ public sealed class InMemoryOutboxStore : IOutboxStore
     }
 
     /// <inheritdoc />
+    public Task<int> DeleteExpiredReceiptsAsync(
+        Guid ownerId,
+        DateTimeOffset seenCutoff,
+        DateTimeOffset anyCutoff,
+        CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        lock (_gate)
+        {
+            return Task.FromResult(_receipts.RemoveAll(receipt =>
+                receipt.OwnerId == ownerId
+                && ((receipt.SeenAt is { } seenAt && seenAt < seenCutoff)
+                    || receipt.CompletedAt < anyCutoff)));
+        }
+    }
+
+    /// <inheritdoc />
     public Task<OutboxOperation?> ClaimAsync(
         Guid ownerId,
         Guid operationId,
@@ -309,6 +330,116 @@ public sealed class InMemoryOutboxStore : IOutboxStore
             _rows.Remove(row);
 
             return Task.FromResult<OutboxOperation?>(snapshot);
+        }
+    }
+
+    /// <inheritdoc />
+    public Task<OutboxOperation?> CompleteWithReceiptAsync(
+        Guid ownerId,
+        Guid operationId,
+        OutboxOperationKind kind,
+        string entityKey,
+        Guid? bookingId,
+        DateTimeOffset completedAt,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(entityKey);
+        cancellationToken.ThrowIfCancellationRequested();
+
+        lock (_gate)
+        {
+            var row = Find(ownerId, operationId);
+
+            if (row is null
+                || row.Status == OutboxOperationStatus.Conflict
+                || row.Kind != kind
+                || row.EntityKey != entityKey)
+            {
+                return Task.FromResult<OutboxOperation?>(null);
+            }
+
+            // Как и в SQLite-хранилище, повторная квитанция по тому же id — сбой, а не
+            // вторая строка: строка операции при этом остаётся на месте.
+            if (_receipts.Any(receipt => receipt.OperationId == operationId))
+            {
+                throw new OutboxStorageException("Квитанция операции уже существует.");
+            }
+
+            var snapshot = ToOperation(row);
+            var receipt = new ReceiptRow
+            {
+                Seq = ++_nextReceiptSeq,
+                OperationId = row.Id,
+                OwnerId = row.OwnerId,
+                Kind = row.Kind,
+                EntityKey = row.EntityKey,
+                BookingId = bookingId,
+                CompletedAt = completedAt,
+                SeenAt = null,
+            };
+
+            _rows.Remove(row);
+            _receipts.Add(receipt);
+
+            return Task.FromResult<OutboxOperation?>(snapshot);
+        }
+    }
+
+    /// <inheritdoc />
+    public Task<IReadOnlyList<OutboxReceipt>> GetReceiptsAsync(
+        Guid ownerId,
+        CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        lock (_gate)
+        {
+            return Task.FromResult<IReadOnlyList<OutboxReceipt>>(
+                _receipts
+                    .Where(receipt => receipt.OwnerId == ownerId)
+                    .OrderBy(receipt => receipt.Seq)
+                    .Select(ToReceipt)
+                    .ToList());
+        }
+    }
+
+    /// <inheritdoc />
+    public Task<bool> MarkReceiptSeenAsync(
+        Guid ownerId,
+        Guid operationId,
+        DateTimeOffset seenAt,
+        CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        lock (_gate)
+        {
+            var receipt = _receipts.FirstOrDefault(item =>
+                item.OwnerId == ownerId
+                && item.OperationId == operationId
+                && item.SeenAt is null);
+
+            if (receipt is null)
+            {
+                return Task.FromResult(false);
+            }
+
+            receipt.SeenAt = seenAt;
+
+            return Task.FromResult(true);
+        }
+    }
+
+    /// <inheritdoc />
+    public Task<int> ClearReceiptsAsync(
+        Guid ownerId,
+        CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        lock (_gate)
+        {
+            return Task.FromResult(_receipts.RemoveAll(receipt => receipt.OwnerId == ownerId));
         }
     }
 
@@ -600,6 +731,18 @@ public sealed class InMemoryOutboxStore : IOutboxStore
             row.Conflict);
 
     /// <summary>
+    /// Превращает строку квитанции в неизменяемый снимок.
+    /// </summary>
+    private static OutboxReceipt ToReceipt(ReceiptRow row) =>
+        new(
+            row.OperationId,
+            row.Kind,
+            row.EntityKey,
+            row.BookingId,
+            row.CompletedAt,
+            row.SeenAt);
+
+    /// <summary>
     /// Изменяемая строка очереди в памяти.
     /// </summary>
     private sealed class Row
@@ -637,5 +780,27 @@ public sealed class InMemoryOutboxStore : IOutboxStore
         public List<string> LastErrorCodes { get; } = [];
 
         public OutboxConflict? Conflict { get; set; }
+    }
+
+    /// <summary>
+    /// Изменяемая строка квитанции в памяти.
+    /// </summary>
+    private sealed class ReceiptRow
+    {
+        public long Seq { get; init; }
+
+        public Guid OperationId { get; init; }
+
+        public Guid OwnerId { get; init; }
+
+        public OutboxOperationKind Kind { get; init; }
+
+        public string EntityKey { get; init; } = string.Empty;
+
+        public Guid? BookingId { get; init; }
+
+        public DateTimeOffset CompletedAt { get; init; }
+
+        public DateTimeOffset? SeenAt { get; set; }
     }
 }

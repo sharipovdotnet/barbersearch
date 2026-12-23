@@ -29,11 +29,22 @@ namespace BarberSearch.Contracts.Bookings.CreateBooking;
 /// только поиск и слоты (<c>hairServiceId</c>). Пару для брони отдаёт карточка
 /// (<c>barberServiceId</c>) и ответ слотов (R-20).
 /// </para>
+/// <para>
+/// <paramref name="ExpectedPrice"/> — цена услуги, которую клиент видел при выборе слота
+/// (офлайн-кэш может быть устаревшим). Сервер сверяет её с текущей ценой услуги после
+/// загрузки активной услуги и до проверки слота: расхождение даёт
+/// <c>409 booking.create.priceChanged</c> без создания брони. Поле необязательное:
+/// веб и старые сборки его не передают, и тогда проверка цены не выполняется.
+/// </para>
 /// </remarks>
+/// <param name="ExpectedPrice">
+/// Ожидаемая клиентом цена услуги; <c>null</c> — цена не проверяется (веб, старые сборки).
+/// </param>
 public record CreateBookingRequest(
     Guid BarberProfileId,
     Guid BarberServiceId,
     Guid SalonId,
     DateTimeOffset StartAt,
     string IdempotencyKey,
-    string? CustomerNote);
+    string? CustomerNote,
+    decimal? ExpectedPrice = null);

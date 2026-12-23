@@ -54,5 +54,37 @@ public sealed class CacheKeysTests
         Assert.Equal(TimeSpan.FromDays(7), CacheDurations.Catalog);
         Assert.Equal(TimeSpan.FromDays(7), CacheDurations.PublicCard);
         Assert.Equal(TimeSpan.FromDays(30), CacheDurations.UserData);
+        Assert.Equal(TimeSpan.FromMinutes(10), CacheDurations.SlotsFresh);
+        Assert.Equal(TimeSpan.FromHours(24), CacheDurations.SlotsMaxAge);
+    }
+
+    [Fact]
+    public void BarberSlots_FormatsResourceWithAnyOrService()
+    {
+        var barber = Guid.Parse("8f5f0c2e-3a4b-4c5d-8e6f-7a8b9c0d1e2f");
+        var salon = Guid.Parse("8f5f0c2e-3a4b-4c5d-8e6f-7a8b9c0d1e30");
+        var service = Guid.Parse("8f5f0c2e-3a4b-4c5d-8e6f-7a8b9c0d1e31");
+
+        Assert.Equal(
+            $"slots:{barber:N}:{salon:N}:any:2026-12-20",
+            CacheKeys.BarberSlots(barber, salon, null, new DateOnly(2026, 12, 20)));
+        Assert.Equal(
+            $"slots:{barber:N}:{salon:N}:{service:N}:2026-12-20",
+            CacheKeys.BarberSlots(barber, salon, service, new DateOnly(2026, 12, 20)));
+        Assert.Equal(
+            $"public:slots:{barber:N}:{salon:N}:any:2026-12-20",
+            CacheKeys.Public(CacheKeys.BarberSlots(barber, salon, null, new DateOnly(2026, 12, 20))));
+    }
+
+    [Fact]
+    public void RescheduleSlots_FormatsUserResource()
+    {
+        var booking = Guid.Parse("8f5f0c2e-3a4b-4c5d-8e6f-7a8b9c0d1e2f");
+
+        Assert.Equal(
+            $"user:reschedule-slots:{booking:N}:2026-12-20",
+            CacheKeys.User(CacheKeys.RescheduleSlots(booking, new DateOnly(2026, 12, 20))));
+        Assert.Equal("slots:", CacheKeys.BarberSlotsResourcePrefix);
+        Assert.Equal("reschedule-slots:", CacheKeys.RescheduleSlotsResourcePrefix);
     }
 }

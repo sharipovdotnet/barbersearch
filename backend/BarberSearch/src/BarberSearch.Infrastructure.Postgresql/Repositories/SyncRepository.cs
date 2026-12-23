@@ -122,7 +122,8 @@ public sealed class SyncRepository : ISyncRepository
                     row.CancellationReason,
                     row.CreatedAt,
                     row.HasReview,
-                    phones.GetValueOrDefault(row.BarberProfileId))))
+                    phones.GetValueOrDefault(row.BarberProfileId),
+                    row.UpdatedAt)))
             .ToList();
 
         return new SyncPage<BookingResponse>(changes);

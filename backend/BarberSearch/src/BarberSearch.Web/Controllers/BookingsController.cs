@@ -157,20 +157,52 @@ public class BookingsController : ApiController
     /// знает из слота, а список перечитывается опросом. Услуга, салон, барбер, цена и статус
     /// не меняются, длительность сохраняется по самой брони. Новое время обязано быть стартом
     /// слота из <see cref="GetRescheduleSlots"/>; повтор с тем же временем — безвредный no-op.
+    /// Необязательные <c>idempotencyKey</c> и <c>expectedUpdatedAt</c> делают перенос
+    /// безопасным для офлайн-повтора и защищают от применения поверх чужого изменения.
+    /// Конфликт статуса, слота, занятости, версии или ключа получает расширение <c>current</c>
+    /// с актуальной бронью (если снимок доступен); <c>404</c> снимок не читает.
     /// </remarks>
     /// <param name="bookingId">Идентификатор переносимой брони.</param>
     /// <param name="request">Новое начало визита.</param>
     /// <param name="handler">Обработчик команды.</param>
+    /// <param name="snapshots">Чтение снимка для расширения <c>current</c>.</param>
     /// <param name="cancellationToken">Токен отмены.</param>
     [HttpPost("{bookingId:guid}/reschedule")]
     public async Task<ActionResult> Reschedule(
         Guid bookingId,
         [FromBody] RescheduleBookingRequest request,
         [FromServices] ICommandHandler<RescheduleBookingCommand> handler,
+        [FromServices] ISyncSnapshotReader snapshots,
         CancellationToken cancellationToken)
-        => ToActionResult(await handler.Handle(
-            new RescheduleBookingCommand(bookingId, request.StartAt),
-            cancellationToken));
+    {
+        var result = await handler.Handle(
+            new RescheduleBookingCommand(
+                bookingId,
+                request.StartAt,
+                request.IdempotencyKey,
+                request.ExpectedUpdatedAt),
+            cancellationToken);
+
+        if (result.IsFailure
+            && IsSnapshotConflict(
+                result.Error,
+                ApiErrorCodes.Booking.RescheduleStatus,
+                ApiErrorCodes.Booking.RescheduleOverlap,
+                ApiErrorCodes.Booking.RescheduleSlot,
+                ApiErrorCodes.Booking.UpdateOverlap,
+                ApiErrorCodes.Booking.UpdateConcurrencyConflict,
+                ApiErrorCodes.Booking.RescheduleIdempotencyConflict))
+        {
+            var current = await ReadSnapshotAsync(
+                () => snapshots.GetBookingAsync(bookingId, cancellationToken));
+            if (current is not null)
+            {
+                return FailureProblemDetails.CreateConflictWithCurrent(result.Error, current);
+            }
+        }
+
+        return ToActionResult(result);
+    }
 
     /// <summary>
     /// Возвращает слоты для переноса визита на дату.

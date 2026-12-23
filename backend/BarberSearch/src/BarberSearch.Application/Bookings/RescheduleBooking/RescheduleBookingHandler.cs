@@ -43,6 +43,18 @@ namespace BarberSearch.Application.Bookings.RescheduleBooking;
 /// репозитории, а не повод кэшировать строку.
 /// </para>
 /// <para>
+/// Офлайн-повтор защищён ключом идемпотентности, а применение поверх чужого изменения —
+/// ожидаемой версией. После загрузки брони, проверки владельца и advisory-блокировки
+/// обработчик сначала проверяет совпадение ключа: тот же ключ и то же время — успех без
+/// записи, push, письма и сдвига <c>UpdatedAt</c> (даже для уже терминальной брони), тот же
+/// ключ с другим временем — <c>409 booking.reschedule.idempotencyConflict</c>. Без
+/// совпавшего ключа перенос на то же время остаётся прежним no-op через домен, затем идут
+/// обычные проверки, затем <c>ExpectedUpdatedAt</c> (несовпадение —
+/// <c>409 booking.update.concurrencyConflict</c>) и только потом сохранение с новым ключом.
+/// Все проверки выполняются в одной транзакции под той же advisory-блокировкой, что и
+/// запись: иначе два параллельных переноса обошли бы проверку ключа/версии.
+/// </para>
+/// <para>
 /// После успешного коммита уведомитель вызывается <b>всегда</b>, когда время изменилось:
 /// вид выбирается по <c>isClientOwner</c>, а молчание — по поверхности. Перенос самим
 /// клиентом в приложении push не создаёт, но ставит письмо на подтверждённый адрес; перенос
@@ -209,6 +221,66 @@ public sealed class RescheduleBookingHandler : ICommandHandler<RescheduleBooking
             }
         }
 
+        // Нормализация и проверка ключа — до сравнений и любых записей: слишком длинный
+        // ключ не должен доходить до varchar(128) и превращаться в 500. Пустой ключ
+        // нормализуется в null и означает перенос без ключа (веб, старые сборки).
+        var normalizedKey = Booking.NormalizeRescheduleIdempotencyKey(command.IdempotencyKey);
+        if (Booking.ValidateRescheduleIdempotencyKey(normalizedKey) is { } keyError)
+        {
+            return new Failure(keyError);
+        }
+
+        // (a) Повтор уже применённого переноса: тот же ключ и то же время — подтверждение
+        // прежнего успеха без записи и уведомлений, даже если бронь уже отменена,
+        // завершена или время прошло. Тот же ключ с другим временем — не повтор, а новое
+        // намерение по занятому ключу: конфликт без записи. Проверка идёт до всех
+        // остальных, чтобы потерянный ответ не превращался в ложный статус/версию/слот.
+        if (normalizedKey is not null
+            && string.Equals(
+                booking.RescheduleIdempotencyKey,
+                normalizedKey,
+                StringComparison.Ordinal))
+        {
+            if (command.StartAt == booking.StartAt)
+            {
+                _logger.LogInformation(
+                    "Booking {BookingId} reschedule was replayed with the same idempotency key.",
+                    booking.Id);
+
+                return new RescheduleOutcome(booking, isClientOwner, TimeChanged: false);
+            }
+
+            return new Failure(Error.Conflict(
+                ApiErrorCodes.Booking.RescheduleIdempotencyConflict,
+                "The idempotency key was already used for another reschedule time."));
+        }
+
+        // (b) Старые клиенты и веб без ключа: перенос на то же время — прежний no-op через
+        // домен. Домен по-прежнему отказывает терминальной брони и не двигает ключ/UpdatedAt.
+        if (command.StartAt == booking.StartAt)
+        {
+            var unchanged = booking.Reschedule(command.StartAt, booking.EndAt, normalizedKey);
+            if (unchanged.IsFailure)
+            {
+                return unchanged.Error;
+            }
+
+            _logger.LogInformation(
+                "Booking {BookingId} reschedule to the same start time was a no-op.",
+                booking.Id);
+
+            return new RescheduleOutcome(booking, isClientOwner, TimeChanged: false);
+        }
+
+        // (c) Обычные проверки. Статус проверяется явно до версии: иначе терминальная
+        // бронь с другой версией вернула бы version-conflict вместо отказа по статусу.
+        if (booking.Status is not (BookingStatus.Pending or BookingStatus.Confirmed))
+        {
+            return new Failure(Error.Conflict(
+                ApiErrorCodes.Booking.RescheduleStatus,
+                $"Booking in status {booking.Status} cannot be rescheduled."));
+        }
+
         var now = _timeProvider.GetUtcNow();
 
         // Начавшийся визит переносить поздно: для него есть завершение и неявка. Отдельный
@@ -234,23 +306,6 @@ public sealed class RescheduleBookingHandler : ICommandHandler<RescheduleBooking
                 ApiErrorCodes.Booking.RescheduleStartAtTooFar,
                 $"A booking cannot be rescheduled more than {Constants.BOOKING_HORIZON_DAYS} days ahead.",
                 nameof(command.StartAt)));
-        }
-
-        // D15: перенос на то же время — успех без записи. Статус проверяет домен: терминальная
-        // бронь не становится «перенесённой» только потому, что время не изменилось.
-        if (command.StartAt == booking.StartAt)
-        {
-            var unchanged = booking.Reschedule(command.StartAt, booking.EndAt);
-            if (unchanged.IsFailure)
-            {
-                return unchanged.Error;
-            }
-
-            _logger.LogInformation(
-                "Booking {BookingId} reschedule to the same start time was a no-op.",
-                booking.Id);
-
-            return new RescheduleOutcome(booking, isClientOwner, TimeChanged: false);
         }
 
         // Пояс салона нужен до контекста дня: только он даёт локальную дату нового времени.
@@ -402,9 +457,23 @@ public sealed class RescheduleBookingHandler : ICommandHandler<RescheduleBooking
                 "The requested time is not a legal slot start."));
         }
 
+        // (d) Ожидаемая версия проверяется после обычных проверок и до мутации: клиент
+        // должен увидеть актуальный статус/слот/занятость раньше version-conflict, если
+        // бронь изменилась сразу по нескольким причинам. Сравнение — по абсолютному
+        // моменту, поэтому смещение offset в ExpectedUpdatedAt не меняет результат.
+        // Проверка идёт под той же advisory-блокировкой и транзакцией, что и запись.
+        if (command.ExpectedUpdatedAt is { } expectedUpdatedAt
+            && expectedUpdatedAt != booking.UpdatedAt)
+        {
+            return new Failure(Error.Conflict(
+                ApiErrorCodes.Booking.UpdateConcurrencyConflict,
+                $"Booking '{booking.Id}' was modified by another request. Reload it and retry."));
+        }
+
         // Конец берётся у слота, а не пересчитывается как start + duration: на дне перевода
         // часов ячейка может быть длиннее/короче в абсолютных минутах (D6).
-        var rescheduled = booking.Reschedule(slot.StartAt, slot.EndAt);
+        // (e) Успешный перенос сохраняет новый ключ (в том числе null для веба/старых клиентов).
+        var rescheduled = booking.Reschedule(slot.StartAt, slot.EndAt, normalizedKey);
         if (rescheduled.IsFailure)
         {
             return rescheduled.Error;

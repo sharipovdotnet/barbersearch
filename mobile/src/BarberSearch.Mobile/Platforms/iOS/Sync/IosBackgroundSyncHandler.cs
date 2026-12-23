@@ -279,8 +279,10 @@ internal static partial class IosBackgroundSyncHandler
     /// <c>true</c> для <see cref="BackgroundSyncOutcome.Completed"/>,
     /// <see cref="BackgroundSyncOutcome.Deferred"/>, <see cref="BackgroundSyncOutcome.NoSession"/>,
     /// <see cref="BackgroundSyncOutcome.Offline"/>, <see cref="BackgroundSyncOutcome.Busy"/> и
-    /// <see cref="BackgroundSyncOutcome.PausedForSession"/>; <c>false</c> для
-    /// <see cref="BackgroundSyncOutcome.Failed"/> и <see cref="BackgroundSyncOutcome.TimedOut"/>.
+    /// <see cref="BackgroundSyncOutcome.PausedForSession"/>, а также для
+    /// <see cref="BackgroundSyncOutcome.StorageUnavailable"/>: недоступные локальные данные не
+    /// исправить тесным повтором; <c>false</c> для <see cref="BackgroundSyncOutcome.Failed"/> и
+    /// <see cref="BackgroundSyncOutcome.TimedOut"/>.
     /// </returns>
     private static bool IsSuccess(BackgroundSyncOutcome outcome) => outcome is
         BackgroundSyncOutcome.Completed
@@ -288,7 +290,8 @@ internal static partial class IosBackgroundSyncHandler
         or BackgroundSyncOutcome.NoSession
         or BackgroundSyncOutcome.Offline
         or BackgroundSyncOutcome.Busy
-        or BackgroundSyncOutcome.PausedForSession;
+        or BackgroundSyncOutcome.PausedForSession
+        or BackgroundSyncOutcome.StorageUnavailable;
 
     /// <summary>
     /// Строковое имя итога для журнала.
@@ -305,6 +308,7 @@ internal static partial class IosBackgroundSyncHandler
         BackgroundSyncOutcome.Busy => "busy",
         BackgroundSyncOutcome.TimedOut => "timedOut",
         BackgroundSyncOutcome.Failed => "failed",
+        BackgroundSyncOutcome.StorageUnavailable => "storageUnavailable",
         _ => "unknown",
     };
 

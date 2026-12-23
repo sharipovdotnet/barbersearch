@@ -558,6 +558,40 @@ public sealed class OutboxConflictResolverTests
             CancellationToken cancellationToken = default) =>
             throw new OutboxStorageException("Хранилище недоступно.");
 
+        public Task<OutboxOperation?> CompleteWithReceiptAsync(
+            Guid ownerId,
+            Guid operationId,
+            OutboxOperationKind kind,
+            string entityKey,
+            Guid? bookingId,
+            DateTimeOffset completedAt,
+            CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public Task<int> DeleteExpiredReceiptsAsync(
+            Guid ownerId,
+            DateTimeOffset seenCutoff,
+            DateTimeOffset anyCutoff,
+            CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public Task<IReadOnlyList<OutboxReceipt>> GetReceiptsAsync(
+            Guid ownerId,
+            CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public Task<bool> MarkReceiptSeenAsync(
+            Guid ownerId,
+            Guid operationId,
+            DateTimeOffset seenAt,
+            CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public Task<int> ClearReceiptsAsync(
+            Guid ownerId,
+            CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
         public Task SetMetaAsync(
             string key,
             string value,

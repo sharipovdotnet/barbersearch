@@ -9,10 +9,10 @@ namespace BarberSearch.Mobile.Pages;
 /// </summary>
 /// <remarks>
 /// <para>
-/// Страница только показывает строки и открывает сравнение: решение принимается на
-/// <see cref="SyncConflictPage"/>, а список пересчитывается по событиям очереди. Подписка
-/// живёт, пока страница на экране, и снимается при уходе, чтобы singleton-источник событий
-/// не держал экземпляр.
+/// Страница только показывает строки и открывает экран решения: для видов брони этапа 4 это
+/// <c>booking-conflict</c>, для прежних видов — <see cref="SyncConflictPage"/>. Список
+/// пересчитывается по событиям очереди. Подписка живёт, пока страница на экране, и снимается
+/// при уходе, чтобы singleton-источник событий не держал экземпляр.
 /// </para>
 /// <para>
 /// Событие приходит с фонового потока, поэтому обработчик сразу переходит в UI-поток.
@@ -83,11 +83,12 @@ public partial class SyncConflictsPage : ContentPage
     }
 
     /// <summary>
-    /// Переходит на экран сравнения по запросу строки.
+    /// Переходит на экран решения по адресу из запроса строки: виды брони этапа 4 ведут на
+    /// <c>booking-conflict</c>, прежние виды — на <c>sync-conflict</c>.
     /// </summary>
-    private async void OnResolveRequested(object? sender, Guid operationId)
+    private async void OnResolveRequested(object? sender, SyncConflictResolveRequest request)
     {
-        await Shell.Current.GoToAsync(SyncRoutes.ConflictLocation(operationId));
+        await Shell.Current.GoToAsync(request.Location);
     }
 
     /// <summary>

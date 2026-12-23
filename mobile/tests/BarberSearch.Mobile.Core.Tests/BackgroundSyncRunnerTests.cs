@@ -67,6 +67,41 @@ public sealed class BackgroundSyncRunnerTests
     }
 
     [Fact]
+    public async Task RunAsync_LocalDataUnavailable_ReturnsStorageUnavailableWithoutEngines()
+    {
+        var harness = new RunnerHarness(
+            signedIn: true,
+            localData: new RunnerLocalData(LocalDataState.KeyMissing));
+
+        var outcome = await harness.Runner.RunAsync(BackgroundSyncReason.Periodic);
+
+        Assert.Equal(BackgroundSyncOutcome.StorageUnavailable, outcome);
+        Assert.Empty(harness.Outbox.SyncTriggers);
+        Assert.Empty(harness.Delta.SyncTriggers);
+        Assert.Equal(1, harness.Owner.Calls);
+
+        var diagnostic = Assert.Single(harness.Diagnostics.Events);
+
+        Assert.Equal("background.periodic", diagnostic.Event);
+        Assert.Equal("storageUnavailable", diagnostic.Outcome);
+        Assert.Null(diagnostic.ErrorCode);
+    }
+
+    [Fact]
+    public async Task RunAsync_LocalDataThrowsUnavailable_ReturnsStorageUnavailable()
+    {
+        var harness = new RunnerHarness(
+            signedIn: true,
+            localData: new RunnerLocalData(LocalDataState.KeyInvalid, throwUnavailable: true));
+
+        var outcome = await harness.Runner.RunAsync(BackgroundSyncReason.Immediate);
+
+        Assert.Equal(BackgroundSyncOutcome.StorageUnavailable, outcome);
+        Assert.Empty(harness.Outbox.SyncTriggers);
+        Assert.Empty(harness.Delta.SyncTriggers);
+    }
+
+    [Fact]
     public async Task RunAsync_WithoutOwner_ReturnsNoSessionWithoutHttp()
     {
         var harness = new RunnerHarness(signedIn: true);
@@ -491,7 +526,8 @@ public sealed class BackgroundSyncRunnerTests
             bool signedIn = true,
             DateTimeOffset? now = null,
             TimeSpan? budget = null,
-            bool withDiagnostics = true)
+            bool withDiagnostics = true,
+            ILocalDataInitializer? localData = null)
         {
             Clock = new RunnerClock(now ?? Start);
             TokenStore = new RunnerTokenStore();
@@ -514,7 +550,8 @@ public sealed class BackgroundSyncRunnerTests
                 Owner,
                 Clock,
                 withDiagnostics ? Diagnostics : null,
-                budget);
+                budget,
+                localData);
         }
 
         public CallLog Log { get; } = new();
@@ -707,6 +744,23 @@ public sealed class BackgroundSyncRunnerTests
         public List<SyncDiagnostic> Events { get; } = [];
 
         public void Record(SyncDiagnostic diagnostic) => Events.Add(diagnostic);
+    }
+
+    /// <summary>
+    /// Подменённая проверка локальных данных: возвращает состояние или бросает
+    /// <see cref="LocalDataUnavailableException"/>.
+    /// </summary>
+    private sealed class RunnerLocalData(
+        LocalDataState state,
+        bool throwUnavailable = false) : ILocalDataInitializer
+    {
+        public LocalDataState State => state;
+
+        public Task<LocalDataState> InitializeAsync(CancellationToken ct = default) =>
+            throwUnavailable
+                ? Task.FromException<LocalDataState>(
+                    new LocalDataUnavailableException(state, "local data unavailable"))
+                : Task.FromResult(state);
     }
 
     /// <summary>

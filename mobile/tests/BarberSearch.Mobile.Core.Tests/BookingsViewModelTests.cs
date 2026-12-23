@@ -2109,7 +2109,9 @@ public sealed class BookingsViewModelTests
         public Task RescheduleBookingAsync(
             Guid bookingId,
             DateTimeOffset startAt,
-            CancellationToken cancellationToken = default)
+            CancellationToken cancellationToken = default,
+            string? idempotencyKey = null,
+            DateTimeOffset? expectedUpdatedAt = null)
         {
             RescheduleCalls.Add(new RescheduleCall(bookingId, startAt));
 

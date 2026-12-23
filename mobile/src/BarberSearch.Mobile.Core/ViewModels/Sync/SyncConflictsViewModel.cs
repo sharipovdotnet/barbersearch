@@ -1,5 +1,7 @@
 using System.Collections.ObjectModel;
+using System.Globalization;
 using BarberSearch.Mobile.Core.Localization;
+using BarberSearch.Mobile.Core.Navigation;
 using BarberSearch.Mobile.Core.Offline;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -17,9 +19,11 @@ namespace BarberSearch.Mobile.Core.ViewModels.Sync;
 /// </para>
 /// <para>
 /// Список ничего не решает сам: кнопка «Решить» только поднимает
-/// <see cref="ResolveRequested"/>, а страница открывает экран сравнения. Событие очереди
-/// пересчитывает строки целиком: конфликт мог появиться, исчезнуть после решения или
-/// смениться после повтора, и частичное обновление строки здесь ничего не выигрывает.
+/// <see cref="ResolveRequested"/> с адресом экрана решения, а страница его открывает.
+/// Виды брони этапа 4 ведут на отдельный экран <c>booking-conflict</c>, прежние виды — на
+/// сравнение этапа 3. Событие очереди пересчитывает строки целиком: конфликт мог появиться,
+/// исчезнуть после решения или смениться после повтора, и частичное обновление строки здесь
+/// ничего не выигрывает.
 /// </para>
 /// <para>
 /// Сбой хранилища не роняет экран: <see cref="IOutbox"/> и сам возвращает пустой список при
@@ -43,9 +47,9 @@ public sealed partial class SyncConflictsViewModel : ObservableObject
     }
 
     /// <summary>
-    /// Нажата «Решить» у строки: страница открывает экран сравнения.
+    /// Нажата «Решить» у строки: страница открывает экран решения по адресу из запроса.
     /// </summary>
-    public event EventHandler<Guid>? ResolveRequested;
+    public event EventHandler<SyncConflictResolveRequest>? ResolveRequested;
 
     /// <summary>
     /// Строки конфликтных операций в порядке убывания момента постановки.
@@ -124,7 +128,7 @@ public sealed partial class SyncConflictsViewModel : ObservableObject
     }
 
     /// <summary>
-    /// Просит страницу открыть сравнение для строки.
+    /// Просит страницу открыть экран решения для строки.
     /// </summary>
     /// <param name="item">Строка списка.</param>
     [RelayCommand]
@@ -135,7 +139,9 @@ public sealed partial class SyncConflictsViewModel : ObservableObject
             return;
         }
 
-        ResolveRequested?.Invoke(this, item.OperationId);
+        ResolveRequested?.Invoke(
+            this,
+            new SyncConflictResolveRequest(item.OperationId, item.Kind, item.Location));
     }
 
     /// <summary>
@@ -232,13 +238,20 @@ public sealed class SyncConflictItem
 
         OperationId = operation.Id;
         Kind = operation.Kind;
+        IsBookingKind = SyncConflictNavigation.IsBookingKind(operation.Kind);
         KindText = KindLabel(operation.Kind);
         CreatedAt = operation.CreatedAt;
         CreatedAtText = operation.CreatedAt
             .ToLocalTime()
             .ToString("d MMM HH:mm", Loc.Culture);
-        Description = OutboxText.DescribeConflict(operation);
-        StatusText = OutboxText.Status(operation.Status);
+        Description = IsBookingKind
+            ? BookingOutboxText.DescribeConflict(operation)
+            : OutboxText.DescribeConflict(operation);
+        StatusText = IsBookingKind
+            ? BookingOutboxText.Status(operation)
+            : OutboxText.Status(operation.Status);
+        EntityText = EntityLabel(operation);
+        Location = SyncConflictNavigation.Location(operation.Id, operation.Kind);
     }
 
     /// <summary>
@@ -252,9 +265,15 @@ public sealed class SyncConflictItem
     public OutboxOperationKind Kind { get; }
 
     /// <summary>
-    /// Человеческое название вида: «Отзыв», «Личные данные» или «Отмена записи».
+    /// Человеческое название вида: «Отзыв», «Личные данные», «Отмена записи»,
+    /// «Создание записи» или «Перенос записи».
     /// </summary>
     public string KindText { get; }
+
+    /// <summary>
+    /// Вид относится к офлайн-брони этапа 4 и решается на отдельном экране.
+    /// </summary>
+    public bool IsBookingKind { get; }
 
     /// <summary>
     /// Момент постановки в очередь.
@@ -267,7 +286,8 @@ public sealed class SyncConflictItem
     public string CreatedAtText { get; }
 
     /// <summary>
-    /// Краткое объяснение конфликта из <see cref="OutboxText.DescribeConflict"/>.
+    /// Краткое объяснение конфликта из <see cref="OutboxText.DescribeConflict"/> либо
+    /// <see cref="BookingOutboxText.DescribeConflict"/> для видов брони.
     /// </summary>
     public string Description { get; }
 
@@ -275,6 +295,23 @@ public sealed class SyncConflictItem
     /// Подпись статуса: «Нужно решить».
     /// </summary>
     public string StatusText { get; }
+
+    /// <summary>
+    /// Нейтральная подпись сущности для видов брони: услуга и салон либо новое время переноса.
+    /// У прежних видов пуста, поэтому строка этапа 3 не меняется.
+    /// </summary>
+    public string EntityText { get; }
+
+    /// <summary>
+    /// Показывать подпись сущности: она есть только у видов брони.
+    /// </summary>
+    public bool HasEntityText => !string.IsNullOrEmpty(EntityText);
+
+    /// <summary>
+    /// Адрес экрана решения: <c>booking-conflict?id=…</c> для брони и
+    /// <c>sync-conflict?id=…</c> для прежних видов.
+    /// </summary>
+    public string Location { get; }
 
     /// <summary>
     /// Название вида операции для карточки и экрана сравнения.
@@ -287,6 +324,107 @@ public sealed class SyncConflictItem
             Loc.T("Отзыв"),
         OutboxOperationKind.ProfileUpdate => Loc.T("Личные данные"),
         OutboxOperationKind.BookingCancel => Loc.T("Отмена записи"),
+        OutboxOperationKind.CreateBooking => Loc.T("Создание записи"),
+        OutboxOperationKind.RescheduleBooking => Loc.T("Перенос записи"),
         _ => Loc.T("Есть изменения, которые требуют решения."),
     };
+
+    /// <summary>
+    /// Подпись сущности для видов брони без сырых идентификаторов.
+    /// </summary>
+    /// <param name="operation">Операция очереди.</param>
+    /// <returns>
+    /// Для создания — «Услуга · Салон» с публичными названиями из payload, для переноса —
+    /// «Запись · новое время»; при старом или битом payload показывается нейтральный запасной
+    /// текст.
+    /// </returns>
+    private static string EntityLabel(OutboxOperation operation)
+    {
+        switch (operation.Kind)
+        {
+            case OutboxOperationKind.CreateBooking:
+            {
+                CreateBookingPayload? payload = BookingSlotOverlay.TryReadCreateBooking(
+                    operation,
+                    out var create)
+                    ? create
+                    : null;
+
+                return Loc.T(
+                    "{0} · {1}",
+                    BookingOutboxText.ServiceName(payload),
+                    BookingOutboxText.SalonName(payload));
+            }
+
+            case OutboxOperationKind.RescheduleBooking:
+            {
+                if (!BookingSlotOverlay.TryReadRescheduleBooking(operation, out var reschedule)
+                    || reschedule.StartAt == default)
+                {
+                    return Loc.T("Запись");
+                }
+
+                var local = reschedule.StartAt.ToLocalTime();
+
+                return Loc.T(
+                    "{0} · {1}",
+                    Loc.T("Запись"),
+                    Loc.T(
+                        "{0} в {1}",
+                        local.ToString("d MMMM yyyy", Loc.Culture),
+                        local.ToString("HH:mm", CultureInfo.InvariantCulture)));
+            }
+
+            default:
+                return string.Empty;
+        }
+    }
+}
+
+/// <summary>
+/// Запрос странице открыть экран решения конфликта.
+/// </summary>
+/// <param name="OperationId">Идентификатор операции outbox.</param>
+/// <param name="Kind">Вид операции.</param>
+/// <param name="Location">Адрес экрана решения для этого вида.</param>
+public sealed record SyncConflictResolveRequest(
+    Guid OperationId,
+    OutboxOperationKind Kind,
+    string Location);
+
+/// <summary>
+/// Выбор экрана решения конфликта: прежние виды остаются на сравнении этапа 3, а офлайн-бронь
+/// этапа 4 открывается на отдельном экране с альтернативами.
+/// </summary>
+/// <remarks>
+/// Оба экрана и ViewModel'и — в этом же наборе этапа 4, поэтому константы маршрутов берутся из
+/// <see cref="OfflineRoutes"/> и <see cref="SyncRoutes"/>, а не дублируются строками.
+/// </remarks>
+public static class SyncConflictNavigation
+{
+    /// <summary>
+    /// Относится ли вид операции к офлайн-брони этапа 4.
+    /// </summary>
+    /// <param name="kind">Вид операции.</param>
+    /// <returns><c>true</c> для <c>CreateBooking</c> и <c>RescheduleBooking</c>.</returns>
+    public static bool IsBookingKind(OutboxOperationKind kind) =>
+        kind is OutboxOperationKind.CreateBooking or OutboxOperationKind.RescheduleBooking;
+
+    /// <summary>
+    /// Собирает адрес экрана решения для операции.
+    /// </summary>
+    /// <param name="operationId">Идентификатор операции outbox.</param>
+    /// <param name="kind">Вид операции.</param>
+    /// <returns>
+    /// <c>booking-conflict?id=…</c> для видов брони либо <c>sync-conflict?id=…</c> для прежних.
+    /// </returns>
+    public static string Location(Guid operationId, OutboxOperationKind kind) =>
+        IsBookingKind(kind)
+            ? string.Concat(
+                OfflineRoutes.BookingConflict,
+                "?",
+                OfflineRoutes.BookingConflictQuery,
+                "=",
+                operationId.ToString("D"))
+            : SyncRoutes.ConflictLocation(operationId);
 }

@@ -610,7 +610,9 @@ public sealed class FakeBookingRepository : IBookingRepository
             booking.BarberNote,
             booking.CancellationReason,
             booking.CreatedAt,
-            HasReview: false);
+            false,
+            null,
+            booking.UpdatedAt);
 
     /// <summary>
     /// Запись барбера с синтетическим клиентом: фейк проверяет фильтры и порядок,

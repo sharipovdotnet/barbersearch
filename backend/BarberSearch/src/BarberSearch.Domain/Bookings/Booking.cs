@@ -26,6 +26,11 @@ public class Booking : AggregateRoot
     private const string CANCELLATION_REASON_TOO_LONG_CODE = "booking.cancel.reasonTooLong";
 
     /// <summary>
+    /// Публичный код ошибки «ключ идемпотентности переноса длиннее предела»; <c>400</c>.
+    /// </summary>
+    private const string RESCHEDULE_IDEMPOTENCY_KEY_INVALID_CODE = "booking.reschedule.idempotencyKey";
+
+    /// <summary>
     /// Публичный код ошибки «ключ идемпотентности отмены длиннее предела»; <c>400</c>.
     /// </summary>
     private const string CANCELLATION_IDEMPOTENCY_KEY_INVALID_CODE = "booking.cancel.idempotencyKey";
@@ -144,6 +149,18 @@ public class Booking : AggregateRoot
     /// </remarks>
     public string? CancellationIdempotencyKey { get; private set; }
 
+    /// <summary>
+    /// Ключ идемпотентности последнего успешного переноса; <c>null</c> — перенос без ключа.
+    /// </summary>
+    /// <remarks>
+    /// Привязан к конкретной брони: повтор переноса с тем же ключом и тем же временем
+    /// возвращает успех без записи и уведомлений даже для уже терминальной брони, а с другим
+    /// временем — <c>409 booking.reschedule.idempotencyConflict</c>. Успешный перенос всегда
+    /// перезаписывает ключ, в том числе очищает его для веба и старых клиентов; неуспешный и
+    /// no-op ключ не меняют, иначе потерянный ответ нельзя было бы безопасно повторить.
+    /// </remarks>
+    public string? RescheduleIdempotencyKey { get; private set; }
+
     private Booking()
     {
     }
@@ -167,6 +184,40 @@ public class Booking : AggregateRoot
     /// <param name="idempotencyKey">Ключ из запроса или <c>null</c>.</param>
     public static string? NormalizeCancellationIdempotencyKey(string? idempotencyKey)
         => string.IsNullOrWhiteSpace(idempotencyKey) ? null : idempotencyKey.Trim();
+
+    /// <summary>
+    /// Приводит ключ идемпотентности переноса к каноническому виду: срезает пробелы по краям,
+    /// пустой ключ превращает в <c>null</c>.
+    /// </summary>
+    /// <param name="idempotencyKey">Ключ из запроса или <c>null</c>.</param>
+    public static string? NormalizeRescheduleIdempotencyKey(string? idempotencyKey)
+        => string.IsNullOrWhiteSpace(idempotencyKey) ? null : idempotencyKey.Trim();
+
+    /// <summary>
+    /// Проверяет ключ идемпотентности переноса; возвращает <c>null</c>, если он корректен.
+    /// </summary>
+    /// <remarks>
+    /// Пустой ключ допустим и означает перенос без ключа. Ошибкой является только
+    /// превышение <see cref="Constants.MAX_IDEMPOTENCY_KEY_LENGTH"/>. Проверка вынесена в
+    /// отдельный метод, чтобы обработчик мог вернуть <c>400</c> до чтения и записи, а не
+    /// получить ошибку инфраструктуры на колонке <c>varchar(128)</c>.
+    /// </remarks>
+    /// <param name="idempotencyKey">Нормализованный ключ или <c>null</c>.</param>
+    public static Error? ValidateRescheduleIdempotencyKey(string? idempotencyKey)
+    {
+        if (idempotencyKey is { Length: > Constants.MAX_IDEMPOTENCY_KEY_LENGTH })
+        {
+            return Error.Validation(
+                RESCHEDULE_IDEMPOTENCY_KEY_INVALID_CODE,
+                $"""
+                 Idempotency key cannot be longer than
+                 {Constants.MAX_IDEMPOTENCY_KEY_LENGTH} characters.
+                 """,
+                nameof(idempotencyKey));
+        }
+
+        return null;
+    }
 
     /// <summary>
     /// Проверяет ключ идемпотентности; возвращает <c>null</c>, если он корректен.
@@ -346,7 +397,16 @@ public class Booking : AggregateRoot
     /// </remarks>
     /// <param name="startAt">Новое начало визита.</param>
     /// <param name="endAt">Новое окончание визита; обязано быть позже начала.</param>
-    public UnitResult<Failure> Reschedule(DateTimeOffset startAt, DateTimeOffset endAt)
+    /// <param name="idempotencyKey">
+    /// Ключ идемпотентности переноса; срезается по краям, пустой — <c>null</c>, не длиннее
+    /// <see cref="Constants.MAX_IDEMPOTENCY_KEY_LENGTH"/> символов. Успешный перенос сохраняет
+    /// его всегда, включая <c>null</c> для веба и старых клиентов; отказ и перенос на то же
+    /// время ключ и <c>UpdatedAt</c> не меняют.
+    /// </param>
+    public UnitResult<Failure> Reschedule(
+        DateTimeOffset startAt,
+        DateTimeOffset endAt,
+        string? idempotencyKey = null)
     {
         if (Status is not (BookingStatus.Pending or BookingStatus.Confirmed))
         {
@@ -361,8 +421,22 @@ public class Booking : AggregateRoot
                 nameof(endAt)));
         }
 
+        var normalizedKey = NormalizeRescheduleIdempotencyKey(idempotencyKey);
+        if (ValidateRescheduleIdempotencyKey(normalizedKey) is { } keyError)
+        {
+            return DomainErrors.Fail(keyError);
+        }
+
+        // Перенос на то же время — успех без записи (D15): ключ и UpdatedAt не меняются,
+        // иначе повтор потерянного ответа выглядел бы как новое изменение брони (D6).
+        if (startAt == StartAt && endAt == EndAt)
+        {
+            return DomainErrors.Ok();
+        }
+
         StartAt = startAt;
         EndAt = endAt;
+        RescheduleIdempotencyKey = normalizedKey;
         MarkUpdated();
 
         return DomainErrors.Ok();

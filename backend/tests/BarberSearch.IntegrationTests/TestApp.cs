@@ -18,6 +18,7 @@ using BarberSearch.Web.Emails;
 using BarberSearch.Web.Notifications;
 using BarberSearch.Web.Push;
 using BarberSearch.Web.Support;
+using BarberSearch.Web.Sync;
 using BarberSearch.Infrastructure.Storage;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Identity;
@@ -280,6 +281,12 @@ public sealed class TestApp : IAsyncDisposable
             var supportCleanup = factory.Services
                 .GetRequiredService<SupportRequestCleanupService>();
             await supportCleanup.InitialCleanupCompleted.WaitAsync(TimeSpan.FromSeconds(30));
+
+            // Очистка tombstone по ретенции тоже идёт сразу на старте: DELETE не должен
+            // гоняться со строками, которые тест сидирует после старта хоста.
+            var syncTombstoneCleanup = factory.Services
+                .GetRequiredService<SyncTombstoneCleanupService>();
+            await syncTombstoneCleanup.InitialCleanupCompleted.WaitAsync(TimeSpan.FromSeconds(30));
 
             // Старт создал каталог хранилища — проверяем, что это временный путь, а не
             // App_Data репозитория: иначе прогон оставлял бы файлы в рабочем дереве.

@@ -726,6 +726,47 @@ public sealed class BarberFavoriteToggleOutboxTests
             CancellationToken cancellationToken = default) =>
             inner.ResolveConflictAsync(ownerId, operationId, payloadJson, now, cancellationToken);
 
+        public Task<OutboxOperation?> CompleteWithReceiptAsync(
+            Guid ownerId,
+            Guid operationId,
+            OutboxOperationKind kind,
+            string entityKey,
+            Guid? bookingId,
+            DateTimeOffset completedAt,
+            CancellationToken cancellationToken = default) =>
+            inner.CompleteWithReceiptAsync(
+                ownerId,
+                operationId,
+                kind,
+                entityKey,
+                bookingId,
+                completedAt,
+                cancellationToken);
+
+        public Task<int> DeleteExpiredReceiptsAsync(
+            Guid ownerId,
+            DateTimeOffset seenCutoff,
+            DateTimeOffset anyCutoff,
+            CancellationToken cancellationToken = default) =>
+            inner.DeleteExpiredReceiptsAsync(ownerId, seenCutoff, anyCutoff, cancellationToken);
+
+        public Task<IReadOnlyList<OutboxReceipt>> GetReceiptsAsync(
+            Guid ownerId,
+            CancellationToken cancellationToken = default) =>
+            inner.GetReceiptsAsync(ownerId, cancellationToken);
+
+        public Task<bool> MarkReceiptSeenAsync(
+            Guid ownerId,
+            Guid operationId,
+            DateTimeOffset seenAt,
+            CancellationToken cancellationToken = default) =>
+            inner.MarkReceiptSeenAsync(ownerId, operationId, seenAt, cancellationToken);
+
+        public Task<int> ClearReceiptsAsync(
+            Guid ownerId,
+            CancellationToken cancellationToken = default) =>
+            inner.ClearReceiptsAsync(ownerId, cancellationToken);
+
         public Task SetMetaAsync(
             string key,
             string value,

@@ -256,6 +256,11 @@ public static class ApiErrorCodes
         public const string UpdateConcurrencyConflict = UpdatePrefix + ".concurrencyConflict";
 
         /// <summary>
+        /// Перенос пересекся с активной бронью барбера на exclusion-ограничении; <c>409</c>.
+        /// </summary>
+        public const string UpdateOverlap = UpdatePrefix + ".overlap";
+
+        /// <summary>
         /// Скоуп списка записей барбера не <c>upcoming</c> и не <c>past</c>; <c>400</c>.
         /// </summary>
         /// <remarks>
@@ -380,6 +385,17 @@ public static class ApiErrorCodes
         public const string CreateStartAtOverlap = "booking.create.startAt.overlap";
 
         /// <summary>
+        /// Текущая цена услуги не совпала с ценой, которую ожидал клиент; <c>409</c>.
+        /// </summary>
+        /// <remarks>
+        /// Возвращается после загрузки активной услуги и до проверки слота: бронь не
+        /// создаётся, а клиент показывает новую цену и предлагает записаться по ней.
+        /// Повтор с тем же ключом идемпотентности возвращает уже созданную бронь до этой
+        /// проверки, поэтому потерянный ответ не превращается в ложный конфликт цены.
+        /// </remarks>
+        public const string CreatePriceChanged = "booking.create.priceChanged";
+
+        /// <summary>
         /// Бронь уже нельзя перенести: статус не <c>Pending</c>/<c>Confirmed</c> либо визит
         /// уже начался; <c>409</c>.
         /// </summary>
@@ -440,6 +456,25 @@ public static class ApiErrorCodes
         /// операцию и показывает «попробуйте ещё раз».
         /// </remarks>
         public const string RescheduleLockTimeout = "booking.reschedule.lockTimeout";
+
+        /// <summary>
+        /// Ключ идемпотентности переноса длиннее <c>128</c> символов; <c>400</c>.
+        /// </summary>
+        /// <remarks>
+        /// Пустой ключ нормализуется в <c>null</c> и означает перенос без ключа (веб,
+        /// старые сборки); ошибкой является только превышение предела.
+        /// </remarks>
+        public const string RescheduleIdempotencyKey = "booking.reschedule.idempotencyKey";
+
+        /// <summary>
+        /// Тот же ключ идемпотентности переноса пришёл с другим временем; <c>409</c>.
+        /// </summary>
+        /// <remarks>
+        /// Это не повтор прежнего переноса, а новое намерение с тем же ключом: два разных
+        /// переноса по одному ключу недопустимы, иначе повтор после потерянного ответа
+        /// применил бы чужое решение.
+        /// </remarks>
+        public const string RescheduleIdempotencyConflict = "booking.reschedule.idempotencyConflict";
     }
 
     /// <summary>

@@ -6,6 +6,7 @@ using BarberSearch.Mobile.Core.Api;
 using BarberSearch.Mobile.Core.Api.Bookings;
 using BarberSearch.Mobile.Core.Formatting;
 using BarberSearch.Mobile.Core.Localization;
+using BarberSearch.Mobile.Core.Offline;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 
@@ -34,6 +35,13 @@ namespace BarberSearch.Mobile.Core.ViewModels;
 /// цикл заново, только если новый сбой снова повторяемый. Отправка переноса — запись, её
 /// автоповтор не касается.
 /// </para>
+/// <para>
+/// Слоты переноса читаются через короткий кэш с явной свежестью; свежий и устаревший (до
+/// суток) кэш разрешают выбор с предупреждением, а отсутствие подходящей сетки запрещает
+/// отправку. В production перенос ставится в очередь и не считается подтверждённым до ответа
+/// сервера: новое время применяют «Записи» после события <c>Completed</c>. Прямой запрос
+/// остаётся только для экранов и тестов без очереди.
+/// </para>
 /// </remarks>
 public sealed partial class RescheduleBookingViewModel : ObservableObject, IDisposable
 {
@@ -41,6 +49,11 @@ public sealed partial class RescheduleBookingViewModel : ObservableObject, IDisp
 
     private static string SlotsLoadErrorText => Loc.T("Не удалось загрузить свободное время.");
     private static string SubmitFailedText => Loc.T("Не удалось перенести запись.");
+    private static string SlotsCachedText => Loc.T(
+        "Свободное время из кэша — оно может быть уже занято.");
+    private static string SlotsStaleText => Loc.T(
+        "Свободное время устарело. Подключитесь к сети.");
+    private static string PendingRescheduleMessage => Loc.T("Перенос ожидает подтверждения");
     private static string NoWorkingDayText => Loc.T("В этот день мастер не работает.");
     private static string NoFreeTimeText => Loc.T("Свободного времени на этот день нет.");
     private static string NetworkErrorText => Loc.T(
@@ -52,10 +65,13 @@ public sealed partial class RescheduleBookingViewModel : ObservableObject, IDisp
     private const string RescheduleOverlapCode = "booking.update.overlap";
 
     private readonly IBookingsApi _bookingsApi;
+    private readonly ISlotCache? _slotCache;
+    private readonly IOutbox? _outbox;
     private readonly TimeProvider _timeProvider;
     private readonly AutoRetryLoop _autoRetry;
 
     private BookingListItem? _item;
+    private OutboxOperation? _pendingReschedule;
     private TimeZoneInfo? _timeZone;
     private CancellationTokenSource? _slotsCancellation;
     private int _generation;
@@ -95,17 +111,30 @@ public sealed partial class RescheduleBookingViewModel : ObservableObject, IDisp
     /// <param name="timeProvider">Часы: границы дат считаются от «сегодня» салона.</param>
     /// <param name="autoRetry">
     /// Цикл автоповтора сетки слотов; <c>null</c> — собственный цикл с обычным расписанием.
+    /// Параметр необязательный, чтобы существующие вызовы не менялись.
+    /// </param>
+    /// <param name="slotCache">
+    /// Кэш слотов переноса с явной свежестью; <c>null</c> — прежнее чтение сетки напрямую
+    /// через <see cref="IBookingsApi.GetRescheduleSlotsAsync"/>. Параметр необязательный и
+    /// добавлен после параметров этапа 1, чтобы существующие вызовы не менялись.
+    /// </param>
+    /// <param name="outbox">
+    /// Очередь исходящих операций; <c>null</c> — прежний прямой путь переноса через API.
     /// Параметр необязательный и стоит последним, чтобы существующие вызовы не менялись.
     /// </param>
     public RescheduleBookingViewModel(
         IBookingsApi bookingsApi,
         TimeProvider timeProvider,
-        AutoRetryLoop? autoRetry = null)
+        AutoRetryLoop? autoRetry = null,
+        ISlotCache? slotCache = null,
+        IOutbox? outbox = null)
     {
         ArgumentNullException.ThrowIfNull(bookingsApi);
         ArgumentNullException.ThrowIfNull(timeProvider);
 
         _bookingsApi = bookingsApi;
+        _slotCache = slotCache;
+        _outbox = outbox;
         _timeProvider = timeProvider;
         _autoRetry = autoRetry ?? new AutoRetryLoop();
         _autoRetry.StateChanged += OnAutoRetryStateChanged;
@@ -114,7 +143,24 @@ public sealed partial class RescheduleBookingViewModel : ObservableObject, IDisp
     /// <summary>
     /// Перенос подтверждён сервером: страница применяет слот к строке списка и закрывается.
     /// </summary>
+    /// <remarks>
+    /// Поднимается только прежним прямым путём без очереди (<see cref="IOutbox"/> не передан):
+    /// там сервер уже ответил на сам перенос. При постановке в очередь время ещё не
+    /// подтверждено, поэтому событие не поднимается — его применяют «Записи» после
+    /// подтверждения операции сервером.
+    /// </remarks>
     public event EventHandler<BarberSlotResponse>? Rescheduled;
+
+    /// <summary>
+    /// Перенос поставлен в очередь: страница возвращается, не применяя новое время.
+    /// </summary>
+    /// <remarks>
+    /// Отдельное событие от <see cref="Rescheduled"/>: сервер ещё не подтвердил перенос, и
+    /// показывать новое время как подтверждённое нельзя. Строка владельца получает статус
+    /// «Перенос ожидает подтверждения» и применит время только после события очереди
+    /// <c>Completed</c>.
+    /// </remarks>
+    public event EventHandler? RescheduleQueued;
 
     /// <summary>
     /// Свободные слоты выбранной даты.
@@ -215,6 +261,36 @@ public sealed partial class RescheduleBookingViewModel : ObservableObject, IDisp
     private bool _isAutoRetrying;
 
     /// <summary>
+    /// Предупреждение о сетке из кэша; <c>null</c>, когда слоты свежие или сетки нет.
+    /// </summary>
+    /// <remarks>
+    /// Для свежего кэша (до 10 минут) и устаревшего (до 24 часов) тексты различаются: во
+    /// втором случае слоты могли устареть сильнее, но выбрать их ещё можно — сервер в любом
+    /// случае проверит слот при отправке.
+    /// </remarks>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasSlotsNotice))]
+    private string? _slotsNotice;
+
+    /// <summary>
+    /// Есть ли предупреждение о сетке из кэша.
+    /// </summary>
+    public bool HasSlotsNotice => !string.IsNullOrEmpty(SlotsNotice);
+
+    /// <summary>
+    /// Слотов нет: сеть недоступна, а подходящего кэша нет либо он старше суток.
+    /// </summary>
+    /// <remarks>
+    /// Пока это так, перенос отправить нельзя: без сетки и без свежей сетки человек не может
+    /// осмысленно выбрать время. Сервер всё равно проверил бы слот, но обещать невыполнимое
+    /// время клиенту хуже, чем прямо попросить подключиться к сети.
+    /// </remarks>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanSubmit))]
+    [NotifyPropertyChangedFor(nameof(CanSelectSlots))]
+    private bool _isSlotsUnavailable;
+
+    /// <summary>
     /// Выбранный слот; <c>null</c>, пока пользователь не выбрал время.
     /// </summary>
     [ObservableProperty]
@@ -237,6 +313,22 @@ public sealed partial class RescheduleBookingViewModel : ObservableObject, IDisp
     private string? _errorMessage;
 
     /// <summary>
+    /// По брони уже есть неразрешённый перенос в очереди текущего владельца.
+    /// </summary>
+    /// <remarks>
+    /// Операция в любом неразрешённом состоянии — ожидающая, отправляемая, отклонённая или
+    /// конфликтная — запрещает второй перенос: строку можно только повторить, удалить или
+    /// решить в «Записях»/экране конфликта. Экран переноса её не меняет и не удаляет.
+    /// </remarks>
+    public bool HasPendingReschedule => _pendingReschedule is not null;
+
+    /// <summary>
+    /// Подпись ожидающего переноса: «Перенос ожидает подтверждения» либо пусто.
+    /// </summary>
+    public string PendingRescheduleText =>
+        HasPendingReschedule ? PendingRescheduleMessage : string.Empty;
+
+    /// <summary>
     /// Есть ли ошибка отправки.
     /// </summary>
     public bool HasError => !string.IsNullOrEmpty(ErrorMessage);
@@ -244,7 +336,20 @@ public sealed partial class RescheduleBookingViewModel : ObservableObject, IDisp
     /// <summary>
     /// Можно ли нажать «Перенести визит».
     /// </summary>
-    public bool CanSubmit => SelectedSlot is not null && !IsSubmitting;
+    public bool CanSubmit =>
+        SelectedSlot is not null
+        && !IsSubmitting
+        && !IsSlotsUnavailable
+        && !HasPendingReschedule;
+
+    /// <summary>
+    /// Можно ли выбирать слот: сетка есть и по брони нет неразрешённого переноса.
+    /// </summary>
+    /// <remarks>
+    /// Пока выбор запрещён, чипы сетки неактивны: подсвеченное время выглядело бы
+    /// подтверждённым, а второй перенос всё равно не создаётся.
+    /// </remarks>
+    public bool CanSelectSlots => !IsSlotsUnavailable && !HasPendingReschedule;
 
     /// <summary>
     /// Надпись на кнопке: во время запроса — «Переносим…».
@@ -302,6 +407,12 @@ public sealed partial class RescheduleBookingViewModel : ObservableObject, IDisp
         {
             _isApplyingDate = false;
         }
+
+        _pendingReschedule = null;
+        OnPropertyChanged(nameof(HasPendingReschedule));
+        OnPropertyChanged(nameof(PendingRescheduleText));
+        OnPropertyChanged(nameof(CanSubmit));
+        OnPropertyChanged(nameof(CanSelectSlots));
 
         NotifySlotsState();
     }
@@ -407,6 +518,8 @@ public sealed partial class RescheduleBookingViewModel : ObservableObject, IDisp
         Slots.Clear();
         IsDayLoaded = false;
         IsLoadingSlots = true;
+        IsSlotsUnavailable = false;
+        SlotsNotice = null;
         SlotsError = null;
 
         // Новая дата начинает чтение с чистого листа: снимок прошлой неудачи к ней не относится.
@@ -456,35 +569,37 @@ public sealed partial class RescheduleBookingViewModel : ObservableObject, IDisp
 
         try
         {
-            var response = await _bookingsApi.GetRescheduleSlotsAsync(_item!.Id, day, token);
-
-            if (generation != _generation)
+            if (_slotCache is not null)
             {
-                // Пока читали, дату сменили: ответ на старую дату сетку не подменяет.
-                return ApiFailureKind.None;
-            }
+                var cached = await _slotCache.GetRescheduleSlotsAsync(_item!.Id, day, token);
 
-            IsWorkingDay = response.IsWorkingDay;
-            IsDayLoaded = true;
-
-            var zone = SalonClock.TryResolve(response.TimeZoneId);
-
-            foreach (var slot in response.Slots)
-            {
-                var option = new BarberSlotOption(
-                    slot.StartAt,
-                    slot.EndAt,
-                    SalonClock.FormatTimeRange(slot.StartAt, slot.EndAt, zone))
+                if (generation != _generation)
                 {
-                    SelectCommand = SelectSlotCommand,
-                };
+                    // Пока читали, дату сменили: ответ на старую дату сетку не подменяет.
+                    return ApiFailureKind.None;
+                }
 
-                Slots.Add(option);
+                if (cached.Response is null || cached.Freshness == SlotCacheFreshness.Unavailable)
+                {
+                    ApplySlotsUnavailable(day);
+                    kind = ApiFailureKind.Transport;
+                }
+                else
+                {
+                    ApplySlots(cached.Response, cached.Freshness);
+                }
             }
+            else
+            {
+                var response = await _bookingsApi.GetRescheduleSlotsAsync(_item!.Id, day, token);
 
-            SlotsError = null;
-            _retrySlotsDate = null;
-            _slotsFailureKind = ApiFailureKind.None;
+                if (generation != _generation)
+                {
+                    return ApiFailureKind.None;
+                }
+
+                ApplySlots(response, SlotCacheFreshness.Fresh);
+            }
         }
         catch (Exception exception)
         {
@@ -496,6 +611,8 @@ public sealed partial class RescheduleBookingViewModel : ObservableObject, IDisp
                 {
                     // Таймаут транспорта классификатор уже свёл к «нет связи», поэтому он больше
                     // не проглатывается как отмена и не молчит.
+                    SlotsNotice = null;
+                    IsSlotsUnavailable = false;
                     SlotsError = DescribeSlotsFailure(exception, kind);
                     _slotsFailureKind = kind;
                     _retrySlotsDate = kind.IsRetryable() ? day : null;
@@ -516,6 +633,71 @@ public sealed partial class RescheduleBookingViewModel : ObservableObject, IDisp
         }
 
         return kind;
+    }
+
+    /// <summary>
+    /// Показывает полученную сетку и предупреждение о её свежести.
+    /// </summary>
+    /// <remarks>
+    /// Свежий онлайн-ответ идёт без пометки; кэш до десяти минут — с предупреждением, что слот
+    /// могли уже занять; кэш до суток — с более строгим текстом. Выбор в обоих случаях
+    /// разрешён: сервер проверит слот при фактической отправке.
+    /// </remarks>
+    /// <param name="response">Сетка слотов.</param>
+    /// <param name="freshness">Откуда взята сетка.</param>
+    private void ApplySlots(BarberSlotsResponse response, SlotCacheFreshness freshness)
+    {
+        var zone = SalonClock.TryResolve(response.TimeZoneId);
+
+        IsWorkingDay = response.IsWorkingDay;
+        IsDayLoaded = true;
+        IsSlotsUnavailable = false;
+        ClearSelection();
+        Slots.Clear();
+
+        foreach (var slot in response.Slots)
+        {
+            var option = new BarberSlotOption(
+                slot.StartAt,
+                slot.EndAt,
+                SalonClock.FormatTimeRange(slot.StartAt, slot.EndAt, zone))
+            {
+                SelectCommand = SelectSlotCommand,
+            };
+
+            Slots.Add(option);
+        }
+
+        SlotsNotice = freshness switch
+        {
+            SlotCacheFreshness.CachedFresh => SlotsCachedText,
+            SlotCacheFreshness.CachedStale => SlotsStaleText,
+            _ => null,
+        };
+        SlotsError = null;
+        _retrySlotsDate = null;
+        _slotsFailureKind = ApiFailureKind.None;
+    }
+
+    /// <summary>
+    /// Показывает «слотов нет»: подходящей сетки нет ни в сети, ни в кэше.
+    /// </summary>
+    /// <remarks>
+    /// Состояние считается повторяемым: сеть может вернуться, и цикл автоповтора перечитает ту
+    /// же дату. Ошибка хранилища слота даёт тот же вид и не роняет экран.
+    /// </remarks>
+    /// <param name="day">Салонная дата, которую нужно перечитать при появлении сети.</param>
+    private void ApplySlotsUnavailable(DateOnly day)
+    {
+        ClearSelection();
+        Slots.Clear();
+        IsWorkingDay = false;
+        IsDayLoaded = false;
+        IsSlotsUnavailable = true;
+        SlotsNotice = null;
+        SlotsError = SlotsStaleText;
+        _slotsFailureKind = ApiFailureKind.Transport;
+        _retrySlotsDate = day;
     }
 
     /// <summary>
@@ -604,7 +786,7 @@ public sealed partial class RescheduleBookingViewModel : ObservableObject, IDisp
     [RelayCommand]
     private void SelectSlot(BarberSlotOption? slot)
     {
-        if (slot is null)
+        if (slot is null || IsSlotsUnavailable || HasPendingReschedule)
         {
             return;
         }
@@ -633,16 +815,29 @@ public sealed partial class RescheduleBookingViewModel : ObservableObject, IDisp
     /// Переносит визит на выбранный слот.
     /// </summary>
     /// <remarks>
+    /// <para>
     /// Отправляется ровно начало выбранного слота, без пересчёта в пояс устройства: сервер
     /// сравнивает абсолютные моменты и сам берёт конец. Занятое время и устаревший слот
     /// перечитывают сетку, остальные ошибки оставляют выбор на месте.
+    /// </para>
+    /// <para>
+    /// При переданной очереди перенос всегда сначала ставится в неё: сервер ещё не ответил,
+    /// поэтому <see cref="Rescheduled"/> не поднимается, а страница закрывается событием
+    /// <see cref="RescheduleQueued"/>. Подтвердит перенос только событие очереди
+    /// <c>Completed</c>, а время применит экран «Записи». Без очереди остаётся прежний прямой
+    /// путь с прежним событием.
+    /// </para>
     /// </remarks>
     [RelayCommand]
     private async Task SubmitAsync()
     {
         var slot = SelectedSlot;
 
-        if (IsSubmitting || slot is null || _item is null)
+        if (IsSubmitting
+            || slot is null
+            || _item is null
+            || IsSlotsUnavailable
+            || HasPendingReschedule)
         {
             return;
         }
@@ -652,9 +847,14 @@ public sealed partial class RescheduleBookingViewModel : ObservableObject, IDisp
 
         try
         {
-            await _bookingsApi.RescheduleBookingAsync(_item.Id, slot.StartAt);
-
-            Rescheduled?.Invoke(this, new BarberSlotResponse(slot.StartAt, slot.EndAt));
+            if (_outbox is not null)
+            {
+                await SubmitQueuedAsync(slot);
+            }
+            else
+            {
+                await SubmitDirectAsync(slot);
+            }
         }
         catch (BarberSearchApiException exception)
         {
@@ -681,6 +881,220 @@ public sealed partial class RescheduleBookingViewModel : ObservableObject, IDisp
             IsSubmitting = false;
         }
     }
+
+    /// <summary>
+    /// Ставит перенос в очередь либо сообщает, почему это не удалось.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Очередь перечитывается перед постановкой: если по брони уже есть неразрешённый перенос
+    /// (ожидающий, отправляемый, отклонённый или конфликтный), второй не создаётся. Чужую
+    /// операцию экран не меняет и не удаляет: её судьбу решают «Записи» и экран конфликта.
+    /// </para>
+    /// <para>
+    /// Ожидаемая версия берётся из строки списка: если старый снимок её не содержит, передаётся
+    /// <c>null</c> — сервер применит прежнее безусловное поведение. Ключ идемпотентности
+    /// создаёт очередь, а не экран.
+    /// </para>
+    /// </remarks>
+    /// <param name="slot">Выбранный слот.</param>
+    private async Task SubmitQueuedAsync(BarberSlotOption slot)
+    {
+        var item = _item!;
+
+        await RefreshPendingAsync();
+
+        if (HasPendingReschedule)
+        {
+            ErrorMessage = PendingRescheduleMessage;
+
+            return;
+        }
+
+        var result = await _outbox!.EnqueueAsync(
+            OutboxOperations.RescheduleBooking(
+                item.Id,
+                DateOnly.FromDateTime(SelectedDate),
+                slot.StartAt,
+                ExpectedUpdatedAt(item)));
+
+        switch (result.Outcome)
+        {
+            case OutboxOperationOutcome.Enqueued:
+                ApplyPendingOperation(result.Operation);
+                RescheduleQueued?.Invoke(this, EventArgs.Empty);
+                break;
+
+            case OutboxOperationOutcome.NoSession:
+                // Сессия истекла: выбор остаётся на экране, а очередь не трогается.
+                ErrorMessage = SessionExpiredText;
+                break;
+
+            default:
+                // Сбой хранилища: операция не поставлена, поэтому успех не объявляется.
+                ErrorMessage = SubmitFailedText;
+                break;
+        }
+    }
+
+    /// <summary>
+    /// Переносит визит прямым запросом — прежний путь без очереди.
+    /// </summary>
+    /// <param name="slot">Выбранный слот.</param>
+    private async Task SubmitDirectAsync(BarberSlotOption slot)
+    {
+        await _bookingsApi.RescheduleBookingAsync(_item!.Id, slot.StartAt);
+
+        Rescheduled?.Invoke(this, new BarberSlotResponse(slot.StartAt, slot.EndAt));
+    }
+
+    /// <summary>
+    /// Перечитывает неразрешённый перенос этой брони из очереди текущего владельца.
+    /// </summary>
+    /// <remarks>
+    /// Чтение очереди best-effort: без сессии, при сбое хранилища или отмене состояние не
+    /// меняется. Операция в любом статусе запрещает второй перенос и показывает «Перенос
+    /// ожидает подтверждения»; сама строка очереди остаётся нетронутой.
+    /// </remarks>
+    /// <param name="cancellationToken">Токен отмены.</param>
+    public async Task RefreshPendingAsync(CancellationToken cancellationToken = default)
+    {
+        if (_outbox is null || _item is null)
+        {
+            return;
+        }
+
+        var item = _item;
+        IReadOnlyList<OutboxOperation> operations;
+
+        try
+        {
+            operations = await _outbox.GetOperationsAsync(
+                OutboxOperationKind.RescheduleBooking,
+                OutboxEntityKeys.Booking(item.Id),
+                cancellationToken);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+        catch (Exception)
+        {
+            return;
+        }
+
+        if (!BookingSlotOverlay.HasPendingReschedule(operations, item.Id))
+        {
+            ApplyPendingOperation(null);
+
+            return;
+        }
+
+        OutboxOperation? pending = null;
+
+        foreach (var operation in operations)
+        {
+            if (operation.Kind == OutboxOperationKind.RescheduleBooking
+                && BookingSlotOverlay.TryReadRescheduleBooking(operation, out var payload)
+                && payload.BookingId == item.Id)
+            {
+                pending = operation;
+                break;
+            }
+        }
+
+        ApplyPendingOperation(pending);
+    }
+
+    /// <summary>
+    /// Реагирует на событие очереди для переноса этой брони.
+    /// </summary>
+    /// <remarks>
+    /// Вызывается страницей из <c>IOutboxEvents.Changed</c> уже в UI-потоке. События других
+    /// видов и других броней игнорируются. Подтверждение и применение нового времени — работа
+    /// «Записей»; экран переноса лишь пересчитывает запрет второго переноса.
+    /// </remarks>
+    /// <param name="args">Событие очереди.</param>
+    /// <param name="cancellationToken">Токен отмены.</param>
+    public async Task OnOutboxChangedAsync(
+        OutboxChangedEventArgs args,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(args);
+
+        if (_outbox is null || _item is null)
+        {
+            return;
+        }
+
+        var item = _item;
+
+        if (args.Operation.Kind != OutboxOperationKind.RescheduleBooking
+            || !string.Equals(
+                args.Operation.EntityKey,
+                OutboxEntityKeys.Booking(item.Id),
+                StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        await RefreshPendingAsync(cancellationToken);
+    }
+
+    /// <summary>
+    /// Показывает неразрешённый перенос либо снимает его.
+    /// </summary>
+    /// <remarks>
+    /// Пока перенос ждёт решения, выбор слота запрещён: второй перенос всё равно не нужен, а
+    /// подсвеченное время выглядело бы подтверждённым. После подтверждения или удаления
+    /// операции выбор снова доступен.
+    /// </remarks>
+    /// <param name="operation">Операция очереди либо <c>null</c>, когда её больше нет.</param>
+    private void ApplyPendingOperation(OutboxOperation? operation)
+    {
+        if (ReferenceEquals(_pendingReschedule, operation))
+        {
+            return;
+        }
+
+        _pendingReschedule = operation;
+
+        if (operation is not null)
+        {
+            ClearSelection();
+        }
+
+        OnPropertyChanged(nameof(HasPendingReschedule));
+        OnPropertyChanged(nameof(PendingRescheduleText));
+        OnPropertyChanged(nameof(CanSubmit));
+        OnPropertyChanged(nameof(CanSelectSlots));
+    }
+
+    /// <summary>
+    /// Снимает выбор слота, не трогая саму сетку.
+    /// </summary>
+    private void ClearSelection()
+    {
+        foreach (var option in Slots)
+        {
+            option.IsSelected = false;
+        }
+
+        SelectedSlot = null;
+    }
+
+    /// <summary>
+    /// Возвращает версию брони для ожидаемого переноса.
+    /// </summary>
+    /// <remarks>
+    /// Старые снимки без поля дают <c>default</c>: такую версию передавать нельзя, иначе сервер
+    /// сравнил бы её с настоящей и вернул ложный конфликт. По этой же причине <c>null</c>
+    /// получает снимок, где поле отсутствует.
+    /// </remarks>
+    /// <param name="item">Строка списка, открытая для переноса.</param>
+    /// <returns>Версия брони либо <c>null</c>.</returns>
+    private static DateTimeOffset? ExpectedUpdatedAt(BookingListItem item) =>
+        item.UpdatedAt is { } version && version != default ? version : null;
 
     /// <summary>
     /// Освобождает отмену сетки слотов и останавливает автоповтор.

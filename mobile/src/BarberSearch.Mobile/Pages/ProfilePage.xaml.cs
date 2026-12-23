@@ -94,6 +94,7 @@ public partial class ProfilePage : ContentPage
         _viewModel.AdminRequested += OnAdminRequested;
         _viewModel.BarberCabinetRequested += OnBarberCabinetRequested;
         _viewModel.ConflictsRequested += OnConflictsRequested;
+        _viewModel.OfflineStatusRequested += OnOfflineStatusRequested;
     }
 
     /// <summary>
@@ -174,6 +175,7 @@ public partial class ProfilePage : ContentPage
     private void OnPageShown()
     {
         _viewModel.StartAutoRetry();
+        _viewModel.RefreshLocalDataState();
         _ = _viewModel.RefreshConflictCountAsync();
     }
 
@@ -209,6 +211,21 @@ public partial class ProfilePage : ContentPage
         _viewModel.StopAutoRetry();
 
         await Shell.Current.GoToAsync(SyncRoutes.Conflicts);
+    }
+
+    /// <summary>
+    /// Открывает экран состояния локальных данных и офлайн-режима.
+    /// </summary>
+    /// <remarks>
+    /// Экран живёт поверх стека «Профиля», как список конфликтов: возврат оставляет хаб на
+    /// месте. Цикл автоповтора останавливается до перехода — push-навигация Shell может не
+    /// вызвать <see cref="OnDisappearing"/>.
+    /// </remarks>
+    private async void OnOfflineStatusRequested(object? sender, EventArgs e)
+    {
+        _viewModel.StopAutoRetry();
+
+        await Shell.Current.GoToAsync(OfflineRoutes.OfflineStatus);
     }
 
     /// <summary>

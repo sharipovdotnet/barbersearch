@@ -124,6 +124,9 @@ public sealed class RescheduleBookingViewModelTests
         var request = Assert.Single(harness.Api.RescheduleCalls);
         Assert.Equal(BookingId, request.BookingId);
         Assert.Equal(slot.StartAt, request.StartAt);
+        // Прямой путь без очереди остаётся прежним: ключ и версию он не передаёт.
+        Assert.Null(request.IdempotencyKey);
+        Assert.Null(request.ExpectedUpdatedAt);
         Assert.Null(harness.ViewModel.ErrorMessage);
         Assert.False(harness.ViewModel.IsSubmitting);
 
@@ -837,9 +840,15 @@ public sealed class RescheduleBookingViewModelTests
         public Task RescheduleBookingAsync(
             Guid bookingId,
             DateTimeOffset startAt,
-            CancellationToken cancellationToken = default)
+            CancellationToken cancellationToken = default,
+            string? idempotencyKey = null,
+            DateTimeOffset? expectedUpdatedAt = null)
         {
-            RescheduleCalls.Add(new RescheduleRequest(bookingId, startAt));
+            RescheduleCalls.Add(new RescheduleRequest(
+                bookingId,
+                startAt,
+                idempotencyKey,
+                expectedUpdatedAt));
 
             return Reschedule(bookingId, startAt);
         }
@@ -872,7 +881,11 @@ public sealed class RescheduleBookingViewModelTests
     /// <summary>
     /// Параметры отправленного переноса: ровно тот инстант, что выбрал человек.
     /// </summary>
-    private sealed record RescheduleRequest(Guid BookingId, DateTimeOffset StartAt);
+    private sealed record RescheduleRequest(
+        Guid BookingId,
+        DateTimeOffset StartAt,
+        string? IdempotencyKey,
+        DateTimeOffset? ExpectedUpdatedAt);
 
     /// <summary>
     /// Собранный экран: часы, подменённый клиент и ViewModel с уже открытой записью.

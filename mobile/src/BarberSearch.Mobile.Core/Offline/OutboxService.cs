@@ -22,6 +22,7 @@ public sealed class OutboxService : IOutbox
     private readonly OutboxEvents _events;
     private readonly IOutboxSync _sync;
     private readonly TimeProvider _timeProvider;
+    private readonly IOfflineDiagnostics? _diagnostics;
 
     /// <summary>
     /// Создаёт сервис очереди.
@@ -31,12 +32,14 @@ public sealed class OutboxService : IOutbox
     /// <param name="events">Источник событий для экранов.</param>
     /// <param name="sync">Движок синхронизации, который просят после постановки и повтора.</param>
     /// <param name="timeProvider">Часы для меток времени.</param>
+    /// <param name="diagnostics">Обезличенный приёмник; может отсутствовать.</param>
     public OutboxService(
         IOutboxStore store,
         IOutboxOwnerProvider ownerProvider,
         OutboxEvents events,
         IOutboxSync sync,
-        TimeProvider timeProvider)
+        TimeProvider timeProvider,
+        IOfflineDiagnostics? diagnostics = null)
     {
         ArgumentNullException.ThrowIfNull(store);
         ArgumentNullException.ThrowIfNull(ownerProvider);
@@ -49,6 +52,7 @@ public sealed class OutboxService : IOutbox
         _events = events;
         _sync = sync;
         _timeProvider = timeProvider;
+        _diagnostics = diagnostics;
     }
 
     /// <inheritdoc />
@@ -63,6 +67,12 @@ public sealed class OutboxService : IOutbox
 
         if (ownerId is null)
         {
+            Record(new OfflineDiagnostic(
+                OfflineDiagnosticArea.Outbox,
+                "Outbox.Enqueue",
+                Outcome: nameof(OutboxOperationOutcome.NoSession),
+                OperationKind: request.Kind));
+
             return new OutboxEnqueueResult(OutboxOperationOutcome.NoSession, null);
         }
 
@@ -87,11 +97,33 @@ public sealed class OutboxService : IOutbox
         catch (Exception)
         {
             // Запись в очередь не проглатывается: операция не поставлена, форма остаётся.
+            Record(new OfflineDiagnostic(
+                OfflineDiagnosticArea.Outbox,
+                "Outbox.Enqueue",
+                Outcome: nameof(OutboxOperationOutcome.StorageUnavailable),
+                OperationKind: request.Kind));
+
             return new OutboxEnqueueResult(OutboxOperationOutcome.StorageUnavailable, null);
         }
 
         _events.Notify(OutboxChangeKind.Enqueued, operation);
         _sync.RequestSync(OutboxSyncTrigger.Enqueue);
+
+        Record(new OfflineDiagnostic(
+            OfflineDiagnosticArea.Outbox,
+            "Outbox.Enqueue",
+            Outcome: nameof(OutboxOperationOutcome.Enqueued),
+            OperationKind: operation.Kind));
+
+        if (operation.Kind is OutboxOperationKind.CreateBooking
+            or OutboxOperationKind.RescheduleBooking)
+        {
+            Record(new OfflineDiagnostic(
+                OfflineDiagnosticArea.Booking,
+                "Booking.Queued",
+                Outcome: "Queued",
+                OperationKind: operation.Kind));
+        }
 
         return new OutboxEnqueueResult(OutboxOperationOutcome.Enqueued, operation);
     }
@@ -299,6 +331,27 @@ public sealed class OutboxService : IOutbox
         catch (Exception)
         {
             return null;
+        }
+    }
+
+    /// <summary>
+    /// Записывает обезличенное событие очереди, не позволяя журналу сломать постановку.
+    /// </summary>
+    /// <param name="diagnostic">Событие только с разрешёнными полями.</param>
+    private void Record(OfflineDiagnostic diagnostic)
+    {
+        if (_diagnostics is null)
+        {
+            return;
+        }
+
+        try
+        {
+            _diagnostics.Record(diagnostic);
+        }
+        catch (Exception)
+        {
+            // Диагностика не должна влиять на постановку операции.
         }
     }
 }

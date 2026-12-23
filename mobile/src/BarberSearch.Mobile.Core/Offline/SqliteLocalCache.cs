@@ -31,29 +31,26 @@ public sealed class SqliteLocalCache : ILocalCache, IDisposable
         );
         """;
 
-    private readonly string _databasePath;
-    private readonly string _connectionString;
+    private readonly ISqliteConnectionFactory _connectionFactory;
     private readonly TimeProvider _timeProvider;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private bool _initialized;
 
     /// <summary>
-    /// Создаёт хранилище на файле.
+    /// Создаёт хранилище поверх фабрики зашифрованных соединений.
     /// </summary>
-    /// <param name="databasePath">Полный путь к файлу базы.</param>
+    /// <param name="connectionFactory">
+    /// Фабрика, которая применяет ключ и отдаёт соединение с базой кэша.
+    /// </param>
     /// <param name="timeProvider">Часы для момента сохранения записи.</param>
-    public SqliteLocalCache(string databasePath, TimeProvider timeProvider)
+    public SqliteLocalCache(
+        ISqliteConnectionFactory connectionFactory,
+        TimeProvider timeProvider)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(databasePath);
+        ArgumentNullException.ThrowIfNull(connectionFactory);
         ArgumentNullException.ThrowIfNull(timeProvider);
 
-        _databasePath = databasePath;
-        _connectionString = new SqliteConnectionStringBuilder
-        {
-            DataSource = databasePath,
-            Mode = SqliteOpenMode.ReadWriteCreate,
-            Cache = SqliteCacheMode.Private,
-        }.ToString();
+        _connectionFactory = connectionFactory;
         _timeProvider = timeProvider;
     }
 
@@ -268,6 +265,69 @@ public sealed class SqliteLocalCache : ILocalCache, IDisposable
         }
     }
 
+    /// <inheritdoc />
+    public async Task<int> RemoveOlderThanAsync(
+        string? keyPrefix,
+        TimeSpan maxAge,
+        CancellationToken cancellationToken = default)
+    {
+        if (maxAge < TimeSpan.Zero)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(maxAge),
+                maxAge,
+                "Возраст удаляемых записей не может быть отрицательным.");
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+
+        try
+        {
+            var cutoff = _timeProvider.GetUtcNow() - maxAge;
+
+            await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+
+            try
+            {
+                await using var connection = await OpenInitializedAsync(cancellationToken)
+                    .ConfigureAwait(false);
+
+                using var command = connection.CreateCommand();
+                command.CommandText = """
+                    DELETE FROM cache_entry
+                    WHERE saved_at < $cutoff
+                      AND ($prefix IS NULL
+                           OR substr(key, 1, length($prefix)) = $prefix);
+                    """;
+                command.Parameters.AddWithValue(
+                    "$cutoff",
+                    cutoff.ToString("O", CultureInfo.InvariantCulture));
+                command.Parameters.AddWithValue(
+                    "$prefix",
+                    keyPrefix is null ? DBNull.Value : keyPrefix);
+
+                return await command
+                    .ExecuteNonQueryAsync(cancellationToken)
+                    .ConfigureAwait(false);
+            }
+            finally
+            {
+                _gate.Release();
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception)
+        {
+            // Очистка — необязательная: недоступная база даёт ноль удалённых записей.
+            _initialized = false;
+
+            return 0;
+        }
+    }
+
     /// <summary>
     /// Открывает соединение и при первом обращении создаёт таблицу.
     /// </summary>
@@ -275,20 +335,13 @@ public sealed class SqliteLocalCache : ILocalCache, IDisposable
     /// <returns>Открытое соединение.</returns>
     private async Task<SqliteConnection> OpenInitializedAsync(CancellationToken cancellationToken)
     {
-        var directory = Path.GetDirectoryName(_databasePath);
-
-        if (!string.IsNullOrEmpty(directory))
-        {
-            Directory.CreateDirectory(directory);
-        }
-
-        var connection = new SqliteConnection(_connectionString);
+        var connection = await _connectionFactory
+            .OpenAsync(LocalDatabase.Cache, cancellationToken)
+            .ConfigureAwait(false);
         var keep = false;
 
         try
         {
-            await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
-
             if (!_initialized)
             {
                 using var command = connection.CreateCommand();

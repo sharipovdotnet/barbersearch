@@ -5,6 +5,7 @@ using BarberSearch.Contracts.BarberProfiles.GetBarberProfile;
 using BarberSearch.Contracts.BarberProfiles.GetBarberSlots;
 using BarberSearch.Contracts.Bookings.GetBookings;
 using BarberSearch.Contracts.Common;
+using BarberSearch.Domain.Bookings;
 using BarberSearch.Mobile.Core.Api;
 using BarberSearch.Mobile.Core.Api.Account;
 using BarberSearch.Mobile.Core.Api.Bookings;
@@ -62,6 +63,14 @@ namespace BarberSearch.Mobile.Core.ViewModels;
 /// <see cref="OfflineNotice"/>, а догрузка следующей страницы остаётся онлайн-операцией.
 /// Ридер необязателен: без него экран работает как раньше, без кэша.
 /// </para>
+/// <para>
+/// Этап 4 добавляет оверлей офлайн-брони: заявка на создание показывается синтетической
+/// карточкой с предварительной ценой, а перенос — ожидающим статусом на существующей
+/// строке со старым подтверждённым временем. Серверные данные остаются основой: после
+/// подтверждения карточка перечитывается и показывает цену и время сервера. Непрочитанные
+/// квитанции подтверждённых броней показываются строкой результата и отмечаются
+/// прочитанными только после показа или закрытия.
+/// </para>
 /// </remarks>
 public sealed partial class BookingsViewModel : ObservableObject
 {
@@ -102,6 +111,26 @@ public sealed partial class BookingsViewModel : ObservableObject
     private readonly IOfflineReader? _offline;
     private readonly IOutbox? _outbox;
     private readonly IOutboxSync? _outboxSync;
+    private readonly IOutboxReceipts? _outboxReceipts;
+
+    /// <summary>
+    /// Непрочитанные квитанции подтверждённых броней; первая показывается строкой результата.
+    /// </summary>
+    /// <remarks>
+    /// Экран не хранит квитанции в кэше этапа 1: они принадлежат владельцу и читаются у
+    /// <see cref="IOutboxReceipts"/>. Список обновляется при появлении вкладки, загрузке и
+    /// событиях очереди и delta; сбой чтения не ломает уже показанный список.
+    /// </remarks>
+    private readonly List<OutboxReceipt> _unseenReceipts = [];
+
+    /// <summary>
+    /// Квитанции, уже показанные или поглощённые видимой бронью в этой сессии экрана.
+    /// </summary>
+    /// <remarks>
+    /// Нужны, чтобы неудачная <see cref="IOutboxReceipts.MarkSeenAsync"/> не возвращала ту же
+    /// строку на каждом обновлении. Живут только в памяти и очищаются при смене аккаунта.
+    /// </remarks>
+    private readonly HashSet<Guid> _dismissedReceiptIds = [];
 
     /// <summary>
     /// Последний прочитанный снимок операций очереди: по нему строится pending-наложение строк.
@@ -242,6 +271,11 @@ public sealed partial class BookingsViewModel : ObservableObject
     /// Движок отправки очереди: свайп и тридцатисекундный таймер просят его проверить очередь.
     /// Необязательный параметр; без него таймеры и свайп работают как раньше.
     /// </param>
+    /// <param name="receipts">
+    /// Квитанции подтверждённых броней для строки результата; <c>null</c> — экран работает без
+    /// них, как до этапа 4. Параметр необязательный и стоит последним, чтобы существующие
+    /// позиционные вызовы (DI и тесты) не менялись.
+    /// </param>
     public BookingsViewModel(
         IBookingsApi bookingsApi,
         IBarberSearchApi barberApi,
@@ -252,7 +286,8 @@ public sealed partial class BookingsViewModel : ObservableObject
         AutoRetryLoop? loadMoreAutoRetry = null,
         IOfflineReader? offline = null,
         IOutbox? outbox = null,
-        IOutboxSync? outboxSync = null)
+        IOutboxSync? outboxSync = null,
+        IOutboxReceipts? receipts = null)
     {
         ArgumentNullException.ThrowIfNull(bookingsApi);
         ArgumentNullException.ThrowIfNull(barberApi);
@@ -268,6 +303,7 @@ public sealed partial class BookingsViewModel : ObservableObject
         _offline = offline;
         _outbox = outbox;
         _outboxSync = outboxSync;
+        _outboxReceipts = receipts;
 
         _autoRetry = autoRetry ?? new AutoRetryLoop();
         _autoRetry.StateChanged += OnAutoRetryStateChanged;
@@ -304,9 +340,17 @@ public sealed partial class BookingsViewModel : ObservableObject
     /// </summary>
     /// <remarks>
     /// Core не знает маршрутов Shell, поэтому страница получает идентификатор операции и сама
-    /// переходит на <c>sync-conflict?id=…</c>.
+    /// переходит на <c>sync-conflict?id=…</c>. Это относится к конфликтам отмены и отзыва;
+    /// новые конфликты брони поднимают <see cref="BookingConflictRequested"/>, чтобы открыть
+    /// отдельный экран выбора времени и цены.
     /// </remarks>
     public event EventHandler<Guid>? ResolveConflictRequested;
+
+    /// <summary>
+    /// Нажата «Решить» у конфликта создания или переноса брони: страница открывает
+    /// <c>booking-conflict?id=…</c>.
+    /// </summary>
+    public event EventHandler<Guid>? BookingConflictRequested;
 
     /// <summary>
     /// Записи «Предстоящие», сгруппированные по месяцам.
@@ -375,6 +419,18 @@ public sealed partial class BookingsViewModel : ObservableObject
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsAnnouncementVisible))]
     private string? _announcement;
+
+    /// <summary>
+    /// Текст непрочитанной квитанции подтверждённой брони; <c>null</c>, когда результата нет.
+    /// </summary>
+    /// <remarks>
+    /// Показывается одна квитанция за раз в порядке подтверждения: человек нажимает
+    /// «Понятно», и только тогда она отмечается прочитанной. Строка не дублирует бронь,
+    /// которая уже видна в списке: такую квитанцию экран поглощает и отмечает прочитанной.
+    /// </remarks>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasReceipt))]
+    private string? _receiptMessage;
 
     /// <summary>
     /// Видна ли вкладка «Предстоящие».
@@ -456,6 +512,11 @@ public sealed partial class BookingsViewModel : ObservableObject
     public bool IsAnnouncementVisible => !string.IsNullOrEmpty(Announcement);
 
     /// <summary>
+    /// Видна ли строка непрочитанного результата подтверждённой брони.
+    /// </summary>
+    public bool HasReceipt => !string.IsNullOrEmpty(ReceiptMessage);
+
+    /// <summary>
     /// Пометка о показанных сохранённых данных; <c>null</c>, когда на экране только свежие.
     /// </summary>
     /// <remarks>
@@ -516,11 +577,15 @@ public sealed partial class BookingsViewModel : ObservableObject
 
         if (_isActionRunning)
         {
+            await RefreshReceiptsAsync(cancellationToken);
+
             return;
         }
 
         if (_userId is null && !await LoadUserIdAsync(cancellationToken))
         {
+            await RefreshReceiptsAsync(cancellationToken);
+
             return;
         }
 
@@ -530,6 +595,10 @@ public sealed partial class BookingsViewModel : ObservableObject
             state,
             state.HasLoaded ? FirstPageMode.Silent : FirstPageMode.Initial,
             cancellationToken);
+
+        // Первая страница могла не загрузиться (сеть или 401): квитанции всё равно читаются,
+        // чтобы подтверждённый фоном результат не потерялся за ошибкой списка.
+        await RefreshReceiptsAsync(cancellationToken);
     }
 
     /// <summary>
@@ -785,6 +854,9 @@ public sealed partial class BookingsViewModel : ObservableObject
         _profiles.Clear();
         _profileSavedAt.Clear();
         _outboxOperations.Clear();
+        _unseenReceipts.Clear();
+        _dismissedReceiptIds.Clear();
+        ReceiptMessage = null;
         ShowProfilesWarning = false;
         Announcement = null;
         IsRefreshing = false;
@@ -940,7 +1012,12 @@ public sealed partial class BookingsViewModel : ObservableObject
                     if (result.Operation is not null)
                     {
                         // Строка показывает ожидание сразу, не дожидаясь чтения всей очереди.
-                        item.ApplyPendingOperation(result.Operation);
+                        var (hasReschedule, expectedStartAt) = GetPendingReschedule(item.Id);
+
+                        item.ApplyPendingOperation(
+                            result.Operation,
+                            hasReschedule,
+                            expectedStartAt);
                     }
 
                     await RefreshOutboxOverlayAsync(CancellationToken.None);
@@ -997,7 +1074,10 @@ public sealed partial class BookingsViewModel : ObservableObject
 
         var operation = args.Operation;
 
-        if (operation.Kind is not (OutboxOperationKind.BookingCancel or OutboxOperationKind.ReviewCreate))
+        if (operation.Kind is not (OutboxOperationKind.BookingCancel
+            or OutboxOperationKind.ReviewCreate
+            or OutboxOperationKind.CreateBooking
+            or OutboxOperationKind.RescheduleBooking))
         {
             return;
         }
@@ -1009,11 +1089,26 @@ public sealed partial class BookingsViewModel : ObservableObject
             case OutboxChangeKind.Completed:
                 ApplyCompletedEffect(operation);
                 await RefreshAfterOutboxAsync();
+
+                if (operation.Kind is OutboxOperationKind.CreateBooking
+                    or OutboxOperationKind.RescheduleBooking)
+                {
+                    // Успех брони мог прийти с фонового потока: квитанция должна стать видимой
+                    // (или поглотиться уже показанной бронью) независимо от того, успела ли
+                    // первая страница перечитаться.
+                    await RefreshReceiptsAsync(cancellationToken);
+                }
+
                 break;
 
             case OutboxChangeKind.Conflict:
                 // Сервер уже изменил сущность: строка должна показать актуальное состояние, а
                 // наложение — «Нужно решить». Успеха отмены здесь нет: его не было.
+                if (IsBookingKind(operation.Kind))
+                {
+                    MarkBookingListsDirty();
+                }
+
                 await RefreshAfterOutboxAsync();
                 break;
 
@@ -1022,6 +1117,11 @@ public sealed partial class BookingsViewModel : ObservableObject
                 // состояние, иначе на записи остался бы устаревший вид с кнопкой отмены.
                 if (operation.Status == OutboxOperationStatus.Conflict)
                 {
+                    if (IsBookingKind(operation.Kind))
+                    {
+                        MarkBookingListsDirty();
+                    }
+
                     await RefreshAfterOutboxAsync();
                 }
 
@@ -1030,6 +1130,11 @@ public sealed partial class BookingsViewModel : ObservableObject
             case OutboxChangeKind.Failed:
                 if (NeedsRefreshAfterFailure(operation))
                 {
+                    if (IsBookingKind(operation.Kind))
+                    {
+                        MarkBookingListsDirty();
+                    }
+
                     await RefreshAfterOutboxAsync();
                 }
 
@@ -1102,9 +1207,13 @@ public sealed partial class BookingsViewModel : ObservableObject
     }
 
     /// <summary>
-    /// Просит страницу открыть экран сравнения для конфликтной операции.
+    /// Просит страницу открыть экран решения для конфликтной операции.
     /// </summary>
-    /// <param name="item">Строка с конфликтом отмены.</param>
+    /// <remarks>
+    /// Конфликт отмены и отзыва ведёт на общий экран сравнения, а создание и перенос брони —
+    /// на экран выбора времени и цены: у них другая форма решения и другие безопасные действия.
+    /// </remarks>
+    /// <param name="item">Строка с конфликтом операции.</param>
     [RelayCommand]
     private void ResolveConflict(BookingListItem? item)
     {
@@ -1115,7 +1224,41 @@ public sealed partial class BookingsViewModel : ObservableObject
             return;
         }
 
+        if (item.PendingOperationKind is OutboxOperationKind.CreateBooking
+            or OutboxOperationKind.RescheduleBooking)
+        {
+            BookingConflictRequested?.Invoke(this, operationId);
+
+            return;
+        }
+
         ResolveConflictRequested?.Invoke(this, operationId);
+    }
+
+    /// <summary>
+    /// Закрывает показанную строку результата подтверждённой брони и отмечает квитанцию
+    /// прочитанной.
+    /// </summary>
+    /// <remarks>
+    /// Отметка ставится по нажатию «Понятно», то есть после того, как человек увидел результат.
+    /// Если хранилище недоступно, квитанция всё равно не вернётся в этой сессии экрана:
+    /// повторять один и тот же результат бесконечно хуже, чем один раз не записать отметку.
+    /// </remarks>
+    [RelayCommand]
+    private async Task DismissReceiptAsync()
+    {
+        if (_unseenReceipts.Count == 0)
+        {
+            return;
+        }
+
+        var receipt = _unseenReceipts[0];
+
+        _unseenReceipts.RemoveAt(0);
+        _dismissedReceiptIds.Add(receipt.OperationId);
+        UpdateReceiptMessage();
+
+        await MarkReceiptSeenAsync(receipt.OperationId);
     }
 
     /// <summary>
@@ -1436,6 +1579,10 @@ public sealed partial class BookingsViewModel : ObservableObject
             NotifyViewState();
 
             await ResolveProfilesAsync(result.Value.Items.Select(booking => booking.BarberProfileId));
+
+            // Список уже обновлён: квитанция для только что показанной брони не должна
+            // подниматься отдельной строкой результата.
+            await RefreshReceiptsAsync(cancellationToken);
         }
         catch (Exception exception)
         {
@@ -1894,6 +2041,7 @@ public sealed partial class BookingsViewModel : ObservableObject
             AppendItem(state, item);
         }
 
+        SyncSyntheticCreateCards();
         UpdateNextBadge();
     }
 
@@ -1921,6 +2069,7 @@ public sealed partial class BookingsViewModel : ObservableObject
             AppendItem(state, item);
         }
 
+        SyncSyntheticCreateCards();
         UpdateNextBadge();
     }
 
@@ -1973,9 +2122,11 @@ public sealed partial class BookingsViewModel : ObservableObject
     /// </summary>
     private void UpdateNextBadge()
     {
-        BookingListItem? first = _upcoming.Groups.Count > 0 && _upcoming.Groups[0].Count > 0
-            ? _upcoming.Groups[0][0]
-            : null;
+        // Неподтверждённая заявка на создание ещё не визит: бейдж «Ближайшая запись» остаётся
+        // у первой серверной брони, иначе человек принял бы желаемое время за подтверждённое.
+        BookingListItem? first = _upcoming.Groups
+            .SelectMany(group => group)
+            .FirstOrDefault(item => !item.IsSynthetic);
 
         foreach (var item in _upcoming.Groups.SelectMany(group => group))
         {
@@ -1987,6 +2138,24 @@ public sealed partial class BookingsViewModel : ObservableObject
     /// Помечает историю устаревшей: она перечитается при следующем открытии вкладки.
     /// </summary>
     private void MarkHistoryDirty() => _history.IsDirty = true;
+
+    /// <summary>
+    /// Помечает обе вкладки устаревшими: после изменения брони серверное состояние могло
+    /// измениться в любой из них, а активная вкладка перечитается сразу после события.
+    /// </summary>
+    private void MarkBookingListsDirty()
+    {
+        _upcoming.IsDirty = true;
+        _history.IsDirty = true;
+    }
+
+    /// <summary>
+    /// Вид операции относится к брони (создание или перенос).
+    /// </summary>
+    /// <param name="kind">Вид операции очереди.</param>
+    /// <returns><c>true</c> для новых видов брони.</returns>
+    private static bool IsBookingKind(OutboxOperationKind kind) =>
+        kind is OutboxOperationKind.CreateBooking or OutboxOperationKind.RescheduleBooking;
 
     /// <summary>
     /// Перечитывает первую страницу активной вкладки, сохраняя строки до ответа.
@@ -2041,7 +2210,10 @@ public sealed partial class BookingsViewModel : ObservableObject
 
         foreach (var operation in operations)
         {
-            if (operation.Kind is OutboxOperationKind.BookingCancel or OutboxOperationKind.ReviewCreate)
+            if (operation.Kind is OutboxOperationKind.BookingCancel
+                or OutboxOperationKind.ReviewCreate
+                or OutboxOperationKind.CreateBooking
+                or OutboxOperationKind.RescheduleBooking)
             {
                 _outboxOperations.Add(operation);
             }
@@ -2049,15 +2221,79 @@ public sealed partial class BookingsViewModel : ObservableObject
 
         foreach (var item in EnumerateItems())
         {
-            item.ApplyPendingOperation(FindOutboxOperation(item.Id));
+            if (item.IsSynthetic)
+            {
+                continue;
+            }
+
+            var (hasReschedule, expectedStartAt) = GetPendingReschedule(item.Id);
+
+            item.ApplyPendingOperation(
+                FindOutboxOperation(item.Id),
+                hasReschedule,
+                expectedStartAt);
         }
+
+        SyncSyntheticCreateCards();
+        NotifyViewState();
     }
 
     /// <summary>
     /// Накладывает последний прочитанный снимок очереди на строку.
     /// </summary>
-    private void ApplyOutboxOverlay(BookingListItem item) =>
-        item.ApplyPendingOperation(FindOutboxOperation(item.Id));
+    private void ApplyOutboxOverlay(BookingListItem item)
+    {
+        var (hasReschedule, expectedStartAt) = GetPendingReschedule(item.Id);
+
+        item.ApplyPendingOperation(
+            FindOutboxOperation(item.Id),
+            hasReschedule,
+            expectedStartAt);
+    }
+
+    /// <summary>
+    /// Ищет ожидающий перенос брони и его ожидаемое время.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Перенос может стоять за отменой той же сущности: голова очереди — отмена, но действия
+    /// брони всё равно должны быть заблокированы до решения по переносу, а ожидаемое время
+    /// берётся из самой строки переноса, а не из головы.
+    /// </para>
+    /// <para>
+    /// Если переносов несколько, берётся первая строка в порядке <c>seq</c>: именно она
+    /// уйдёт на сервер следующей. Битый payload не роняет строку — ожидаемое время тогда
+    /// неизвестно, а состояние ожидания остаётся.
+    /// </para>
+    /// </remarks>
+    /// <param name="bookingId">Идентификатор брони.</param>
+    /// <returns>
+    /// Признак переноса в снимке очереди и ожидаемое время из его payload либо <c>null</c>.
+    /// </returns>
+    private (bool HasPendingReschedule, DateTimeOffset? ExpectedStartAt) GetPendingReschedule(
+        Guid bookingId)
+    {
+        var key = OutboxEntityKeys.Booking(bookingId);
+
+        foreach (var operation in _outboxOperations)
+        {
+            if (operation.Kind != OutboxOperationKind.RescheduleBooking
+                || !string.Equals(operation.EntityKey, key, StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            var expectedStartAt = BookingSlotOverlay.TryReadRescheduleBooking(
+                operation,
+                out var payload)
+                    ? payload.StartAt
+                    : (DateTimeOffset?)null;
+
+            return (true, expectedStartAt);
+        }
+
+        return (false, null);
+    }
 
     /// <summary>
     /// Ищет операцию очереди по брони.
@@ -2082,10 +2318,297 @@ public sealed partial class BookingsViewModel : ObservableObject
     }
 
     /// <summary>
+    /// Пересобирает синтетические карточки ожидающих заявок на создание.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Карточка — только оверлей очереди, а не строка кэша: она живёт, пока операция
+    /// <c>CreateBooking</c> есть в хранилище, и удаляется, когда сервер подтвердил заявку или
+    /// человек удалил её. Появление настоящей брони с теми же услугами, салоном и временем
+    /// скрывает синтетику даже при задержавшейся строке очереди, поэтому две карточки на один
+    /// визит не показываются.
+    /// </para>
+    /// <para>
+    /// Синтетика всегда кладётся в «Предстоящие» и не попадает в историю: неподтверждённая
+    /// заявка не является визитом. Порядок внутри месяца — по времени начала.
+    /// </para>
+    /// </remarks>
+    private void SyncSyntheticCreateCards()
+    {
+        foreach (var state in new[] { _upcoming, _history })
+        {
+            foreach (var group in state.Groups.ToList())
+            {
+                foreach (var item in group.Where(candidate => candidate.IsSynthetic).ToList())
+                {
+                    group.Remove(item);
+                }
+
+                if (group.Count == 0)
+                {
+                    state.Groups.Remove(group);
+                }
+            }
+        }
+
+        foreach (var operation in _outboxOperations)
+        {
+            if (operation.Kind != OutboxOperationKind.CreateBooking
+                || !BookingSlotOverlay.TryReadCreateBooking(operation, out var payload))
+            {
+                continue;
+            }
+
+            if (HasMatchingServerBooking(payload))
+            {
+                continue;
+            }
+
+            InsertItemInOrder(_upcoming, new BookingListItem(payload, operation, Now()));
+        }
+
+        UpdateNextBadge();
+    }
+
+    /// <summary>
+    /// Есть ли в списке серверная бронь, в которую уже превратилась заявка на создание.
+    /// </summary>
+    /// <param name="payload">Payload заявки.</param>
+    /// <returns><c>true</c>, если активная серверная бронь совпадает по мастеру, услуге, салону и времени.</returns>
+    private bool HasMatchingServerBooking(CreateBookingPayload payload) =>
+        EnumerateItems().Any(item =>
+            !item.IsSynthetic
+            && item.BarberProfileId == payload.BarberProfileId
+            && item.BarberServiceId == payload.BarberServiceId
+            && item.SalonId == payload.SalonId
+            && item.StartAt == payload.StartAt
+            && item.Status is BookingStatus.Pending or BookingStatus.Confirmed);
+
+    /// <summary>
+    /// Вставляет строку в её месяц по времени начала, не ломая порядок серверных записей.
+    /// </summary>
+    /// <param name="state">Вкладка, куда добавляется строка.</param>
+    /// <param name="item">Новая строка.</param>
+    private static void InsertItemInOrder(BookingListState state, BookingListItem item)
+    {
+        var group = state.Groups.FirstOrDefault(candidate => candidate.Key == item.MonthKey);
+
+        if (group is null)
+        {
+            var created = new BookingMonthGroup(item.MonthKey, item.MonthTitle);
+            created.Add(item);
+
+            var groupIndex = 0;
+
+            while (groupIndex < state.Groups.Count
+                && string.CompareOrdinal(state.Groups[groupIndex].Key, item.MonthKey) < 0)
+            {
+                groupIndex++;
+            }
+
+            state.Groups.Insert(groupIndex, created);
+
+            return;
+        }
+
+        var itemIndex = 0;
+
+        while (itemIndex < group.Count && group[itemIndex].StartAt <= item.StartAt)
+        {
+            itemIndex++;
+        }
+
+        group.Insert(itemIndex, item);
+    }
+
+    /// <summary>
+    /// Читает непрочитанные квитанции текущего владельца и обновляет строку результата.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Вызывается при появлении вкладки, после загрузки списка и по событиям очереди/delta.
+    /// Квитанция создания, чья бронь уже видна в списке, не показывается отдельной строкой:
+    /// результат уже перед человеком, а повтор был бы дублем; она отмечается прочитанной.
+    /// Квитанция переноса показывается всегда, пока человек её не подтвердит: видимая строка
+    /// может ещё нести старое время, и по одному идентификатору результат не поглощается.
+    /// </para>
+    /// <para>
+    /// Любой сбой хранилища, кроме отмены, гасится: квитанция — вспомогательный результат и
+    /// не должна ломать список. Смена аккаунта во время чтения отбрасывает чужой результат.
+    /// </para>
+    /// </remarks>
+    /// <param name="cancellationToken">Токен отмены.</param>
+    internal async Task RefreshReceiptsAsync(CancellationToken cancellationToken = default)
+    {
+        if (_outboxReceipts is null)
+        {
+            return;
+        }
+
+        if (!IsSignedIn)
+        {
+            ClearReceiptView();
+
+            return;
+        }
+
+        var generation = _session.SessionGeneration;
+        IReadOnlyList<OutboxReceipt> receipts;
+
+        try
+        {
+            receipts = await _outboxReceipts.GetUnseenAsync(cancellationToken);
+        }
+        catch (Exception)
+        {
+            // Сервис квитанций сам не бросает наружу сбои хранилища; отмена вызывающего
+            // тоже не должна доходить до загрузки списка.
+            return;
+        }
+
+        if (generation != _session.SessionGeneration || !IsSignedIn)
+        {
+            return;
+        }
+
+        var next = new List<OutboxReceipt>();
+
+        foreach (var receipt in receipts)
+        {
+            if (receipt.Kind is not (OutboxOperationKind.CreateBooking
+                or OutboxOperationKind.RescheduleBooking))
+            {
+                continue;
+            }
+
+            if (_dismissedReceiptIds.Contains(receipt.OperationId))
+            {
+                continue;
+            }
+
+            // Создание подтверждено, и бронь уже видна в списке — строка результата была бы
+            // дублем. Перенос так не поглощается: список может всё ещё показывать старое
+            // время (ошибка перечитывания, офлайн), и тогда человек потерял бы результат.
+            if (receipt.Kind == OutboxOperationKind.CreateBooking && IsCreateBookingVisible(receipt))
+            {
+                _dismissedReceiptIds.Add(receipt.OperationId);
+                await MarkReceiptSeenAsync(receipt.OperationId, cancellationToken);
+
+                continue;
+            }
+
+            next.Add(receipt);
+        }
+
+        _unseenReceipts.Clear();
+        _unseenReceipts.AddRange(next);
+        UpdateReceiptMessage();
+    }
+
+    /// <summary>
+    /// Показана ли уже серверная бронь, созданная квитанцией.
+    /// </summary>
+    /// <remarks>
+    /// Проверка используется только для <c>CreateBooking</c>: у переноса видимая строка может
+    /// нести старое время, и поглощать его квитанцию по одному идентификатору нельзя.
+    /// </remarks>
+    /// <param name="receipt">Квитанция подтверждённого создания брони.</param>
+    /// <returns><c>true</c>, если серверная строка этой брони уже видна.</returns>
+    private bool IsCreateBookingVisible(OutboxReceipt receipt) =>
+        receipt.BookingId is { } bookingId
+        && EnumerateItems().Any(item => !item.IsSynthetic && item.Id == bookingId);
+
+    /// <summary>
+    /// Показывает первую непрочитанную квитанцию либо убирает строку результата.
+    /// </summary>
+    private void UpdateReceiptMessage()
+    {
+        var message = _unseenReceipts.Count > 0
+            ? BookingOutboxText.ReceiptText(_unseenReceipts[0])
+            : null;
+
+        ReceiptMessage = string.IsNullOrEmpty(message) ? null : message;
+    }
+
+    /// <summary>
+    /// Убирает строку результата из памяти экрана, не трогая хранилище.
+    /// </summary>
+    private void ClearReceiptView()
+    {
+        _unseenReceipts.Clear();
+        UpdateReceiptMessage();
+    }
+
+    /// <summary>
+    /// Отмечает квитанцию прочитанной, не давая сбою хранилища подняться в экран.
+    /// </summary>
+    /// <param name="operationId">Идентификатор операции квитанции.</param>
+    /// <param name="cancellationToken">Токен отмены.</param>
+    private async Task MarkReceiptSeenAsync(
+        Guid operationId,
+        CancellationToken cancellationToken = default)
+    {
+        if (_outboxReceipts is null)
+        {
+            return;
+        }
+
+        try
+        {
+            await _outboxReceipts.MarkSeenAsync(operationId, cancellationToken);
+        }
+        catch (Exception)
+        {
+            // Отметка не должна ломать экран: локальный список уже скрыл результат.
+        }
+    }
+
+    /// <summary>
     /// Применяет подтверждённый сервером эффект операции очереди.
     /// </summary>
     private void ApplyCompletedEffect(OutboxOperation operation)
     {
+        if (operation.Kind == OutboxOperationKind.CreateBooking)
+        {
+            // Подтверждённая заявка превращается в серверную бронь: синтетическая карточка
+            // исчезает сразу, даже если чтение очереди для пересборки наложения не удалось.
+            var synthetic = EnumerateItems().FirstOrDefault(item =>
+                item.IsSynthetic && item.PendingOperationId == operation.Id);
+
+            if (synthetic is not null)
+            {
+                RemoveItem(synthetic);
+                UpdateNextBadge();
+            }
+
+            // Серверная бронь может прийти в «Предстоящие» позже, в том числе пока открыта
+            // история: вкладка должна перечитаться при следующем показе.
+            _upcoming.IsDirty = true;
+
+            return;
+        }
+
+        if (operation.Kind == OutboxOperationKind.RescheduleBooking)
+        {
+            // Сервер подтвердил перенос: ожидание снимается, а новое время придёт из
+            // перечитанного списка. Если наложение уже пересобрано, строка операции другая.
+            var item = EnumerateItems().FirstOrDefault(candidate =>
+                candidate.PendingOperationId == operation.Id);
+
+            if (item is not null)
+            {
+                var (hasReschedule, expectedStartAt) = GetPendingReschedule(item.Id);
+
+                item.ApplyPendingOperation(null, hasReschedule, expectedStartAt);
+            }
+
+            // Новая дата может перенести визит в другой месяц и даже в другую вкладку.
+            _upcoming.IsDirty = true;
+            _history.IsDirty = true;
+
+            return;
+        }
+
         if (operation.Kind == OutboxOperationKind.BookingCancel)
         {
             var item = FindItem(operation.EntityKey);
@@ -2141,6 +2664,10 @@ public sealed partial class BookingsViewModel : ObservableObject
             OutboxOperationKind.BookingCancel =>
                 Has("booking.cancel.invalidStatus") || Has("booking.notFound"),
             OutboxOperationKind.ReviewCreate => Has("review.add.uniqueViolation"),
+            OutboxOperationKind.CreateBooking =>
+                Has("booking.create.idempotencyKeyConflict") || Has("booking.notFound"),
+            OutboxOperationKind.RescheduleBooking =>
+                Has("booking.notFound") || Has("booking.reschedule.idempotencyConflict"),
             _ => false,
         };
     }
@@ -2356,6 +2883,13 @@ public sealed partial class BookingsViewModel : ObservableObject
 
         foreach (var item in state.Groups.SelectMany(group => group))
         {
+            if (item.IsSynthetic)
+            {
+                // Неподтверждённая заявка не попадает в снимок серверных записей этапа 1:
+                // иначе после перезапуска она выглядела бы как обычная бронь.
+                continue;
+            }
+
             known.Add(item.Id);
             items.Add(item.Booking with
             {
@@ -2392,7 +2926,8 @@ public sealed partial class BookingsViewModel : ObservableObject
 
         foreach (var item in state.Groups.SelectMany(group => group))
         {
-            if (!_profileSavedAt.TryGetValue(item.BarberProfileId, out var savedAt)
+            if (item.IsSynthetic
+                || !_profileSavedAt.TryGetValue(item.BarberProfileId, out var savedAt)
                 || savedAt is not { } profileSavedAt)
             {
                 continue;
@@ -2627,7 +3162,7 @@ public sealed partial class BookingsViewModel : ObservableObject
 
         foreach (var item in EnumerateItems())
         {
-            if (item.BarberProfileId == barberProfileId)
+            if (!item.IsSynthetic && item.BarberProfileId == barberProfileId)
             {
                 item.ApplyProfile(profile);
                 applied = true;
@@ -2670,6 +3205,13 @@ public sealed partial class BookingsViewModel : ObservableObject
     /// </summary>
     private void ApplyCachedProfile(BookingListItem item)
     {
+        if (item.IsSynthetic)
+        {
+            // Синтетическая заявка показывает снимок названий из payload; карточка мастера
+            // не должна перетереть его, пока серверная бронь ещё не пришла.
+            return;
+        }
+
         if (_profiles.TryGetValue(item.BarberProfileId, out var profile))
         {
             item.ApplyProfile(profile);
@@ -2870,9 +3412,13 @@ public sealed partial class BookingsViewModel : ObservableObject
         public ApiFailureKind LoadMoreFailureKind { get; set; }
 
         /// <summary>
-        /// Сколько строк уже загружено: больше страницы — список догружали.
+        /// Сколько серверных строк уже загружено: больше страницы — список догружали.
         /// </summary>
-        public int ItemCount => Groups.Sum(group => group.Count);
+        /// <remarks>
+        /// Синтетические заявки на создание не считаются: они не пришли со страницы сервера и
+        /// не должны отключать тихое обновление списка, пока ждут подтверждения.
+        /// </remarks>
+        public int ItemCount => Groups.Sum(group => group.Count(item => !item.IsSynthetic));
 
         /// <summary>
         /// Поколение ответов: старый ответ после смены вкладки или обновления отбрасывается.

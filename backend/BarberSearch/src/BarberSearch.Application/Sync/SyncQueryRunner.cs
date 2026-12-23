@@ -1,5 +1,6 @@
 using BarberSearch.Application.Abstractions;
 using BarberSearch.Application.Common;
+using BarberSearch.Contracts.Common;
 using BarberSearch.Contracts.Sync;
 using CSharpFunctionalExtensions;
 using Shared;
@@ -15,6 +16,7 @@ internal static class SyncQueryRunner
     public static async Task<Result<SyncPageResponse<T>, Failure>> RunAsync<T>(
         ICurrentUser currentUser,
         SyncOptions options,
+        TimeProvider timeProvider,
         string resource,
         string? rawCursor,
         int? limit,
@@ -23,6 +25,7 @@ internal static class SyncQueryRunner
     {
         ArgumentNullException.ThrowIfNull(currentUser);
         ArgumentNullException.ThrowIfNull(options);
+        ArgumentNullException.ThrowIfNull(timeProvider);
         ArgumentNullException.ThrowIfNull(read);
 
         var userIdResult = currentUser.RequireUserId();
@@ -44,6 +47,19 @@ internal static class SyncQueryRunner
         if (cursorResult.IsFailure)
         {
             return cursorResult.Error;
+        }
+
+        // Tombstone живут только retention-окно: более старый курсор мог бы пропустить
+        // уже удалённые tombstone и «воскресить» строку на клиенте. Такой курсор — не
+        // ошибка данных, а принудительный сброс на полную синхронизацию. Пустой курсор
+        // (полная выдача без tombstone) сюда не доходит.
+        if (cursorResult.Value is { } cursor
+            && cursor.At < timeProvider.GetUtcNow()
+                - TimeSpan.FromDays(options.TombstoneRetentionDays))
+        {
+            return new Failure(Error.Conflict(
+                ApiErrorCodes.Sync.CursorReset,
+                "The sync cursor is older than the tombstone retention window."));
         }
 
         var page = await read(

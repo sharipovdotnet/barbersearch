@@ -269,6 +269,7 @@ internal sealed class BookingsSyncHarness : IDisposable
 
         Owner = new OutboxFixedOwnerProvider(UserId);
         Outbox = new OutboxService(OutboxStore, Owner, Events, Sync, Time);
+        Receipts = new OutboxReceipts(OutboxStore, Owner, Time);
 
         ViewModel = new BookingsViewModel(
             Bookings,
@@ -280,7 +281,8 @@ internal sealed class BookingsSyncHarness : IDisposable
             loadMoreAutoRetry: null,
             offline: withOffline ? Reader : null,
             outbox: Outbox,
-            outboxSync: Sync);
+            outboxSync: Sync,
+            receipts: Receipts);
     }
 
     public BookingsSyncFakeBookingsApi Bookings { get; } = new();
@@ -311,13 +313,16 @@ internal sealed class BookingsSyncHarness : IDisposable
 
     public OutboxService Outbox { get; }
 
+    public OutboxReceipts Receipts { get; }
+
     public BookingsViewModel ViewModel { get; }
 
     public static BookingResponse Booking(
         Guid id,
         DateTimeOffset? startAt = null,
         BookingStatus status = BookingStatus.Confirmed,
-        bool hasReview = false)
+        bool hasReview = false,
+        DateTimeOffset updatedAt = default)
     {
         var start = startAt ?? Now.AddDays(5);
 
@@ -336,7 +341,9 @@ internal sealed class BookingsSyncHarness : IDisposable
             null,
             null,
             start.AddDays(-1),
-            hasReview);
+            hasReview,
+            null,
+            updatedAt);
     }
 
     public static PagedResponse<BookingResponse> Page(
@@ -384,7 +391,9 @@ internal sealed class BookingsSyncFakeBookingsApi : IBookingsApi
     public Task RescheduleBookingAsync(
         Guid bookingId,
         DateTimeOffset startAt,
-        CancellationToken cancellationToken = default) =>
+        CancellationToken cancellationToken = default,
+        string? idempotencyKey = null,
+        DateTimeOffset? expectedUpdatedAt = null) =>
         throw new NotSupportedException("Экран записей не переносит брони в этих проверках.");
 
     public Task<Guid> CreateBookingAsync(

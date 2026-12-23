@@ -107,9 +107,23 @@ public interface IBookingsApi
     /// <param name="bookingId">Идентификатор брони.</param>
     /// <param name="startAt">Новое начало визита в UTC — ровно из выбранного слота.</param>
     /// <param name="cancellationToken">Токен отмены.</param>
+    /// <param name="idempotencyKey">
+    /// Ключ идемпотентности переноса либо <c>null</c> для прежнего поведения. С ключом повтор
+    /// после потерянного ответа возвращает успех без второй записи и уведомлений.
+    /// </param>
+    /// <param name="expectedUpdatedAt">
+    /// Версия брони, которую видел клиент, либо <c>null</c> для проверки без версии. Несовпадение
+    /// даёт <c>409 booking.update.concurrencyConflict</c>.
+    /// </param>
     /// <exception cref="BarberSearchApiException">Время занято, недопустимо или запись изменилась.</exception>
+    [SuppressMessage(
+        "Design",
+        "CA1068",
+        Justification = "Ключ идемпотентности и ожидаемая версия идут после токена отмены, чтобы сохранить прежние позиционные вызовы; именованные аргументы outbox.")]
     Task RescheduleBookingAsync(
         Guid bookingId,
         DateTimeOffset startAt,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default,
+        string? idempotencyKey = null,
+        DateTimeOffset? expectedUpdatedAt = null);
 }

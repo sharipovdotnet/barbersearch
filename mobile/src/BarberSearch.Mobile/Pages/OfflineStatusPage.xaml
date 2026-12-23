@@ -1,0 +1,150 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage
+    x:Class="BarberSearch.Mobile.Pages.OfflineStatusPage"
+    xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+    xmlns:loc="clr-namespace:BarberSearch.Mobile.Localization"
+    xmlns:vm="clr-namespace:BarberSearch.Mobile.Core.ViewModels;assembly=BarberSearch.Mobile.Core"
+    x:DataType="vm:OfflineStatusViewModel"
+    Shell.TabBarIsVisible="False"
+    Title="{loc:Translate Key='Офлайн-режим'}">
+
+    <!--
+        Экран состояния локальных данных: только агрегаты и безопасные состояния. Новых цветов,
+        шрифтов, иконок и анимаций нет: те же Border-карточки, Label и кнопка, что в остальных
+        разделах «Профиля». Ни очередь, ни медиа-кэш не показывают здесь payload, URL и id.
+    -->
+    <ScrollView>
+        <VerticalStackLayout Padding="16" Spacing="12">
+
+            <!-- Состояние баз и отложенный сброс. -->
+            <Border
+                Padding="16"
+                Stroke="{AppThemeBinding Light={StaticResource Border}, Dark={StaticResource BorderDark}}"
+                StrokeShape="RoundRectangle 10">
+                <VerticalStackLayout Spacing="8">
+                    <Label
+                        FontFamily="GeistSemiBold"
+                        FontSize="16"
+                        Text="{loc:Translate Key='Локальные данные'}" />
+                    <Label
+                        FontFamily="GeistMedium"
+                        FontSize="16"
+                        Text="{Binding LocalDataStateName}" />
+                    <Label
+                        FontSize="14"
+                        IsVisible="{Binding HasLocalDataStateText}"
+                        LineBreakMode="WordWrap"
+                        Text="{Binding LocalDataStateText}"
+                        TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
+                    <Label
+                        FontSize="14"
+                        IsVisible="{Binding HasResetNotice}"
+                        LineBreakMode="WordWrap"
+                        Text="{Binding ResetNoticeText}"
+                        TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
+                    <Label
+                        FontSize="14"
+                        IsVisible="{Binding HasActionError}"
+                        LineBreakMode="WordWrap"
+                        Text="{Binding ActionErrorText}"
+                        TextColor="{AppThemeBinding Light={StaticResource Destructive}, Dark={StaticResource DestructiveDark}}" />
+                    <Button
+                        Clicked="OnResetClicked"
+                        IsVisible="{Binding ShowResetAction}"
+                        Text="{loc:Translate Key='Сбросить локальные данные'}" />
+                </VerticalStackLayout>
+            </Border>
+
+            <!-- Очередь текущего владельца по статусам; пустая очередь — отдельной строкой. -->
+            <Border
+                Padding="16"
+                Stroke="{AppThemeBinding Light={StaticResource Border}, Dark={StaticResource BorderDark}}"
+                StrokeShape="RoundRectangle 10">
+                <VerticalStackLayout Spacing="8">
+                    <Label
+                        FontFamily="GeistSemiBold"
+                        FontSize="16"
+                        Text="{loc:Translate Key='Очередь'}" />
+                    <Label
+                        FontSize="14"
+                        IsVisible="{Binding HasQueueItems}"
+                        Text="{Binding PendingText}" />
+                    <Label
+                        FontSize="14"
+                        IsVisible="{Binding HasQueueItems}"
+                        Text="{Binding InFlightText}" />
+                    <Label
+                        FontSize="14"
+                        IsVisible="{Binding HasQueueItems}"
+                        Text="{Binding FailedText}" />
+                    <Label
+                        FontSize="14"
+                        IsVisible="{Binding HasQueueItems}"
+                        Text="{Binding ConflictText}" />
+                    <Label
+                        FontSize="14"
+                        IsVisible="{Binding IsQueueEmpty}"
+                        LineBreakMode="WordWrap"
+                        Text="{Binding QueueEmptyText}"
+                        TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
+                </VerticalStackLayout>
+            </Border>
+
+            <!-- Медиа-кэш: число файлов и суммарный размер, без адресов и имён файлов. -->
+            <Border
+                Padding="16"
+                Stroke="{AppThemeBinding Light={StaticResource Border}, Dark={StaticResource BorderDark}}"
+                StrokeShape="RoundRectangle 10">
+                <VerticalStackLayout Spacing="8">
+                    <Label
+                        FontFamily="GeistSemiBold"
+                        FontSize="16"
+                        Text="{loc:Translate Key='Медиа-кэш'}" />
+                    <Label
+                        FontSize="14"
+                        LineBreakMode="WordWrap"
+                        Text="{Binding MediaSummaryText}" />
+                </VerticalStackLayout>
+            </Border>
+
+            <!-- Счётчики процесса: только агрегаты из OfflineMetrics.GetSnapshot. -->
+            <Border
+                IsVisible="{Binding HasMetrics}"
+                Padding="16"
+                Stroke="{AppThemeBinding Light={StaticResource Border}, Dark={StaticResource BorderDark}}"
+                StrokeShape="RoundRectangle 10">
+                <VerticalStackLayout Spacing="8">
+                    <Label
+                        FontFamily="GeistSemiBold"
+                        FontSize="16"
+                        Text="{loc:Translate Key='Офлайн-режим'}" />
+                    <Label
+                        FontSize="14"
+                        LineBreakMode="WordWrap"
+                        Text="{Binding MetricsSummaryText}" />
+                </VerticalStackLayout>
+            </Border>
+
+            <!-- Последний публичный код ошибки; при отсутствии секция скрыта. -->
+            <Border
+                IsVisible="{Binding HasLastError}"
+                Padding="16"
+                Stroke="{AppThemeBinding Light={StaticResource Border}, Dark={StaticResource BorderDark}}"
+                StrokeShape="RoundRectangle 10">
+                <VerticalStackLayout Spacing="8">
+                    <Label
+                        FontFamily="GeistSemiBold"
+                        FontSize="16"
+                        Text="{loc:Translate Key='Ошибка'}" />
+                    <Label
+                        FontSize="14"
+                        LineBreakMode="WordWrap"
+                        Text="{Binding LastErrorCode}" />
+                </VerticalStackLayout>
+            </Border>
+
+        </VerticalStackLayout>
+    </ScrollView>
+
+</ContentPage>

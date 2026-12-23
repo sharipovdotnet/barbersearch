@@ -23,6 +23,9 @@ public sealed class SqliteOutboxStoreTests : IDisposable
     private static readonly Guid ReviewId = Guid.Parse("9e800000-0000-4000-8000-0000000000c1");
     private static readonly Guid RequestId = Guid.Parse("9e800000-0000-4000-8000-0000000000e1");
     private static readonly DateTimeOffset Now = new(2026, 12, 1, 10, 0, 0, TimeSpan.Zero);
+    private static readonly LocalDatabaseKey TestKey = new(
+        "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+        Convert.FromBase64String("AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="));
     private static readonly string[] ExpectedIndexNames =
     [
         "ix_outbox_owner_entity_seq",
@@ -44,7 +47,7 @@ public sealed class SqliteOutboxStoreTests : IDisposable
     [Fact]
     public async Task Database_CreatedLazilyOnFirstOperation()
     {
-        var store = new SqliteOutboxStore(_databasePath, new FixedTimeProvider(Now));
+        var store = CreateStore();
 
         Assert.False(File.Exists(_databasePath));
 
@@ -56,7 +59,7 @@ public sealed class SqliteOutboxStoreTests : IDisposable
     [Fact]
     public async Task Enqueue_ReadRoundTrip_PreservesPayloadVersionAndOrder()
     {
-        var store = new SqliteOutboxStore(_databasePath, new FixedTimeProvider(Now));
+        var store = CreateStore();
         var first = await store.EnqueueAsync(
             OwnerId,
             MessageRequest(RequestId, "первое", "key-1"),
@@ -87,7 +90,7 @@ public sealed class SqliteOutboxStoreTests : IDisposable
     [Fact]
     public async Task Enqueue_SameOwnerAndKey_ReturnsExistingRow()
     {
-        var store = new SqliteOutboxStore(_databasePath, new FixedTimeProvider(Now));
+        var store = CreateStore();
         var request = FavoriteRequest(BarberId, true, "same-key");
 
         var first = await store.EnqueueAsync(OwnerId, request, Now);
@@ -106,7 +109,7 @@ public sealed class SqliteOutboxStoreTests : IDisposable
     [Fact]
     public async Task Enqueue_PendingWithoutAttempts_ReplacesPayloadAndKeepsKey()
     {
-        var store = new SqliteOutboxStore(_databasePath, new FixedTimeProvider(Now));
+        var store = CreateStore();
         var first = await store.EnqueueAsync(
             OwnerId,
             FavoriteRequest(BarberId, true, "key-1"),
@@ -132,7 +135,7 @@ public sealed class SqliteOutboxStoreTests : IDisposable
     [Fact]
     public async Task Enqueue_OperationInFlight_AppendsNewRow()
     {
-        var store = new SqliteOutboxStore(_databasePath, new FixedTimeProvider(Now));
+        var store = CreateStore();
         var first = await store.EnqueueAsync(
             OwnerId,
             FavoriteRequest(BarberId, true, "key-1"),
@@ -158,7 +161,7 @@ public sealed class SqliteOutboxStoreTests : IDisposable
     [Fact]
     public async Task Enqueue_OnlyFailedRows_ReplacedByNewPendingWithNewKey()
     {
-        var store = new SqliteOutboxStore(_databasePath, new FixedTimeProvider(Now));
+        var store = CreateStore();
         var first = await store.EnqueueAsync(
             OwnerId,
             FavoriteRequest(BarberId, true, "key-1"),
@@ -192,7 +195,7 @@ public sealed class SqliteOutboxStoreTests : IDisposable
     [Fact]
     public async Task Enqueue_SingleActiveBookingCancel_ReturnsExistingRow()
     {
-        var store = new SqliteOutboxStore(_databasePath, new FixedTimeProvider(Now));
+        var store = CreateStore();
         var first = await store.EnqueueAsync(
             OwnerId,
             BookingCancelRequest("key-1"),
@@ -209,7 +212,7 @@ public sealed class SqliteOutboxStoreTests : IDisposable
     [Fact]
     public async Task Enqueue_ReviewDelete_ReplacesPendingReviewUpdate()
     {
-        var store = new SqliteOutboxStore(_databasePath, new FixedTimeProvider(Now));
+        var store = CreateStore();
         var update = Request(
             OutboxOperationKind.ReviewUpdate,
             OutboxEntityKeys.Review(ReviewId),
@@ -233,7 +236,7 @@ public sealed class SqliteOutboxStoreTests : IDisposable
     [Fact]
     public async Task Claim_Mark_Complete_TransitionsStatusesAndDeletes()
     {
-        var store = new SqliteOutboxStore(_databasePath, new FixedTimeProvider(Now));
+        var store = CreateStore();
         var enqueued = await store.EnqueueAsync(
             OwnerId,
             FavoriteRequest(BarberId, true, "key-1"),
@@ -283,7 +286,7 @@ public sealed class SqliteOutboxStoreTests : IDisposable
     [Fact]
     public async Task Claim_SecondCallAndClaimAfterFailed_ReturnsNull()
     {
-        var store = new SqliteOutboxStore(_databasePath, new FixedTimeProvider(Now));
+        var store = CreateStore();
         var enqueued = await store.EnqueueAsync(
             OwnerId,
             FavoriteRequest(BarberId, true, "key-1"),
@@ -308,7 +311,7 @@ public sealed class SqliteOutboxStoreTests : IDisposable
     [Fact]
     public async Task Retry_AndDelete_InFlightOperation_AreRejected()
     {
-        var store = new SqliteOutboxStore(_databasePath, new FixedTimeProvider(Now));
+        var store = CreateStore();
         var enqueued = await store.EnqueueAsync(
             OwnerId,
             FavoriteRequest(BarberId, true, "key-1"),
@@ -324,7 +327,7 @@ public sealed class SqliteOutboxStoreTests : IDisposable
     [Fact]
     public async Task RecoverInFlight_AllOwners_ResetsStatusWithoutChangingKeyOrAttempts()
     {
-        var store = new SqliteOutboxStore(_databasePath, new FixedTimeProvider(Now));
+        var store = CreateStore();
         var mine = await store.EnqueueAsync(
             OwnerId,
             FavoriteRequest(BarberId, true, "key-1"),
@@ -359,7 +362,7 @@ public sealed class SqliteOutboxStoreTests : IDisposable
     [Fact]
     public async Task ClearOwner_AllStatuses_DeletesOnlyThatOwner()
     {
-        var store = new SqliteOutboxStore(_databasePath, new FixedTimeProvider(Now));
+        var store = CreateStore();
         var pending = await store.EnqueueAsync(
             OwnerId,
             FavoriteRequest(BarberId, true, "key-1"),
@@ -386,7 +389,7 @@ public sealed class SqliteOutboxStoreTests : IDisposable
     [Fact]
     public async Task DeleteExpiredFailed_OldFailedOnly_RemovesFailedAndKeepsPending()
     {
-        var store = new SqliteOutboxStore(_databasePath, new FixedTimeProvider(Now));
+        var store = CreateStore();
         var oldFailed = await store.EnqueueAsync(
             OwnerId,
             FavoriteRequest(BarberId, true, "key-1"),
@@ -436,13 +439,13 @@ public sealed class SqliteOutboxStoreTests : IDisposable
     [Fact]
     public async Task NewInstanceOnSameFile_ReadsSavedRowsWithSameKey()
     {
-        var first = new SqliteOutboxStore(_databasePath, new FixedTimeProvider(Now));
+        var first = CreateStore();
         var enqueued = await first.EnqueueAsync(
             OwnerId,
             FavoriteRequest(BarberId, true, "key-1"),
             Now);
 
-        var second = new SqliteOutboxStore(_databasePath, new FixedTimeProvider(Now));
+        var second = CreateStore();
         var operation = Assert.Single(await second.GetOperationsAsync(OwnerId));
 
         Assert.Equal(enqueued.Id, operation.Id);
@@ -453,7 +456,7 @@ public sealed class SqliteOutboxStoreTests : IDisposable
     [Fact]
     public async Task ConcurrentOperations_ManyTasks_DoNotThrow()
     {
-        var store = new SqliteOutboxStore(_databasePath, new FixedTimeProvider(Now));
+        var store = CreateStore();
         var barbers = Enumerable.Range(0, 16).Select(_ => Guid.NewGuid()).ToArray();
 
         var tasks = barbers.Select((barber, index) => Task.Run(async () =>
@@ -481,7 +484,7 @@ public sealed class SqliteOutboxStoreTests : IDisposable
         await File.WriteAllTextAsync(blocker, "not a directory");
 
         var store = new SqliteOutboxStore(
-            Path.Combine(blocker, "offline-outbox.db"),
+            new SqliteConnectionFactory(blocker, TestKey, new FixedTimeProvider(Now)),
             new FixedTimeProvider(Now));
 
         Assert.Empty(await store.GetOperationsAsync(OwnerId));
@@ -496,7 +499,7 @@ public sealed class SqliteOutboxStoreTests : IDisposable
     [Fact]
     public async Task UnsupportedPayloadVersion_MarkedFailedAndNotClaimable()
     {
-        var store = new SqliteOutboxStore(_databasePath, new FixedTimeProvider(Now));
+        var store = CreateStore();
         var enqueued = await store.EnqueueAsync(
             OwnerId,
             FavoriteRequest(BarberId, true, "key-1"),
@@ -515,11 +518,11 @@ public sealed class SqliteOutboxStoreTests : IDisposable
     [Fact]
     public async Task UnsupportedSchemaVersion_FailsClosedAndKeepsRows()
     {
-        var store = new SqliteOutboxStore(_databasePath, new FixedTimeProvider(Now));
+        var store = CreateStore();
         await store.EnqueueAsync(OwnerId, FavoriteRequest(BarberId, true, "key-1"), Now);
-        await ExecuteAsync("UPDATE outbox_meta SET value = '3' WHERE key = 'schema_version';");
+        await ExecuteAsync("UPDATE outbox_meta SET value = '4' WHERE key = 'schema_version';");
 
-        var newer = new SqliteOutboxStore(_databasePath, new FixedTimeProvider(Now));
+        var newer = CreateStore();
 
         Assert.Empty(await newer.GetOperationsAsync(OwnerId));
         Assert.Equal(0, await newer.CountUnsentAsync(OwnerId));
@@ -535,15 +538,25 @@ public sealed class SqliteOutboxStoreTests : IDisposable
     }
 
     [Fact]
-    public async Task FreshDatabase_CreatesSchemaVersionTwoWithConflictColumnAndCheck()
+    public async Task FreshDatabase_CreatesSchemaVersionThreeWithReceiptsAndConflictCheck()
     {
-        var store = new SqliteOutboxStore(_databasePath, new FixedTimeProvider(Now));
+        var store = CreateStore();
         await store.EnqueueAsync(OwnerId, FavoriteRequest(BarberId, true, "key-1"), Now);
 
         Assert.Equal(
-            "2",
+            "3",
             await ScalarStringAsync("SELECT value FROM outbox_meta WHERE key = 'schema_version';"));
         Assert.True(await ColumnExistsAsync("conflict_json"));
+        Assert.Equal(
+            1L,
+            await ScalarLongAsync(
+                "SELECT COUNT(*) FROM sqlite_master "
+                + "WHERE type = 'table' AND name = 'outbox_receipt';"));
+        Assert.Equal(
+            1L,
+            await ScalarLongAsync(
+                "SELECT COUNT(*) FROM sqlite_master "
+                + "WHERE type = 'index' AND name = 'ix_outbox_receipt_owner_seen';"));
         Assert.Contains(
             "'Conflict'",
             await ScalarStringAsync(
@@ -556,7 +569,7 @@ public sealed class SqliteOutboxStoreTests : IDisposable
     }
 
     [Fact]
-    public async Task SchemaVersionOne_MigratesToTwo_PreservesRowsSeqKeysAndIndexes()
+    public async Task SchemaVersionOne_MigratesToThree_PreservesRowsSeqKeysAndIndexes()
     {
         var firstId = Guid.Parse("9e820000-0000-4000-8000-000000000001");
         var secondId = Guid.Parse("9e820000-0000-4000-8000-000000000002");
@@ -589,7 +602,7 @@ public sealed class SqliteOutboxStoreTests : IDisposable
             attempts: 0,
             now: Now);
 
-        var store = new SqliteOutboxStore(_databasePath, new FixedTimeProvider(Now));
+        var store = CreateStore();
         var operations = await store.GetOperationsAsync(OwnerId);
 
         Assert.Equal(2, operations.Count);
@@ -600,9 +613,14 @@ public sealed class SqliteOutboxStoreTests : IDisposable
         Assert.Equal(OutboxOperationStatus.Pending, operations[0].Status);
         Assert.Equal(OutboxOperationStatus.InFlight, operations[1].Status);
         Assert.Equal(
-            "2",
+            "3",
             await ScalarStringAsync("SELECT value FROM outbox_meta WHERE key = 'schema_version';"));
         Assert.True(await ColumnExistsAsync("conflict_json"));
+        Assert.Equal(
+            1L,
+            await ScalarLongAsync(
+                "SELECT COUNT(*) FROM sqlite_master "
+                + "WHERE type = 'table' AND name = 'outbox_receipt';"));
         Assert.Contains(
             "'Conflict'",
             await ScalarStringAsync(
@@ -658,7 +676,7 @@ public sealed class SqliteOutboxStoreTests : IDisposable
             now: Now,
             withLastErrorCodes: false);
 
-        var store = new SqliteOutboxStore(_databasePath, new FixedTimeProvider(Now));
+        var store = CreateStore();
 
         Assert.Empty(await store.GetOperationsAsync(OwnerId));
         await Assert.ThrowsAsync<OutboxStorageException>(() =>
@@ -677,7 +695,7 @@ public sealed class SqliteOutboxStoreTests : IDisposable
     [Fact]
     public async Task MarkConflict_ResolveConflict_RoundTripsSnapshotAndKeepsIdentity()
     {
-        var store = new SqliteOutboxStore(_databasePath, new FixedTimeProvider(Now));
+        var store = CreateStore();
         var enqueued = await store.EnqueueAsync(
             OwnerId,
             Request(
@@ -742,7 +760,7 @@ public sealed class SqliteOutboxStoreTests : IDisposable
     [Fact]
     public async Task MarkConflict_NotInFlight_ReturnsNull()
     {
-        var store = new SqliteOutboxStore(_databasePath, new FixedTimeProvider(Now));
+        var store = CreateStore();
         var enqueued = await store.EnqueueAsync(
             OwnerId,
             FavoriteRequest(BarberId, true, "key-1"),
@@ -764,7 +782,7 @@ public sealed class SqliteOutboxStoreTests : IDisposable
     [Fact]
     public async Task Retry_Conflict_ReturnsNullAndKeepsRow()
     {
-        var store = new SqliteOutboxStore(_databasePath, new FixedTimeProvider(Now));
+        var store = CreateStore();
         var conflict = await EnqueueConflictAsync(store, "key-1");
 
         Assert.Null(await store.RetryAsync(OwnerId, conflict.Id, Now.AddMinutes(1)));
@@ -778,7 +796,7 @@ public sealed class SqliteOutboxStoreTests : IDisposable
     [Fact]
     public async Task Delete_Conflict_RemovesRow()
     {
-        var store = new SqliteOutboxStore(_databasePath, new FixedTimeProvider(Now));
+        var store = CreateStore();
         var conflict = await EnqueueConflictAsync(store, "key-1");
 
         var deleted = await store.DeleteAsync(OwnerId, conflict.Id);
@@ -791,7 +809,7 @@ public sealed class SqliteOutboxStoreTests : IDisposable
     [Fact]
     public async Task CountUnsent_WithConflict_CountsIt()
     {
-        var store = new SqliteOutboxStore(_databasePath, new FixedTimeProvider(Now));
+        var store = CreateStore();
         await EnqueueConflictAsync(store, "key-1");
         await store.EnqueueAsync(
             OwnerId,
@@ -804,7 +822,7 @@ public sealed class SqliteOutboxStoreTests : IDisposable
     [Fact]
     public async Task RecoverInFlight_Conflict_StaysConflict()
     {
-        var store = new SqliteOutboxStore(_databasePath, new FixedTimeProvider(Now));
+        var store = CreateStore();
         var conflict = await EnqueueConflictAsync(store, "key-1");
 
         Assert.Equal(0, await store.RecoverInFlightAsync(Now.AddDays(1)));
@@ -819,7 +837,7 @@ public sealed class SqliteOutboxStoreTests : IDisposable
     [Fact]
     public async Task DeleteExpiredFailed_Conflict_IsNeverExpired()
     {
-        var store = new SqliteOutboxStore(_databasePath, new FixedTimeProvider(Now));
+        var store = CreateStore();
         await EnqueueConflictAsync(store, "key-1");
 
         Assert.Equal(0, await store.DeleteExpiredFailedAsync(Now.AddYears(1)));
@@ -829,7 +847,7 @@ public sealed class SqliteOutboxStoreTests : IDisposable
     [Fact]
     public async Task EnqueueCoalesced_Conflict_ReturnsExistingWithoutMerge()
     {
-        var store = new SqliteOutboxStore(_databasePath, new FixedTimeProvider(Now));
+        var store = CreateStore();
         var conflict = await EnqueueConflictAsync(store, "key-1");
         var originalPayload = conflict.PayloadJson;
 
@@ -851,7 +869,7 @@ public sealed class SqliteOutboxStoreTests : IDisposable
     [Fact]
     public async Task EnqueueCoalesced_Merge_PreservesBaseVersion()
     {
-        var store = new SqliteOutboxStore(_databasePath, new FixedTimeProvider(Now));
+        var store = CreateStore();
         var baseVersion = Now.AddHours(-2);
         var enqueued = await store.EnqueueAsync(
             OwnerId,
@@ -886,7 +904,7 @@ public sealed class SqliteOutboxStoreTests : IDisposable
     [Fact]
     public async Task EnqueueReviewDelete_ConflictUpdate_IsKept()
     {
-        var store = new SqliteOutboxStore(_databasePath, new FixedTimeProvider(Now));
+        var store = CreateStore();
         var conflict = await EnqueueConflictAsync(store, "key-1");
 
         var delete = await store.EnqueueAsync(
@@ -962,8 +980,7 @@ public sealed class SqliteOutboxStoreTests : IDisposable
 
     private async Task ExecuteAsync(string sql)
     {
-        await using var connection = new SqliteConnection(DirectConnectionString());
-        await connection.OpenAsync();
+        await using var connection = await OpenKeyedDirectAsync();
         using var command = connection.CreateCommand();
         command.CommandText = sql;
         await command.ExecuteNonQueryAsync();
@@ -971,8 +988,7 @@ public sealed class SqliteOutboxStoreTests : IDisposable
 
     private async Task<long> CountRowsAsync()
     {
-        await using var connection = new SqliteConnection(DirectConnectionString());
-        await connection.OpenAsync();
+        await using var connection = await OpenKeyedDirectAsync();
         using var command = connection.CreateCommand();
         command.CommandText = "SELECT COUNT(*) FROM outbox_operation;";
 
@@ -1115,6 +1131,8 @@ public sealed class SqliteOutboxStoreTests : IDisposable
         string sql,
         Action<SqliteCommand>? bind = null)
     {
+        SqlCipherInitializer.EnsureInitialized();
+
         await using var connection = new SqliteConnection(DirectConnectionString());
         await connection.OpenAsync();
         using var command = connection.CreateCommand();
@@ -1125,8 +1143,7 @@ public sealed class SqliteOutboxStoreTests : IDisposable
 
     private async Task<string?> ScalarStringAsync(string sql)
     {
-        await using var connection = new SqliteConnection(DirectConnectionString());
-        await connection.OpenAsync();
+        await using var connection = await OpenKeyedDirectAsync();
         using var command = connection.CreateCommand();
         command.CommandText = sql;
 
@@ -1139,8 +1156,7 @@ public sealed class SqliteOutboxStoreTests : IDisposable
 
     private async Task<long> ScalarLongAsync(string sql)
     {
-        await using var connection = new SqliteConnection(DirectConnectionString());
-        await connection.OpenAsync();
+        await using var connection = await OpenKeyedDirectAsync();
         using var command = connection.CreateCommand();
         command.CommandText = sql;
 
@@ -1151,8 +1167,7 @@ public sealed class SqliteOutboxStoreTests : IDisposable
 
     private async Task<IReadOnlyList<string>> QueryStringsAsync(string sql)
     {
-        await using var connection = new SqliteConnection(DirectConnectionString());
-        await connection.OpenAsync();
+        await using var connection = await OpenKeyedDirectAsync();
         using var command = connection.CreateCommand();
         command.CommandText = sql;
         using var reader = await command.ExecuteReaderAsync();
@@ -1178,6 +1193,39 @@ public sealed class SqliteOutboxStoreTests : IDisposable
         DataSource = _databasePath,
         Pooling = false,
     }.ToString();
+
+    private SqliteOutboxStore CreateStore(TimeProvider? timeProvider = null)
+    {
+        var clock = timeProvider ?? new FixedTimeProvider(Now);
+
+        return new SqliteOutboxStore(
+            new SqliteConnectionFactory(_directory, TestKey, clock),
+            clock);
+    }
+
+    private async Task<SqliteConnection> OpenKeyedDirectAsync()
+    {
+        SqlCipherInitializer.EnsureInitialized();
+
+        var connection = new SqliteConnection(DirectConnectionString());
+
+        try
+        {
+            await connection.OpenAsync();
+
+            using var command = connection.CreateCommand();
+            command.CommandText = $"PRAGMA key = \"x'{TestKey.RawKeyHex}'\";";
+            await command.ExecuteNonQueryAsync();
+
+            return connection;
+        }
+        catch
+        {
+            await connection.DisposeAsync();
+
+            throw;
+        }
+    }
 
     private sealed class FixedTimeProvider(DateTimeOffset now) : TimeProvider
     {

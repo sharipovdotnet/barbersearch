@@ -17,7 +17,9 @@ namespace BarberSearch.Mobile.Core.Offline;
 /// <para>
 /// Внутренний таймер 15 секунд работает только на переднем плане и проверяет, есть ли
 /// неотправленные строки: это не фоновая служба ОС и не будильник. Пауза между повторами
-/// уважается движком.
+/// уважается движком. На том же таймере раз в сутки запускается очистка просроченных
+/// отказов, квитанций текущего владельца, слотов и записей этапа 1; повторный запуск во
+/// время уже идущей очистки не допускается.
 /// </para>
 /// </remarks>
 public sealed class OutboxSyncCoordinator : IDisposable
@@ -28,9 +30,34 @@ public sealed class OutboxSyncCoordinator : IDisposable
     private static readonly TimeSpan ForegroundInterval = TimeSpan.FromSeconds(15);
 
     /// <summary>
+    /// Период фоновой очистки локальных данных: сутки.
+    /// </summary>
+    /// <remarks>
+    /// Проверка выполняется на том же таймере переднего плана, поэтому лишнего будильника
+    /// и отдельной подсистемы нет. Если приложение не было открыто сутки, очистка уже
+    /// выполнена при следующем старте, а затем снова по расписанию.
+    /// </remarks>
+    private static readonly TimeSpan MaintenanceInterval = TimeSpan.FromDays(1);
+
+    /// <summary>
     /// Срок, после которого неуспешная строка безнадёжно устарела и удаляется.
     /// </summary>
     private static readonly TimeSpan ExpiredFailedAge = TimeSpan.FromDays(30);
+
+    /// <summary>
+    /// Срок жизни прочитанной квитанции: после показа результат уже не нужен.
+    /// </summary>
+    private static readonly TimeSpan ExpiredSeenReceiptAge = TimeSpan.FromDays(7);
+
+    /// <summary>
+    /// Срок жизни любой квитанции, даже непрочитанной: дольше человек её уже не ждёт.
+    /// </summary>
+    private static readonly TimeSpan ExpiredReceiptAge = TimeSpan.FromDays(30);
+
+    /// <summary>
+    /// Максимальный TTL записей этапа 1: более старые записи кэша удаляются общей очисткой.
+    /// </summary>
+    private static readonly TimeSpan ExpiredCacheAge = TimeSpan.FromDays(30);
 
     private readonly IOutbox _outbox;
     private readonly IOutboxSync _sync;
@@ -38,10 +65,15 @@ public sealed class OutboxSyncCoordinator : IDisposable
     private readonly IConnectivity _connectivity;
     private readonly TokenSession _session;
     private readonly TimeProvider _timeProvider;
+    private readonly ILocalCache? _localCache;
+    private readonly IOfflineDiagnostics? _diagnostics;
+    private readonly IOutboxOwnerProvider? _ownerProvider;
     private readonly SemaphoreSlim _startGate = new(1, 1);
+    private readonly SemaphoreSlim _maintenanceGate = new(1, 1);
     private readonly object _timerGate = new();
 
     private Timer? _timer;
+    private long _nextMaintenanceAtTicks;
     private bool _started;
     private bool _subscribed;
     private bool _foreground;
@@ -56,13 +88,25 @@ public sealed class OutboxSyncCoordinator : IDisposable
     /// <param name="connectivity">Подсказка о сети и событие её смены.</param>
     /// <param name="session">Сессия: загрузка, старт и завершение.</param>
     /// <param name="timeProvider">Часы для возраста строк.</param>
+    /// <param name="localCache">
+    /// Локальный кэш для очистки устаревших слотов и записей этапа 1; <c>null</c> — очистка
+    /// кэша не выполняется (совместимость тестов и старых композиций).
+    /// </param>
+    /// <param name="diagnostics">Обезличенный приёмник; может отсутствовать.</param>
+    /// <param name="ownerProvider">
+    /// Определение текущего владельца для очистки его квитанций; <c>null</c> — квитанции не
+    /// очищаются (совместимость тестов и старых композиций). Чужие квитанции не трогаются.
+    /// </param>
     public OutboxSyncCoordinator(
         IOutbox outbox,
         IOutboxSync sync,
         IOutboxStore store,
         IConnectivity connectivity,
         TokenSession session,
-        TimeProvider timeProvider)
+        TimeProvider timeProvider,
+        ILocalCache? localCache = null,
+        IOfflineDiagnostics? diagnostics = null,
+        IOutboxOwnerProvider? ownerProvider = null)
     {
         ArgumentNullException.ThrowIfNull(outbox);
         ArgumentNullException.ThrowIfNull(sync);
@@ -77,6 +121,9 @@ public sealed class OutboxSyncCoordinator : IDisposable
         _connectivity = connectivity;
         _session = session;
         _timeProvider = timeProvider;
+        _localCache = localCache;
+        _diagnostics = diagnostics;
+        _ownerProvider = ownerProvider;
     }
 
     /// <summary>
@@ -130,22 +177,7 @@ public sealed class OutboxSyncCoordinator : IDisposable
                 // Восстановление повторится при следующем запуске; строки не теряются.
             }
 
-            try
-            {
-                await _store
-                    .DeleteExpiredFailedAsync(
-                        _timeProvider.GetUtcNow() - ExpiredFailedAge,
-                        cancellationToken)
-                    .ConfigureAwait(false);
-            }
-            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-            {
-                throw;
-            }
-            catch (Exception)
-            {
-                // Очистка старых отказов не должна мешать старту и синхронизации.
-            }
+            await RunMaintenanceAsync(true, cancellationToken).ConfigureAwait(false);
 
             _started = true;
             MarkForeground();
@@ -206,6 +238,7 @@ public sealed class OutboxSyncCoordinator : IDisposable
         }
 
         _startGate.Dispose();
+        _maintenanceGate.Dispose();
     }
 
     /// <summary>
@@ -291,7 +324,52 @@ public sealed class OutboxSyncCoordinator : IDisposable
     /// <summary>
     /// Тик таймера: проверяет наличие неотправленного и просит прогон.
     /// </summary>
-    private void OnTimer() => _ = CheckQueueAsync();
+    private void OnTimer() => _ = RunTimerTickAsync();
+
+    /// <summary>
+    /// Один тик переднего таймера: очередь и, если пришло время, фоновая очистка.
+    /// </summary>
+    /// <remarks>
+    /// Метод внутренний, чтобы тесты могли проверить расписание без ожидания реальных
+    /// пятнадцати секунд и суток. Сам таймер по-прежнему один и живёт только на переднем
+    /// плане; очистка не создаёт UI и не запускает отдельную службу.
+    /// </remarks>
+    internal async Task RunTimerTickAsync()
+    {
+        try
+        {
+            await CheckQueueAsync().ConfigureAwait(false);
+            await RunMaintenanceTickAsync(CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (Exception)
+        {
+            // Тик таймера не должен ронять приложение; следующий тик попробует снова.
+        }
+    }
+
+    /// <summary>
+    /// Запускает фоновую очистку, если с прошлой прошли сутки и она ещё не выполняется.
+    /// </summary>
+    /// <param name="cancellationToken">Токен отмены.</param>
+    /// <returns>Сколько записей удалено; <c>0</c>, если очистка не требовалась или уже идёт.</returns>
+    internal async Task<int> RunMaintenanceTickAsync(CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        if (_disposed)
+        {
+            return 0;
+        }
+
+        var nowTicks = _timeProvider.GetUtcNow().UtcDateTime.Ticks;
+
+        if (nowTicks < Interlocked.Read(ref _nextMaintenanceAtTicks))
+        {
+            return 0;
+        }
+
+        return await RunMaintenanceAsync(false, cancellationToken).ConfigureAwait(false);
+    }
 
     /// <summary>
     /// Просит прогон, если у текущего владельца есть строки; пауза уважается движком.
@@ -310,6 +388,213 @@ public sealed class OutboxSyncCoordinator : IDisposable
         catch (Exception)
         {
             // Таймер не должен ронять приложение; следующий тик попробует снова.
+        }
+    }
+
+    /// <summary>
+    /// Выполняет очистку один раз, не допуская параллельного второго прохода.
+    /// </summary>
+    private async Task<int> RunMaintenanceAsync(
+        bool waitForTurn,
+        CancellationToken cancellationToken)
+    {
+        if (waitForTurn)
+        {
+            await _maintenanceGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        }
+        else if (!_maintenanceGate.Wait(0, cancellationToken))
+        {
+            // Предыдущая очистка ещё идёт: второй проход не нужен и только дублировал бы
+            // удаление. Следующий тик попробует снова.
+            return 0;
+        }
+
+        try
+        {
+            if (!waitForTurn
+                && _timeProvider.GetUtcNow().UtcDateTime.Ticks
+                    < Interlocked.Read(ref _nextMaintenanceAtTicks))
+            {
+                // Пока ждали освобождения прохода, предыдущая очистка успела завершиться и
+                // перенести срок. Повторять её сейчас не нужно.
+                return 0;
+            }
+
+            var started = _timeProvider.GetTimestamp();
+            var cleanupCount = await RunMaintenanceCoreAsync(cancellationToken)
+                .ConfigureAwait(false);
+
+            Interlocked.Exchange(
+                ref _nextMaintenanceAtTicks,
+                _timeProvider.GetUtcNow().Add(MaintenanceInterval).UtcDateTime.Ticks);
+            Record(new OfflineDiagnostic(
+                OfflineDiagnosticArea.Maintenance,
+                "Maintenance.Cleanup",
+                Outcome: "ok",
+                Count: cleanupCount,
+                DurationMs: ElapsedMs(started)));
+
+            return cleanupCount;
+        }
+        finally
+        {
+            _maintenanceGate.Release();
+        }
+    }
+
+    /// <summary>
+    /// Общая очистка: старые отказы, квитанции владельца, слоты и записи этапа 1.
+    /// </summary>
+    private async Task<int> RunMaintenanceCoreAsync(CancellationToken cancellationToken)
+    {
+        var now = _timeProvider.GetUtcNow();
+        var count = 0;
+
+        try
+        {
+            count += await _store
+                .DeleteExpiredFailedAsync(now - ExpiredFailedAge, cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception)
+        {
+            // Очистка старых отказов не должна мешать старту и синхронизации.
+        }
+
+        count += await DeleteExpiredReceiptsAsync(now, cancellationToken).ConfigureAwait(false);
+        count += await CleanupLocalCacheAsync(cancellationToken).ConfigureAwait(false);
+
+        return count;
+    }
+
+    /// <summary>
+    /// Удаляет просроченные квитанции текущего владельца; чужие и при отсутствии владельца
+    /// не трогает.
+    /// </summary>
+    private async Task<int> DeleteExpiredReceiptsAsync(
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        var ownerId = await TryGetOwnerAsync(cancellationToken).ConfigureAwait(false);
+
+        if (ownerId is null)
+        {
+            return 0;
+        }
+
+        try
+        {
+            return await _store
+                .DeleteExpiredReceiptsAsync(
+                    ownerId.Value,
+                    now - ExpiredSeenReceiptAge,
+                    now - ExpiredReceiptAge,
+                    cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception)
+        {
+            // Очистка квитанций не должна мешать старту и синхронизации.
+            return 0;
+        }
+    }
+
+    /// <summary>
+    /// Определяет текущего владельца; сбой определения — отсутствие владельца.
+    /// </summary>
+    private async Task<Guid?> TryGetOwnerAsync(CancellationToken cancellationToken)
+    {
+        if (_ownerProvider is null)
+        {
+            return null;
+        }
+
+        try
+        {
+            return await _ownerProvider.GetOwnerIdAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Удаляет слоты старше суток и записи этапа 1 старше максимального TTL.
+    /// </summary>
+    private async Task<int> CleanupLocalCacheAsync(CancellationToken cancellationToken)
+    {
+        if (_localCache is null)
+        {
+            return 0;
+        }
+
+        try
+        {
+            var count = await _localCache
+                .RemoveOlderThanAsync(
+                    CacheKeys.PublicPrefix + CacheKeys.BarberSlotsResourcePrefix,
+                    CacheDurations.SlotsMaxAge,
+                    cancellationToken)
+                .ConfigureAwait(false);
+            count += await _localCache
+                .RemoveOlderThanAsync(
+                    CacheKeys.UserPrefix + CacheKeys.RescheduleSlotsResourcePrefix,
+                    CacheDurations.SlotsMaxAge,
+                    cancellationToken)
+                .ConfigureAwait(false);
+            count += await _localCache
+                .RemoveOlderThanAsync(null, ExpiredCacheAge, cancellationToken)
+                .ConfigureAwait(false);
+
+            return count;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception)
+        {
+            // Очистка кэша не должна мешать старту и синхронизации.
+            return 0;
+        }
+    }
+
+    /// <summary>
+    /// Прошедшее время в миллисекундах по часам координатора.
+    /// </summary>
+    private long ElapsedMs(long started) =>
+        (long)_timeProvider.GetElapsedTime(started).TotalMilliseconds;
+
+    /// <summary>
+    /// Записывает обезличенное событие очистки, не позволяя журналу сломать запуск.
+    /// </summary>
+    private void Record(OfflineDiagnostic diagnostic)
+    {
+        if (_diagnostics is null)
+        {
+            return;
+        }
+
+        try
+        {
+            _diagnostics.Record(diagnostic);
+        }
+        catch (Exception)
+        {
+            // Диагностика не должна влиять на запуск очереди.
         }
     }
 }

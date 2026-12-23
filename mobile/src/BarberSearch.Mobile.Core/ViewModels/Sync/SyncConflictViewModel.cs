@@ -30,6 +30,12 @@ namespace BarberSearch.Mobile.Core.ViewModels.Sync;
 /// повтор называется «Удалить всё равно» и не дублируется «Повторить моё».
 /// </para>
 /// <para>
+/// Виды брони этапа 4 решаются на отдельном экране с альтернативами. Если такой конфликт
+/// всё же открыт здесь, экран не показывает общее сравнение и не предлагает «Оставить
+/// серверное» или «Повторить моё»: он только ведёт на <c>booking-conflict</c> и не меняет
+/// payload и статус операции.
+/// </para>
+/// <para>
 /// Подтверждения и переходы — забота страницы: ViewModel поднимает
 /// <see cref="CloseRequested"/> и <see cref="EditRequested"/>, а сама остаётся проверяемой
 /// без MAUI. События очереди пересчитывают состояние только для своей операции.
@@ -71,6 +77,11 @@ public sealed partial class SyncConflictViewModel : ObservableObject
     public event EventHandler? CloseRequested;
 
     /// <summary>
+    /// Конфликт брони нужно решить на отдельном экране этапа 4.
+    /// </summary>
+    public event EventHandler<SyncConflictResolveRequest>? BookingConflictRequested;
+
+    /// <summary>
     /// Поля серверного варианта: подпись и значение.
     /// </summary>
     public ObservableCollection<SyncConflictField> ServerFields { get; } = [];
@@ -87,6 +98,7 @@ public sealed partial class SyncConflictViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(ShowLoading))]
     [NotifyPropertyChangedFor(nameof(ShowMissing))]
     [NotifyPropertyChangedFor(nameof(ShowConflict))]
+    [NotifyPropertyChangedFor(nameof(ShowBookingRedirect))]
     [NotifyPropertyChangedFor(nameof(HasConflict))]
     private bool _isLoading = true;
 
@@ -96,6 +108,9 @@ public sealed partial class SyncConflictViewModel : ObservableObject
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ShowMissing))]
     [NotifyPropertyChangedFor(nameof(ShowConflict))]
+    [NotifyPropertyChangedFor(nameof(ShowBookingRedirect))]
+    [NotifyPropertyChangedFor(nameof(IsBookingConflict))]
+    [NotifyPropertyChangedFor(nameof(BookingConflictLocation))]
     [NotifyPropertyChangedFor(nameof(HasConflict))]
     private bool _isMissing = true;
 
@@ -164,7 +179,30 @@ public sealed partial class SyncConflictViewModel : ObservableObject
     /// <summary>
     /// Показывать сравнение и кнопки решения.
     /// </summary>
-    public bool ShowConflict => !IsMissing && !IsLoading;
+    public bool ShowConflict => !IsMissing && !IsLoading && !IsBookingConflict;
+
+    /// <summary>
+    /// Показывать переход на отдельный экран решения конфликта брони.
+    /// </summary>
+    public bool ShowBookingRedirect => IsBookingConflict && !IsLoading;
+
+    /// <summary>
+    /// Конфликт относится к видам брони этапа 4 и решается на отдельном экране.
+    /// </summary>
+    public bool IsBookingConflict =>
+        !IsMissing
+        && _operation is
+        {
+            Kind: OutboxOperationKind.CreateBooking or OutboxOperationKind.RescheduleBooking,
+        };
+
+    /// <summary>
+    /// Адрес экрана решения конфликта брони либо <c>null</c> для прежних видов.
+    /// </summary>
+    public string? BookingConflictLocation =>
+        IsBookingConflict && _operationId is { } operationId && _operation is { } operation
+            ? SyncConflictNavigation.Location(operationId, operation.Kind)
+            : null;
 
     /// <summary>
     /// Есть ошибка последнего действия.
@@ -197,9 +235,9 @@ public sealed partial class SyncConflictViewModel : ObservableObject
     public bool HasLocalBody => !string.IsNullOrWhiteSpace(LocalBody);
 
     /// <summary>
-    /// «Оставить серверное» доступно у любого существующего конфликта.
+    /// «Оставить серверное» доступно у любого существующего конфликта прежних видов.
     /// </summary>
-    public bool CanKeepServer => !IsMissing && _operation is not null;
+    public bool CanKeepServer => !IsMissing && _operation is not null && !IsBookingConflict;
 
     /// <summary>
     /// «Повторить моё» доступно для правки отзыва и профиля с серверной версией.
@@ -219,6 +257,11 @@ public sealed partial class SyncConflictViewModel : ObservableObject
         && _operation is { } operation
         && operation.Kind == OutboxOperationKind.ReviewDelete
         && operation.Conflict?.CurrentUpdatedAt is not null;
+
+    /// <summary>
+    /// Переход на отдельный экран доступен только для конфликтов брони.
+    /// </summary>
+    public bool CanOpenBookingConflict => IsBookingConflict;
 
     /// <summary>
     /// Повтор и правка возможны только для операций, у которых есть ожидаемая версия.
@@ -323,6 +366,12 @@ public sealed partial class SyncConflictViewModel : ObservableObject
             return;
         }
 
+        if (_operation is { } kept && SyncConflictNavigation.IsBookingKind(kept.Kind))
+        {
+            // Бронь этапа 4 решается на своём экране: удаление здесь потеряло бы операцию.
+            return;
+        }
+
         ErrorMessage = null;
 
         bool deleted;
@@ -373,11 +422,32 @@ public sealed partial class SyncConflictViewModel : ObservableObject
     [RelayCommand(CanExecute = nameof(CanEdit))]
     private void Edit()
     {
-        if (_operationId is { } operationId && _operation is { } operation)
+        if (_operationId is { } operationId
+            && _operation is { } operation
+            && !SyncConflictNavigation.IsBookingKind(operation.Kind))
         {
             EditRequested?.Invoke(
                 this,
                 new SyncConflictEditRequest(operationId, operation.Kind));
+        }
+    }
+
+    /// <summary>
+    /// Открывает экран решения конфликта брони этапа 4.
+    /// </summary>
+    [RelayCommand(CanExecute = nameof(CanOpenBookingConflict))]
+    private void OpenBookingConflict()
+    {
+        if (_operationId is { } operationId
+            && _operation is { } operation
+            && SyncConflictNavigation.IsBookingKind(operation.Kind))
+        {
+            BookingConflictRequested?.Invoke(
+                this,
+                new SyncConflictResolveRequest(
+                    operationId,
+                    operation.Kind,
+                    SyncConflictNavigation.Location(operationId, operation.Kind)));
         }
     }
 
@@ -395,6 +465,12 @@ public sealed partial class SyncConflictViewModel : ObservableObject
     {
         if (_operationId is not { } operationId)
         {
+            return;
+        }
+
+        if (_operation is { } retried && SyncConflictNavigation.IsBookingKind(retried.Kind))
+        {
+            // Виды брони не повторяются из общего сравнения: это сделает booking-conflict.
             return;
         }
 
@@ -437,7 +513,9 @@ public sealed partial class SyncConflictViewModel : ObservableObject
 
         ErrorMessage = null;
         KindText = SyncConflictItem.KindLabel(operation.Kind);
-        Description = OutboxText.DescribeConflict(operation);
+        Description = SyncConflictNavigation.IsBookingKind(operation.Kind)
+            ? BookingOutboxText.DescribeConflict(operation)
+            : OutboxText.DescribeConflict(operation);
         IsMissing = false;
 
         ServerFields.Clear();
@@ -447,8 +525,13 @@ public sealed partial class SyncConflictViewModel : ObservableObject
         LocalSummary = null;
         LocalBody = null;
 
-        FillServer(operation, operation.Conflict);
-        FillLocal(operation);
+        // Виды брони не разбирают общий снимок: их payload и альтернативы показывает
+        // booking-conflict, а этот экран только безопасно ведёт на него.
+        if (!SyncConflictNavigation.IsBookingKind(operation.Kind))
+        {
+            FillServer(operation, operation.Conflict);
+            FillLocal(operation);
+        }
 
         NotifyCommands();
     }
@@ -717,6 +800,11 @@ public sealed partial class SyncConflictViewModel : ObservableObject
     /// </summary>
     private void NotifyCommands()
     {
+        OnPropertyChanged(nameof(IsBookingConflict));
+        OnPropertyChanged(nameof(BookingConflictLocation));
+        OnPropertyChanged(nameof(ShowBookingRedirect));
+        OnPropertyChanged(nameof(ShowConflict));
+        OnPropertyChanged(nameof(CanOpenBookingConflict));
         OnPropertyChanged(nameof(CanKeepServer));
         OnPropertyChanged(nameof(CanRetryMine));
         OnPropertyChanged(nameof(CanEdit));
@@ -726,6 +814,7 @@ public sealed partial class SyncConflictViewModel : ObservableObject
         RetryMineCommand.NotifyCanExecuteChanged();
         EditCommand.NotifyCanExecuteChanged();
         DeleteAnywayCommand.NotifyCanExecuteChanged();
+        OpenBookingConflictCommand.NotifyCanExecuteChanged();
     }
 
     /// <summary>

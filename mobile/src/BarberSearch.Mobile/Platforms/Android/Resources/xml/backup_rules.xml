@@ -10,8 +10,29 @@
 	Имя файла — {ApplicationId}.microsoft.maui.essentials.preferences.xml: его задаёт
 	Preferences.GetPrivatePreferencesSharedName в .NET MAUI. При смене ApplicationId
 	в BarberSearch.Mobile.csproj это имя нужно поменять и здесь, и в data_extraction_rules.xml.
+
+	Три локальные базы этапа 4 лежат в FileSystem.AppDataDirectory — это files/ приложения
+	(домен file). Ключ SQLCipher хранится в SecureStorage поверх Android Keystore и в копию не
+	попадает, поэтому базы и их sidecar-файлы (-wal, -shm, -journal) и временные *.migrating
+	исключаются явно: даже если include когда-нибудь расширят, восстановленная база без ключа
+	не откроется и только сломает локальное состояние. Остальные файлы приложения в копию не
+	входят, потому что include перечисляет только sharedpref.
+
+	Медиа-кэш лежит в FileSystem.CacheDirectory (cache/media-cache). Каталог cache/ Android
+	не включает в Auto Backup и transfer по умолчанию; явное исключение фиксирует это правило,
+	чтобы оно не пропало при будущей правке include.
 -->
 <full-backup-content>
 	<include domain="sharedpref" path="." />
 	<exclude domain="sharedpref" path="ru.klipp.mobile.microsoft.maui.essentials.preferences.xml" />
+	<exclude domain="file" path="offline-cache.db" />
+	<exclude domain="file" path="offline-cache.db-*" />
+	<exclude domain="file" path="offline-cache.db.migrating*" />
+	<exclude domain="file" path="offline-outbox.db" />
+	<exclude domain="file" path="offline-outbox.db-*" />
+	<exclude domain="file" path="offline-outbox.db.migrating*" />
+	<exclude domain="file" path="offline-sync.db" />
+	<exclude domain="file" path="offline-sync.db-*" />
+	<exclude domain="file" path="offline-sync.db.migrating*" />
+	<exclude domain="root" path="cache/media-cache" />
 </full-backup-content>

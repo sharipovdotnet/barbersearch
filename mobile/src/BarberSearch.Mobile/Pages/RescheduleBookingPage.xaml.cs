@@ -1,4 +1,5 @@
 using BarberSearch.Contracts.BarberProfiles.GetBarberSlots;
+using BarberSearch.Mobile.Core.Offline;
 using BarberSearch.Mobile.Core.ViewModels;
 
 namespace BarberSearch.Mobile.Pages;
@@ -13,10 +14,12 @@ namespace BarberSearch.Mobile.Pages;
 /// вкладка объектами маршрута: эндпоинта «получить запись по id» нет, а строка уже несёт
 /// и бронь, и загруженную карточку мастера.
 /// </para>
-/// <para>
-/// Успех переноса применяется к строке владельца здесь, а не во ViewModel экрана: только
-/// вкладка знает, как переставить время, баннер и бейдж «Ближайшая запись».
-/// </para>
+    /// <para>
+    /// Успех прямого переноса применяется к строке владельца здесь, а не во ViewModel экрана:
+    /// только вкладка знает, как переставить время, баннер и бейдж «Ближайшая запись». Перенос,
+    /// поставленный в очередь, экран не применяет: новое время подтвердит сервер, а покажет его
+    /// «Записи» после события очереди.
+    /// </para>
 /// </remarks>
 public partial class RescheduleBookingPage : ContentPage, IQueryAttributable
 {
@@ -26,6 +29,7 @@ public partial class RescheduleBookingPage : ContentPage, IQueryAttributable
     public const string Route = "reschedule";
 
     private readonly RescheduleBookingViewModel _viewModel;
+    private readonly IOutboxEvents _outboxEvents;
 
     private BookingListItem? _item;
     private BookingsViewModel? _owner;
@@ -41,13 +45,18 @@ public partial class RescheduleBookingPage : ContentPage, IQueryAttributable
     /// Создаёт экран переноса.
     /// </summary>
     /// <param name="viewModel">Состояние экрана.</param>
-    public RescheduleBookingPage(RescheduleBookingViewModel viewModel)
+    /// <param name="outboxEvents">
+    /// События очереди: по ним экран пересчитывает запрет второго переноса.
+    /// </param>
+    public RescheduleBookingPage(RescheduleBookingViewModel viewModel, IOutboxEvents outboxEvents)
     {
         ArgumentNullException.ThrowIfNull(viewModel);
+        ArgumentNullException.ThrowIfNull(outboxEvents);
 
         InitializeComponent();
 
         _viewModel = viewModel;
+        _outboxEvents = outboxEvents;
 
         BindingContext = viewModel;
     }
@@ -87,6 +96,9 @@ public partial class RescheduleBookingPage : ContentPage, IQueryAttributable
 
         _viewModel.Initialize(item);
         _viewModel.Rescheduled += OnRescheduled;
+        _viewModel.RescheduleQueued += OnRescheduleQueued;
+
+        _ = _viewModel.RefreshPendingAsync();
 
         if (_isAppeared)
         {
@@ -117,6 +129,9 @@ public partial class RescheduleBookingPage : ContentPage, IQueryAttributable
 
         _isAppeared = true;
 
+        _outboxEvents.Changed -= OnOutboxChanged;
+        _outboxEvents.Changed += OnOutboxChanged;
+
         _visibility?.Dispose();
         _visibility = PageVisibility.Watch(
             this,
@@ -125,6 +140,7 @@ public partial class RescheduleBookingPage : ContentPage, IQueryAttributable
 
         if (_queryApplied)
         {
+            await _viewModel.RefreshPendingAsync();
             await _viewModel.LoadSlotsAsync();
         }
     }
@@ -138,6 +154,8 @@ public partial class RescheduleBookingPage : ContentPage, IQueryAttributable
     /// </remarks>
     protected override void OnDisappearing()
     {
+        _outboxEvents.Changed -= OnOutboxChanged;
+
         _visibility?.Dispose();
         _visibility = null;
 
@@ -188,4 +206,31 @@ public partial class RescheduleBookingPage : ContentPage, IQueryAttributable
         // Успешный путь: запрос уже завершён, экран закрыт — освобождаем отмену сетки.
         _viewModel.Dispose();
     }
+
+    /// <summary>
+    /// Закрывает экран после постановки переноса в очередь.
+    /// </summary>
+    /// <remarks>
+    /// Сервер ещё не подтвердил перенос, поэтому строка владельца не получает новое время и
+    /// баннер: «Записи» покажут «Перенос ожидает подтверждения», а применят время только после
+    /// подтверждения операции. Прямой путь без очереди по-прежнему закрывает экран из
+    /// <see cref="OnRescheduled"/>.
+    /// </remarks>
+    /// <param name="sender">ViewModel экрана переноса.</param>
+    /// <param name="e">Признак постановки в очередь.</param>
+    private async void OnRescheduleQueued(object? sender, EventArgs e)
+    {
+        await Shell.Current.GoToAsync("..");
+
+        // Успешный путь: запрос уже завершён, экран закрыт — освобождаем отмену сетки.
+        _viewModel.Dispose();
+    }
+
+    /// <summary>
+    /// Пересчитывает запрет второго переноса по событию очереди в UI-потоке.
+    /// </summary>
+    /// <param name="sender">Источник события очереди.</param>
+    /// <param name="e">Событие очереди.</param>
+    private void OnOutboxChanged(object? sender, OutboxChangedEventArgs e) =>
+        Dispatcher.Dispatch(() => _ = _viewModel.OnOutboxChangedAsync(e));
 }

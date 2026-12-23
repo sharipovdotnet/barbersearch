@@ -94,4 +94,47 @@ public static class CacheKeys
     /// <param name="barberProfileId">Идентификатор карточки мастера.</param>
     /// <returns>Имя ресурса без префикса.</returns>
     public static string BarberReviews(Guid barberProfileId) => $"barber:{barberProfileId:D}:reviews";
+
+    /// <summary>
+    /// Префикс ресурсов кэша слотов создания записи.
+    /// </summary>
+    /// <remarks>
+    /// Ключ хранится как публичный (<see cref="Public"/>): слоты не принадлежат пользователю
+    /// и переживают выход. Префикс используется очисткой записей старше суток.
+    /// </remarks>
+    public const string BarberSlotsResourcePrefix = "slots:";
+
+    /// <summary>
+    /// Префикс ресурсов кэша слотов переноса записи.
+    /// </summary>
+    /// <remarks>
+    /// Ключ хранится как пользовательский (<see cref="User"/>): при завершении сессии он
+    /// очищается существующим <c>ISessionDataCleaner</c>. Префикс используется очисткой
+    /// записей старше суток.
+    /// </remarks>
+    public const string RescheduleSlotsResourcePrefix = "reschedule-slots:";
+
+    /// <summary>
+    /// Имя ресурса сетки слотов мастера на дату.
+    /// </summary>
+    /// <param name="barberProfileId">Идентификатор профиля мастера.</param>
+    /// <param name="salonId">Идентификатор салона.</param>
+    /// <param name="hairServiceId">Идентификатор услуги справочника либо <c>null</c> — «любая».</param>
+    /// <param name="date">Локальная дата салона.</param>
+    /// <returns>Имя ресурса без префикса.</returns>
+    public static string BarberSlots(
+        Guid barberProfileId,
+        Guid salonId,
+        Guid? hairServiceId,
+        DateOnly date) =>
+        $"{BarberSlotsResourcePrefix}{barberProfileId:N}:{salonId:N}:{(hairServiceId is { } service ? service.ToString("N", System.Globalization.CultureInfo.InvariantCulture) : "any")}:{date.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture)}";
+
+    /// <summary>
+    /// Имя ресурса сетки слотов переноса записи на дату.
+    /// </summary>
+    /// <param name="bookingId">Идентификатор брони.</param>
+    /// <param name="date">Локальная дата салона.</param>
+    /// <returns>Имя ресурса без префикса.</returns>
+    public static string RescheduleSlots(Guid bookingId, DateOnly date) =>
+        $"{RescheduleSlotsResourcePrefix}{bookingId:N}:{date.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture)}";
 }

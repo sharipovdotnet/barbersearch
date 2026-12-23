@@ -21,29 +21,55 @@
     -->
     <Grid Padding="16" RowDefinitions="Auto,Auto,*" RowSpacing="12">
 
-        <!-- Баннер о результате действия: отмена, перенос или отзыв. -->
-        <Border
-            Grid.Row="0"
-            Padding="12"
-            BackgroundColor="{AppThemeBinding Light={StaticResource Muted}, Dark={StaticResource MutedDark}}"
-            IsVisible="{Binding IsAnnouncementVisible}"
-            Stroke="Transparent"
-            StrokeShape="RoundRectangle 10">
-            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-                <Label
-                    LineBreakMode="WordWrap"
-                    Text="{Binding Announcement}"
-                    VerticalOptions="Center" />
-                <Button
-                    Grid.Column="1"
-                    BackgroundColor="{AppThemeBinding Light={StaticResource Secondary}, Dark={StaticResource SecondaryDark}}"
-                    Command="{Binding DismissAnnouncementCommand}"
-                    MinimumHeightRequest="44"
-                    MinimumWidthRequest="44"
-                    Text="{loc:Translate Key='Закрыть'}"
-                    TextColor="{AppThemeBinding Light={StaticResource SecondaryForeground}, Dark={StaticResource SecondaryForegroundDark}}" />
-            </Grid>
-        </Border>
+        <!-- Результат подтверждённой брони (квитанция) и баннер действия лежат одной колонкой:
+             скрытая строка высоты не занимает, а результат фоновой операции не спорит с
+             баннером отмены или отзыва. -->
+        <VerticalStackLayout Grid.Row="0" Spacing="12">
+            <Border
+                Padding="12"
+                BackgroundColor="{AppThemeBinding Light={StaticResource Muted}, Dark={StaticResource MutedDark}}"
+                IsVisible="{Binding HasReceipt}"
+                Stroke="Transparent"
+                StrokeShape="RoundRectangle 10">
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                    <Label
+                        LineBreakMode="WordWrap"
+                        Text="{Binding ReceiptMessage}"
+                        VerticalOptions="Center" />
+                    <Button
+                        Grid.Column="1"
+                        BackgroundColor="{AppThemeBinding Light={StaticResource Secondary}, Dark={StaticResource SecondaryDark}}"
+                        Command="{Binding DismissReceiptCommand}"
+                        MinimumHeightRequest="44"
+                        MinimumWidthRequest="44"
+                        Text="{loc:Translate Key='Понятно'}"
+                        TextColor="{AppThemeBinding Light={StaticResource SecondaryForeground}, Dark={StaticResource SecondaryForegroundDark}}" />
+                </Grid>
+            </Border>
+
+            <!-- Баннер о результате действия: отмена, перенос или отзыв. -->
+            <Border
+                Padding="12"
+                BackgroundColor="{AppThemeBinding Light={StaticResource Muted}, Dark={StaticResource MutedDark}}"
+                IsVisible="{Binding IsAnnouncementVisible}"
+                Stroke="Transparent"
+                StrokeShape="RoundRectangle 10">
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                    <Label
+                        LineBreakMode="WordWrap"
+                        Text="{Binding Announcement}"
+                        VerticalOptions="Center" />
+                    <Button
+                        Grid.Column="1"
+                        BackgroundColor="{AppThemeBinding Light={StaticResource Secondary}, Dark={StaticResource SecondaryDark}}"
+                        Command="{Binding DismissAnnouncementCommand}"
+                        MinimumHeightRequest="44"
+                        MinimumWidthRequest="44"
+                        Text="{loc:Translate Key='Закрыть'}"
+                        TextColor="{AppThemeBinding Light={StaticResource SecondaryForeground}, Dark={StaticResource SecondaryForegroundDark}}" />
+                </Grid>
+            </Border>
+        </VerticalStackLayout>
 
         <!-- Вкладки: выбранная подпись — Primary, вторая — Muted; состояние несёт ViewModel. -->
         <Grid Grid.Row="1" ColumnDefinitions="*,*" ColumnSpacing="8">
@@ -232,6 +258,24 @@
                                             VerticalOptions="Center" />
                                     </Grid>
 
+                                    <!-- Цена ожидающей заявки предварительная: сервер уточнит
+                                         её при подтверждении. -->
+                                    <Label
+                                        FontSize="12"
+                                        IsVisible="{Binding IsPriceProvisional}"
+                                        LineBreakMode="WordWrap"
+                                        Text="{Binding ProvisionalPriceText}"
+                                        TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
+
+                                    <!-- Ожидаемое время переноса: подтверждённое время визита
+                                         остаётся старым, а здесь подпись ожидания и новый момент. -->
+                                    <Label
+                                        FontSize="12"
+                                        IsVisible="{Binding HasPendingReschedule}"
+                                        LineBreakMode="WordWrap"
+                                        Text="{Binding ExpectedRescheduleText}"
+                                        TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
+
                                     <!-- Бейджи: ближайшая запись, статус и обратный отсчёт. -->
                                     <FlexLayout
                                         AlignItems="Center"
@@ -337,6 +381,7 @@
                                         TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
                                     <Label
                                         FontSize="12"
+                                        IsVisible="{Binding HasDurationText}"
                                         Text="{Binding DurationText}"
                                         TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
 
@@ -364,7 +409,7 @@
                                          OutboxText и, при отказе сервера, причина с повтором и
                                          удалением. Пока статуса нет, строки высоты не занимают. -->
                                     <controls:OutboxStatusView
-                                        IsVisible="{Binding HasPendingOperation}"
+                                        IsVisible="{Binding ShowPendingStatus}"
                                         Text="{Binding PendingStatusText}" />
                                     <Label
                                         FontSize="12"
@@ -382,10 +427,10 @@
                                             Clicked="OnDeletePendingClicked"
                                             Text="{loc:Translate Key='Удалить'}" />
                                     </HorizontalStackLayout>
-                                    <!-- Конфликт отмены: статус «Нужно решить» уже в
-                                         OutboxStatusView, здесь объяснение и переход к
-                                         сравнению. «Повторить»/«Удалить» остаются только
-                                         у Failed и на конфликте не показываются. -->
+                                    <!-- Конфликт операции: статус «Нужно решить» уже в
+                                         бейдже или OutboxStatusView, здесь объяснение и
+                                         переход к решению. «Повторить»/«Удалить» остаются
+                                         только у Failed и на конфликте не показываются. -->
                                     <Label
                                         FontSize="12"
                                         IsVisible="{Binding HasPendingConflict}"

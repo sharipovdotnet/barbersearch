@@ -18,8 +18,14 @@ public sealed record SyncOptions
     /// <summary>Ключ конфигурации эпохи: <c>Sync:CurrentEpoch</c>.</summary>
     public const string CURRENT_EPOCH_KEY = "Sync:CurrentEpoch";
 
+    /// <summary>Ключ конфигурации окна хранения tombstone: <c>Sync:TombstoneRetentionDays</c>.</summary>
+    public const string TOMBSTONE_RETENTION_DAYS_KEY = "Sync:TombstoneRetentionDays";
+
     /// <summary>Эпоха по умолчанию: <c>1</c>.</summary>
     public const int DEFAULT_CURRENT_EPOCH = 1;
+
+    /// <summary>Окно хранения tombstone по умолчанию: <c>90</c> дней.</summary>
+    public const int DEFAULT_TOMBSTONE_RETENTION_DAYS = 90;
 
     /// <summary>Размер страницы delta по умолчанию.</summary>
     public const int DEFAULT_PAGE_LIMIT = 100;
@@ -35,6 +41,19 @@ public sealed record SyncOptions
     /// </summary>
     public int CurrentEpoch { get; init; } = DEFAULT_CURRENT_EPOCH;
 
-    /// <summary>Печатает только эпоху: секретов в настройках нет.</summary>
-    public override string ToString() => $"SyncOptions {{ CurrentEpoch = {CurrentEpoch} }}";
+    /// <summary>
+    /// Сколько дней хранятся tombstone-удаления; <c>Sync:TombstoneRetentionDays</c>,
+    /// по умолчанию <c>90</c>, должно быть положительным.
+    /// </summary>
+    /// <remarks>
+    /// Tombstone старше этого окна удаляются фоновой очисткой, а курсор с моментом старше
+    /// <c>now - TombstoneRetentionDays</c> получает <c>409 sync.cursor.reset</c>: иначе
+    /// клиент мог бы пропустить удаление и оставить удалённую строку в локальном слое.
+    /// </remarks>
+    public int TombstoneRetentionDays { get; init; } = DEFAULT_TOMBSTONE_RETENTION_DAYS;
+
+    /// <summary>Печатает только несекретные числа: секретов в настройках нет.</summary>
+    public override string ToString()
+        => $"SyncOptions {{ CurrentEpoch = {CurrentEpoch}, "
+            + $"TombstoneRetentionDays = {TombstoneRetentionDays} }}";
 }

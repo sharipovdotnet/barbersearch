@@ -68,6 +68,11 @@ public partial class App : Application
 		// конструктора App.
 		_themes.ApplyStored();
 
+		// Локальные базы проверяются и мигрируют в фоне: Shell и окно не ждут миграцию.
+		// Хранилища и фабрика ждут подготовку лениво при первом обращении, поэтому отдельного
+		// барьера здесь нет; сбой инициализации не мешает онлайн-работе приложения.
+		_ = InitializeLocalDataAsync();
+
 		// Shell собирается из контейнера: страницы получают свои ViewModel через конструктор,
 		// а не через Activator.CreateInstance из DataTemplate.
 		var shell = _services.GetRequiredService<AppShell>();
@@ -87,6 +92,9 @@ public partial class App : Application
 		// Координатор офлайн-записи поднимает очередь после загрузки сессии: восстанавливает
 		// строки, бывшие в полёте, чистит старые отказы и просит первый прогон. Запуск идёт
 		// фоном и не задерживает окно; сбой очереди не должен мешать старту приложения.
+		// Инвалидатор кэша слотов создаётся до первого прогона, чтобы не пропустить
+		// Completed по брони, оставшейся в очереди с прошлого запуска.
+		InitializeSlotCacheInvalidator();
 		_outboxCoordinator = _services.GetRequiredService<OutboxSyncCoordinator>();
 		_ = StartOutboxAsync(_outboxCoordinator);
 
@@ -150,6 +158,26 @@ public partial class App : Application
 		catch (Exception)
 		{
 			// Фоновая очередь не должна мешать запуску приложения.
+		}
+	}
+
+	/// <summary>
+	/// Создаёт инвалидатор кэша слотов, чтобы его подписка на очередь жила всё приложение.
+	/// </summary>
+	/// <remarks>
+	/// Синглтон удерживается контейнером и событиями очереди, поэтому ссылку здесь хранить не
+	/// нужно. Сбой композиции не должен мешать открытию окна: инвалидация — подсказка экрану,
+	/// а следующий онлайн-запрос всё равно обновит сетку.
+	/// </remarks>
+	private void InitializeSlotCacheInvalidator()
+	{
+		try
+		{
+			_ = _services.GetRequiredService<BookingSlotCacheInvalidator>();
+		}
+		catch (Exception)
+		{
+			// Инвалидатор не создан — онлайн-чтение слотов продолжает работать.
 		}
 	}
 
@@ -223,6 +251,28 @@ public partial class App : Application
 		catch (Exception)
 		{
 			// Фоновая страховка: недоступная база или хранилище не должны ронять старт.
+		}
+	}
+
+	/// <summary>
+	/// Запускает проверку и миграцию локальных баз в фоне.
+	/// </summary>
+	/// <remarks>
+	/// Окно не блокируется: локальные данные — вспомогательная часть, и приложение должно
+	/// открываться даже при недоступном ключе или повреждённой базе. Состояние покажет
+	/// диагностический экран, а не стартовый экран.
+	/// </remarks>
+	private async Task InitializeLocalDataAsync()
+	{
+		try
+		{
+			var initializer = _services.GetRequiredService<ILocalDataInitializer>();
+
+			await initializer.InitializeAsync().ConfigureAwait(false);
+		}
+		catch (Exception)
+		{
+			// Фоновая подготовка: недоступные локальные данные не должны ронять запуск.
 		}
 	}
 }

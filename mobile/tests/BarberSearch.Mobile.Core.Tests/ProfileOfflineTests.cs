@@ -575,6 +575,12 @@ public sealed class ProfileOfflineTests
 
         public Task ClearUserDataAsync(CancellationToken cancellationToken = default) =>
             _inner.ClearUserDataAsync(cancellationToken);
+
+        public Task<int> RemoveOlderThanAsync(
+            string? keyPrefix,
+            TimeSpan maxAge,
+            CancellationToken cancellationToken = default) =>
+            _inner.RemoveOlderThanAsync(keyPrefix, maxAge, cancellationToken);
     }
 
     /// <summary>

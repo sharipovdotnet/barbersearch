@@ -73,10 +73,31 @@ public sealed class BookingListItemTests
         Assert.False(item.HasBarberPhone);
     }
 
+    [Fact]
+    public void UpdatedAt_DefaultSnapshot_MapsToNull()
+    {
+        var item = Create("+79991234567");
+
+        Assert.Null(item.UpdatedAt);
+    }
+
+    [Fact]
+    public void UpdatedAt_ServerSnapshot_MapsToValue()
+    {
+        var updatedAt = new DateTimeOffset(2026, 11, 12, 8, 30, 0, TimeSpan.Zero);
+        var item = new BookingListItem(
+            Booking("+79991234567", updatedAt),
+            new DateTimeOffset(2026, 11, 15, 12, 0, 0, TimeSpan.Zero));
+
+        Assert.Equal(updatedAt, item.UpdatedAt);
+    }
+
     private static BookingListItem Create(string? barberPhoneNumber) =>
         new(Booking(barberPhoneNumber), new DateTimeOffset(2026, 11, 15, 12, 0, 0, TimeSpan.Zero));
 
-    private static BookingResponse Booking(string? barberPhoneNumber) =>
+    private static BookingResponse Booking(
+        string? barberPhoneNumber,
+        DateTimeOffset updatedAt = default) =>
         new(
             BookingId,
             UserId,
@@ -93,5 +114,6 @@ public sealed class BookingListItemTests
             null,
             new DateTimeOffset(2026, 11, 10, 9, 0, 0, TimeSpan.Zero),
             false,
-            barberPhoneNumber);
+            barberPhoneNumber,
+            updatedAt);
 }

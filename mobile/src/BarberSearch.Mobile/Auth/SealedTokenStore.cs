@@ -147,8 +147,8 @@ public sealed class SealedTokenStore : ISealedTokenStore
         if (!_hasSealedBlob)
         {
             // Первая запись при включении: с диска уходит открытая пара, но только она одна —
-            // защищённая запись ключа данных и блоб живут в том же SecureStorage, и RemoveAll
-            // обычного хранилища стёр бы их вместе с парой.
+            // защищённая запись ключа данных, блоб и ключ локальных баз живут в том же
+            // SecureStorage, поэтому удаляется ровно запись auth.tokens.
             await SecureStorageTokenStore.RemovePairAsync(cancellationToken).ConfigureAwait(false);
         }
 

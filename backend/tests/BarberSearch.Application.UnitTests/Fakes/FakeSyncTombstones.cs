@@ -48,6 +48,15 @@ public sealed class FakeSyncTombstones : ISyncTombstones, IFakeTransactionPartic
         return Task.CompletedTask;
     }
 
+    public Task<int> DeleteOlderThanAsync(
+        DateTimeOffset cutoff,
+        CancellationToken cancellationToken = default)
+    {
+        var removed = _rows.RemoveAll(row => row.DeletedAt < cutoff);
+
+        return Task.FromResult(removed);
+    }
+
     public void BeginTransaction() => _snapshot = [.. _rows];
 
     public void CommitTransaction() => _snapshot = null;

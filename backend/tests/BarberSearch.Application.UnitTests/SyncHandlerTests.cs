@@ -469,7 +469,8 @@ public class SyncHandlerTests
         var handler = new GetSyncBookingsHandler(
             repository,
             FakeCurrentUser.Anonymous(),
-            new SyncOptions());
+            new SyncOptions(),
+            new FakeTimeProvider(Now));
 
         var result = await handler.Handle(new GetSyncBookingsQuery(null, null), CancellationToken.None);
 
@@ -477,8 +478,57 @@ public class SyncHandlerTests
         Assert.Equal(ApiErrorCodes.Auth.Unauthorized, result.Error.Errors[0].Code);
     }
 
+    [Fact]
+    public async Task GetSyncBookings_CursorOlderThanRetention_ReturnsResetWithoutReading()
+    {
+        var repository = new FakeSyncRepository();
+        var userId = Guid.CreateVersion7();
+        var staleCursor = SyncCursorCodec.Encode(
+            1,
+            userId,
+            SyncResources.Bookings,
+            Now - TimeSpan.FromDays(SyncOptions.DEFAULT_TOMBSTONE_RETENTION_DAYS + 1),
+            Guid.CreateVersion7());
+        var handler = CreateSyncHandler(repository, userId);
+
+        var result = await handler.Handle(
+            new GetSyncBookingsQuery(staleCursor, null),
+            CancellationToken.None);
+
+        Assert.True(result.IsFailure);
+        Assert.Equal(ApiErrorCodes.Sync.CursorReset, result.Error.Errors[0].Code);
+        Assert.Null(repository.LastLimit);
+        Assert.Null(repository.LastCursor);
+    }
+
+    [Fact]
+    public async Task GetSyncBookings_CursorInsideRetention_ReadsIncrement()
+    {
+        var repository = new FakeSyncRepository();
+        var userId = Guid.CreateVersion7();
+        var freshCursor = SyncCursorCodec.Encode(
+            1,
+            userId,
+            SyncResources.Bookings,
+            Now - TimeSpan.FromDays(SyncOptions.DEFAULT_TOMBSTONE_RETENTION_DAYS - 1),
+            Guid.CreateVersion7());
+        var handler = CreateSyncHandler(repository, userId);
+
+        var result = await handler.Handle(
+            new GetSyncBookingsQuery(freshCursor, null),
+            CancellationToken.None);
+
+        Assert.True(result.IsSuccess);
+        Assert.NotNull(repository.LastCursor);
+        Assert.Equal(SyncOptions.DEFAULT_PAGE_LIMIT + 1, repository.LastLimit);
+    }
+
     private static GetSyncBookingsHandler CreateSyncHandler(FakeSyncRepository repository, Guid userId)
-        => new(repository, new FakeCurrentUser(userId), new SyncOptions());
+        => new(
+            repository,
+            new FakeCurrentUser(userId),
+            new SyncOptions(),
+            new FakeTimeProvider(Now));
 
     private static FakeSyncRepository CreateSyncRepositoryWithOneChange()
         => new()
@@ -507,7 +557,9 @@ public class SyncHandlerTests
             null,
             null,
             Now,
-            false);
+            false,
+            null,
+            Now);
 
     private static DeleteReviewHandler CreateDeleteHandler(
         FakeReviewRepository reviews,

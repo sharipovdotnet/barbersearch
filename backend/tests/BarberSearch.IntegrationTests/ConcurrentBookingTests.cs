@@ -1,6 +1,10 @@
 using System.Net;
 using System.Net.Http.Json;
+using BarberSearch.Contracts.Common;
 using BarberSearch.Contracts.Bookings.CreateBooking;
+using BarberSearch.Infrastructure.Postgresql;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace BarberSearch.IntegrationTests;
@@ -63,6 +67,66 @@ public sealed class ConcurrentBookingTests
                 var body = await conflict.Content.ReadAsStringAsync();
                 Assert.Contains("booking.add.", body, StringComparison.Ordinal);
             }
+        }
+        finally
+        {
+            foreach (var response in responses)
+            {
+                response.Dispose();
+            }
+        }
+    }
+
+    [Fact(Timeout = 240_000)]
+    public async Task Parallel_same_key_bookings_return_the_same_booking_id()
+    {
+        await using var app = await TestApp.StartAsync(_database);
+        var data = new TestData(app);
+        var barber = await data.CreateBookableBarberAsync("Concurrent Same Key Barber");
+
+        var email = $"concurrent-same-key-{Guid.NewGuid():N}@barbersearch.test";
+        var customerId = await app.RegisterAsync(email);
+        await app.AuthenticateAsync(email);
+
+        var start = new DateTimeOffset(DateTime.UtcNow.Date.AddDays(45).AddHours(12), TimeSpan.Zero);
+        var key = $"same-key-{Guid.NewGuid():N}";
+        var requests = Enumerable.Range(0, ATTEMPTS)
+            .Select(_ => new CreateBookingRequest(
+                barber.Profile.Id,
+                barber.Service.Id,
+                barber.Salon.Id,
+                start,
+                key,
+                "concurrent same-key test"))
+            .ToArray();
+
+        var responses = await Task.WhenAll(requests.Select(request =>
+            app.Client.PostAsJsonAsync("api/bookings", request)));
+
+        try
+        {
+            Assert.All(
+                responses,
+                response => Assert.Equal(HttpStatusCode.Created, response.StatusCode));
+
+            var ids = new List<Guid>();
+
+            foreach (var response in responses)
+            {
+                var body = await response.Content.ReadFromJsonAsync<CreatedResourceResponse>();
+                Assert.NotNull(body);
+                ids.Add(body.Id);
+            }
+
+            Assert.Single(ids.Distinct());
+
+            await using var scope = app.Services.CreateAsyncScope();
+            var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            var stored = await db.Bookings
+                .AsNoTracking()
+                .CountAsync(booking => booking.UserId == customerId
+                                        && booking.IdempotencyKey == key);
+            Assert.Equal(1, stored);
         }
         finally
         {
