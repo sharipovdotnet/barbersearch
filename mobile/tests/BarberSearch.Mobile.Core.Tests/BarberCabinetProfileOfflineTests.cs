@@ -507,7 +507,8 @@ public sealed class BarberCabinetProfileOfflineTests
             new DateTimeOffset(2026, 11, 14, 18, 0, 0, TimeSpan.Zero),
             isAvatarBlocked,
             avatarStatus,
-            rejectionReason);
+            rejectionReason,
+            new DateTimeOffset(2026, 1, 1, 9, 0, 0, TimeSpan.Zero));
 
     private static BarberSearchApiException ApiError(HttpStatusCode statusCode, string errorCode) =>
         new(statusCode, "Request failed.", [errorCode], new Dictionary<string, string[]>());

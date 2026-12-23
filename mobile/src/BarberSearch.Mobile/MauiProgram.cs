@@ -14,6 +14,7 @@ using BarberSearch.Mobile.Core.Api.QuickSignIn;
 using BarberSearch.Mobile.Core.Api.Reviews;
 using BarberSearch.Mobile.Core.Api.Salons;
 using BarberSearch.Mobile.Core.Api.Support;
+using BarberSearch.Mobile.Core.Api.Sync;
 using BarberSearch.Mobile.Core.Auth;
 using BarberSearch.Mobile.Core.Auth.QuickSignIn;
 using BarberSearch.Mobile.Core.Configuration;
@@ -25,11 +26,13 @@ using BarberSearch.Mobile.Core.Offline;
 using BarberSearch.Mobile.Core.Push;
 using BarberSearch.Mobile.Core.Search;
 using BarberSearch.Mobile.Core.Support;
+using BarberSearch.Mobile.Core.Sync;
 using BarberSearch.Mobile.Core.Theming;
 using BarberSearch.Mobile.Core.ViewModels;
 using BarberSearch.Mobile.Core.ViewModels.Admin;
 using BarberSearch.Mobile.Core.ViewModels.Barber;
 using BarberSearch.Mobile.Core.ViewModels.Support;
+using BarberSearch.Mobile.Core.ViewModels.Sync;
 using BarberSearch.Mobile.Devices;
 using BarberSearch.Mobile.Localization;
 using BarberSearch.Mobile.Navigation;
@@ -37,6 +40,7 @@ using BarberSearch.Mobile.Pages;
 using BarberSearch.Mobile.Push;
 using BarberSearch.Mobile.Services;
 using BarberSearch.Mobile.State;
+using BarberSearch.Mobile.Sync;
 using BarberSearch.Mobile.Theming;
 using BarberSearch.Mobile.Views.Barber;
 using BarberBookingsSectionView = BarberSearch.Mobile.Views.Barber.BarberBookingsView;
@@ -48,7 +52,7 @@ namespace BarberSearch.Mobile;
 /// <summary>
 /// Композиционный корень приложения: зависимости экранов и адрес API.
 /// </summary>
-public static class MauiProgram
+public static partial class MauiProgram
 {
     /// <summary>
     /// Ключ метаданных сборки, в которые .csproj пишет хост из <c>-p:DevApiHost</c>.
@@ -360,6 +364,42 @@ public static class MauiProgram
         builder.Services.AddSingleton<IOutboxSync, OutboxSyncService>();
         builder.Services.AddSingleton<OutboxSyncCoordinator>();
 
+        // Офлайн-синхронизация этапа 3: отдельный канонический слой в приватной папке, движок
+        // delta поверх общего HttpClient с Bearer, события для экранов, очистка владельца при
+        // выходе, журнал без PII и фоновый раннер. Всё синглтоны: канонический слой, движок,
+        // координатор и события одни на приложение, чтобы фон и передний план не запускали
+        // дублирующие прогоны и не спорили за один и тот же файл.
+        builder.Services.AddSingleton<ISyncStore>(static _ => new SqliteSyncStore(
+            Path.Combine(FileSystem.AppDataDirectory, "offline-sync.db"),
+            TimeProvider.System));
+        builder.Services.AddHttpClient<ISyncApi, SyncApi>(ConfigureHttpClient)
+            .AddHttpMessageHandler<AuthenticatedHttpHandler>();
+        builder.Services.AddSingleton<SyncEvents>();
+        builder.Services.AddSingleton<ISyncEvents>(
+            static services => services.GetRequiredService<SyncEvents>());
+        builder.Services.AddSingleton<IDeltaSync, DeltaSyncService>();
+        builder.Services.AddSingleton<DeltaSyncCoordinator>();
+        builder.Services.AddSingleton<ISyncSessionCleaner, SyncSessionCleaner>();
+        builder.Services.AddSingleton<ISyncDiagnostics, MauiSyncDiagnostics>();
+        builder.Services.AddSingleton<IOutboxConflictResolver, OutboxConflictResolver>();
+
+        // Раннер создаётся фабрикой: необязательные параметры конструктора (журнал и бюджет)
+        // контейнер разрешать не должен. Бюджет остаётся значением по умолчанию, а журнал
+        // передаётся явно, чтобы фоновые прогоны тоже писали обезличенные события.
+        builder.Services.AddSingleton<IBackgroundSyncRunner>(static services => new BackgroundSyncRunner(
+            services.GetRequiredService<TokenSession>(),
+            services.GetRequiredService<CoreConnectivity>(),
+            services.GetRequiredService<IOutboxSync>(),
+            services.GetRequiredService<IDeltaSync>(),
+            services.GetRequiredService<IOutboxOwnerProvider>(),
+            services.GetRequiredService<TimeProvider>(),
+            services.GetRequiredService<ISyncDiagnostics>()));
+
+        // Пока платформенного блока нет, фоновая работа — заглушка. Android/iOS реализуют
+        // partial-метод и заменяют планировщик своим через RemoveAll + AddSingleton.
+        builder.Services.AddSingleton<IBackgroundSyncScheduler, NullBackgroundSyncScheduler>();
+        RegisterPlatformBackgroundSync(builder);
+
         // Цикл автоповтора чтения — свой у каждого transient-экрана: общий на приложение
         // повторял бы запрос одного экрана, пока другой уже ушёл. Регистрация явная, хотя
         // параметр конструктора необязательный: контейнер не должен полагаться на умолчание
@@ -418,6 +458,11 @@ public static class MauiProgram
         builder.Services.AddTransient<PinSetupViewModel>();
         builder.Services.AddTransient<MyReviewsViewModel>();
         builder.Services.AddTransient<EditReviewViewModel>();
+
+        // Экраны конфликтов этапа 3 живут один визит: список перечитывается при появлении
+        // и по событиям очереди, а сравнение заново читает операцию с её снимком.
+        builder.Services.AddTransient<SyncConflictsViewModel>();
+        builder.Services.AddTransient<SyncConflictViewModel>();
 
         // Избранное открывается из «Профиля» и живёт один визит: список перечитывается
         // свайпом, а состояние прошлого пользователя хранить нечего.
@@ -502,6 +547,8 @@ public static class MauiProgram
         builder.Services.AddTransient<PinSetupPage>();
         builder.Services.AddTransient<MyReviewsPage>();
         builder.Services.AddTransient<EditReviewPage>();
+        builder.Services.AddTransient<SyncConflictsPage>();
+        builder.Services.AddTransient<SyncConflictPage>();
         builder.Services.AddTransient<FavoritesPage>();
         builder.Services.AddTransient<RegisterPage>();
         builder.Services.AddTransient<ForgotPasswordPage>();
@@ -567,4 +614,16 @@ public static class MauiProgram
         httpClient.BaseAddress = services.GetRequiredService<BarberSearchApiOptions>().BaseAddress;
         httpClient.Timeout = TimeSpan.FromSeconds(30);
     }
+
+    /// <summary>
+    /// Подключает платформенный планировщик фоновой синхронизации.
+    /// </summary>
+    /// <param name="builder">Построитель приложения, чей контейнер дополняется регистрацией.</param>
+    /// <remarks>
+    /// Объявлен partial-методом, чтобы Android и iOS добавляли свой планировщик в отдельных
+    /// файлах и не правили общий <c>MauiProgram</c>. Пока реализации нет (например, при
+    /// сборке без платформенного блока), вызов компилируется и ничего не делает: остаётся
+    /// <see cref="NullBackgroundSyncScheduler"/>.
+    /// </remarks>
+    static partial void RegisterPlatformBackgroundSync(MauiAppBuilder builder);
 }

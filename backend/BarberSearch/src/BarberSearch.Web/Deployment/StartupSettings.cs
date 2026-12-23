@@ -3,6 +3,7 @@ using BarberSearch.Application.Addresses;
 using BarberSearch.Application.Emails;
 using BarberSearch.Application.Push;
 using BarberSearch.Application.SupportRequests;
+using BarberSearch.Application.Sync;
 using BarberSearch.Domain;
 using BarberSearch.Web.Auth;
 
@@ -53,6 +54,7 @@ public sealed record StartupSettings
     private const string SUPPORT_TELEGRAM_CHAT_ID_KEY = "Support:TelegramChatId";
     private const string SUPPORT_RETENTION_DAYS_KEY = "Support:RetentionDays";
     private const string SUPPORT_CLEANUP_INTERVAL_MINUTES_KEY = "Support:CleanupIntervalMinutes";
+    private const string SYNC_CURRENT_EPOCH_KEY = "Sync:CurrentEpoch";
     private const string PIN_PEPPER_KEY = "App:PinPepper";
 
     /// <summary>
@@ -143,6 +145,16 @@ public sealed record StartupSettings
     /// <c>Support:CleanupIntervalMinutes</c> — 1..1440; значения вне диапазона роняют старт.
     /// </remarks>
     public required SupportOptions Support { get; init; }
+
+    /// <summary>
+    /// Настройки delta-синхронизации: эпоха <c>Sync:CurrentEpoch</c>, по умолчанию <c>1</c>.
+    /// </summary>
+    /// <remarks>
+    /// Смена эпохи — серверный сброс для всех клиентов: старые курсоры получают
+    /// <c>409 sync.cursor.reset</c>, и клиент начинает полную синхронизацию нового поколения.
+    /// Значение вне диапазона (меньше 1 или не число) роняет старт.
+    /// </remarks>
+    public required SyncOptions Sync { get; init; }
 
     /// <summary>
     /// Перец к 4-значному коду входа по <c>App:PinPepper</c>.
@@ -260,6 +272,15 @@ public sealed record StartupSettings
             Push = ReadPushOptions(configuration),
             AddressSuggestions = ReadAddressSuggestions(configuration, environment),
             Support = ReadSupportOptions(configuration),
+            Sync = new SyncOptions
+            {
+                CurrentEpoch = ReadInt(
+                    configuration,
+                    SYNC_CURRENT_EPOCH_KEY,
+                    SyncOptions.DEFAULT_CURRENT_EPOCH,
+                    min: 1,
+                    max: int.MaxValue)
+            },
             PinPepper = ReadPinPepper(configuration)
         };
     }

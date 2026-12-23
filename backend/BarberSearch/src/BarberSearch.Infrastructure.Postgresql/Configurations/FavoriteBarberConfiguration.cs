@@ -50,5 +50,9 @@ public class FavoriteBarberConfiguration : IEntityTypeConfiguration<FavoriteBarb
 
         builder.HasIndex(x => x.BarberProfileId)
             .HasDatabaseName("ix_favorite_barbers_barber_profile_id");
+
+        // Delta-синхронизация избранного: порядок (updated_at, id) в пределах владельца.
+        builder.HasIndex(x => new { x.UserId, x.UpdatedAt, x.Id })
+            .HasDatabaseName("ix_favorite_barbers_user_id_updated_at_id");
     }
 }

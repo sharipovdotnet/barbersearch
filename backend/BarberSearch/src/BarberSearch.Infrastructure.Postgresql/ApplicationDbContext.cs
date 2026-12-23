@@ -23,6 +23,7 @@ using BarberSearch.Domain.TimeOffs;
 using BarberSearch.Domain.Users;
 using BarberSearch.Domain.WorkingSchedules;
 using BarberSearch.Infrastructure.Postgresql.Audit;
+using BarberSearch.Infrastructure.Postgresql.Sync;
 using BarberSearch.Infrastructure.Postgresql.Telegram;
 using Microsoft.EntityFrameworkCore;
 
@@ -86,6 +87,9 @@ public class ApplicationDbContext : DbContext
 
     // Идемпотентность вебхука Telegram (инфраструктурная таблица)
     public DbSet<TelegramUpdate> TelegramUpdates => Set<TelegramUpdate>();
+
+    // Tombstone-удаления для delta-синхронизации (инфраструктурная таблица)
+    public DbSet<SyncTombstone> SyncTombstones => Set<SyncTombstone>();
 
     // Аудит
     public DbSet<AuditLogEntry> AuditLogs => Set<AuditLogEntry>();

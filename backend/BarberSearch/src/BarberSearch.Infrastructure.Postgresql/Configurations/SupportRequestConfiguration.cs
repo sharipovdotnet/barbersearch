@@ -105,5 +105,9 @@ public class SupportRequestConfiguration : IEntityTypeConfiguration<SupportReque
         builder.HasIndex(x => new { x.UserId, x.LastMessageAt, x.Id })
             .IsDescending(false, true, true)
             .HasDatabaseName("ix_support_requests_user_id_last_message_at");
+
+        // Delta-синхронизация поддержки: порядок (updated_at, id) в пределах владельца.
+        builder.HasIndex(x => new { x.UserId, x.UpdatedAt, x.Id })
+            .HasDatabaseName("ix_support_requests_user_id_updated_at_id");
     }
 }

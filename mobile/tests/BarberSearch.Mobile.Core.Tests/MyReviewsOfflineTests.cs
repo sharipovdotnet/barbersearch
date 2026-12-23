@@ -642,10 +642,11 @@ public sealed class MyReviewsOfflineTests
             Guid reviewId,
             int rating,
             string? text,
-            CancellationToken cancellationToken = default) =>
+            CancellationToken cancellationToken = default,
+            DateTimeOffset? expectedUpdatedAt = null) =>
             Update(reviewId, rating, text);
 
-        public Task DeleteReviewAsync(Guid reviewId, CancellationToken cancellationToken = default) =>
+        public Task DeleteReviewAsync(Guid reviewId, CancellationToken cancellationToken = default, DateTimeOffset? expectedUpdatedAt = null) =>
             Delete(reviewId);
     }
 

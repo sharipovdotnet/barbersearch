@@ -541,7 +541,8 @@ public sealed class FakeUserRepository : IUserRepository, IFakeTransactionPartic
                 user.LastLoginAt,
                 user.IsAvatarBlocked,
                 user.AvatarModerationStatus,
-                user.AvatarRejectionReason));
+                user.AvatarRejectionReason,
+                user.UpdatedAt));
     }
 
     /// <summary>

@@ -611,7 +611,8 @@ internal sealed class FakeAccountApi : IAccountApi
         string lastName,
         string? phoneNumber,
         string? avatarUrl,
-        CancellationToken cancellationToken = default) =>
+        CancellationToken cancellationToken = default,
+        DateTimeOffset? expectedUpdatedAt = null) =>
         throw new NotSupportedException("Кабинет не правит профиль аккаунта.");
 
     public Task ChangePasswordAsync(

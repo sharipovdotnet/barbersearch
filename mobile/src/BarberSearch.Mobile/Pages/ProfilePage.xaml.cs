@@ -1,6 +1,8 @@
 using BarberSearch.Mobile.Core.Auth;
 using BarberSearch.Mobile.Core.Localization;
 using BarberSearch.Mobile.Core.Navigation;
+using BarberSearch.Mobile.Core.Offline;
+using BarberSearch.Mobile.Core.Sync;
 using BarberSearch.Mobile.Core.ViewModels;
 using BarberSearch.Mobile.Theming;
 
@@ -26,6 +28,8 @@ public partial class ProfilePage : ContentPage
 {
     private readonly ProfileViewModel _viewModel;
     private readonly TokenSession _session;
+    private readonly IOutboxEvents? _outboxEvents;
+    private readonly ISyncEvents? _syncEvents;
 
     /// <summary>
     /// Область «страница видна»: из неё растёт автоповтор, пока вкладка на виду.
@@ -49,7 +53,20 @@ public partial class ProfilePage : ContentPage
     /// <param name="viewModel">Состояние экрана.</param>
     /// <param name="session">Сессия, чьё завершение возвращает форму входа.</param>
     /// <param name="themes">Сервис темы для переключателя «Системная / Светлая / Тёмная».</param>
-    public ProfilePage(ProfileViewModel viewModel, TokenSession session, ThemeService themes)
+    /// <param name="outboxEvents">
+    /// События очереди: по ним строка конфликтов хаба пересчитывается без ручного обновления.
+    /// Необязателен, чтобы прежние вызовы без подписки не менялись.
+    /// </param>
+    /// <param name="syncEvents">
+    /// События канонического слоя: по профилю хаб тихо перечитывает свои данные. Стоит
+    /// последним необязательным параметром, чтобы прежние вызовы не менялись.
+    /// </param>
+    public ProfilePage(
+        ProfileViewModel viewModel,
+        TokenSession session,
+        ThemeService themes,
+        IOutboxEvents? outboxEvents = null,
+        ISyncEvents? syncEvents = null)
     {
         ArgumentNullException.ThrowIfNull(viewModel);
         ArgumentNullException.ThrowIfNull(session);
@@ -59,6 +76,8 @@ public partial class ProfilePage : ContentPage
 
         _viewModel = viewModel;
         _session = session;
+        _outboxEvents = outboxEvents;
+        _syncEvents = syncEvents;
 
         ThemeSwitch.Initialize(themes);
 
@@ -74,6 +93,7 @@ public partial class ProfilePage : ContentPage
         _viewModel.BarberRequestRequested += OnBarberRequestRequested;
         _viewModel.AdminRequested += OnAdminRequested;
         _viewModel.BarberCabinetRequested += OnBarberCabinetRequested;
+        _viewModel.ConflictsRequested += OnConflictsRequested;
     }
 
     /// <summary>
@@ -94,10 +114,16 @@ public partial class ProfilePage : ContentPage
         _session.SessionEnded -= OnSessionEnded;
         _session.SessionEnded += OnSessionEnded;
 
+        _outboxEvents?.Changed -= OnOutboxChanged;
+        _outboxEvents?.Changed += OnOutboxChanged;
+
+        _syncEvents?.Changed -= OnSyncChanged;
+        _syncEvents?.Changed += OnSyncChanged;
+
         _visibility?.Dispose();
         _visibility = PageVisibility.Watch(
             this,
-            _viewModel.StartAutoRetry,
+            OnPageShown,
             _viewModel.StopAutoRetry);
 
         await _viewModel.InitializeAsync();
@@ -117,6 +143,9 @@ public partial class ProfilePage : ContentPage
 
         _session.SessionEnded -= OnSessionEnded;
 
+        _outboxEvents?.Changed -= OnOutboxChanged;
+        _syncEvents?.Changed -= OnSyncChanged;
+
         base.OnDisappearing();
     }
 
@@ -133,6 +162,53 @@ public partial class ProfilePage : ContentPage
         var isExpired = !_viewModel.IsSigningOut;
 
         Dispatcher.Dispatch(() => _viewModel.ApplySessionEndedState(isExpired));
+    }
+
+    /// <summary>
+    /// Сообщает, что страница видна, и пересчитывает строку конфликтов.
+    /// </summary>
+    /// <remarks>
+    /// Возврат из фона не вызывает <see cref="OnAppearing"/>, поэтому счётчик обновляется
+    /// здесь же, на UI-потоке. Чтение очереди локальное, ошибок наружу не бросает.
+    /// </remarks>
+    private void OnPageShown()
+    {
+        _viewModel.StartAutoRetry();
+        _ = _viewModel.RefreshConflictCountAsync();
+    }
+
+    /// <summary>
+    /// Передаёт событие очереди ViewModel в UI-потоке.
+    /// </summary>
+    /// <remarks>
+    /// Событие приходит с того потока, где изменилась очередь (часто фонового); счётчик
+    /// строки хаба должен меняться в UI-потоке. Задача не ожидается: ViewModel сама
+    /// проглатывает сбой чтения, а страница не должна блокироваться.
+    /// </remarks>
+    private void OnOutboxChanged(object? sender, OutboxChangedEventArgs e) =>
+        Dispatcher.Dispatch(() => _ = _viewModel.OnOutboxChangedAsync(e));
+
+    /// <summary>
+    /// Передаёт delta-событие ViewModel в UI-потоке.
+    /// </summary>
+    /// <param name="sender">Источник событий.</param>
+    /// <param name="e">Какой ресурс изменился.</param>
+    private void OnSyncChanged(object? sender, SyncAppliedEventArgs e) =>
+        Dispatcher.Dispatch(() => _ = _viewModel.OnSyncAppliedAsync(e.Resource));
+
+    /// <summary>
+    /// Открывает список конфликтов outbox.
+    /// </summary>
+    /// <remarks>
+    /// Список живёт поверх стека «Профиля», как «Личные данные»: возврат оставляет хаб на
+    /// месте. Цикл автоповтора останавливается до перехода — push-навигация Shell может не
+    /// вызвать <see cref="OnDisappearing"/>.
+    /// </remarks>
+    private async void OnConflictsRequested(object? sender, EventArgs e)
+    {
+        _viewModel.StopAutoRetry();
+
+        await Shell.Current.GoToAsync(SyncRoutes.Conflicts);
     }
 
     /// <summary>

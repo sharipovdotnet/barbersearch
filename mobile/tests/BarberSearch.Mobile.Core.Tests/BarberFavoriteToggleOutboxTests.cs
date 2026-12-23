@@ -626,6 +626,12 @@ public sealed class BarberFavoriteToggleOutboxTests
             CancellationToken cancellationToken = default) =>
             inner.GetOperationsAsync(ownerId, kind, entityKey, cancellationToken);
 
+        public Task<OutboxOperation?> GetOperationAsync(
+            Guid ownerId,
+            Guid operationId,
+            CancellationToken cancellationToken = default) =>
+            inner.GetOperationAsync(ownerId, operationId, cancellationToken);
+
         public Task<OutboxOperation?> RetryAsync(
             Guid ownerId,
             Guid operationId,
@@ -693,6 +699,33 @@ public sealed class BarberFavoriteToggleOutboxTests
                 now,
                 cancellationToken);
 
+        public Task<OutboxOperation?> MarkConflictAsync(
+            Guid ownerId,
+            Guid operationId,
+            OutboxConflict conflict,
+            int? httpStatus,
+            string? errorCode,
+            IReadOnlyList<string> errorCodes,
+            DateTimeOffset now,
+            CancellationToken cancellationToken = default) =>
+            inner.MarkConflictAsync(
+                ownerId,
+                operationId,
+                conflict,
+                httpStatus,
+                errorCode,
+                errorCodes,
+                now,
+                cancellationToken);
+
+        public Task<OutboxOperation?> ResolveConflictAsync(
+            Guid ownerId,
+            Guid operationId,
+            string payloadJson,
+            DateTimeOffset now,
+            CancellationToken cancellationToken = default) =>
+            inner.ResolveConflictAsync(ownerId, operationId, payloadJson, now, cancellationToken);
+
         public Task SetMetaAsync(
             string key,
             string value,
@@ -723,7 +756,8 @@ public sealed class BarberFavoriteToggleOutboxTests
             string lastName,
             string? phoneNumber,
             string? avatarUrl,
-            CancellationToken cancellationToken = default) =>
+            CancellationToken cancellationToken = default,
+            DateTimeOffset? expectedUpdatedAt = null) =>
             throw new NotSupportedException("Переключатель не правит профиль аккаунта.");
 
         public Task ChangePasswordAsync(

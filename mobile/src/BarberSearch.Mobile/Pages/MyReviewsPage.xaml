@@ -264,6 +264,11 @@
                                         IsVisible="{Binding HasPendingOperation}"
                                         Text="{Binding PendingStatusText}" />
                                     <Label
+                                        IsVisible="{Binding HasPendingConflict}"
+                                        LineBreakMode="WordWrap"
+                                        Text="{Binding PendingConflictText}"
+                                        TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
+                                    <Label
                                         IsVisible="{Binding HasPendingFailure}"
                                         LineBreakMode="WordWrap"
                                         Text="{Binding PendingFailureText}"
@@ -287,6 +292,13 @@
                                             IsEnabled="{Binding CanModify}"
                                             Text="{loc:Translate Key='Удалить'}"
                                             TextColor="{AppThemeBinding Light={StaticResource Destructive}, Dark={StaticResource DestructiveDark}}" />
+                                        <Button
+                                            Margin="0,0,8,8"
+                                            BackgroundColor="{AppThemeBinding Light={StaticResource Secondary}, Dark={StaticResource SecondaryDark}}"
+                                            Clicked="OnResolveConflictClicked"
+                                            IsVisible="{Binding HasPendingConflict}"
+                                            Text="{loc:Translate Key='Решить'}"
+                                            TextColor="{AppThemeBinding Light={StaticResource SecondaryForeground}, Dark={StaticResource SecondaryForegroundDark}}" />
                                         <Button
                                             Margin="0,0,8,8"
                                             BackgroundColor="{AppThemeBinding Light={StaticResource Secondary}, Dark={StaticResource SecondaryDark}}"

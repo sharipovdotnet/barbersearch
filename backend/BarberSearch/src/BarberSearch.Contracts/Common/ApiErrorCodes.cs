@@ -331,6 +331,16 @@ public static class ApiErrorCodes
         public const string CancelIdempotencyKeyInvalid = "booking.cancel.idempotencyKey";
 
         /// <summary>
+        /// Бронь уже в терминальном статусе (отменена, завершена, неявка), поэтому отмена
+        /// невозможна; <c>409</c>.
+        /// </summary>
+        /// <remarks>
+        /// Значение существовало в домене (<c>Booking.Cancel</c>); константа добавлена, чтобы
+        /// контроллер прикладывал актуальную бронь в <c>current</c>, не повторяя строку.
+        /// </remarks>
+        public const string CancelInvalidStatus = "booking.cancel.invalidStatus";
+
+        /// <summary>
         /// Пользователь для ручной записи не найден или неактивен; <c>404</c>.
         /// </summary>
         /// <remarks>
@@ -1433,6 +1443,16 @@ public static class ApiErrorCodes
         /// Строку изменил или удалил параллельный запрос; <c>409</c>.
         /// </summary>
         public const string UpdateConcurrencyConflict = UpdatePrefix + ".concurrencyConflict";
+
+        /// <summary>
+        /// Удаляемый отзыв изменился после того, как клиент его прочитал; <c>409</c>.
+        /// </summary>
+        /// <remarks>
+        /// Отдельный код от <see cref="UpdateConcurrencyConflict"/>: удаление — своя операция
+        /// с собственным префиксом, и клиент различает конфликт правки и конфликт удаления.
+        /// Вместе с кодом контроллер прикладывает актуальный снимок (<c>current</c>).
+        /// </remarks>
+        public const string DeleteConcurrencyConflict = DeletePrefix + ".concurrencyConflict";
     }
 
     /// <summary>
@@ -1950,6 +1970,41 @@ public static class ApiErrorCodes
 
         /// <summary>Проигранная оптимистическая блокировка обновления; <c>409</c>.</summary>
         public const string UpdateConcurrencyConflict = UpdatePrefix + ".concurrencyConflict";
+    }
+
+    /// <summary>
+    /// Delta-синхронизация пользовательских данных: курсор, лимит страницы и сброс.
+    /// </summary>
+    /// <remarks>
+    /// Ошибки delta — обычный <c>ProblemDetails</c> с <c>errorCodes</c>, без расширения
+    /// <c>current</c>. <c>sync.cursor.reset</c> — не ошибка данных: клиент начинает полную
+    /// синхронизацию нового поколения, не стирая старые строки до её завершения.
+    /// </remarks>
+    public static class Sync
+    {
+        /// <summary>
+        /// Курсор не декодируется: не base64url, не JSON, неверный формат или поля; <c>400</c>.
+        /// </summary>
+        /// <remarks>
+        /// Отдельный код от сброса: битый курсор — ошибка клиента или транспорта, а не
+        /// смена эпохи. Клиент в обоих случаях начинает полную синхронизацию, но различает их в логах.
+        /// </remarks>
+        public const string CursorInvalid = "sync.cursor.invalid";
+
+        /// <summary>
+        /// Курсор относится к другому пользователю, ресурсу или эпохе либо имеет неизвестную
+        /// версию формата; <c>409</c>.
+        /// </summary>
+        /// <remarks>
+        /// Сервер не возвращает данные: чужим курсором нельзя открыть чужие строки, а после
+        /// смены <c>Sync:CurrentEpoch</c> клиент обязан сделать полную синхронизацию.
+        /// </remarks>
+        public const string CursorReset = "sync.cursor.reset";
+
+        /// <summary>
+        /// Лимит страницы вне диапазона <c>1..200</c>; <c>400</c>.
+        /// </summary>
+        public const string LimitInvalid = "sync.limit.invalid";
     }
 
     /// <summary>

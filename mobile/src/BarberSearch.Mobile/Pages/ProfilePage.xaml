@@ -443,6 +443,37 @@
                 </Border>
 
                 <!--
+                    Строка конфликтов outbox: видна, только когда есть операции со статусом
+                    «Нужно решить». Никаких уведомлений и новых иконок: строка повторяет
+                    существующий вид строки хаба, а число берётся из очереди. Нажатие
+                    открывает список конфликтов поверх стека «Профиля».
+                -->
+                <Border
+                    Padding="12"
+                    IsVisible="{Binding HasConflicts}"
+                    MinimumHeightRequest="56"
+                    SemanticProperties.Description="{Binding ConflictHubText}"
+                    StrokeShape="RoundRectangle 10">
+                    <Border.GestureRecognizers>
+                        <TapGestureRecognizer Command="{Binding OpenConflictsCommand}" />
+                    </Border.GestureRecognizers>
+                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                        <Label
+                            FontFamily="GeistMedium"
+                            FontSize="16"
+                            LineBreakMode="WordWrap"
+                            Text="{Binding ConflictHubText}"
+                            VerticalTextAlignment="Center" />
+                        <Label
+                            Grid.Column="1"
+                            FontSize="20"
+                            Text="›"
+                            TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}"
+                            VerticalTextAlignment="Center" />
+                    </Grid>
+                </Border>
+
+                <!--
                     «Кабинет мастера» — карточка-строка над заявкой и видна только роли
                     Barber. Это единственный вход в кабинет: отдельной вкладки нет, потому
                     что роль редкая. Строка остаётся и мастеру без профиля — кабинет сам

@@ -1,5 +1,6 @@
 using BarberSearch.Contracts.Reviews.UpdateReview;
 using BarberSearch.Mobile.Core.Auth;
+using BarberSearch.Mobile.Core.Navigation;
 using BarberSearch.Mobile.Core.Offline;
 using BarberSearch.Mobile.Core.ViewModels;
 
@@ -13,6 +14,9 @@ namespace BarberSearch.Mobile.Pages;
 /// Страница резолвится из DI фабрикой маршрута, а строку списка и её ViewModel получает
 /// объектами маршрута: эндпоинта «получить отзыв по id» нет. Успех применяется к строке
 /// владельца здесь же — только список знает, как заменить статус и показать баннер.
+/// В режиме «Изменить» из конфликта вместо строки передаётся идентификатор операции
+/// <c>conflictOperationId</c>: форма заполняется из payload очереди, а сохранение идёт
+/// через резолвер конфликтов.
 /// </para>
 /// <para>
 /// Подписка на <see cref="TokenSession.SessionEnded"/> снимается при уходе со страницы,
@@ -61,11 +65,12 @@ public partial class EditReviewPage : ContentPage, IQueryAttributable
     }
 
     /// <summary>
-    /// Принимает строку списка и её ViewModel.
+    /// Принимает строку списка и её ViewModel либо идентификатор конфликтной операции.
     /// </summary>
     /// <remarks>
-    /// Без любого из двух параметров заполнять форму нечем: страница сразу закрывается,
-    /// вместо того чтобы править неизвестно какой отзыв.
+    /// В обычном режиме без строки или её ViewModel заполнять форму нечем: страница сразу
+    /// закрывается, вместо того чтобы править неизвестно какой отзыв. Конфликтный режим
+    /// читает операцию из очереди по <c>conflictOperationId</c> и не требует строки списка.
     /// </remarks>
     /// <param name="query">Параметры маршрута.</param>
     public void ApplyQueryAttributes(IDictionary<string, object> query)
@@ -74,6 +79,20 @@ public partial class EditReviewPage : ContentPage, IQueryAttributable
 
         if (_queryApplied)
         {
+            return;
+        }
+
+        if (TryReadConflictOperationId(query, out var conflictOperationId))
+        {
+            // «Изменить» из конфликта: строка списка и её ViewModel не передаются, операция
+            // читается из очереди по идентификатору, а сохранение идёт через резолвер.
+            _queryApplied = true;
+
+            _viewModel.Saved += OnSaved;
+            _viewModel.Queued += OnQueued;
+
+            Dispatcher.Dispatch(async () => await _viewModel.InitializeConflictAsync(conflictOperationId));
+
             return;
         }
 
@@ -94,6 +113,39 @@ public partial class EditReviewPage : ContentPage, IQueryAttributable
         _viewModel.Initialize(item);
         _viewModel.Saved += OnSaved;
         _viewModel.Queued += OnQueued;
+    }
+
+    /// <summary>
+    /// Читает идентификатор конфликтной операции из query-параметра маршрута.
+    /// </summary>
+    /// <remarks>
+    /// Shell передаёт параметры строкой, а прямая навигация с объектами — готовым
+    /// <see cref="Guid"/>; оба вида равноправны. Пустое значение параметром не считается.
+    /// </remarks>
+    private static bool TryReadConflictOperationId(
+        IDictionary<string, object> query,
+        out Guid operationId)
+    {
+        operationId = Guid.Empty;
+
+        if (!query.TryGetValue(SyncRoutes.ConflictOperationIdQuery, out var value))
+        {
+            return false;
+        }
+
+        switch (value)
+        {
+            case Guid guid when guid != Guid.Empty:
+                operationId = guid;
+
+                return true;
+            case string text when Guid.TryParse(text, out var parsed) && parsed != Guid.Empty:
+                operationId = parsed;
+
+                return true;
+            default:
+                return false;
+        }
     }
 
     /// <summary>

@@ -16,6 +16,7 @@ public sealed class OutboxTextTests
     [InlineData(OutboxOperationStatus.Pending, "Ожидает отправки")]
     [InlineData(OutboxOperationStatus.InFlight, "Отправляется…")]
     [InlineData(OutboxOperationStatus.Failed, "Не отправлено")]
+    [InlineData(OutboxOperationStatus.Conflict, "Нужно решить")]
     public void Status_Russian_ReturnsSharedStatusText(OutboxOperationStatus status, string expected)
     {
         using var _ = UseLocale(Locale.Ru);
@@ -27,6 +28,7 @@ public sealed class OutboxTextTests
     [InlineData(OutboxOperationStatus.Pending, "Waiting to send")]
     [InlineData(OutboxOperationStatus.InFlight, "Sending…")]
     [InlineData(OutboxOperationStatus.Failed, "Not sent")]
+    [InlineData(OutboxOperationStatus.Conflict, "Needs a decision")]
     public void Status_English_TranslatesStatus(OutboxOperationStatus status, string expected)
     {
         using var _ = UseLocale(Locale.En);

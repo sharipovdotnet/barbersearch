@@ -1,6 +1,8 @@
 using System.Globalization;
+using System.Diagnostics.CodeAnalysis;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Text.Json;
 using BarberSearch.Contracts.Auth.ChangePassword;
 using BarberSearch.Contracts.Auth.EmailChange;
 using BarberSearch.Contracts.Auth.Me;
@@ -91,18 +93,30 @@ public sealed class AccountApi : IAccountApi, IAccountAvatarApi
     }
 
     /// <inheritdoc />
+    [SuppressMessage(
+        "Design",
+        "CA1068",
+        Justification = "Ожидаемая версия идёт после токена отмены, чтобы сохранить прежние позиционные вызовы; именованный аргумент outbox.")]
     public async Task UpdateProfileAsync(
         Guid userId,
         string firstName,
         string lastName,
         string? phoneNumber,
         string? avatarUrl,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        DateTimeOffset? expectedUpdatedAt = null)
     {
-        var request = new UpdateUserProfileRequest(firstName, lastName, phoneNumber, avatarUrl);
+        var request = new UpdateUserProfileRequest(
+            firstName,
+            lastName,
+            phoneNumber,
+            avatarUrl,
+            expectedUpdatedAt?.ToUniversalTime());
+
+        using var content = CreateUpdateContent(request);
 
         using var response = await _httpClient
-            .PutAsJsonAsync(BuildProfilePath(userId), request, ApiJson.Options, cancellationToken)
+            .PutAsync(BuildProfilePath(userId), content, cancellationToken)
             .ConfigureAwait(false);
 
         await ThrowIfFailedAsync(response, cancellationToken).ConfigureAwait(false);
@@ -202,6 +216,28 @@ public sealed class AccountApi : IAccountApi, IAccountAvatarApi
         ApiRoutes.Path("users/"),
         userId.ToString("D", CultureInfo.InvariantCulture),
         "/profile");
+
+    /// <summary>
+    /// Собирает тело правки профиля.
+    /// </summary>
+    /// <remarks>
+    /// Тело строится из контракта бэкенда, чтобы расхождение полей ломало сборку. Сериализатор
+    /// пишет <c>null</c>-расширения явно, а этап 3 требует прежний JSON у вызовов без версии:
+    /// поэтому отсутствующая <c>expectedUpdatedAt</c> удаляется из уже собранного тела, а
+    /// <c>phoneNumber</c>/<c>avatarUrl</c> остаются <c>null</c>, как и раньше.
+    /// </remarks>
+    private static JsonContent CreateUpdateContent(UpdateUserProfileRequest request)
+    {
+        var body = JsonSerializer.SerializeToNode(request, ApiJson.Options)?.AsObject()
+            ?? throw new InvalidOperationException("The profile update request could not be serialized.");
+
+        if (request.ExpectedUpdatedAt is null)
+        {
+            body.Remove("expectedUpdatedAt");
+        }
+
+        return JsonContent.Create(body, options: ApiJson.Options);
+    }
 
     /// <summary>
     /// Бросает разобранную ошибку, если ответ неуспешный.

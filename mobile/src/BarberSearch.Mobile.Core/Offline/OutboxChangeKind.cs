@@ -19,4 +19,9 @@ public enum OutboxChangeKind
 
     /// <summary>Операция получила окончательный отказ.</summary>
     Failed,
+
+    /// <summary>
+    /// Операция переведена в <c>Conflict</c>: человек должен выбрать серверное или своё.
+    /// </summary>
+    Conflict,
 }

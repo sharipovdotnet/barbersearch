@@ -10,6 +10,7 @@ using BarberSearch.Application.Bookings.GetBookingRescheduleSlots;
 using BarberSearch.Application.Bookings.GetBookings;
 using BarberSearch.Application.Bookings.MarkBookingNoShow;
 using BarberSearch.Application.Bookings.RescheduleBooking;
+using BarberSearch.Application.Sync;
 using BarberSearch.Contracts.BarberProfiles.GetBarberSlots;
 using BarberSearch.Contracts.Bookings.AddBookingBarberNote;
 using BarberSearch.Contracts.Bookings.CancelBooking;
@@ -104,16 +105,37 @@ public class BookingsController : ApiController
     /// причина нужна только ветке барбера, и её отсутствие обрабатывает Application.
     /// Необязательный <c>idempotencyKey</c> в теле делает повтор отмены идемпотентным:
     /// уже отменённая бронь с тем же ключом отвечает <c>204</c> без повторных уведомлений.
+    /// Конфликт терминального статуса и проигранная гонка получают расширение <c>current</c>
+    /// с актуальной бронью; <c>404</c> снимок не читает.
     /// </remarks>
     [HttpPost("{bookingId:guid}/cancellation")]
     public async Task<ActionResult> Cancel(
         Guid bookingId,
         [FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] CancelBookingRequest? request,
         [FromServices] ICommandHandler<CancelBookingCommand> handler,
+        [FromServices] ISyncSnapshotReader snapshots,
         CancellationToken cancellationToken)
-        => ToActionResult(await handler.Handle(
+    {
+        var result = await handler.Handle(
             new CancelBookingCommand(bookingId, request?.Reason, request?.IdempotencyKey),
-            cancellationToken));
+            cancellationToken);
+
+        if (result.IsFailure
+            && IsSnapshotConflict(
+                result.Error,
+                ApiErrorCodes.Booking.CancelInvalidStatus,
+                ApiErrorCodes.Booking.UpdateConcurrencyConflict))
+        {
+            var current = await ReadSnapshotAsync(
+                () => snapshots.GetBookingAsync(bookingId, cancellationToken));
+            if (current is not null)
+            {
+                return FailureProblemDetails.CreateConflictWithCurrent(result.Error, current);
+            }
+        }
+
+        return ToActionResult(result);
+    }
 
     /// <summary>
     /// Помечает бронь как неявку. Слишком ранняя неявка — 400: правило Application.

@@ -17,6 +17,7 @@ using BarberSearch.Mobile.Core.Formatting;
 using BarberSearch.Mobile.Core.Localization;
 using BarberSearch.Mobile.Core.Offline;
 using BarberSearch.Mobile.Core.Push;
+using BarberSearch.Mobile.Core.Sync;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 
@@ -123,6 +124,18 @@ public sealed partial class ProfileViewModel : ObservableObject, IPinSetupOwner
     private readonly IOutbox? _outbox;
 
     /// <summary>
+    /// Очистка канонического слоя текущего владельца при явном выходе; <c>null</c> — экран
+    /// собран без неё (старые вызовы и тесты), и выход ведёт себя как до среза.
+    /// </summary>
+    /// <remarks>
+    /// Необязательный параметр в конце конструктора: существующие позиционные вызовы не
+    /// меняются. Очистка идёт только при явном выходе, после очереди и до очистки токена,
+    /// пока владелец ещё определяется. <c>401</c>/завершение сессии её не вызывают: данные
+    /// синхронизации при этом обязаны сохраниться.
+    /// </remarks>
+    private readonly ISyncSessionCleaner? _syncCleaner;
+
+    /// <summary>
     /// Вход по 4-значному коду: привязка устройства и та же политика попыток; <c>null</c> —
     /// экран собран без него, карточки кода тогда нет.
     /// </summary>
@@ -175,6 +188,30 @@ public sealed partial class ProfileViewModel : ObservableObject, IPinSetupOwner
     /// Профиль из базы; <c>null</c>, пока он не загружен или после выхода.
     /// </summary>
     private MyProfileResponse? _profile;
+
+    /// <summary>
+    /// Идёт тихое перечитывание хаба по delta-событию: второе чтение не запускается.
+    /// </summary>
+    /// <remarks>
+    /// Пока оно идёт, пришедшее событие только взводит один отложенный проход. Так два
+    /// изменения профиля подряд не порождают параллельных запросов, а последнее состояние
+    /// всё равно будет прочитано.
+    /// </remarks>
+    private bool _isApplyingProfileSync;
+
+    /// <summary>
+    /// За время текущего delta-перечитывания пришло ещё одно событие профиля.
+    /// </summary>
+    private bool _isProfileSyncPending;
+
+    /// <summary>
+    /// Идёт чтение профиля (первая загрузка, тихий повтор или delta-обновление).
+    /// </summary>
+    /// <remarks>
+    /// Отдельный признак, а не <see cref="IsProfileLoading"/>: тихие чтения не показывают
+    /// индикатор, но второй параллельный запрос по delta-событию всё равно не нужен.
+    /// </remarks>
+    private bool _isProfileReading;
 
     /// <summary>
     /// Цикл автоповтора чтения профиля: под причиной ошибки видна строка «Пробуем снова…».
@@ -294,6 +331,10 @@ public sealed partial class ProfileViewModel : ObservableObject, IPinSetupOwner
     /// Очередь неотправленных операций; <c>null</c> — очереди нет, предупреждения и очистки
     /// при выходе нет, как до среза. Стоит последним, чтобы прежние вызовы не менялись.
     /// </param>
+    /// <param name="syncCleaner">
+    /// Очистка канонического слоя текущего владельца при явном выходе; <c>null</c> — очищать
+    /// нечего. Стоит последним, чтобы прежние вызовы не менялись.
+    /// </param>
     public ProfileViewModel(
         IAuthApi authApi,
         IAccountApi accountApi,
@@ -307,7 +348,8 @@ public sealed partial class ProfileViewModel : ObservableObject, IPinSetupOwner
         PinSignInService? pinSignIn = null,
         IQuickSignInIntentStore? quickSignInIntent = null,
         IOfflineReader? offline = null,
-        IOutbox? outbox = null)
+        IOutbox? outbox = null,
+        ISyncSessionCleaner? syncCleaner = null)
     {
         ArgumentNullException.ThrowIfNull(authApi);
         ArgumentNullException.ThrowIfNull(accountApi);
@@ -325,6 +367,7 @@ public sealed partial class ProfileViewModel : ObservableObject, IPinSetupOwner
         _quickSignInIntent = quickSignInIntent;
         _offline = offline;
         _outbox = outbox;
+        _syncCleaner = syncCleaner;
 
         _pinKeypad = new PinKeypad(CompletePinAsync);
         _pinKeypad.InputStarted += OnPinInputStarted;
@@ -410,6 +453,16 @@ public sealed partial class ProfileViewModel : ObservableObject, IPinSetupOwner
     /// а не навигация: Core не знает о Shell.
     /// </remarks>
     public event EventHandler? BarberCabinetRequested;
+
+    /// <summary>
+    /// Нажата строка «Есть изменения, которые требуют решения»: страница открывает список
+    /// конфликтов.
+    /// </summary>
+    /// <remarks>
+    /// Событие, а не навигация: Core не знает о Shell. Список и сравнение живут поверх стека
+    /// «Профиля», поэтому возврат оставляет хаб и загруженный профиль на месте.
+    /// </remarks>
+    public event EventHandler? ConflictsRequested;
 
     /// <summary>
     /// Роль из профиля — мастер: строка «Кабинет мастера» видна.
@@ -1039,6 +1092,32 @@ public sealed partial class ProfileViewModel : ObservableObject, IPinSetupOwner
     public bool HasUnsentChanges => UnsentCount > 0;
 
     /// <summary>
+    /// Сколько операций текущего владельца ждут решения человека (<c>Conflict</c>).
+    /// </summary>
+    /// <remarks>
+    /// Число читается из очереди при появлении страницы, возврате из фона и по событиям
+    /// <c>IOutboxEvents</c>. Хаб показывает его строкой «Есть изменения, которые требуют
+    /// решения (N)»; при нуле строка скрыта. Свой счётчик не хранит конфликтующие payload'ы
+    /// и не является подтверждением outbox.
+    /// </remarks>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasConflicts))]
+    [NotifyPropertyChangedFor(nameof(ConflictHubText))]
+    private int _conflictCount;
+
+    /// <summary>
+    /// Есть ли конфликты, требующие решения: при нуле строка хаба скрыта.
+    /// </summary>
+    public bool HasConflicts => ConflictCount > 0;
+
+    /// <summary>
+    /// Текст строки хаба со счётчиком конфликтов.
+    /// </summary>
+    public string ConflictHubText => Loc.T(
+        "Есть изменения, которые требуют решения ({0})",
+        ConflictCount);
+
+    /// <summary>
     /// Можно ли править поля и нажимать «Войти».
     /// </summary>
     public bool IsFormEnabled => !IsSigningIn;
@@ -1092,6 +1171,10 @@ public sealed partial class ProfileViewModel : ObservableObject, IPinSetupOwner
             IsAuthenticated = true;
 
             await LoadProfileAsync(silent: _profile is not null || ProfileEmail is not null, cancellationToken);
+
+            // Счётчик конфликтов — локальное чтение очереди, а не сеть: строка хаба должна
+            // появиться и тогда, когда профиль не загрузился из-за обрыва связи.
+            await RefreshConflictCountAsync(cancellationToken);
 
             // Хаб уже можно показывать: статус заявки — вспомогательная подпись, и держать
             // из-за неё индикатор профиля значит задерживать экран ради второго чтения.
@@ -1147,6 +1230,140 @@ public sealed partial class ProfileViewModel : ObservableObject, IPinSetupOwner
         catch (Exception)
         {
             // Сбой хранилища не должен мешать выходу: прежнее число остаётся как было.
+        }
+    }
+
+    /// <summary>
+    /// Перечитывает число конфликтных операций текущего владельца для строки хаба.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Чтение очереди — best-effort: без очереди или без владельца счётчик становится нулём,
+    /// а при неожиданном сбое хранилища последнее показанное число сохраняется, чтобы
+    /// предупреждение не исчезло молча. Уже показанные данные экрана это не трогает.
+    /// </para>
+    /// <para>
+    /// Конфликт — не ошибка сети и не подтверждение операции: считаются только строки
+    /// <see cref="OutboxOperationStatus.Conflict"/>, остальные статусы остаются экранам-источникам.
+    /// </para>
+    /// </remarks>
+    /// <param name="cancellationToken">Токен отмены.</param>
+    public async Task RefreshConflictCountAsync(CancellationToken cancellationToken = default)
+    {
+        if (_outbox is null)
+        {
+            ConflictCount = 0;
+
+            return;
+        }
+
+        IReadOnlyList<OutboxOperation> operations;
+
+        try
+        {
+            operations = await _outbox.GetOperationsAsync(cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            // Отмена — не сбой: число остаётся прежним, экран просто закрыли.
+            return;
+        }
+        catch (Exception)
+        {
+            // Сбой хранилища не должен ронять хаб и молча снимать предупреждение:
+            // последнее показанное число остаётся, а следующее чтение попробует снова.
+            return;
+        }
+
+        ConflictCount = operations.Count(
+            operation => operation.Status == OutboxOperationStatus.Conflict);
+    }
+
+    /// <summary>
+    /// Пересчитывает строку конфликтов после изменения очереди.
+    /// </summary>
+    /// <remarks>
+    /// Событие приходит с того потока, где изменилась очередь; страница передаёт его сюда
+    /// уже в UI-потоке. Вид изменения не важен: конфликт мог появиться, разрешиться или
+    /// исчезнуть, поэтому строка пересчитывается целиком.
+    /// </remarks>
+    /// <param name="e">Что изменилось в очереди.</param>
+    /// <param name="cancellationToken">Токен отмены.</param>
+    public async Task OnOutboxChangedAsync(
+        OutboxChangedEventArgs e,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(e);
+
+        await RefreshConflictCountAsync(cancellationToken);
+    }
+
+    /// <summary>
+    /// Обновляет хаб после применённых delta-изменений ресурса.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Хабу принадлежит только профиль: его чтение штатно обновляет имя, email, роль и
+    /// статусы, не сбрасывая pending-состояние очереди и уже показанные данные. Остальные
+    /// ресурсы этот экран не показывает, поэтому событие по ним ничего не делает.
+    /// </para>
+    /// <para>
+    /// Параллельное чтение не запускается: событие, пришедшее во время уже идущего
+    /// обновления, запоминается как один отложенный проход. Ошибка чтения не выходит
+    /// наружу — остаются текущие данные, а успех outbox на экране не показывается.
+    /// </para>
+    /// </remarks>
+    /// <param name="resource">Ресурс, который изменился в каноническом слое.</param>
+    /// <param name="cancellationToken">Токен отмены.</param>
+    public async Task OnSyncAppliedAsync(
+        SyncResource resource,
+        CancellationToken cancellationToken = default)
+    {
+        if (resource != SyncResource.Profile || !IsAuthenticated)
+        {
+            return;
+        }
+
+        if (_isApplyingProfileSync)
+        {
+            _isProfileSyncPending = true;
+
+            return;
+        }
+
+        // Идёт другое чтение профиля (первая загрузка, ручной повтор или цикл): параллельное
+        // не запускается. Следующее событие или возврат на вкладку прочитают свежее состояние.
+        if (_isProfileReading)
+        {
+            return;
+        }
+
+        _isApplyingProfileSync = true;
+
+        try
+        {
+            do
+            {
+                _isProfileSyncPending = false;
+
+                try
+                {
+                    await LoadProfileAsync(silent: true, cancellationToken);
+                }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                {
+                    break;
+                }
+                catch (Exception)
+                {
+                    // Тихий reread не имеет права ронять экран: текущие данные остаются.
+                }
+            }
+            while (_isProfileSyncPending && IsAuthenticated && !cancellationToken.IsCancellationRequested);
+        }
+        finally
+        {
+            _isApplyingProfileSync = false;
         }
     }
 
@@ -1296,6 +1513,7 @@ public sealed partial class ProfileViewModel : ObservableObject, IPinSetupOwner
         // Выход и завершение сессии обнуляют и счётчик очереди: под новой сессией он
         // будет прочитан заново, а показывать число прошлого владельца нельзя.
         UnsentCount = 0;
+        ConflictCount = 0;
 
         UpdateOfflineNotice();
     }
@@ -2162,6 +2380,22 @@ public sealed partial class ProfileViewModel : ObservableObject, IPinSetupOwner
                     }
                 }
 
+                // Канонический слой текущего владельца чистится тем же явным выходом, что и
+                // очередь, и до очистки токена: после неё владелец уже не определяется.
+                // Сбой очистки sync не мешает выходу: строки остаются за своим владельцем
+                // и чужому аккаунту не видны.
+                if (_syncCleaner is not null)
+                {
+                    try
+                    {
+                        await _syncCleaner.ClearCurrentOwnerAsync(CancellationToken.None);
+                    }
+                    catch (Exception)
+                    {
+                        // Очистка sync не удалась — локальный выход всё равно продолжается.
+                    }
+                }
+
                 // Очистка намеренно не отменяется вместе с запросом (CancellationToken.None):
                 // иначе отменённый выход оставил бы пару в хранилище.
                 await _session.ClearAsync(CancellationToken.None);
@@ -2213,6 +2447,12 @@ public sealed partial class ProfileViewModel : ObservableObject, IPinSetupOwner
     /// </summary>
     [RelayCommand]
     private void EditProfile() => EditProfileRequested?.Invoke(this, EventArgs.Empty);
+
+    /// <summary>
+    /// Просит страницу открыть список конфликтов.
+    /// </summary>
+    [RelayCommand]
+    private void OpenConflicts() => ConflictsRequested?.Invoke(this, EventArgs.Empty);
 
     /// <summary>
     /// Просит страницу открыть «Мои отзывы».
@@ -2339,6 +2579,8 @@ public sealed partial class ProfileViewModel : ObservableObject, IPinSetupOwner
     /// <returns>Вид сбоя: по нему цикл решает, нужна ли ещё одна попытка.</returns>
     private async Task<ApiFailureKind> LoadProfileAsync(bool silent, CancellationToken cancellationToken)
     {
+        _isProfileReading = true;
+
         if (!silent)
         {
             IsProfileLoading = true;
@@ -2355,6 +2597,10 @@ public sealed partial class ProfileViewModel : ObservableObject, IPinSetupOwner
             ApplyProfile(profile.Value);
             ProfileError = null;
             _profileFailureKind = ApiFailureKind.None;
+
+            // Счётчик конфликтов — локальное чтение очереди: вход, разблокировка и delta
+            // обновляют строку хаба тем же путём, что и появление страницы.
+            await RefreshConflictCountAsync(cancellationToken);
 
             // Счётчик очередей читается вторым запросом и только администратору: сводка
             // закрыта ролью, а остальным бейдж не нужен. Его сбой не портит профиль.
@@ -2394,6 +2640,8 @@ public sealed partial class ProfileViewModel : ObservableObject, IPinSetupOwner
         }
         finally
         {
+            _isProfileReading = false;
+
             // Тихая попытка не трогает флаг первой загрузки: он ей не принадлежит.
             if (!silent)
             {

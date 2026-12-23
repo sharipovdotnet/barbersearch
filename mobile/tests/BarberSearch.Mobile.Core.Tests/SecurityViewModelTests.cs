@@ -1187,7 +1187,8 @@ public sealed class SecurityViewModelTests
             null,
             false,
             PhotoModerationStatus.Approved,
-            null);
+            null,
+            new DateTimeOffset(2026, 1, 10, 9, 0, 0, TimeSpan.Zero));
 
     private static BarberSearchApiException ApiError(HttpStatusCode statusCode, string errorCode) =>
         new(statusCode, "Request failed.", [errorCode], new Dictionary<string, string[]>());
@@ -1346,7 +1347,8 @@ public sealed class SecurityViewModelTests
             string lastName,
             string? phoneNumber,
             string? avatarUrl,
-            CancellationToken cancellationToken = default) =>
+            CancellationToken cancellationToken = default,
+            DateTimeOffset? expectedUpdatedAt = null) =>
             throw new NotSupportedException("Экран безопасности не сохраняет личные данные.");
 
         public Task ChangePasswordAsync(

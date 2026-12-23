@@ -12,6 +12,7 @@ using BarberSearch.Mobile.Core.Auth;
 using BarberSearch.Mobile.Core.Formatting;
 using BarberSearch.Mobile.Core.Localization;
 using BarberSearch.Mobile.Core.Offline;
+using BarberSearch.Mobile.Core.Sync;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 
@@ -120,6 +121,22 @@ public sealed partial class BookingsViewModel : ObservableObject
     /// Пока идёт перечитывание, пришло ещё одно событие: по его завершении нужен ещё один проход.
     /// </summary>
     private bool _isOutboxRefreshPending;
+
+    /// <summary>
+    /// Тихих перечитываний после события delta идёт не больше одного одновременно.
+    /// </summary>
+    /// <remarks>
+    /// <see cref="AutoRefreshAsync"/> уже не начинает второе чтение поверх действия, свайпа,
+    /// таймера и догрузки; этот флаг добавляет очередь для самих событий delta, чтобы два
+    /// события подряд дали один отложенный проход, а не два параллельных запроса.
+    /// </remarks>
+    private bool _isSyncRefreshRunning;
+
+    /// <summary>
+    /// Пока идёт тихое перечитывание после события delta, пришло ещё одно событие: по его
+    /// завершении нужен ещё один проход.
+    /// </summary>
+    private bool _isSyncRefreshPending;
 
     /// <summary>
     /// Кэш карточек мастеров: <c>null</c> — карточка не загрузилась, повторять запрос не нужно.
@@ -281,6 +298,15 @@ public sealed partial class BookingsViewModel : ObservableObject
     /// Нажата «Вернуться к поиску» или «Найти мастера»: страница уводит на поиск.
     /// </summary>
     public event EventHandler? SearchRequested;
+
+    /// <summary>
+    /// Нажата «Решить» у операции в статусе <c>Conflict</c>: страница открывает экран сравнения.
+    /// </summary>
+    /// <remarks>
+    /// Core не знает маршрутов Shell, поэтому страница получает идентификатор операции и сама
+    /// переходит на <c>sync-conflict?id=…</c>.
+    /// </remarks>
+    public event EventHandler<Guid>? ResolveConflictRequested;
 
     /// <summary>
     /// Записи «Предстоящие», сгруппированные по месяцам.
@@ -584,6 +610,65 @@ public sealed partial class BookingsViewModel : ObservableObject
     internal string? LoadMoreErrorMessage => ActiveState.LoadMoreError;
 
     /// <summary>
+    /// Обрабатывает событие delta-слоя: тихо перечитывает активную вкладку, если изменились записи.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Событие — логическая инвалидация, а не подтверждение очереди: метод не показывает успех
+    /// outbox и не трогает pending-наложения. Перечитывание идёт тем же тихим путём
+    /// <see cref="RefreshActiveSilentlyAsync"/>, что и <see cref="AutoRefreshAsync"/>, поэтому
+    /// вторая загруженная страница не сбрасывается, а ошибка чтения оставляет текущие строки и
+    /// пометку офлайна.
+    /// </para>
+    /// <para>
+    /// Параллельного чтения нет: пока идёт проход, следующее событие только взводит флаг, а по
+    /// завершении выполняется один отложенный проход. Чужие ресурсы игнорируются.
+    /// </para>
+    /// </remarks>
+    /// <param name="resource">Ресурс, который изменился.</param>
+    /// <param name="cancellationToken">Токен отмены.</param>
+    public async Task OnSyncAppliedAsync(
+        SyncResource resource,
+        CancellationToken cancellationToken = default)
+    {
+        if (resource != SyncResource.Bookings || !IsSignedIn)
+        {
+            return;
+        }
+
+        if (_isSyncRefreshRunning)
+        {
+            _isSyncRefreshPending = true;
+
+            return;
+        }
+
+        _isSyncRefreshRunning = true;
+
+        try
+        {
+            do
+            {
+                _isSyncRefreshPending = false;
+
+                if (cancellationToken.IsCancellationRequested)
+                {
+                    return;
+                }
+
+                // Тихое чтение само пропускает занятый экран, догруженную вторую страницу и
+                // идущее действие; ошибка чтения гасится внутри и строки не стирает.
+                await RefreshActiveSilentlyAsync(cancellationToken);
+            }
+            while (_isSyncRefreshPending);
+        }
+        finally
+        {
+            _isSyncRefreshRunning = false;
+        }
+    }
+
+    /// <summary>
     /// Тихо перечитывает первую страницу активной вкладки по таймеру страницы.
     /// </summary>
     /// <remarks>
@@ -615,6 +700,21 @@ public sealed partial class BookingsViewModel : ObservableObject
         // Тридцатисекундный таймер — один из штатных поводов отправить накопленную очередь.
         _outboxSync?.RequestSync(OutboxSyncTrigger.ScreenTimer);
 
+        await RefreshActiveSilentlyAsync(CancellationToken.None);
+    }
+
+    /// <summary>
+    /// Тихо читает первую страницу активной вкладки, если экран свободен и вторая страница
+    /// ещё не загружена.
+    /// </summary>
+    /// <remarks>
+    /// Общая часть таймера и события delta: очередь запрашивает только таймер, событие delta —
+    /// лишь инвалидация уже показанных данных. Флаг <see cref="_isAutoRefreshing"/> не даёт
+    /// двум тихим чтениям идти одновременно.
+    /// </remarks>
+    /// <param name="cancellationToken">Токен отмены.</param>
+    private async Task RefreshActiveSilentlyAsync(CancellationToken cancellationToken)
+    {
         if (_isActionRunning
             || IsRefreshing
             || _isAutoRefreshing
@@ -638,7 +738,7 @@ public sealed partial class BookingsViewModel : ObservableObject
 
         try
         {
-            await LoadFirstPageAsync(state, FirstPageMode.Silent, CancellationToken.None);
+            await LoadFirstPageAsync(state, FirstPageMode.Silent, cancellationToken);
         }
         finally
         {
@@ -871,8 +971,10 @@ public sealed partial class BookingsViewModel : ObservableObject
     /// Вызывается страницей по <see cref="IOutboxEvents.Changed"/> уже в UI-потоке. На любое
     /// событие своей брони пересчитывается наложение из очереди; <c>Completed</c> дополнительно
     /// применяет однозначный подтверждённый эффект (снятая строка отменённой записи, баннер) и
-    /// запускает тихое перечитывание активного списка; терминальные конфликты <c>409</c>/<c>404</c>
-    /// тоже перечитывают список, чтобы строка перестала выглядеть актуальной.
+    /// запускает тихое перечитывание активного списка; терминальные отказы <c>409</c>/<c>404</c>
+    /// тоже перечитывают список, чтобы строка перестала выглядеть актуальной. Переход в
+    /// <c>Conflict</c> и снятие конфликта «Оставить серверное» перечитывают серверное состояние,
+    /// но успех отмены не объявляют: его не было.
     /// </para>
     /// <para>
     /// Тихих перечитываний одновременно идёт не больше одного: событие, пришедшее во время
@@ -907,6 +1009,22 @@ public sealed partial class BookingsViewModel : ObservableObject
             case OutboxChangeKind.Completed:
                 ApplyCompletedEffect(operation);
                 await RefreshAfterOutboxAsync();
+                break;
+
+            case OutboxChangeKind.Conflict:
+                // Сервер уже изменил сущность: строка должна показать актуальное состояние, а
+                // наложение — «Нужно решить». Успеха отмены здесь нет: его не было.
+                await RefreshAfterOutboxAsync();
+                break;
+
+            case OutboxChangeKind.Deleted:
+                // «Оставить серверное» удаляет конфликтную строку: экран перечитывает серверное
+                // состояние, иначе на записи остался бы устаревший вид с кнопкой отмены.
+                if (operation.Status == OutboxOperationStatus.Conflict)
+                {
+                    await RefreshAfterOutboxAsync();
+                }
+
                 break;
 
             case OutboxChangeKind.Failed:
@@ -981,6 +1099,23 @@ public sealed partial class BookingsViewModel : ObservableObject
         }
 
         ReviewRequested?.Invoke(this, item);
+    }
+
+    /// <summary>
+    /// Просит страницу открыть экран сравнения для конфликтной операции.
+    /// </summary>
+    /// <param name="item">Строка с конфликтом отмены.</param>
+    [RelayCommand]
+    private void ResolveConflict(BookingListItem? item)
+    {
+        if (item is null
+            || !item.HasPendingConflict
+            || item.PendingOperationId is not { } operationId)
+        {
+            return;
+        }
+
+        ResolveConflictRequested?.Invoke(this, operationId);
     }
 
     /// <summary>

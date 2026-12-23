@@ -160,5 +160,9 @@ public class BookingConfiguration : IEntityTypeConfiguration<Booking>
         // Список броней клиента; гостевые строки сюда не попадают (user_id = NULL).
         builder.HasIndex(x => new { x.UserId, x.StartAt })
             .HasDatabaseName("ix_bookings_user_id_start_at");
+
+        // Delta-синхронизация: порядок (updated_at, id) в пределах владельца.
+        builder.HasIndex(x => new { x.UserId, x.UpdatedAt, x.Id })
+            .HasDatabaseName("ix_bookings_user_id_updated_at_id");
     }
 }

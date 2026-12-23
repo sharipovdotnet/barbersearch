@@ -353,6 +353,72 @@ public sealed class BookingsApiTests
     }
 
     [Fact]
+    public async Task CancelBookingAsync_ConflictWithCurrent_ParsesSnapshot()
+    {
+        const string problemJson = """
+            {
+              "status": 409,
+              "title": "Conflict",
+              "detail": "The booking can no longer be cancelled.",
+              "errorCodes": ["booking.cancel.invalidStatus"],
+              "current": {
+                "resource": "bookings",
+                "id": "9e100000-0000-4000-8000-0000000000b1",
+                "updatedAt": "2026-12-23T10:15:00+00:00",
+                "data": {
+                  "id": "9e100000-0000-4000-8000-0000000000b1",
+                  "status": "Completed",
+                  "startAt": "2026-12-22T10:00:00+00:00"
+                }
+              }
+            }
+            """;
+
+        var handler = new StubHandler(HttpStatusCode.Conflict, problemJson);
+        using var httpClient = new HttpClient(handler) { BaseAddress = new Uri("http://localhost:5243/") };
+        var api = new BookingsApi(httpClient);
+
+        var exception = await Assert.ThrowsAsync<BarberSearchApiException>(
+            () => api.CancelBookingAsync(BookingId));
+
+        Assert.Equal(HttpStatusCode.Conflict, exception.StatusCode);
+        Assert.Contains("booking.cancel.invalidStatus", exception.ErrorCodes, StringComparer.Ordinal);
+
+        // Отмена брони версию не передаёт (§5.14): конфликт определяется по статусу из
+        // снимка, поэтому клиенту важно достать current.data.status рядом с errorCodes.
+        var current = exception.Current.GetValueOrDefault();
+
+        Assert.Equal(JsonValueKind.Object, current.ValueKind);
+        Assert.Equal("bookings", current.GetProperty("resource").GetString());
+        Assert.Equal("Completed", current.GetProperty("data").GetProperty("status").GetString());
+    }
+
+    [Fact]
+    public async Task CancelBookingAsync_ConflictWithoutCurrent_LeavesCurrentNull()
+    {
+        const string problemJson = """
+            {
+              "status": 409,
+              "title": "Conflict",
+              "detail": "The booking can no longer be cancelled.",
+              "errorCodes": ["booking.cancel.invalidStatus"]
+            }
+            """;
+
+        var handler = new StubHandler(HttpStatusCode.Conflict, problemJson);
+        using var httpClient = new HttpClient(handler) { BaseAddress = new Uri("http://localhost:5243/") };
+        var api = new BookingsApi(httpClient);
+
+        var exception = await Assert.ThrowsAsync<BarberSearchApiException>(
+            () => api.CancelBookingAsync(BookingId));
+
+        // Ответ старого сервера: снимка нет, прежняя классификация остаётся рабочей.
+        Assert.Null(exception.Current);
+        Assert.Equal(HttpStatusCode.Conflict, exception.StatusCode);
+        Assert.Contains("booking.cancel.invalidStatus", exception.ErrorCodes, StringComparer.Ordinal);
+    }
+
+    [Fact]
     public async Task GetRescheduleSlotsAsync_Date_FormatsYyyyMmDd()
     {
         const string slotsJson = """

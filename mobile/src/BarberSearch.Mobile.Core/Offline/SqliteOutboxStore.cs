@@ -31,7 +31,7 @@ public sealed class SqliteOutboxStore : IOutboxStore, IDisposable
     /// <summary>
     /// Версия схемы, которую понимает этот код.
     /// </summary>
-    private const int SupportedSchemaVersion = 1;
+    private const int SupportedSchemaVersion = 2;
 
     /// <summary>
     /// Имя ключа версии схемы в <c>outbox_meta</c>.
@@ -46,8 +46,16 @@ public sealed class SqliteOutboxStore : IOutboxStore, IDisposable
     /// <summary>
     /// Схема очереди и индексы; имена и типы — контракт файла.
     /// </summary>
-    private const string CreateSchemaSql = """
-        CREATE TABLE IF NOT EXISTS outbox_operation (
+    /// <summary>
+    /// Определение таблицы очереди версии 2 — одно на свежую схему и миграцию.
+    /// </summary>
+    /// <remarks>
+    /// <c>conflict_json</c> хранит серверный снимок <c>Conflict</c>; <c>CHECK</c> допускает
+    /// новый статус. Порядок колонок совпадает с <see cref="SelectColumns"/> и копией при
+    /// миграции, чтобы чтение не зависело от номера схемы.
+    /// </remarks>
+    private const string TableDefinitionSql = """
+        (
             seq               INTEGER PRIMARY KEY AUTOINCREMENT,
             id                TEXT NOT NULL UNIQUE,
             owner_id          TEXT NOT NULL,
@@ -65,18 +73,32 @@ public sealed class SqliteOutboxStore : IOutboxStore, IDisposable
             last_http_status  INTEGER NULL,
             last_error_code   TEXT NULL,
             last_error_codes  TEXT NULL,
-            CHECK (status IN ('Pending', 'InFlight', 'Failed')),
+            conflict_json     TEXT NULL,
+            CHECK (status IN ('Pending', 'InFlight', 'Failed', 'Conflict')),
             CHECK (attempts >= 0),
             CHECK (payload_version >= 1)
-        );
+        )
+        """;
 
+    /// <summary>
+    /// Индексы очереди; имена — контракт файла и пересоздаются при миграции.
+    /// </summary>
+    private const string CreateIndexesSql = """
         CREATE UNIQUE INDEX IF NOT EXISTS ux_outbox_owner_idempotency
             ON outbox_operation(owner_id, idempotency_key);
         CREATE INDEX IF NOT EXISTS ix_outbox_owner_entity_seq
             ON outbox_operation(owner_id, entity_key, seq);
         CREATE INDEX IF NOT EXISTS ix_outbox_owner_status_seq
             ON outbox_operation(owner_id, status, seq);
+        """;
 
+    /// <summary>
+    /// Схема свежего файла: таблица версии 2, индексы и метаданные.
+    /// </summary>
+    private const string CreateSchemaSql =
+        "CREATE TABLE IF NOT EXISTS outbox_operation " + TableDefinitionSql + ";\n"
+        + CreateIndexesSql + "\n"
+        + """
         CREATE TABLE IF NOT EXISTS outbox_meta (
             key        TEXT NOT NULL PRIMARY KEY,
             value      TEXT NOT NULL,
@@ -85,12 +107,33 @@ public sealed class SqliteOutboxStore : IOutboxStore, IDisposable
         """;
 
     /// <summary>
+    /// Создаёт временную таблицу версии 2 для миграции v1 → v2.
+    /// </summary>
+    private const string CreateV2TableSql =
+        "DROP TABLE IF EXISTS outbox_operation_v2;\n"
+        + "CREATE TABLE outbox_operation_v2 " + TableDefinitionSql + ";";
+
+    /// <summary>
+    /// Копирует строки версии 1 с прежними <c>seq</c>; порядок FIFO не теряется.
+    /// </summary>
+    private const string CopyV1ToV2Sql = """
+        INSERT INTO outbox_operation_v2 (
+            seq, id, owner_id, kind, entity_key, payload, payload_version,
+            idempotency_key, status, attempts, created_at, updated_at, next_attempt_at,
+            locked_at, last_http_status, last_error_code, last_error_codes, conflict_json)
+        SELECT seq, id, owner_id, kind, entity_key, payload, payload_version,
+            idempotency_key, status, attempts, created_at, updated_at, next_attempt_at,
+            locked_at, last_http_status, last_error_code, last_error_codes, NULL
+        FROM outbox_operation;
+        """;
+
+    /// <summary>
     /// Колонки строки в едином порядке чтения.
     /// </summary>
     private const string SelectColumns =
         "id, owner_id, kind, entity_key, payload, payload_version, idempotency_key, "
         + "status, attempts, created_at, updated_at, next_attempt_at, locked_at, "
-        + "last_http_status, last_error_code, last_error_codes";
+        + "last_http_status, last_error_code, last_error_codes, conflict_json";
 
     /// <summary>
     /// Список известных видов для захвата: строки с чужим видом не отправляются.
@@ -360,6 +403,53 @@ public sealed class SqliteOutboxStore : IOutboxStore, IDisposable
             _initialized = false;
 
             return [];
+        }
+    }
+
+    /// <inheritdoc />
+    public async Task<OutboxOperation?> GetOperationAsync(
+        Guid ownerId,
+        Guid operationId,
+        CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        try
+        {
+            await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+
+            try
+            {
+                await using var connection = await OpenInitializedAsync(cancellationToken)
+                    .ConfigureAwait(false);
+
+                if (!_schemaSupported)
+                {
+                    return null;
+                }
+
+                return await SelectOneAsync(
+                        connection,
+                        transaction: null,
+                        "WHERE owner_id = $owner AND id = $id",
+                        BindId(ownerId, operationId),
+                        cancellationToken)
+                    .ConfigureAwait(false);
+            }
+            finally
+            {
+                _gate.Release();
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception)
+        {
+            _initialized = false;
+
+            return null;
         }
     }
 
@@ -862,6 +952,200 @@ public sealed class SqliteOutboxStore : IOutboxStore, IDisposable
     }
 
     /// <inheritdoc />
+    public async Task<OutboxOperation?> MarkConflictAsync(
+        Guid ownerId,
+        Guid operationId,
+        OutboxConflict conflict,
+        int? httpStatus,
+        string? errorCode,
+        IReadOnlyList<string> errorCodes,
+        DateTimeOffset now,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(conflict);
+        ArgumentNullException.ThrowIfNull(errorCodes);
+        cancellationToken.ThrowIfCancellationRequested();
+
+        try
+        {
+            await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+
+            try
+            {
+                await using var connection = await OpenInitializedAsync(cancellationToken)
+                    .ConfigureAwait(false);
+
+                EnsureSupported();
+
+                using var transaction = connection.BeginTransaction();
+
+                var rows = await ExecuteAsync(
+                        connection,
+                        transaction,
+                        """
+                        UPDATE outbox_operation
+                        SET status = 'Conflict',
+                            conflict_json = $conflict,
+                            last_http_status = $http,
+                            last_error_code = $code,
+                            last_error_codes = $codes,
+                            next_attempt_at = NULL,
+                            locked_at = NULL,
+                            updated_at = $now
+                        WHERE owner_id = $owner AND id = $id AND status = 'InFlight';
+                        """,
+                        command =>
+                        {
+                            command.Parameters.AddWithValue("$owner", Owner(ownerId));
+                            command.Parameters.AddWithValue("$id", Operation(operationId));
+                            command.Parameters.AddWithValue(
+                                "$conflict",
+                                JsonSerializer.Serialize(conflict, ApiJson.Options));
+                            command.Parameters.AddWithValue(
+                                "$http",
+                                httpStatus.HasValue ? httpStatus.Value : DBNull.Value);
+                            command.Parameters.AddWithValue(
+                                "$code",
+                                errorCode is null ? DBNull.Value : errorCode);
+                            command.Parameters.AddWithValue(
+                                "$codes",
+                                errorCodes.Count == 0
+                                    ? DBNull.Value
+                                    : JsonSerializer.Serialize(errorCodes, ApiJson.Options));
+                            command.Parameters.AddWithValue("$now", Moment(now));
+                        },
+                        cancellationToken)
+                    .ConfigureAwait(false);
+
+                if (rows == 0)
+                {
+                    transaction.Commit();
+                    return null;
+                }
+
+                var operation = await SelectOneAsync(
+                        connection,
+                        transaction,
+                        "WHERE owner_id = $owner AND id = $id",
+                        BindId(ownerId, operationId),
+                        cancellationToken)
+                    .ConfigureAwait(false);
+
+                transaction.Commit();
+
+                return operation;
+            }
+            finally
+            {
+                _gate.Release();
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (OutboxStorageException)
+        {
+            _initialized = false;
+            throw;
+        }
+        catch (Exception exception)
+        {
+            _initialized = false;
+            throw new OutboxStorageException("Хранилище outbox недоступно.", exception);
+        }
+    }
+
+    /// <inheritdoc />
+    public async Task<OutboxOperation?> ResolveConflictAsync(
+        Guid ownerId,
+        Guid operationId,
+        string payloadJson,
+        DateTimeOffset now,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(payloadJson);
+        cancellationToken.ThrowIfCancellationRequested();
+
+        try
+        {
+            await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+
+            try
+            {
+                await using var connection = await OpenInitializedAsync(cancellationToken)
+                    .ConfigureAwait(false);
+
+                EnsureSupported();
+
+                using var transaction = connection.BeginTransaction();
+
+                var rows = await ExecuteAsync(
+                        connection,
+                        transaction,
+                        """
+                        UPDATE outbox_operation
+                        SET payload = $payload,
+                            status = 'Pending',
+                            next_attempt_at = NULL,
+                            locked_at = NULL,
+                            conflict_json = NULL,
+                            last_http_status = NULL,
+                            last_error_code = NULL,
+                            last_error_codes = NULL,
+                            updated_at = $now
+                        WHERE owner_id = $owner AND id = $id AND status = 'Conflict';
+                        """,
+                        command =>
+                        {
+                            command.Parameters.AddWithValue("$owner", Owner(ownerId));
+                            command.Parameters.AddWithValue("$id", Operation(operationId));
+                            command.Parameters.AddWithValue("$payload", payloadJson);
+                            command.Parameters.AddWithValue("$now", Moment(now));
+                        },
+                        cancellationToken)
+                    .ConfigureAwait(false);
+
+                if (rows == 0)
+                {
+                    transaction.Commit();
+                    return null;
+                }
+
+                var operation = await SelectOneAsync(
+                        connection,
+                        transaction,
+                        "WHERE owner_id = $owner AND id = $id",
+                        BindId(ownerId, operationId),
+                        cancellationToken)
+                    .ConfigureAwait(false);
+
+                transaction.Commit();
+
+                return operation;
+            }
+            finally
+            {
+                _gate.Release();
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (OutboxStorageException)
+        {
+            _initialized = false;
+            throw;
+        }
+        catch (Exception exception)
+        {
+            _initialized = false;
+            throw new OutboxStorageException("Хранилище outbox недоступно.", exception);
+        }
+    }
+
+    /// <inheritdoc />
     public async Task SetMetaAsync(
         string key,
         string value,
@@ -1096,10 +1380,24 @@ public sealed class SqliteOutboxStore : IOutboxStore, IDisposable
 
         var latest = same.Count == 0 ? null : same[^1];
 
+        // Конфликт не сливается с новым вводом и не заменяется: пока человек не решил,
+        // повторное действие возвращает ту же строку и не создаёт вторую.
+        var conflict = same.FirstOrDefault(row =>
+            row.Status == OutboxOperationStatus.Conflict);
+
+        if (conflict is not null)
+        {
+            return conflict;
+        }
+
         if (latest is not null
             && latest.Status == OutboxOperationStatus.Pending
             && latest.Attempts == 0)
         {
+            var mergedPayload = OutboxPayloadVersion.PreserveExpectedVersion(
+                latest.PayloadJson,
+                request.PayloadJson);
+
             await ExecuteAsync(
                     connection,
                     transaction,
@@ -1109,13 +1407,13 @@ public sealed class SqliteOutboxStore : IOutboxStore, IDisposable
                     {
                         command.Parameters.AddWithValue("$owner", Owner(ownerId));
                         command.Parameters.AddWithValue("$id", Operation(latest.Id));
-                        command.Parameters.AddWithValue("$payload", request.PayloadJson);
+                        command.Parameters.AddWithValue("$payload", mergedPayload);
                         command.Parameters.AddWithValue("$now", Moment(now));
                     },
                     cancellationToken)
                 .ConfigureAwait(false);
 
-            return latest with { PayloadJson = request.PayloadJson, UpdatedAt = now };
+            return latest with { PayloadJson = mergedPayload, UpdatedAt = now };
         }
 
         if (same.Count > 0 && same.All(row => row.Status == OutboxOperationStatus.Failed))
@@ -1246,10 +1544,10 @@ public sealed class SqliteOutboxStore : IOutboxStore, IDisposable
                 """
                 INSERT INTO outbox_operation (
                     id, owner_id, kind, entity_key, payload, payload_version,
-                    idempotency_key, status, attempts, created_at, updated_at)
+                    idempotency_key, status, attempts, created_at, updated_at, conflict_json)
                 VALUES (
                     $id, $owner, $kind, $entity, $payload, 1,
-                    $key, 'Pending', 0, $now, $now);
+                    $key, 'Pending', 0, $now, $now, NULL);
                 """,
                 command =>
                 {
@@ -1336,6 +1634,7 @@ public sealed class SqliteOutboxStore : IOutboxStore, IDisposable
     private async Task EnsureSchemaAsync(SqliteConnection connection, CancellationToken cancellationToken)
     {
         var version = await ReadSchemaVersionAsync(connection, cancellationToken).ConfigureAwait(false);
+        var parsed = 0;
 
         if (version is not null)
         {
@@ -1343,8 +1642,9 @@ public sealed class SqliteOutboxStore : IOutboxStore, IDisposable
                     version,
                     NumberStyles.Integer,
                     CultureInfo.InvariantCulture,
-                    out var parsed)
-                || parsed != SupportedSchemaVersion)
+                    out parsed)
+                || parsed < 1
+                || parsed > SupportedSchemaVersion)
             {
                 _schemaSupported = false;
                 return;
@@ -1355,6 +1655,15 @@ public sealed class SqliteOutboxStore : IOutboxStore, IDisposable
         {
             wal.CommandText = "PRAGMA journal_mode = WAL;";
             await wal.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        if (parsed == 1)
+        {
+            // Прежние строки и их seq сохраняются; ошибка любой команды откатывает всё,
+            // и файл остаётся версией 1, которую старая сборка ещё может прочитать.
+            await MigrateV1ToV2Async(connection, cancellationToken).ConfigureAwait(false);
+            _schemaSupported = true;
+            return;
         }
 
         using (var schema = connection.CreateCommand())
@@ -1381,6 +1690,105 @@ public sealed class SqliteOutboxStore : IOutboxStore, IDisposable
         }
 
         _schemaSupported = true;
+    }
+
+    /// <summary>
+    /// Переводит схему 1 в схему 2 одной транзакцией: новая таблица, копия строк, индексы,
+    /// версия в <c>outbox_meta</c> и <c>sqlite_sequence</c>.
+    /// </summary>
+    /// <remarks>
+    /// Явный <c>seq</c> при копировании сохраняет FIFO. При любой ошибке транзакция
+    /// откатывается, поэтому приложение не увидит полумигрированную очередь и не отправит
+    /// строки повторно.
+    /// </remarks>
+    private async Task MigrateV1ToV2Async(
+        SqliteConnection connection,
+        CancellationToken cancellationToken)
+    {
+        using var transaction = connection.BeginTransaction();
+
+        try
+        {
+            await ExecuteAsync(
+                    connection,
+                    transaction,
+                    CreateV2TableSql,
+                    static _ => { },
+                    cancellationToken)
+                .ConfigureAwait(false);
+
+            await ExecuteAsync(
+                    connection,
+                    transaction,
+                    CopyV1ToV2Sql,
+                    static _ => { },
+                    cancellationToken)
+                .ConfigureAwait(false);
+
+            await ExecuteAsync(
+                    connection,
+                    transaction,
+                    """
+                    DROP TABLE outbox_operation;
+                    ALTER TABLE outbox_operation_v2 RENAME TO outbox_operation;
+                    """,
+                    static _ => { },
+                    cancellationToken)
+                .ConfigureAwait(false);
+
+            await ExecuteAsync(
+                    connection,
+                    transaction,
+                    CreateIndexesSql,
+                    static _ => { },
+                    cancellationToken)
+                .ConfigureAwait(false);
+
+            await ExecuteAsync(
+                    connection,
+                    transaction,
+                    """
+                    DELETE FROM sqlite_sequence WHERE name = 'outbox_operation_v2';
+                    UPDATE sqlite_sequence
+                    SET seq = COALESCE((SELECT MAX(seq) FROM outbox_operation), 0)
+                    WHERE name = 'outbox_operation';
+                    INSERT INTO sqlite_sequence (name, seq)
+                    SELECT 'outbox_operation', COALESCE((SELECT MAX(seq) FROM outbox_operation), 0)
+                    WHERE NOT EXISTS (
+                        SELECT 1 FROM sqlite_sequence WHERE name = 'outbox_operation');
+                    """,
+                    static _ => { },
+                    cancellationToken)
+                .ConfigureAwait(false);
+
+            await ExecuteAsync(
+                    connection,
+                    transaction,
+                    """
+                    INSERT INTO outbox_meta (key, value, updated_at)
+                    VALUES ($key, $value, $now)
+                    ON CONFLICT(key) DO UPDATE SET
+                        value = excluded.value,
+                        updated_at = excluded.updated_at;
+                    """,
+                    command =>
+                    {
+                        command.Parameters.AddWithValue("$key", SchemaVersionMetaKey);
+                        command.Parameters.AddWithValue(
+                            "$value",
+                            SupportedSchemaVersion.ToString(CultureInfo.InvariantCulture));
+                        command.Parameters.AddWithValue("$now", Moment(_timeProvider.GetUtcNow()));
+                    },
+                    cancellationToken)
+                .ConfigureAwait(false);
+
+            transaction.Commit();
+        }
+        catch
+        {
+            transaction.Rollback();
+            throw;
+        }
     }
 
     /// <summary>
@@ -1551,6 +1959,7 @@ public sealed class SqliteOutboxStore : IOutboxStore, IDisposable
         var lastHttpStatus = reader.IsDBNull(13) ? (int?)null : reader.GetInt32(13);
         var lastErrorCode = reader.IsDBNull(14) ? null : reader.GetString(14);
         var lastErrorCodes = ParseCodes(reader.IsDBNull(15) ? null : reader.GetString(15));
+        var conflict = ParseConflict(reader.IsDBNull(16) ? null : reader.GetString(16));
 
         if (incompatible is not null)
         {
@@ -1580,7 +1989,32 @@ public sealed class SqliteOutboxStore : IOutboxStore, IDisposable
             nextAttemptAt,
             lastHttpStatus,
             lastErrorCode,
-            lastErrorCodes);
+            lastErrorCodes,
+            conflict);
+    }
+
+    /// <summary>
+    /// Разбирает <c>conflict_json</c>; битый снимок не роняет чтение остальных строк.
+    /// </summary>
+    /// <remarks>
+    /// Строка остаётся <c>Conflict</c> и не отправляется, но без снимка резолвер вернёт
+    /// <c>false</c>: решение человека требует понятного серверного состояния, а не догадки.
+    /// </remarks>
+    private static OutboxConflict? ParseConflict(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json))
+        {
+            return null;
+        }
+
+        try
+        {
+            return JsonSerializer.Deserialize<OutboxConflict>(json, ApiJson.Options);
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
     }
 
     /// <summary>

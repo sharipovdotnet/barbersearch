@@ -306,7 +306,8 @@ public sealed class EditReviewViewModelTests
             Guid reviewId,
             int rating,
             string? text,
-            CancellationToken cancellationToken = default)
+            CancellationToken cancellationToken = default,
+            DateTimeOffset? expectedUpdatedAt = null)
         {
             UpdateCalls++;
             UpdateRequests.Add(new UpdateRequest(reviewId, rating, text));
@@ -314,7 +315,7 @@ public sealed class EditReviewViewModelTests
             return Update(reviewId, rating, text);
         }
 
-        public Task DeleteReviewAsync(Guid reviewId, CancellationToken cancellationToken = default) =>
+        public Task DeleteReviewAsync(Guid reviewId, CancellationToken cancellationToken = default, DateTimeOffset? expectedUpdatedAt = null) =>
             throw new NotSupportedException("Экран правки не удаляет отзыв.");
     }
 

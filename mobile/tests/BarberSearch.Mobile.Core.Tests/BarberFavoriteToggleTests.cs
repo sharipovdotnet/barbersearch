@@ -372,7 +372,8 @@ public sealed class BarberFavoriteToggleTests
             string lastName,
             string? phoneNumber,
             string? avatarUrl,
-            CancellationToken cancellationToken = default) =>
+            CancellationToken cancellationToken = default,
+            DateTimeOffset? expectedUpdatedAt = null) =>
             throw new NotSupportedException("Переключатель не правит профиль аккаунта.");
 
         public Task ChangePasswordAsync(

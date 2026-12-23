@@ -1,6 +1,7 @@
 using BarberSearch.Application.Abstractions;
 using BarberSearch.Application.BarberProfiles;
 using BarberSearch.Application.Common;
+using BarberSearch.Application.Sync;
 using CSharpFunctionalExtensions;
 using Microsoft.Extensions.Logging;
 using Shared;
@@ -21,6 +22,7 @@ public class AddUserFavoriteHandler : ICommandHandler<AddUserFavoriteCommand>
     private readonly IBarberProfileRepository _profiles;
     private readonly IUnitOfWork _unitOfWork;
     private readonly ICurrentUser _currentUser;
+    private readonly ISyncTombstones _tombstones;
     private readonly ILogger<AddUserFavoriteHandler> _logger;
 
     public AddUserFavoriteHandler(
@@ -28,12 +30,14 @@ public class AddUserFavoriteHandler : ICommandHandler<AddUserFavoriteCommand>
         IBarberProfileRepository profiles,
         IUnitOfWork unitOfWork,
         ICurrentUser currentUser,
+        ISyncTombstones tombstones,
         ILogger<AddUserFavoriteHandler> logger)
     {
         _repository = repository;
         _profiles = profiles;
         _unitOfWork = unitOfWork;
         _currentUser = currentUser;
+        _tombstones = tombstones;
         _logger = logger;
     }
 
@@ -92,7 +96,21 @@ public class AddUserFavoriteHandler : ICommandHandler<AddUserFavoriteCommand>
                 return added.Error;
             }
 
-            return await _repository.UpdateAsync(user, ct);
+            var saved = await _repository.UpdateAsync(user, ct);
+            if (saved.IsFailure)
+            {
+                return saved.Error;
+            }
+
+            // Повторное добавление избранного возвращает строку в delta как живую: прежний
+            // tombstone с тем же profileId уходит в той же транзакции, что и сохранение.
+            await _tombstones.RemoveDeletionAsync(
+                user.Id,
+                SyncResources.Tombstoned.Favorites,
+                command.BarberProfileId,
+                ct);
+
+            return saved;
         }, cancellationToken);
         if (result.IsFailure)
         {

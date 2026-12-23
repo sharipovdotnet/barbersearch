@@ -63,6 +63,17 @@
 	-->
 	<ItemGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">
 		<PackageReference Include="Xamarin.Firebase.Messaging" Version="125.0.0.1" />
+		<!--
+			WorkManager — только Android: это платформенный механизм фоновой синхронизации.
+			Версия закреплена точно и проверена restore'ом вместе с FCM. 2.12.0 и 2.10.5 не
+			проходят restore с NU1608: они поднимают AndroidX Lifecycle до 2.11/2.9.4, а MAUI
+			10.0.110 держит их пакеты 2.9.2.1 с верхней границей < 2.9.3 (Collection.Jvm —
+			< 1.5.1). 2.10.4 требует Lifecycle 2.9.3 и не подходит по той же причине. 2.10.3
+			совпадает с графом MAUI (Core 1.16.0.3, Lifecycle 2.9.2.1) и восстанавливается без
+			предупреждений. NU1608 не подавлять и чужие пакеты не поднимать; при обновлении
+			MAUI проверить версию WorkManager заново (см. README/AGENT, Offline sync stage 3).
+		-->
+		<PackageReference Include="Xamarin.AndroidX.Work.Runtime" Version="2.10.3" />
 	</ItemGroup>
 
 	<ItemGroup>

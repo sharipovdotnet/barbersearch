@@ -3,6 +3,7 @@ using BarberSearch.Mobile.Core.Localization;
 using BarberSearch.Mobile.Core.Offline;
 using BarberSearch.Mobile.Core.Push;
 using BarberSearch.Mobile.Core.Support;
+using BarberSearch.Mobile.Core.Sync;
 using BarberSearch.Mobile.Push;
 using BarberSearch.Mobile.Theming;
 
@@ -13,6 +14,7 @@ public partial class App : Application
 	private readonly IServiceProvider _services;
 	private readonly ThemeService _themes;
 	private OutboxSyncCoordinator? _outboxCoordinator;
+	private DeltaSyncCoordinator? _deltaCoordinator;
 
 	public App(
 		IServiceProvider services,
@@ -88,6 +90,13 @@ public partial class App : Application
 		_outboxCoordinator = _services.GetRequiredService<OutboxSyncCoordinator>();
 		_ = StartOutboxAsync(_outboxCoordinator);
 
+		// Delta поднимается следом за очередью: координатор сам загрузит сессию, подпишется на
+		// сеть, сессию и события очереди и попросит первый прогон. Координатор необязателен:
+		// без него экраны и очередь работают как прежде, поэтому сбой его получения не должен
+		// мешать открытию окна.
+		_deltaCoordinator = TryGetDeltaCoordinator();
+		_ = StartDeltaAsync(_deltaCoordinator);
+
 		// Регистрация устройства — по Resumed, а не здесь: к этому моменту Activity ещё не
 		// возобновлена, и системный диалог разрешения показать не из чего. Resumed приходит
 		// и на первом запуске, и при каждом возврате в приложение.
@@ -106,6 +115,7 @@ public partial class App : Application
 	private async void OnWindowResumed(object? sender, EventArgs e)
 	{
 		_outboxCoordinator?.OnAppResumed();
+		_deltaCoordinator?.OnAppResumed();
 
 		_ = _services.GetRequiredService<ISupportUnreadService>().RefreshAsync();
 
@@ -117,8 +127,11 @@ public partial class App : Application
 	/// </summary>
 	/// <param name="sender">Окно.</param>
 	/// <param name="e">Аргументы события.</param>
-	private void OnWindowStopped(object? sender, EventArgs e) =>
+	private void OnWindowStopped(object? sender, EventArgs e)
+	{
 		_outboxCoordinator?.OnAppStopped();
+		_deltaCoordinator?.OnAppStopped();
+	}
 
 	/// <summary>
 	/// Запускает координатор очереди в фоне.
@@ -137,6 +150,51 @@ public partial class App : Application
 		catch (Exception)
 		{
 			// Фоновая очередь не должна мешать запуску приложения.
+		}
+	}
+
+	/// <summary>
+	/// Получает координатор delta-синхронизации, если он зарегистрирован.
+	/// </summary>
+	/// <returns>Координатор или <c>null</c>, если сервис недоступен.</returns>
+	/// <remarks>
+	/// Ошибка композиции не должна ронять открытие окна: delta — вспомогательная работа, а
+	/// очередь и экраны продолжат работать без неё.
+	/// </remarks>
+	private DeltaSyncCoordinator? TryGetDeltaCoordinator()
+	{
+		try
+		{
+			return _services.GetRequiredService<DeltaSyncCoordinator>();
+		}
+		catch (Exception)
+		{
+			return null;
+		}
+	}
+
+	/// <summary>
+	/// Запускает координатор delta-синхронизации в фоне.
+	/// </summary>
+	/// <param name="coordinator">Координатор delta-синхронизации или <c>null</c>.</param>
+	/// <remarks>
+	/// Ошибка запуска не должна ронять приложение: следующий триггер (возврат в приложение,
+	/// сеть, вход, завершение операции очереди) попробует снова.
+	/// </remarks>
+	private static async Task StartDeltaAsync(DeltaSyncCoordinator? coordinator)
+	{
+		if (coordinator is null)
+		{
+			return;
+		}
+
+		try
+		{
+			await coordinator.StartAsync().ConfigureAwait(false);
+		}
+		catch (Exception)
+		{
+			// Фоновая синхронизация не должна мешать запуску приложения.
 		}
 	}
 

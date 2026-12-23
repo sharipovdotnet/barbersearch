@@ -1,6 +1,8 @@
+using System.Text.Json;
 using BarberSearch.Contracts.Common;
 using BarberSearch.Contracts.Reviews.GetMyReviews;
 using BarberSearch.Contracts.Reviews.UpdateReview;
+using BarberSearch.Mobile.Core.Api;
 using BarberSearch.Mobile.Core.Api.Reviews;
 using BarberSearch.Mobile.Core.Auth;
 using BarberSearch.Mobile.Core.Offline;
@@ -39,10 +41,42 @@ public sealed class EditReviewOutboxTests
         Assert.Equal(0, harness.ReviewsApi.UpdateCalls);
 
         var request = Assert.Single(harness.Outbox.Requests);
-        var expected = OutboxOperations.UpdateReview(item.Id, 3, "Новый текст");
+        var expected = OutboxOperations.UpdateReview(item.Id, 3, "Новый текст", item.UpdatedAt);
         Assert.Equal(expected.Kind, request.Kind);
         Assert.Equal(expected.EntityKey, request.EntityKey);
         Assert.Equal(expected.PayloadJson, request.PayloadJson);
+    }
+
+    [Fact]
+    public async Task EnqueueAsync_UpdateReviewWithBaseVersion_PreservesVersionOnMerge()
+    {
+        var store = new InMemoryOutboxStore();
+        var ownerId = Guid.NewGuid();
+        var reviewId = Guid.NewGuid();
+        var version = new DateTimeOffset(2026, 11, 15, 10, 30, 0, TimeSpan.Zero);
+
+        var first = await store.EnqueueAsync(
+            ownerId,
+            OutboxOperations.UpdateReview(reviewId, 3, "первый", version)
+                with { IdempotencyKey = "key-1" },
+            version);
+        var second = await store.EnqueueAsync(
+            ownerId,
+            OutboxOperations.UpdateReview(reviewId, 5, "второй", version.AddHours(1))
+                with { IdempotencyKey = "key-2" },
+            version.AddMinutes(1));
+
+        Assert.Equal(first.Id, second.Id);
+
+        var payload = JsonSerializer.Deserialize<ReviewUpdatePayload>(
+            second.PayloadJson,
+            ApiJson.Options);
+
+        Assert.NotNull(payload);
+        Assert.Equal(5, payload!.Rating);
+        Assert.Equal("второй", payload.Text);
+        Assert.Equal(version, payload.ExpectedUpdatedAt);
+        Assert.Equal("key-1", second.IdempotencyKey);
     }
 
     [Fact]
@@ -87,7 +121,7 @@ public sealed class EditReviewOutboxTests
         await harness.ViewModel.SaveCommand.ExecuteAsync(null);
 
         var request = Assert.Single(harness.Outbox.Requests);
-        var expected = OutboxOperations.UpdateReview(item.Id, 5, null);
+        var expected = OutboxOperations.UpdateReview(item.Id, 5, null, item.UpdatedAt);
         Assert.Equal(expected.PayloadJson, request.PayloadJson);
         Assert.Null(harness.ViewModel.NormalizedText);
         Assert.Equal(1, harness.QueuedCount);
@@ -343,14 +377,15 @@ public sealed class EditReviewOutboxTests
             Guid reviewId,
             int rating,
             string? text,
-            CancellationToken cancellationToken = default)
+            CancellationToken cancellationToken = default,
+            DateTimeOffset? expectedUpdatedAt = null)
         {
             UpdateCalls++;
 
             return Update(reviewId, rating, text);
         }
 
-        public Task DeleteReviewAsync(Guid reviewId, CancellationToken cancellationToken = default) =>
+        public Task DeleteReviewAsync(Guid reviewId, CancellationToken cancellationToken = default, DateTimeOffset? expectedUpdatedAt = null) =>
             throw new NotSupportedException("Экран правки не удаляет отзыв.");
     }
 

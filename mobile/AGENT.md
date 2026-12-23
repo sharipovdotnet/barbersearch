@@ -2085,11 +2085,12 @@ base addresses, `ProductionEndpoints` the production one.
 - The only new package is `Microsoft.Data.Sqlite` in `BarberSearch.Mobile.Core`; one
   `cache_entry` table in `offline-cache.db` under the private app data directory, JSON in
   `ApiJson.Options`, no ORM, no encryption. `InMemoryLocalCache` is the test double.
-- Writes stay online-only and are not queued or applied optimistically. Booking slots, city
-  suggestions, images/media, tokens, the push token, PIN/biometrics and theme/language are not
-  cached. This stage has no background sync, outbox, delta endpoints or realtime; cached screens
-  refresh through their existing triggers (appearance, pull-to-refresh, the existing 30 s/7 s/60 s
-  timers, search and retry).
+- At stage 1 writes stay online-only and are not queued or applied optimistically. Booking slots,
+  city suggestions, images/media, tokens, the push token, PIN/biometrics and theme/language are
+  not cached. This stage has no background sync, outbox, delta endpoints or realtime; cached
+  screens refresh through their existing triggers (appearance, pull-to-refresh, the existing
+  30 s/7 s/60 s timers, search and retry). Stage 2 added the outbox and stage 3 the OS background
+  sync, delta and conflict handling (see below); encryption, media and realtime remain stage 4.
 - Screens opt in with a trailing optional `IOfflineReader? offline = null`; `null` keeps the old
   code path and texts. The only new UI string is `OfflineText.Notice` (one pair in
   `en.json`); `Controls/OfflineNoticeView` is bound to `OfflineNotice`/`HasOfflineNotice`, and a
@@ -2120,14 +2121,122 @@ base addresses, `ProductionEndpoints` the production one.
   errors back off (5 s, 15 s, 60 s, 5 min, 15 min, 1 h), terminal errors become `Failed` with
   Retry/Delete, `InFlight` rows are recovered on start with the same key. Triggers are app
   start/resume, connectivity, enqueue, manual retry, pull-to-refresh, existing screen timers and
-  a 15 s foreground timer. No OS background sync, delta or realtime is in this stage.
+  a 15 s foreground timer. No OS background sync, delta or realtime is in stage 2; stage 3 adds
+  background sync and delta (see below), realtime remains stage 4.
 - `ProfileUpdate` queues only name, last name and phone; before `PUT` the engine reads
-  `GET users/me` to keep the current `avatarUrl`. The server has no version or partial update,
-  so name edits are last-write-wins and a concurrent edit from another device may be overwritten.
+  `GET users/me` to keep the current `avatarUrl`. Stage 2 sends no version and there is no
+  partial update, so name edits are last-write-wins and a concurrent edit from another device
+  may be overwritten; stage 3 adds `expectedUpdatedAt` and returns a conflict for a differing
+  edit (see below).
 - Everything not listed in README "Offline writes (stage 2)" stays online, including booking
   creation/rescheduling, barber/admin operations, media/auth/push, and `MarkReadAsync`.
-  Remaining work for stage 3: OS background sync, delta/`updatedAt`/tombstones, encryption,
-  media and realtime.
+  Stage 3 adds OS background sync, delta/`updatedAt`/tombstones and conflict resolution;
+  remaining work for stage 4: encryption, media, offline booking creation/rescheduling, realtime
+  and metrics.
+
+### Offline sync (stage 3)
+
+- **Delta covers exactly the five user-owned resources:** `bookings`, `favorites`, `reviews`,
+  `profile` and `support`, each an authorized `GET api/v1/sync/{resource}` with the owner taken
+  from the token. Only the person's own data has one owner and one cursor; public catalogues,
+  search, barber cards, slots, the barber cabinet, admin queues and counters stay on the stage 1
+  TTL cache or online reads (unread counters remain separate online reads). That keeps the delta
+  stream session-scoped and small instead of inventing change semantics for shared, professional
+  and administrative data in this stage.
+- **A row's version is its `updatedAt`, not a new column and not `If-Match`.** `updatedAt`
+  already moves through the domain methods and exists on all five resources, so it serves as the
+  cursor boundary, the expected version (`expectedUpdatedAt`) and the version in a conflict
+  snapshot without a schema migration. `expectedUpdatedAt` is an additive optional field of
+  `ReviewUpdate`, `ReviewDelete` (as a query parameter) and `ProfileUpdate`; the web and older
+  mobile builds send no version and keep last-write-wins, while every new mobile operation sends
+  the version it read. `If-Match` and a version column were rejected because the existing
+  contracts carry idempotency in the request body, the web must not change, and a second version
+  concept would have to be backfilled and kept in sync with `updatedAt`. A request whose data
+  already equals the current server state (even with a stale version) counts as an idempotent
+  success without moving `updatedAt`, so a retry after a lost response does not create a false
+  conflict; the idempotency key and the version are not mixed. `BookingCancel` sends no version —
+  its idempotency key covers the repeat and the current status decides the outcome.
+- **Deletion is a tombstone, not a soft delete.** The domain keeps its hard delete of a review
+  (which frees the unique booking index) and of a favourite; a server-side
+  `sync_tombstones(user_id, resource, entity_id, deleted_at)` records the event in the same
+  transaction, and delta returns a change with `deletedAt` and no data. For `favorites` the
+  entity id is the barber profile id, for `reviews` the review id. Adding a favourite clears its
+  tombstone; removing a favourite or deleting a review writes it. A full sync returns live rows
+  only; an incremental one merges live rows and tombstones after the cursor. Bookings, profile and
+  support requests are never deleted by the user and get no tombstones, and no backfill is done
+  for rows deleted before stage 3 — the first contact of an upgraded client is a full sync. The
+  client mirrors tombstones in `offline-sync.db` (`is_deleted`, `deleted_at`, no payload).
+- **The canonical layer is separate from the stage 1 snapshots.** `offline-sync.db` (owner in
+  every row and cursor) holds `sync_state`, `sync_entity` and `sync_meta`; `offline-cache.db`
+  stays the read cache, and delta never writes `ILocalCache`, the outbox or a screen and never
+  deletes a snapshot. `ISyncEvents.Changed` carries the resource, changed ids, `IsFullSync` and
+  `ResetOccurred`, and is a logical invalidation: the active screen performs its ordinary silent
+  re-read of the first page or current state and its own network response refreshes the
+  snapshot, while an inactive screen keeps its snapshot and an offline one still sees the stage 1
+  notice. Pending outbox rows stay overlaid and are re-applied after the re-read; delta neither
+  confirms an operation nor turns it into `Conflict` — only the server's answer to the operation
+  does. The event is raised after a resource is processed even if a later resource fails, and a
+  subscriber failure does not stop the others.
+- **Conflicts are a distinct outbox state, not failures.** `OutboxOperationStatus.Conflict`
+  (outbox schema 2, with `conflict_json`) is not retried automatically, blocks later operations
+  of the same entity and stores the server snapshot; a `409` with a readable `current` extension
+  (`SyncSnapshotResponse<T>` with `resource`, `id`, `updatedAt`, `data`) becomes `Conflict`,
+  while one without it keeps the stage 2 classification. Automatic successes: a repeated
+  favourite (`409 duplicate`, `404 notFound`), a repeated cancel with the same key, cancelling
+  an already cancelled booking, deleting an already deleted review (`404`), and a review or
+  profile update whose server state already equals the request. Manual decisions: a review edit
+  with other content, deleting a review that changed, a profile edit with other content and
+  cancelling a completed or no-show booking; `review.add.uniqueViolation`, a closed request and
+  `support.request.alreadyActive` stay `Failed` because there is no safe “retry mine” and no new
+  state to choose. A conflict is not removed by Retry, is not expired by the Failed cleanup,
+  counts in the logout warning and is not merged into by a coalesced enqueue.
+  `IOutboxConflictResolver` implements «Повторить моё» (adopt the server version from the
+  conflict) and «Изменить» (replace the payload with the form's input); both return the row to
+  `Pending` without changing its idempotency key, kind, entity key or attempt count, and «Оставить
+  серверное» deletes it. The choice is manual because reconciling two text edits automatically
+  would discard one person's words; only the human knows which to keep. Stage 2 payloads without
+  a version remain unconditional.
+- **Background sync is best-effort and has no UI.** Android uses unique WorkManager work
+  (periodic, minimum 15 minutes, network constraint; expedited only on API 31+ so API 24–30 never
+  raises a foreground service; no custom boot receiver — WorkManager restores periodic work
+  itself). iOS registers `BGAppRefreshTask` (`ru.klipp.mobile.sync.refresh`) and `BGProcessingTask`
+  (`ru.klipp.mobile.sync.processing`, network required) before launch returns, with expiration
+  handlers and `EarliestBeginDate`; Apple does not guarantee a run, its time or its order, and the
+  periodic refresh is re-armed at the end of every run. `BackgroundSyncRunner` loads the session,
+  checks connectivity, sends the outbox (`BackgroundTimer`) and then delta (`Background`),
+  verifies the owner and session generation before and after each stage, maps remaining
+  retryable errors to `Deferred` rather than `Failed` so the OS does not tight-retry, and returns
+  `Busy`/`NoSession`/`Offline` without UI. Workers resolve services through
+  `IPlatformApplication.Current?.Services`, never create `App`, Shell, pages or ViewModels, never
+  request permissions or show dialogs, and log only operation ids, kinds, statuses, HTTP and
+  error codes and counts — no payloads, texts, names, phones, emails, tokens or idempotency
+  keys. The foreground stays the main path; a force-stop/force-quit and the OS's own scheduling
+  mean the person should not wait for a background run — opening the app catches up. Periodic
+  work is ensured at sign-in and cancelled on sign-out.
+- **Quick sign-in is a deliberate limit of the background path.** With biometric/PIN sign-in
+  enabled the pair may be sealed or not on disk; after process death `TokenSession` returns no
+  session without a prompt, so the runner returns `NoSession`, makes no request and never calls
+  the sealed-read/biometric path or shows UI. Synchronization happens after the person unlocks
+  the app. Checking the session generation before and after each stage also stops work on a
+  sign-in/sign-out race.
+- **No push wake-up and no local notification for sync or conflicts.** An FCM notification
+  does not guarantee a background handler runs, iOS silent push/APNs is not connected in the
+  project, and a new wake-up channel would need server sending, permissions and its own security
+  contour; WorkManager, BGTaskScheduler and the foreground cover the need, and silent push stays
+  stage 4. A conflict is not urgent, so a notification permission and an extra channel would
+  cost the person without benefit: it is shown inline on the source screen («Нужно решить» →
+  «Решить»), as a «Есть изменения, которые требуют решения (N)» row in the «Профиль» hub
+  fed by `IOutboxEvents`, and on the `sync-conflicts` and `sync-conflict?id=` screens. A conflict
+  found in the background survives until the app is opened. The logout warning counts conflicts;
+  `401` keeps them, explicit logout clears the current owner's outbox and sync.
+- **Stage 4.** Offline booking creation and rescheduling (a short slot cache, an “awaiting send”
+  state and a “slot is taken” choice), encryption of the local databases, outbox, sync layer and
+  payloads — moved from stage 3: its subject is synchronization and conflicts, and encryption
+  belongs in its own slice with migration of the local files; media and image caching;
+  realtime/WebSocket/SSE; silent push/APNs and push-triggered sync; delta for the cabinet, admin,
+  notifications, counters and public catalogues; screens reading first from the canonical layer;
+  telemetry/metrics and remote config. Password/email changes, PIN/biometrics, push registration
+  and the cabinet/admin surfaces remain online as before.
 
 ## 6. What the backend still lacks
 

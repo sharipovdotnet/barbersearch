@@ -1,5 +1,6 @@
 using BarberSearch.Application.Abstractions;
 using BarberSearch.Application.Common;
+using BarberSearch.Application.Sync;
 using CSharpFunctionalExtensions;
 using Microsoft.Extensions.Logging;
 using Shared;
@@ -15,16 +16,25 @@ namespace BarberSearch.Application.Users.RemoveUserFavorite;
 public class RemoveUserFavoriteHandler : ICommandHandler<RemoveUserFavoriteCommand>
 {
     private readonly IUserRepository _repository;
+    private readonly IUnitOfWork _unitOfWork;
     private readonly ICurrentUser _currentUser;
+    private readonly ISyncTombstones _tombstones;
+    private readonly TimeProvider _timeProvider;
     private readonly ILogger<RemoveUserFavoriteHandler> _logger;
 
     public RemoveUserFavoriteHandler(
         IUserRepository repository,
+        IUnitOfWork unitOfWork,
         ICurrentUser currentUser,
+        ISyncTombstones tombstones,
+        TimeProvider timeProvider,
         ILogger<RemoveUserFavoriteHandler> logger)
     {
         _repository = repository;
+        _unitOfWork = unitOfWork;
         _currentUser = currentUser;
+        _tombstones = tombstones;
+        _timeProvider = timeProvider;
         _logger = logger;
     }
 
@@ -49,16 +59,28 @@ public class RemoveUserFavoriteHandler : ICommandHandler<RemoveUserFavoriteComma
             return allowed.Error;
         }
 
-        var removed = user.RemoveFavorite(command.BarberProfileId);
-        if (removed.IsFailure)
+        // Удаление и tombstone — одна транзакция: иначе клиент с прежним курсором не узнал бы
+        // об удалении, а повторное добавление могло бы разойтись с очисткой tombstone.
+        var result = await _unitOfWork.ExecuteAsync(async token =>
         {
-            return removed.Error;
-        }
+            var removed = user.RemoveFavorite(command.BarberProfileId);
+            if (removed.IsFailure)
+            {
+                return removed.Error;
+            }
 
-        var saved = await _repository.UpdateAsync(user, cancellationToken);
-        if (saved.IsFailure)
+            await _tombstones.StageDeletionAsync(
+                user.Id,
+                SyncResources.Tombstoned.Favorites,
+                command.BarberProfileId,
+                _timeProvider.GetUtcNow(),
+                token);
+
+            return await _repository.UpdateAsync(user, token);
+        }, cancellationToken);
+        if (result.IsFailure)
         {
-            return saved.Error;
+            return result;
         }
 
         _logger.LogInformation(

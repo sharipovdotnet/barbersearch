@@ -56,23 +56,31 @@ public static class OutboxOperations
     /// <param name="reviewId">Идентификатор отзыва.</param>
     /// <param name="rating">Новая оценка от 1 до 5.</param>
     /// <param name="text">Новый комментарий либо <c>null</c>.</param>
+    /// <param name="expectedUpdatedAt">Версия отзыва, которую пользователь видел, либо <c>null</c>.</param>
     /// <returns>Запрос для <see cref="IOutbox.EnqueueAsync"/>.</returns>
-    public static OutboxEnqueueRequest UpdateReview(Guid reviewId, int rating, string? text) =>
+    public static OutboxEnqueueRequest UpdateReview(
+        Guid reviewId,
+        int rating,
+        string? text,
+        DateTimeOffset? expectedUpdatedAt = null) =>
         new(
             OutboxOperationKind.ReviewUpdate,
             OutboxEntityKeys.Review(reviewId),
-            Serialize(new ReviewUpdatePayload(reviewId, rating, text)));
+            Serialize(new ReviewUpdatePayload(reviewId, rating, text, expectedUpdatedAt)));
 
     /// <summary>
     /// Удаляет отзыв.
     /// </summary>
     /// <param name="reviewId">Идентификатор отзыва.</param>
+    /// <param name="expectedUpdatedAt">Версия отзыва, которую пользователь видел, либо <c>null</c>.</param>
     /// <returns>Запрос для <see cref="IOutbox.EnqueueAsync"/>.</returns>
-    public static OutboxEnqueueRequest DeleteReview(Guid reviewId) =>
+    public static OutboxEnqueueRequest DeleteReview(
+        Guid reviewId,
+        DateTimeOffset? expectedUpdatedAt = null) =>
         new(
             OutboxOperationKind.ReviewDelete,
             OutboxEntityKeys.Review(reviewId),
-            Serialize(new ReviewDeletePayload(reviewId)));
+            Serialize(new ReviewDeletePayload(reviewId, expectedUpdatedAt)));
 
     /// <summary>
     /// Отправляет сообщение в активное обращение поддержки.
@@ -104,15 +112,17 @@ public static class OutboxOperations
     /// <param name="firstName">Имя.</param>
     /// <param name="lastName">Фамилия.</param>
     /// <param name="phoneNumber">Телефон либо <c>null</c>.</param>
+    /// <param name="expectedUpdatedAt">Версия профиля, которую пользователь видел, либо <c>null</c>.</param>
     /// <returns>Запрос для <see cref="IOutbox.EnqueueAsync"/>.</returns>
     public static OutboxEnqueueRequest UpdateProfile(
         string firstName,
         string lastName,
-        string? phoneNumber) =>
+        string? phoneNumber,
+        DateTimeOffset? expectedUpdatedAt = null) =>
         new(
             OutboxOperationKind.ProfileUpdate,
             OutboxEntityKeys.Profile,
-            Serialize(new ProfileUpdatePayload(firstName, lastName, phoneNumber)));
+            Serialize(new ProfileUpdatePayload(firstName, lastName, phoneNumber, expectedUpdatedAt)));
 
     /// <summary>
     /// Пишет payload теми же настройками, что и остальные запросы API.

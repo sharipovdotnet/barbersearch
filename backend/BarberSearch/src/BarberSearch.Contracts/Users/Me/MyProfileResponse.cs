@@ -38,6 +38,11 @@ namespace BarberSearch.Contracts.Users.Me;
 /// <param name="AvatarRejectionReason">
 /// Причина отказа либо <c>null</c>. Текст администратора; в аудит и логи не попадает.
 /// </param>
+/// <param name="UpdatedAt">
+/// Версия профиля — момент последнего изменения по UTC. Добавлена для delta-синхронизации:
+/// клиент передаёт это значение обратно как <c>expectedUpdatedAt</c> правки профиля,
+/// а сервер сравнивает с ним текущее состояние. Поле аддитивно: старый JSON-клиент его игнорирует.
+/// </param>
 public record MyProfileResponse(
     Guid Id,
     string Email,
@@ -53,4 +58,5 @@ public record MyProfileResponse(
     DateTimeOffset? LastLoginAt,
     bool IsAvatarBlocked,
     PhotoModerationStatus AvatarModerationStatus,
-    string? AvatarRejectionReason);
+    string? AvatarRejectionReason,
+    DateTimeOffset UpdatedAt);

@@ -171,13 +171,30 @@ public sealed partial class MyReviewListItem : ObservableObject
     private bool _hasPendingFailure;
 
     /// <summary>
+    /// Операция очереди по строке попала в конфликт: нужно решение человека.
+    /// </summary>
+    /// <remarks>
+    /// Отдельно от <see cref="HasPendingFailure"/>: у конфликта нет кнопок этапа 2 «Повторить»
+    /// и «Удалить», вместо них строка показывает «Нужно решить» и «Решить».
+    /// </remarks>
+    [ObservableProperty]
+    private bool _hasPendingConflict;
+
+    /// <summary>
+    /// Пояснение конфликта по строке для показа; <c>null</c>, когда конфликта нет.
+    /// </summary>
+    [ObservableProperty]
+    private string? _pendingConflictText;
+
+    /// <summary>
     /// Причина отказа операции по строке для показа; <c>null</c>, когда отказа нет.
     /// </summary>
     [ObservableProperty]
     private string? _pendingFailureText;
 
     /// <summary>
-    /// Статус операции очереди по строке: «Ожидает отправки», «Отправляется…» или «Не отправлено».
+    /// Статус операции очереди по строке: «Ожидает отправки», «Отправляется…», «Не отправлено»
+    /// или «Нужно решить».
     /// </summary>
     [ObservableProperty]
     private string _pendingStatusText = string.Empty;
@@ -214,6 +231,10 @@ public sealed partial class MyReviewListItem : ObservableObject
     /// <param name="failureText">Причина отказа; <c>null</c>, когда её нет.</param>
     /// <param name="rating">Новая оценка ожидающей правки; <c>null</c> — показать серверную.</param>
     /// <param name="text">Новый текст ожидающей правки; <c>null</c> — показать серверный/пустой.</param>
+    /// <param name="isConflict">
+    /// Операция в статусе <c>Conflict</c>: показывать серверные значения и признак решения.
+    /// </param>
+    /// <param name="conflictText">Пояснение конфликта; <c>null</c>, когда конфликта нет.</param>
     public void ShowPendingOperation(
         Guid operationId,
         OutboxOperationKind kind,
@@ -221,16 +242,20 @@ public sealed partial class MyReviewListItem : ObservableObject
         string statusText,
         string? failureText,
         int? rating,
-        string? text)
+        string? text,
+        bool isConflict = false,
+        string? conflictText = null)
     {
         PendingOperationId = operationId;
         PendingOperationKind = kind;
         PendingStatusText = statusText;
-        HasPendingFailure = isFailed;
-        PendingFailureText = failureText;
+        HasPendingFailure = isFailed && !isConflict;
+        PendingFailureText = isFailed && !isConflict ? failureText : null;
+        HasPendingConflict = isConflict;
+        PendingConflictText = isConflict ? conflictText : null;
         HasPendingOperation = true;
 
-        if (!isFailed && rating is { } pendingRating)
+        if (!isFailed && !isConflict && rating is { } pendingRating)
         {
             ApplyValues(pendingRating, text, _serverIsPublished);
         }
@@ -247,8 +272,10 @@ public sealed partial class MyReviewListItem : ObservableObject
     {
         if (!HasPendingOperation
             && !HasPendingFailure
+            && !HasPendingConflict
             && PendingOperationId is null
-            && string.IsNullOrEmpty(PendingStatusText))
+            && string.IsNullOrEmpty(PendingStatusText)
+            && string.IsNullOrEmpty(PendingConflictText))
         {
             return;
         }
@@ -258,6 +285,8 @@ public sealed partial class MyReviewListItem : ObservableObject
         PendingStatusText = string.Empty;
         HasPendingFailure = false;
         PendingFailureText = null;
+        HasPendingConflict = false;
+        PendingConflictText = null;
         HasPendingOperation = false;
 
         ApplyValues(_serverRating, _serverText, _serverIsPublished);

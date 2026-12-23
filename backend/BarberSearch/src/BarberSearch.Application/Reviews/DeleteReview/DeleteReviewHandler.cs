@@ -1,5 +1,6 @@
 using BarberSearch.Application.Abstractions;
 using BarberSearch.Application.Common;
+using BarberSearch.Application.Sync;
 using BarberSearch.Contracts.Common;
 using CSharpFunctionalExtensions;
 using Microsoft.Extensions.Logging;
@@ -29,6 +30,8 @@ public sealed class DeleteReviewHandler : ICommandHandler<DeleteReviewCommand>
     private readonly IUnitOfWork _unitOfWork;
     private readonly ReviewRatingRecalculator _ratingRecalculator;
     private readonly ICurrentUser _currentUser;
+    private readonly ISyncTombstones _tombstones;
+    private readonly TimeProvider _timeProvider;
     private readonly ILogger<DeleteReviewHandler> _logger;
 
     public DeleteReviewHandler(
@@ -36,18 +39,24 @@ public sealed class DeleteReviewHandler : ICommandHandler<DeleteReviewCommand>
         IUnitOfWork unitOfWork,
         ReviewRatingRecalculator ratingRecalculator,
         ICurrentUser currentUser,
+        ISyncTombstones tombstones,
+        TimeProvider timeProvider,
         ILogger<DeleteReviewHandler> logger)
     {
         ArgumentNullException.ThrowIfNull(repository);
         ArgumentNullException.ThrowIfNull(unitOfWork);
         ArgumentNullException.ThrowIfNull(ratingRecalculator);
         ArgumentNullException.ThrowIfNull(currentUser);
+        ArgumentNullException.ThrowIfNull(tombstones);
+        ArgumentNullException.ThrowIfNull(timeProvider);
         ArgumentNullException.ThrowIfNull(logger);
 
         _repository = repository;
         _unitOfWork = unitOfWork;
         _ratingRecalculator = ratingRecalculator;
         _currentUser = currentUser;
+        _tombstones = tombstones;
+        _timeProvider = timeProvider;
         _logger = logger;
     }
 
@@ -84,9 +93,27 @@ public sealed class DeleteReviewHandler : ICommandHandler<DeleteReviewCommand>
                     FORBIDDEN_MESSAGE));
             }
 
+            // Удаление уже изменившегося отзыва — ручной конфликт: клиент приложит текущее
+            // состояние (current) и человек решит, оставить серверное или удалить заново.
+            if (command.ExpectedUpdatedAt is { } expected && expected != review.UpdatedAt)
+            {
+                return new Failure(Error.Conflict(
+                    ApiErrorCodes.Review.DeleteConcurrencyConflict,
+                    "The review was modified by another request. Reload it and retry."));
+            }
+
             // Запоминаем до удаления: после него сущности уже не из чего читать.
             var barberProfileId = review.BarberProfileId;
             var wasPublished = review.IsPublished;
+
+            // Tombstone и жёсткое удаление сохраняются одним SaveChanges в транзакции
+            // IUnitOfWork: иначе клиент с прежним курсором не узнал бы об удалении.
+            await _tombstones.StageDeletionAsync(
+                userIdResult.Value,
+                SyncResources.Tombstoned.Reviews,
+                review.Id,
+                _timeProvider.GetUtcNow(),
+                token);
 
             var deleted = await _repository.DeleteAsync(review, token);
             if (deleted.IsFailure)

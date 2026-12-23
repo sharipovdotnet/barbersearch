@@ -1,6 +1,8 @@
 using System.Globalization;
 using System.Net;
+using System.Text.Json;
 using BarberSearch.Contracts.Common;
+using BarberSearch.Contracts.Reviews.GetMyReviews;
 using BarberSearch.Contracts.Reviews.UpdateReview;
 using BarberSearch.Mobile.Core.Api;
 using BarberSearch.Mobile.Core.Api.Reviews;
@@ -40,6 +42,8 @@ public sealed partial class EditReviewViewModel : ObservableObject
     private static string SaveFailedText => Loc.T("Не удалось сохранить отзыв.");
     private static string NetworkText => Loc.T("Нет связи с сервером. Проверьте подключение и повторите попытку.");
     private static string TooManyRequestsText => Loc.T("Слишком много запросов. Подождите минуту и повторите.");
+    private static string ConflictUnavailableText => Loc.T("Изменение не отправлено из-за конфликта.");
+    private static string ConflictSaveFailedText => Loc.T("Изменение не отправлено. Повторите попытку.");
 
     private static string HintsPublishedChangedText => Loc.T(
         "Изменение текста вернёт отзыв на проверку: до одобрения он не покажется на карточке мастера.");
@@ -55,8 +59,12 @@ public sealed partial class EditReviewViewModel : ObservableObject
     private readonly IReviewsApi _reviewsApi;
     private readonly TokenSession _session;
     private readonly IOutbox? _outbox;
+    private readonly IOutboxConflictResolver? _resolver;
 
     private MyReviewListItem? _item;
+    private Guid _reviewId;
+    private Guid? _conflictOperationId;
+    private DateTimeOffset? _expectedUpdatedAt;
     private bool _isPublished;
     private string _originalText = string.Empty;
 
@@ -73,11 +81,17 @@ public sealed partial class EditReviewViewModel : ObservableObject
     /// Движок отправки очереди; экран правки только ставит операцию, а синхронизацию просит
     /// сама очередь. Параметр необязательный.
     /// </param>
+    /// <param name="resolver">
+    /// Резолвер конфликтов: в режиме «Изменить» из конфликта сохранение идёт через него, а не
+    /// через обычную постановку. Параметр необязательный и стоит последним, чтобы старые
+    /// конструкторы и тесты не менялись.
+    /// </param>
     public EditReviewViewModel(
         IReviewsApi reviewsApi,
         TokenSession session,
         IOutbox? outbox = null,
-        IOutboxSync? outboxSync = null)
+        IOutboxSync? outboxSync = null,
+        IOutboxConflictResolver? resolver = null)
     {
         ArgumentNullException.ThrowIfNull(reviewsApi);
         ArgumentNullException.ThrowIfNull(session);
@@ -85,6 +99,7 @@ public sealed partial class EditReviewViewModel : ObservableObject
         _reviewsApi = reviewsApi;
         _session = session;
         _outbox = outbox;
+        _resolver = resolver;
     }
 
     /// <summary>
@@ -247,6 +262,9 @@ public sealed partial class EditReviewViewModel : ObservableObject
         ArgumentNullException.ThrowIfNull(item);
 
         _item = item;
+        _reviewId = item.Id;
+        _conflictOperationId = null;
+        _expectedUpdatedAt = NormalizeVersion(item.UpdatedAt);
         _isPublished = item.IsPublished;
         _originalText = item.Text ?? string.Empty;
 
@@ -256,6 +274,105 @@ public sealed partial class EditReviewViewModel : ObservableObject
         Text = _originalText;
 
         OnPropertyChanged(nameof(StatusHint));
+    }
+
+    /// <summary>
+    /// Заполняет экран из конфликтной операции очереди — режим «Изменить» из конфликта.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Берётся только операция <c>ReviewUpdate</c> в статусе <c>Conflict</c>: для удаления и
+    /// уже решённых операций форма «Изменить» не предусмотрена. Оценка и текст приходят из
+    /// payload пользователя, подписи мастера и визита — из серверного снимка <c>current</c>,
+    /// если он есть. Без подходящей операции экран показывает понятную ошибку и возвращает
+    /// <c>false</c>.
+    /// </para>
+    /// <para>
+    /// Чтение очереди best-effort: сбой хранилища не бросает наружу, а показывается ошибкой.
+    /// </para>
+    /// </remarks>
+    /// <param name="operationId">Идентификатор конфликтной операции.</param>
+    /// <param name="cancellationToken">Токен отмены.</param>
+    /// <returns><c>true</c>, если форма заполнена и готова к сохранению через резолвер.</returns>
+    public async Task<bool> InitializeConflictAsync(
+        Guid operationId,
+        CancellationToken cancellationToken = default)
+    {
+        if (_outbox is null)
+        {
+            ErrorMessage = ConflictUnavailableText;
+
+            return false;
+        }
+
+        IReadOnlyList<OutboxOperation> operations;
+
+        try
+        {
+            operations = await _outbox.GetOperationsAsync(cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            return false;
+        }
+        catch (Exception)
+        {
+            ErrorMessage = ConflictSaveFailedText;
+
+            return false;
+        }
+
+        var operation = operations.FirstOrDefault(candidate => candidate.Id == operationId);
+
+        if (operation is null
+            || operation.Status != OutboxOperationStatus.Conflict
+            || operation.Kind != OutboxOperationKind.ReviewUpdate)
+        {
+            ErrorMessage = ConflictUnavailableText;
+
+            return false;
+        }
+
+        var payload = TryDeserialize<ReviewUpdatePayload>(operation.PayloadJson);
+
+        if (payload is null || payload.ReviewId == Guid.Empty)
+        {
+            ErrorMessage = ConflictUnavailableText;
+
+            return false;
+        }
+
+        _item = null;
+        _reviewId = payload.ReviewId;
+        _conflictOperationId = operation.Id;
+        _expectedUpdatedAt = NormalizeVersion(operation.Conflict?.CurrentUpdatedAt)
+            ?? NormalizeVersion(payload.ExpectedUpdatedAt);
+        _originalText = payload.Text ?? string.Empty;
+        _isPublished = false;
+
+        var server = TryDeserialize<MyReviewResponse>(operation.Conflict?.CurrentJson);
+
+        if (server is not null)
+        {
+            _isPublished = server.IsPublished;
+            BarberName = server.Barber.DisplayName;
+            MomentText = ReviewText.VisitMoment(
+                server.Visit.StartAt,
+                SalonClock.TryResolve(server.Visit.TimeZoneId));
+        }
+        else
+        {
+            BarberName = BookingText.BarberFallback;
+            MomentText = string.Empty;
+        }
+
+        Rating = payload.Rating;
+        Text = _originalText;
+        ErrorMessage = null;
+
+        OnPropertyChanged(nameof(StatusHint));
+
+        return true;
     }
 
     /// <summary>
@@ -285,7 +402,7 @@ public sealed partial class EditReviewViewModel : ObservableObject
     [RelayCommand]
     private async Task SaveAsync()
     {
-        if (IsSaving || _item is null)
+        if (IsSaving || (_item is null && _conflictOperationId is null))
         {
             return;
         }
@@ -313,16 +430,28 @@ public sealed partial class EditReviewViewModel : ObservableObject
 
         try
         {
-            if (_outbox is not null)
+            if (_conflictOperationId is { } conflictOperationId)
             {
-                await SaveToOutboxAsync(_item.Id, normalizedText);
+                await SaveConflictAsync(conflictOperationId, normalizedText);
 
                 return;
             }
 
-            var response = await _reviewsApi.UpdateReviewAsync(_item.Id, Rating, normalizedText);
+            if (_outbox is not null)
+            {
+                await SaveToOutboxAsync(_reviewId, normalizedText);
+
+                return;
+            }
+
+            var response = await _reviewsApi.UpdateReviewAsync(
+                _reviewId,
+                Rating,
+                normalizedText,
+                expectedUpdatedAt: _expectedUpdatedAt);
 
             NormalizedText = normalizedText;
+            _expectedUpdatedAt = NormalizeVersion(response.UpdatedAt);
             Saved?.Invoke(this, response);
         }
         catch (BarberSearchApiException exception) when (exception.StatusCode == HttpStatusCode.Unauthorized)
@@ -355,7 +484,8 @@ public sealed partial class EditReviewViewModel : ObservableObject
     /// <param name="text">Текст для отправки; <c>null</c> — без комментария.</param>
     private async Task SaveToOutboxAsync(Guid reviewId, string? text)
     {
-        var result = await _outbox!.EnqueueAsync(OutboxOperations.UpdateReview(reviewId, Rating, text));
+        var result = await _outbox!.EnqueueAsync(
+            OutboxOperations.UpdateReview(reviewId, Rating, text, _expectedUpdatedAt));
 
         switch (result.Outcome)
         {
@@ -372,6 +502,60 @@ public sealed partial class EditReviewViewModel : ObservableObject
 
                 break;
         }
+    }
+
+    /// <summary>
+    /// Сохраняет правку конфликтной операции через резолвер: payload собирается заново,
+    /// а ожидаемую версию принудительно подставляет резолвер из серверного снимка.
+    /// </summary>
+    /// <remarks>
+    /// Обычная постановка в очередь здесь не используется: строка уже лежит в <c>Conflict</c>,
+    /// и повторное действие не должно создавать вторую операцию. Ошибка резолвера или
+    /// хранилища показывается на форме и не роняет экран.
+    /// </remarks>
+    /// <param name="operationId">Идентификатор конфликтной операции.</param>
+    /// <param name="text">Текст для отправки; <c>null</c> — без комментария.</param>
+    private async Task SaveConflictAsync(Guid operationId, string? text)
+    {
+        if (_resolver is null)
+        {
+            ErrorMessage = ConflictSaveFailedText;
+
+            return;
+        }
+
+        var payload = OutboxOperations.UpdateReview(
+            _reviewId,
+            Rating,
+            text,
+            _expectedUpdatedAt);
+
+        bool resolved;
+
+        try
+        {
+            resolved = await _resolver.EditAndRetryAsync(operationId, payload.PayloadJson);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception)
+        {
+            ErrorMessage = ConflictSaveFailedText;
+
+            return;
+        }
+
+        if (!resolved)
+        {
+            ErrorMessage = ConflictSaveFailedText;
+
+            return;
+        }
+
+        NormalizedText = text;
+        Queued?.Invoke(this, EventArgs.Empty);
     }
 
     /// <summary>
@@ -458,6 +642,42 @@ public sealed partial class EditReviewViewModel : ObservableObject
     /// </summary>
     private static bool HasCode(BarberSearchApiException exception, string code) =>
         exception.ErrorCodes.Contains(code, StringComparer.Ordinal);
+
+    /// <summary>
+    /// Приводит версию к значению для payload: <c>default</c> — отсутствие версии.
+    /// </summary>
+    /// <remarks>
+    /// Старый снимок без версии не должен отправлять <c>0001-01-01</c> как реальное ожидаемое
+    /// время: для сервера это было бы заведомо чужим состоянием.
+    /// </remarks>
+    /// <param name="value">Версия из ответа, снимка или конфликта.</param>
+    /// <returns>Версия либо <c>null</c> для прежнего безусловного поведения.</returns>
+    private static DateTimeOffset? NormalizeVersion(DateTimeOffset? value) =>
+        value is { } version && version != default ? version : null;
+
+    /// <summary>
+    /// Разбирает JSON настроек API; битый JSON — отсутствие значения, а не исключение.
+    /// </summary>
+    /// <typeparam name="T">Тип записи.</typeparam>
+    /// <param name="json">JSON либо <c>null</c>.</param>
+    /// <returns>Значение либо <c>null</c>.</returns>
+    private static T? TryDeserialize<T>(string? json)
+        where T : class
+    {
+        if (string.IsNullOrWhiteSpace(json))
+        {
+            return null;
+        }
+
+        try
+        {
+            return JsonSerializer.Deserialize<T>(json, ApiJson.Options);
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
 
     /// <summary>
     /// Гасит сессию: пара мертва, страница вернёт на вкладку «Профиль».

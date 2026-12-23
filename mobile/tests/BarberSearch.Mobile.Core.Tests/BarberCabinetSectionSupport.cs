@@ -350,7 +350,8 @@ internal static class BarberCabinetData
             new DateTimeOffset(2026, 11, 14, 18, 0, 0, TimeSpan.Zero),
             isAvatarBlocked,
             avatarStatus,
-            rejectionReason);
+            rejectionReason,
+            new DateTimeOffset(2026, 1, 1, 9, 0, 0, TimeSpan.Zero));
 
     /// <summary>
     /// Услуга справочника.

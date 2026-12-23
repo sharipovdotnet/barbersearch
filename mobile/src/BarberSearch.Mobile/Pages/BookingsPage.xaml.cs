@@ -1,7 +1,9 @@
 using BarberSearch.Mobile.Core.Auth;
 using BarberSearch.Mobile.Core.Localization;
 using BarberSearch.Mobile.Core.Location;
+using BarberSearch.Mobile.Core.Navigation;
 using BarberSearch.Mobile.Core.Offline;
+using BarberSearch.Mobile.Core.Sync;
 using BarberSearch.Mobile.Core.ViewModels;
 
 namespace BarberSearch.Mobile.Pages;
@@ -40,10 +42,12 @@ public partial class BookingsPage : ContentPage
     private readonly TokenSession _session;
     private readonly IAddressGeocoder _geocoder;
     private readonly IOutboxEvents _outboxEvents;
+    private readonly ISyncEvents? _syncEvents;
 
     private IDispatcherTimer? _timeTimer;
     private IDispatcherTimer? _refreshTimer;
     private bool _isVisible;
+    private bool _isNavigating;
 
     /// <summary>
     /// Создаёт вкладку и подписывается на сессию и события ViewModel.
@@ -54,11 +58,16 @@ public partial class BookingsPage : ContentPage
     /// <param name="outboxEvents">
     /// События очереди: по ним строки пересчитывают неподтверждённое состояние.
     /// </param>
+    /// <param name="syncEvents">
+    /// События delta-слоя: по ним экран тихо перечитывает активную вкладку. Параметр
+    /// необязательный и стоит последним, чтобы DI и старые вызовы конструирования не менялись.
+    /// </param>
     public BookingsPage(
         BookingsViewModel viewModel,
         TokenSession session,
         IAddressGeocoder geocoder,
-        IOutboxEvents outboxEvents)
+        IOutboxEvents outboxEvents,
+        ISyncEvents? syncEvents = null)
     {
         ArgumentNullException.ThrowIfNull(viewModel);
         ArgumentNullException.ThrowIfNull(session);
@@ -71,6 +80,7 @@ public partial class BookingsPage : ContentPage
         _session = session;
         _geocoder = geocoder;
         _outboxEvents = outboxEvents;
+        _syncEvents = syncEvents;
 
         BindingContext = viewModel;
 
@@ -78,6 +88,7 @@ public partial class BookingsPage : ContentPage
         _viewModel.ReviewRequested += OnReviewRequested;
         _viewModel.SignInRequested += OnSignInRequested;
         _viewModel.SearchRequested += OnSearchRequested;
+        _viewModel.ResolveConflictRequested += OnResolveConflictRequested;
     }
 
     /// <summary>
@@ -102,6 +113,12 @@ public partial class BookingsPage : ContentPage
         _outboxEvents.Changed -= OnOutboxChanged;
         _outboxEvents.Changed += OnOutboxChanged;
 
+        if (_syncEvents is not null)
+        {
+            _syncEvents.Changed -= OnSyncChanged;
+            _syncEvents.Changed += OnSyncChanged;
+        }
+
         SubscribeWindowLifecycle();
         StartTimers();
 
@@ -125,6 +142,11 @@ public partial class BookingsPage : ContentPage
         _session.SessionEnded -= OnSessionEnded;
         _outboxEvents.Changed -= OnOutboxChanged;
 
+        if (_syncEvents is not null)
+        {
+            _syncEvents.Changed -= OnSyncChanged;
+        }
+
         base.OnDisappearing();
     }
 
@@ -147,6 +169,16 @@ public partial class BookingsPage : ContentPage
     /// </remarks>
     private void OnOutboxChanged(object? sender, OutboxChangedEventArgs e) =>
         Dispatcher.Dispatch(() => _ = _viewModel.OnOutboxChangedAsync(e));
+
+    /// <summary>
+    /// Тихо перечитывает активную вкладку по событию delta-слоя в UI-потоке.
+    /// </summary>
+    /// <remarks>
+    /// Событие приходит с фонового потока синхронизации, а ViewModel меняет привязанные
+    /// свойства; экран не подписывается на сеть — только перечитывает свой список штатным путём.
+    /// </remarks>
+    private void OnSyncChanged(object? sender, SyncAppliedEventArgs e) =>
+        Dispatcher.Dispatch(() => _ = _viewModel.OnSyncAppliedAsync(e.Resource));
 
     /// <summary>
     /// Открывает экран переноса для выбранной строки.
@@ -178,6 +210,31 @@ public partial class BookingsPage : ContentPage
                 ["booking"] = item,
                 ["owner"] = _viewModel,
             });
+    }
+
+    /// <summary>
+    /// Открывает экран сравнения для конфликтной операции очереди.
+    /// </summary>
+    /// <remarks>
+    /// Маршрут знает только страница: Core передаёт идентификатор операции событием.
+    /// </remarks>
+    private async void OnResolveConflictRequested(object? sender, Guid operationId)
+    {
+        if (_isNavigating)
+        {
+            return;
+        }
+
+        _isNavigating = true;
+
+        try
+        {
+            await Shell.Current.GoToAsync(SyncRoutes.ConflictLocation(operationId));
+        }
+        finally
+        {
+            _isNavigating = false;
+        }
     }
 
     /// <summary>
@@ -276,6 +333,17 @@ public partial class BookingsPage : ContentPage
         if (sender is Button { BindingContext: BookingListItem item })
         {
             await _viewModel.RetryPendingAsync(item);
+        }
+    }
+
+    /// <summary>
+    /// Открывает сравнение для конфликтной отмены по кнопке «Решить».
+    /// </summary>
+    private void OnResolveConflictClicked(object? sender, EventArgs e)
+    {
+        if (sender is Button { BindingContext: BookingListItem item })
+        {
+            _viewModel.ResolveConflictCommand.Execute(item);
         }
     }
 

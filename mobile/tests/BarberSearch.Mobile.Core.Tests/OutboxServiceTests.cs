@@ -535,6 +535,91 @@ public sealed class OutboxServiceTests
         }
     }
 
+    [Fact]
+    public async Task CountUnsentAsync_WithConflict_CountsConflict()
+    {
+        var harness = new Harness();
+        await ConflictAsync(harness);
+
+        Assert.Equal(1, await harness.Service.CountUnsentAsync());
+    }
+
+    [Fact]
+    public async Task RetryAsync_Conflict_ReturnsFalseWithoutEventsOrSync()
+    {
+        var harness = new Harness();
+        await ConflictAsync(harness);
+        harness.Changes.Clear();
+        harness.Sync.Triggers.Clear();
+
+        Assert.False(await harness.Service.RetryAsync(
+            Assert.Single(await harness.Store.GetOperationsAsync(OwnerId)).Id));
+        Assert.Empty(harness.Changes);
+        Assert.Empty(harness.Sync.Triggers);
+        Assert.Equal(
+            OutboxOperationStatus.Conflict,
+            Assert.Single(await harness.Store.GetOperationsAsync(OwnerId)).Status);
+    }
+
+    [Fact]
+    public async Task DeleteAsync_Conflict_RemovesRowAndNotifiesDeleted()
+    {
+        var harness = new Harness();
+        var conflict = await ConflictAsync(harness);
+        harness.Changes.Clear();
+
+        Assert.True(await harness.Service.DeleteAsync(conflict.Id));
+        Assert.Equal(0, await harness.Service.CountUnsentAsync());
+
+        var change = Assert.Single(harness.Changes);
+
+        Assert.Equal(OutboxChangeKind.Deleted, change.Kind);
+        Assert.Equal(conflict.Id, change.Operation.Id);
+    }
+
+    [Fact]
+    public async Task EnqueueAsync_WhenConflictExists_ReturnsExistingRow()
+    {
+        var harness = new Harness();
+        var conflict = await ConflictAsync(harness);
+
+        var again = await harness.Service.EnqueueAsync(
+            OutboxOperations.UpdateReview(ReviewId, 5, "новое"));
+
+        Assert.Equal(OutboxOperationOutcome.Enqueued, again.Outcome);
+        Assert.Equal(conflict.Id, again.Operation!.Id);
+        Assert.Equal(OutboxOperationStatus.Conflict, again.Operation.Status);
+        Assert.Equal(1, await harness.Service.CountUnsentAsync());
+    }
+
+    private static async Task<OutboxOperation> ConflictAsync(Harness harness)
+    {
+        var enqueued = await harness.Service.EnqueueAsync(
+            OutboxOperations.UpdateReview(ReviewId, 4, "правка"));
+        var operationId = enqueued.Operation!.Id;
+
+        await harness.Store.ClaimAsync(OwnerId, operationId, Now);
+
+        var marked = await harness.Store.MarkConflictAsync(
+            OwnerId,
+            operationId,
+            new OutboxConflict(
+                "review.update.concurrencyConflict",
+                "reviews",
+                ReviewId,
+                Now.AddHours(1),
+                false,
+                "{}"),
+            httpStatus: 409,
+            errorCode: "review.update.concurrencyConflict",
+            ["review.update.concurrencyConflict"],
+            Now);
+
+        Assert.NotNull(marked);
+
+        return marked!;
+    }
+
     private static T Deserialize<T>(OutboxOperation operation)
         where T : class
     {

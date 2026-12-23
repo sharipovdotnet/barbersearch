@@ -1,7 +1,10 @@
 using System.Text.Json;
+using BarberSearch.Contracts.Bookings.GetBookings;
+using BarberSearch.Contracts.Reviews.GetMyReviews;
 using BarberSearch.Contracts.SupportRequests.CreateSupportRequest;
 using BarberSearch.Contracts.SupportRequests.SendSupportMessage;
 using BarberSearch.Contracts.Users.Me;
+using BarberSearch.Domain.Bookings;
 using BarberSearch.Mobile.Core.Api;
 using BarberSearch.Mobile.Core.Api.Account;
 using BarberSearch.Mobile.Core.Api.Bookings;
@@ -208,6 +211,7 @@ public sealed class OutboxSyncService : IOutboxSync, IDisposable
     {
         var completed = 0;
         var failed = 0;
+        var conflicts = 0;
         var paused = false;
         var offline = false;
         Guid? ownerId = null;
@@ -215,6 +219,11 @@ public sealed class OutboxSyncService : IOutboxSync, IDisposable
 
         try
         {
+            // Прогон мог начаться без UI-координатора (фоновый воркер): строки, оставшиеся
+            // InFlight после убийства процесса, возвращаются в очередь внутри того же gate.
+            // Conflict не восстанавливается и не отправляется до решения человека.
+            await RecoverInFlightAsync(cancellationToken).ConfigureAwait(false);
+
             ownerId = await TryGetOwnerAsync(cancellationToken).ConfigureAwait(false);
 
             if (!_connectivity.IsOnline)
@@ -385,6 +394,71 @@ public sealed class OutboxSyncService : IOutboxSync, IDisposable
                     continue;
                 }
 
+                if (execution.Outcome == ExecutionOutcome.Conflict)
+                {
+                    var conflict = DeserializeConflict(execution.ConflictJson);
+
+                    if (conflict is null)
+                    {
+                        // Снимок не разобран — это не повод терять строку или повторять её
+                        // без версии: ведём себя как этап 2, окончательным отказом.
+                        var rejected = await _store
+                            .MarkAsync(
+                                ownerId.Value,
+                                claimed.Id,
+                                OutboxOperationStatus.Failed,
+                                execution.HttpStatus,
+                                execution.ErrorCode,
+                                execution.ErrorCodes,
+                                nextAttemptAt: null,
+                                now,
+                                cancellationToken)
+                            .ConfigureAwait(false);
+
+                        if (rejected is null)
+                        {
+                            rows.RemoveAll(row => row.Id == claimed.Id);
+                        }
+                        else
+                        {
+                            Replace(rows, rejected);
+                            _events.Notify(OutboxChangeKind.Failed, rejected);
+                            failed++;
+                        }
+
+                        active = null;
+                        skippedEntities.Add(claimed.EntityKey);
+                        continue;
+                    }
+
+                    var conflicted = await _store
+                        .MarkConflictAsync(
+                            ownerId.Value,
+                            claimed.Id,
+                            conflict,
+                            execution.HttpStatus,
+                            execution.ErrorCode,
+                            execution.ErrorCodes,
+                            now,
+                            cancellationToken)
+                        .ConfigureAwait(false);
+
+                    if (conflicted is null)
+                    {
+                        rows.RemoveAll(row => row.Id == claimed.Id);
+                    }
+                    else
+                    {
+                        Replace(rows, conflicted);
+                        _events.Notify(OutboxChangeKind.Conflict, conflicted);
+                        conflicts++;
+                    }
+
+                    active = null;
+                    skippedEntities.Add(claimed.EntityKey);
+                    continue;
+                }
+
                 // Повторяемый сбой: пауза и уход сущности из этого прогона.
                 var nextAttemptAt = now + Backoff(claimed.Attempts);
                 var retry = await _store
@@ -432,7 +506,7 @@ public sealed class OutboxSyncService : IOutboxSync, IDisposable
             ? 0
             : await SafeCountAsync(ownerId.Value).ConfigureAwait(false);
 
-        return new OutboxSyncResult(offline, paused, completed, failed, pending);
+        return new OutboxSyncResult(offline, paused, completed, failed, pending, conflicts);
     }
 
     /// <summary>
@@ -693,7 +767,12 @@ public sealed class OutboxSyncService : IOutboxSync, IDisposable
         try
         {
             await _reviews
-                .UpdateReviewAsync(payload.ReviewId, payload.Rating, payload.Text, cancellationToken)
+                .UpdateReviewAsync(
+                    payload.ReviewId,
+                    payload.Rating,
+                    payload.Text,
+                    cancellationToken,
+                    payload.ExpectedUpdatedAt)
                 .ConfigureAwait(false);
 
             return ExecutionResult.Success();
@@ -712,7 +791,11 @@ public sealed class OutboxSyncService : IOutboxSync, IDisposable
         }
         catch (BarberSearchApiException exception)
         {
-            return MapApiException(OutboxOperationKind.ReviewUpdate, false, exception);
+            return MapApiException(
+                OutboxOperationKind.ReviewUpdate,
+                false,
+                exception,
+                reviewUpdate: payload);
         }
         catch (Exception)
         {
@@ -730,7 +813,10 @@ public sealed class OutboxSyncService : IOutboxSync, IDisposable
         try
         {
             await _reviews
-                .DeleteReviewAsync(payload.ReviewId, cancellationToken)
+                .DeleteReviewAsync(
+                    payload.ReviewId,
+                    cancellationToken,
+                    payload.ExpectedUpdatedAt)
                 .ConfigureAwait(false);
 
             return ExecutionResult.Success();
@@ -899,7 +985,8 @@ public sealed class OutboxSyncService : IOutboxSync, IDisposable
                     payload.LastName,
                     payload.PhoneNumber,
                     profile.AvatarUrl,
-                    cancellationToken)
+                    cancellationToken,
+                    payload.ExpectedUpdatedAt)
                 .ConfigureAwait(false);
 
             return ExecutionResult.Success();
@@ -918,7 +1005,11 @@ public sealed class OutboxSyncService : IOutboxSync, IDisposable
         }
         catch (BarberSearchApiException exception)
         {
-            return MapApiException(OutboxOperationKind.ProfileUpdate, false, exception);
+            return MapApiException(
+                OutboxOperationKind.ProfileUpdate,
+                false,
+                exception,
+                profileUpdate: payload);
         }
         catch (Exception)
         {
@@ -932,7 +1023,9 @@ public sealed class OutboxSyncService : IOutboxSync, IDisposable
     private ExecutionResult MapApiException(
         OutboxOperationKind kind,
         bool isFavorite,
-        BarberSearchApiException exception)
+        BarberSearchApiException exception,
+        ReviewUpdatePayload? reviewUpdate = null,
+        ProfileUpdatePayload? profileUpdate = null)
     {
         var status = (int)exception.StatusCode;
         var codes = exception.ErrorCodes.ToArray();
@@ -968,19 +1061,46 @@ public sealed class OutboxSyncService : IOutboxSync, IDisposable
                 break;
 
             case OutboxOperationKind.BookingCancel:
-                if (status == 409 && HasCode(codes, "booking.cancel.invalidStatus"))
-                {
-                    return ExecutionResult.Terminal(status, firstCode, codes);
-                }
-
                 if (status == 404)
                 {
                     return ExecutionResult.Terminal(status, firstCode, codes);
                 }
 
-                if (status == 409 && HasCode(codes, "booking.update.concurrencyConflict"))
+                if (status == 409
+                    && (HasCode(codes, "booking.cancel.invalidStatus")
+                        || HasCode(codes, "booking.update.concurrencyConflict")))
                 {
-                    return ExecutionResult.Retryable(status, firstCode, codes);
+                    if (TryParseConflict(
+                            exception,
+                            OutboxOperationKind.BookingCancel,
+                            out var bookingConflict)
+                        && TryReadData<BookingResponse>(bookingConflict.CurrentJson, out var booking))
+                    {
+                        if (booking.Status == BookingStatus.Cancelled)
+                        {
+                            return ExecutionResult.Success();
+                        }
+
+                        if (booking.Status is BookingStatus.Completed or BookingStatus.NoShow)
+                        {
+                            return ExecutionResult.Conflict(
+                                status,
+                                firstCode,
+                                codes,
+                                SerializeConflict(bookingConflict));
+                        }
+
+                        // Pending/Confirmed: отмена ещё имеет смысл. Для гонки — повтор с
+                        // паузой, для невозможного кода invalidStatus — прежний отказ.
+                        return HasCode(codes, "booking.update.concurrencyConflict")
+                            ? ExecutionResult.Retryable(status, firstCode, codes)
+                            : ExecutionResult.Terminal(status, firstCode, codes);
+                    }
+
+                    // Старый сервер без current — поведение этапа 2.
+                    return HasCode(codes, "booking.cancel.invalidStatus")
+                        ? ExecutionResult.Terminal(status, firstCode, codes)
+                        : ExecutionResult.Retryable(status, firstCode, codes);
                 }
 
                 break;
@@ -1001,21 +1121,54 @@ public sealed class OutboxSyncService : IOutboxSync, IDisposable
                     return ExecutionResult.Terminal(status, firstCode, codes);
                 }
 
-                if (status == 409 && HasCode(codes, "review.update.concurrencyConflict"))
+                if (status == 409
+                    && HasCode(codes, "review.update.concurrencyConflict"))
                 {
+                    if (reviewUpdate is not null
+                        && TryParseConflict(exception, OutboxOperationKind.ReviewUpdate, out var reviewConflict)
+                        && TryReadData<MyReviewResponse>(reviewConflict.CurrentJson, out var reviewCurrent))
+                    {
+                        if (reviewCurrent.Rating == reviewUpdate.Rating
+                            && string.Equals(reviewCurrent.Text, reviewUpdate.Text, StringComparison.Ordinal))
+                        {
+                            return ExecutionResult.Success();
+                        }
+
+                        return ExecutionResult.Conflict(
+                            status,
+                            firstCode,
+                            codes,
+                            SerializeConflict(reviewConflict));
+                    }
+
                     return ExecutionResult.Terminal(status, firstCode, codes);
                 }
 
                 break;
 
             case OutboxOperationKind.ReviewDelete:
-                if (status == 404 && HasCode(codes, "review.notFound"))
+                if (status == 404)
                 {
                     return ExecutionResult.Success();
                 }
 
                 if (status is 400 or 403)
                 {
+                    return ExecutionResult.Terminal(status, firstCode, codes);
+                }
+
+                if (status == 409
+                    && HasCode(codes, "review.delete.concurrencyConflict"))
+                {
+                    if (TryParseConflict(exception, OutboxOperationKind.ReviewDelete, out var deleteConflict))
+                    {
+                        return ExecutionResult.Conflict(
+                            status,
+                            firstCode,
+                            codes,
+                            SerializeConflict(deleteConflict));
+                    }
+
                     return ExecutionResult.Terminal(status, firstCode, codes);
                 }
 
@@ -1063,6 +1216,30 @@ public sealed class OutboxSyncService : IOutboxSync, IDisposable
                     return ExecutionResult.Terminal(status, firstCode, codes);
                 }
 
+                if (status == 409
+                    && HasCode(codes, "user.update.concurrencyConflict"))
+                {
+                    if (profileUpdate is not null
+                        && TryParseConflict(exception, OutboxOperationKind.ProfileUpdate, out var profileConflict)
+                        && TryReadData<MyProfileResponse>(profileConflict.CurrentJson, out var profileCurrent))
+                    {
+                        if (string.Equals(profileCurrent.FirstName, profileUpdate.FirstName, StringComparison.Ordinal)
+                            && string.Equals(profileCurrent.LastName, profileUpdate.LastName, StringComparison.Ordinal)
+                            && string.Equals(profileCurrent.PhoneNumber, profileUpdate.PhoneNumber, StringComparison.Ordinal))
+                        {
+                            return ExecutionResult.Success();
+                        }
+
+                        return ExecutionResult.Conflict(
+                            status,
+                            firstCode,
+                            codes,
+                            SerializeConflict(profileConflict));
+                    }
+
+                    return ExecutionResult.Terminal(status, firstCode, codes);
+                }
+
                 break;
         }
 
@@ -1071,6 +1248,228 @@ public sealed class OutboxSyncService : IOutboxSync, IDisposable
         return failure.IsRetryable()
             ? ExecutionResult.Retryable(status, firstCode, codes)
             : ExecutionResult.Terminal(status, firstCode, codes);
+    }
+
+    /// <summary>
+    /// Разбирает серверный снимок <c>current</c> в <see cref="OutboxConflict"/>.
+    /// </summary>
+    /// <remarks>
+    /// Объект без идентификатора считается неразобранным: без него нельзя связать конфликт
+    /// с сущностью и открыть сравнение. Отсутствие <c>current</c> или неверный JSON дают
+    /// <c>false</c> — движок тогда ведёт себя как этап 2, не создавая ложный конфликт.
+    /// </remarks>
+    private static bool TryParseConflict(
+        BarberSearchApiException exception,
+        OutboxOperationKind kind,
+        out OutboxConflict conflict)
+    {
+        conflict = null!;
+
+        if (exception.Current is not { } current
+            || current.ValueKind != JsonValueKind.Object)
+        {
+            return false;
+        }
+
+        try
+        {
+            var code = exception.ErrorCodes.Count > 0 ? exception.ErrorCodes[0] : string.Empty;
+            var resource = ReadString(current, "resource") ?? ResourceFor(kind);
+            var entityId = ReadGuid(current, "id");
+            var updatedAt = ReadMoment(current, "updatedAt");
+            var currentDeleted = IsDeleted(current);
+            var currentJson = current.TryGetProperty("data", out var data)
+                && data.ValueKind != JsonValueKind.Null
+                    ? data.GetRawText()
+                    : null;
+
+            if (entityId == Guid.Empty && currentJson is not null)
+            {
+                entityId = ReadDataId(currentJson);
+            }
+
+            if (entityId == Guid.Empty || string.IsNullOrWhiteSpace(resource))
+            {
+                return false;
+            }
+
+            conflict = new OutboxConflict(
+                code,
+                resource,
+                entityId,
+                updatedAt,
+                currentDeleted,
+                currentJson);
+
+            return true;
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Читает строковое свойство снимка.
+    /// </summary>
+    private static string? ReadString(JsonElement element, string name) =>
+        element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String
+            ? value.GetString()
+            : null;
+
+    /// <summary>
+    /// Читает идентификатор снимка.
+    /// </summary>
+    private static Guid ReadGuid(JsonElement element, string name)
+    {
+        if (element.TryGetProperty(name, out var value)
+            && value.ValueKind == JsonValueKind.String
+            && Guid.TryParse(value.GetString(), out var id))
+        {
+            return id;
+        }
+
+        return Guid.Empty;
+    }
+
+    /// <summary>
+    /// Читает момент версии снимка.
+    /// </summary>
+    private static DateTimeOffset? ReadMoment(JsonElement element, string name)
+    {
+        if (element.TryGetProperty(name, out var value)
+            && value.ValueKind == JsonValueKind.String
+            && value.TryGetDateTimeOffset(out var moment))
+        {
+            return moment;
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// Определяет, сообщает ли снимок об удалённой сущности.
+    /// </summary>
+    /// <remarks>
+    /// <c>deletedAt</c> может быть моментом удаления или булевым флагом: непустое значение
+    /// означает удаление, <c>null</c> и <c>false</c> — живую сущность.
+    /// </remarks>
+    private static bool IsDeleted(JsonElement element)
+    {
+        if (!element.TryGetProperty("deletedAt", out var value)
+            || value.ValueKind is JsonValueKind.Null or JsonValueKind.False or JsonValueKind.Undefined)
+        {
+            return false;
+        }
+
+        return value.ValueKind != JsonValueKind.String
+            || !string.IsNullOrWhiteSpace(value.GetString());
+    }
+
+    /// <summary>
+    /// Достаёт идентификатор из <c>data.id</c>, если верхний уровень снимка его не прислал.
+    /// </summary>
+    private static Guid ReadDataId(string currentJson)
+    {
+        using var document = JsonDocument.Parse(currentJson);
+
+        if (document.RootElement.ValueKind != JsonValueKind.Object)
+        {
+            return Guid.Empty;
+        }
+
+        return ReadGuid(document.RootElement, "id");
+    }
+
+    /// <summary>
+    /// Ресурс снимка по виду операции — запасной вариант, если сервер не прислал имя ресурса.
+    /// </summary>
+    private static string ResourceFor(OutboxOperationKind kind) => kind switch
+    {
+        OutboxOperationKind.BookingCancel => "bookings",
+        OutboxOperationKind.ReviewUpdate or OutboxOperationKind.ReviewDelete => "reviews",
+        OutboxOperationKind.ProfileUpdate => "profile",
+        OutboxOperationKind.FavoriteSet => "favorites",
+        OutboxOperationKind.SupportMessageSend or OutboxOperationKind.SupportRequestCreate => "support",
+        _ => string.Empty,
+    };
+
+    /// <summary>
+    /// Разбирает <c>data</c> снимка в DTO ресурса; битый или отсутствующий JSON — <c>false</c>.
+    /// </summary>
+    private static bool TryReadData<T>(string? json, out T data)
+        where T : class
+    {
+        data = null!;
+
+        if (string.IsNullOrWhiteSpace(json))
+        {
+            return false;
+        }
+
+        try
+        {
+            var parsed = JsonSerializer.Deserialize<T>(json, ApiJson.Options);
+
+            if (parsed is null)
+            {
+                return false;
+            }
+
+            data = parsed;
+            return true;
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Сериализует снимок в <c>conflict_json</c>.
+    /// </summary>
+    private static string SerializeConflict(OutboxConflict conflict) =>
+        JsonSerializer.Serialize(conflict, ApiJson.Options);
+
+    /// <summary>
+    /// Разбирает <c>conflict_json</c>, который только что собрал классификатор.
+    /// </summary>
+    private static OutboxConflict? DeserializeConflict(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json))
+        {
+            return null;
+        }
+
+        try
+        {
+            return JsonSerializer.Deserialize<OutboxConflict>(json, ApiJson.Options);
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Восстанавливает <c>InFlight</c>-строки в начале прогона; сбой не отменяет прогон.
+    /// </summary>
+    private async Task RecoverInFlightAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            await _store
+                .RecoverInFlightAsync(_timeProvider.GetUtcNow(), cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception)
+        {
+            // Строки останутся InFlight до следующего прогона; они не потеряны.
+        }
     }
 
     /// <summary>
@@ -1228,6 +1627,9 @@ public sealed class OutboxSyncService : IOutboxSync, IDisposable
         /// <summary>Окончательный отказ.</summary>
         Terminal,
 
+        /// <summary>Сервер вернул конфликт с актуальным снимком: нужно решение человека.</summary>
+        Conflict,
+
         /// <summary><c>401</c> при завершённой сессии: очередь приостанавливается.</summary>
         UnauthorizedSession,
 
@@ -1245,7 +1647,8 @@ public sealed class OutboxSyncService : IOutboxSync, IDisposable
         ExecutionOutcome Outcome,
         int? HttpStatus,
         string? ErrorCode,
-        IReadOnlyList<string> ErrorCodes)
+        IReadOnlyList<string> ErrorCodes,
+        string? ConflictJson = null)
     {
         /// <summary>Успех.</summary>
         public static ExecutionResult Success() =>
@@ -1264,6 +1667,17 @@ public sealed class OutboxSyncService : IOutboxSync, IDisposable
             string? errorCode,
             IReadOnlyList<string> errorCodes) =>
             new(ExecutionOutcome.Terminal, httpStatus, errorCode, errorCodes);
+
+        /// <summary>
+        /// Конфликт с серверным снимком; <paramref name="conflictJson"/> — сериализованный
+        /// <see cref="OutboxConflict"/>, который движок сохранит в строке.
+        /// </summary>
+        public static ExecutionResult Conflict(
+            int? httpStatus,
+            string? errorCode,
+            IReadOnlyList<string> errorCodes,
+            string conflictJson) =>
+            new(ExecutionOutcome.Conflict, httpStatus, errorCode, errorCodes, conflictJson);
 
         /// <summary><c>401</c> с завершённой сессией.</summary>
         public static ExecutionResult UnauthorizedSession(

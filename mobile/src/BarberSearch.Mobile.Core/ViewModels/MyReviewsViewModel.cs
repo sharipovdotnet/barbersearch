@@ -9,6 +9,7 @@ using BarberSearch.Mobile.Core.Auth;
 using BarberSearch.Mobile.Core.Formatting;
 using BarberSearch.Mobile.Core.Localization;
 using BarberSearch.Mobile.Core.Offline;
+using BarberSearch.Mobile.Core.Sync;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 
@@ -21,8 +22,9 @@ namespace BarberSearch.Mobile.Core.ViewModels;
 /// <para>
 /// Список читается один раз за визит страницы: <c>GET api/reviews/mine</c> с размером
 /// страницы 10, курсор возвращается серверу как есть. Повторно список обновляется только
-/// свайпом; прокрутка догружает следующую страницу, фонового опроса нет. Правка и удаление
-/// меняют свою строку на месте — полный <c>GET</c> сдвинул бы страницы и прокрутил список.
+/// свайпом и тихим перечитыванием по событиям очереди или delta; прокрутка догружает
+/// следующую страницу, фонового опроса нет. Правка и удаление меняют свою строку на месте —
+/// полный <c>GET</c> сдвинул бы страницы и прокрутил список.
 /// </para>
 /// <para>
 /// У загрузок есть поколение: ответ, пришедший после обновления или завершения сессии,
@@ -100,14 +102,15 @@ public sealed partial class MyReviewsViewModel : ObservableObject
     private IReadOnlyList<OutboxOperation> _pendingOperations = [];
 
     /// <summary>
-    /// Тихое перечитывание после события очереди уже идёт: второй параллельный запрос не нужен.
+    /// Тихое перечитывание первой страницы уже идёт: второй параллельный запрос не нужен.
     /// </summary>
-    private int _outboxRereadActive;
+    private int _rereadActive;
 
     /// <summary>
-    /// Во время перечитывания пришло ещё одно событие: после ответа список читается снова.
+    /// Во время перечитывания пришло ещё одно событие очереди или delta: после ответа список
+    /// читается ещё раз одним отложенным проходом.
     /// </summary>
-    private int _outboxRereadRequested;
+    private int _rereadRequested;
 
     /// <summary>
     /// Сырые ответы показанных строк: из них собирается снимок для локального кэша.
@@ -205,6 +208,15 @@ public sealed partial class MyReviewsViewModel : ObservableObject
     /// Нажата «Изменить» у строки: страница открывает экран правки.
     /// </summary>
     public event EventHandler<MyReviewListItem>? EditRequested;
+
+    /// <summary>
+    /// Нажата «Решить» у строки конфликта: страница открывает экран сравнения операции.
+    /// </summary>
+    /// <remarks>
+    /// Навигацию делает страница: ViewModel не знает про Shell. В аргументе — идентификатор
+    /// конфликтной операции, для которого страница собирает адрес сравнения.
+    /// </remarks>
+    public event EventHandler<Guid>? ResolveConflictRequested;
 
     /// <summary>
     /// Строки списка в порядке ответа сервера.
@@ -474,7 +486,7 @@ public sealed partial class MyReviewsViewModel : ObservableObject
         _loadMoreFailureKind = ApiFailureKind.None;
         _loadMoreRetryCursor = null;
         _pendingOperations = [];
-        Interlocked.Exchange(ref _outboxRereadRequested, 0);
+        Interlocked.Exchange(ref _rereadRequested, 0);
 
         IsAuthenticated = false;
         IsFirstLoading = false;
@@ -564,7 +576,9 @@ public sealed partial class MyReviewsViewModel : ObservableObject
 
         try
         {
-            await _reviewsApi.DeleteReviewAsync(item.Id);
+            await _reviewsApi.DeleteReviewAsync(
+                item.Id,
+                expectedUpdatedAt: NormalizeVersion(item.UpdatedAt));
 
             RemoveItem(item);
             Announcement = DeletedAnnouncement;
@@ -650,7 +664,31 @@ public sealed partial class MyReviewsViewModel : ObservableObject
             }
 
             await RefreshPendingAsync(cancellationToken);
-            await RereadAfterOutboxAsync(cancellationToken);
+            await RereadFirstPageAsync(cancellationToken);
+
+            return;
+        }
+
+        if (e.Kind == OutboxChangeKind.Conflict
+            && (e.Operation.Kind is OutboxOperationKind.ReviewUpdate or OutboxOperationKind.ReviewDelete)
+            && HasLoaded)
+        {
+            // Конфликт — не подтверждение: строку не убираем и успех не объявляем. Серверные
+            // значения перечитываются, а строка показывает решение человека.
+            await RefreshPendingAsync(cancellationToken);
+            await RereadFirstPageAsync(cancellationToken);
+
+            return;
+        }
+
+        if (e.Kind == OutboxChangeKind.Deleted
+            && e.Operation.Status == OutboxOperationStatus.Conflict
+            && HasLoaded)
+        {
+            // «Оставить серверное» удаляет конфликтную операцию: строка должна показать
+            // серверное состояние, а не остаться с прежним видом и признаком решения.
+            await RefreshPendingAsync(cancellationToken);
+            await RereadFirstPageAsync(cancellationToken);
 
             return;
         }
@@ -663,12 +701,48 @@ public sealed partial class MyReviewsViewModel : ObservableObject
             // Сервер уже изменил отзыв в другом месте: показать подтверждённое состояние,
             // а причину оставить на строке отклонённой операции.
             await RefreshPendingAsync(cancellationToken);
-            await RereadAfterOutboxAsync(cancellationToken);
+            await RereadFirstPageAsync(cancellationToken);
 
             return;
         }
 
         await RefreshPendingAsync(cancellationToken);
+    }
+
+    /// <summary>
+    /// Применяет событие delta-синхронизации: тихо перечитывает свою первую страницу.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Событие — только логическая инвалидация: снимок этапа 1 не удаляется и не
+    /// переписывается, а экран читает данные штатным путём. Pending-наложение очереди
+    /// сохраняется: delta не подтверждает операции, лежащие в outbox.
+    /// </para>
+    /// <para>
+    /// Идёт не более одного перечитывания: событие, пришедшее во время чтения, просит один
+    /// отложенный проход. Уже загруженные следующие страницы не сбрасываются, а ошибка чтения
+    /// проглатывается и оставляет текущие строки и пометку офлайна. Форма правки по событию
+    /// не открывается.
+    /// </para>
+    /// </remarks>
+    /// <param name="resource">Ресурс, который изменился в каноническом слое.</param>
+    /// <param name="cancellationToken">Токен отмены.</param>
+    /// <returns>Завершённая задача.</returns>
+    public async Task OnSyncAppliedAsync(
+        SyncResource resource,
+        CancellationToken cancellationToken = default)
+    {
+        if (resource != SyncResource.Reviews)
+        {
+            return;
+        }
+
+        if (!IsAuthenticated || !HasLoaded)
+        {
+            return;
+        }
+
+        await RereadFirstPageAsync(cancellationToken);
     }
 
     /// <summary>
@@ -856,6 +930,23 @@ public sealed partial class MyReviewsViewModel : ObservableObject
         }
 
         EditRequested?.Invoke(this, item);
+    }
+
+    /// <summary>
+    /// Просит страницу открыть сравнение конфликтной операции.
+    /// </summary>
+    /// <param name="item">Строка списка в статусе <c>Conflict</c>.</param>
+    [RelayCommand]
+    private void ResolveConflict(MyReviewListItem? item)
+    {
+        if (item is null
+            || !item.HasPendingConflict
+            || item.PendingOperationId is not { } operationId)
+        {
+            return;
+        }
+
+        ResolveConflictRequested?.Invoke(this, operationId);
     }
 
     /// <summary>
@@ -1329,7 +1420,8 @@ public sealed partial class MyReviewsViewModel : ObservableObject
 
         try
         {
-            var result = await _outbox!.EnqueueAsync(OutboxOperations.DeleteReview(item.Id));
+            var result = await _outbox!.EnqueueAsync(
+                OutboxOperations.DeleteReview(item.Id, NormalizeVersion(item.UpdatedAt)));
 
             switch (result.Outcome)
             {
@@ -1352,19 +1444,28 @@ public sealed partial class MyReviewsViewModel : ObservableObject
     }
 
     /// <summary>
-    /// Тихо перечитывает первую страницу после подтверждения операции очереди.
+    /// Тихо перечитывает первую страницу после подтверждения операции очереди или delta.
     /// </summary>
     /// <remarks>
+    /// <para>
     /// Одновременно идёт не более одного чтения: повторное событие во время чтения лишь
-    /// просит выполнить его ещё раз после ответа. Ошибка чтения не откатывает уже снятое
-    /// подтверждённое состояние.
+    /// просит выполнить его ещё раз после ответа. Пока идёт другая операция экрана
+    /// (первая загрузка, догрузка, свайп или цикл повтора), тихое чтение уступает ей и не
+    /// создаёт второй параллельный запрос.
+    /// </para>
+    /// <para>
+    /// Ошибка чтения не откатывает уже снятое подтверждённое состояние и не показывает
+    /// человеку новую ошибку: строки и пометка офлайна остаются как были. Уже загруженные
+    /// следующие страницы сохраняются: первая страница обновляет свои строки, а хвост
+    /// дописывается без дублей.
+    /// </para>
     /// </remarks>
     /// <param name="cancellationToken">Токен отмены.</param>
-    private async Task RereadAfterOutboxAsync(CancellationToken cancellationToken)
+    private async Task RereadFirstPageAsync(CancellationToken cancellationToken)
     {
-        if (Interlocked.CompareExchange(ref _outboxRereadActive, 1, 0) != 0)
+        if (Interlocked.CompareExchange(ref _rereadActive, 1, 0) != 0)
         {
-            Interlocked.Exchange(ref _outboxRereadRequested, 1);
+            Interlocked.Exchange(ref _rereadRequested, 1);
 
             return;
         }
@@ -1373,21 +1474,97 @@ public sealed partial class MyReviewsViewModel : ObservableObject
         {
             do
             {
-                Interlocked.Exchange(ref _outboxRereadRequested, 0);
+                Interlocked.Exchange(ref _rereadRequested, 0);
 
                 if (!IsAuthenticated || !HasLoaded)
                 {
                     return;
                 }
 
-                await LoadFirstPageAsync(FirstPageMode.Silent, cancellationToken);
-                ApplyPendingOverlay();
+                if (IsFirstLoading
+                    || IsLoadingMore
+                    || IsRefreshing
+                    || _autoRetry.IsRunning
+                    || _loadMoreAutoRetry.IsRunning)
+                {
+                    continue;
+                }
+
+                await RereadFirstPageCoreAsync(cancellationToken);
             }
-            while (Interlocked.Exchange(ref _outboxRereadRequested, 0) == 1);
+            while (Interlocked.Exchange(ref _rereadRequested, 0) == 1);
         }
         finally
         {
-            Volatile.Write(ref _outboxRereadActive, 0);
+            Volatile.Write(ref _rereadActive, 0);
+        }
+    }
+
+    /// <summary>
+    /// Одна тихая попытка перечитать первую страницу с сохранением загруженного хвоста.
+    /// </summary>
+    /// <param name="cancellationToken">Токен отмены.</param>
+    private async Task RereadFirstPageCoreAsync(CancellationToken cancellationToken)
+    {
+        var generation = ++_generation;
+        var loaded = _loadedReviews.ToList();
+        var cursor = _nextCursor;
+        var hasLoadedNextPages = loaded.Count > PageSize;
+
+        try
+        {
+            var result = await ReadReviewsAsync(
+                async ct =>
+                {
+                    var page = await _reviewsApi.GetMyReviewsAsync(cursor: null, PageSize, ct);
+                    var merged = MergeFirstPage(loaded, page.Items);
+                    var nextCursor = hasLoadedNextPages ? cursor : page.NextCursor;
+
+                    return new MyReviewsSnapshot(merged, nextCursor);
+                },
+                cancellationToken);
+
+            if (generation != _generation)
+            {
+                return;
+            }
+
+            if (result.FromCache)
+            {
+                // Снимок — уже показанный список, а не новая первая страница. Принимать его за
+                // результат тихого чтения значило бы откатить строки и пометку офлайна.
+                return;
+            }
+
+            var snapshot = result.Value;
+
+            RebuildItems(snapshot.Items);
+            _nextCursor = snapshot.NextCursor;
+            SetOfflineSavedAt(null);
+            IsFirstLoading = false;
+            ErrorMessage = null;
+            LoadMoreError = null;
+            _firstPageFailureKind = ApiFailureKind.None;
+            _loadMoreFailureKind = ApiFailureKind.None;
+            _loadMoreRetryCursor = null;
+
+            ApplyPendingOverlay();
+            NotifyViewState();
+        }
+        catch (Exception exception)
+        {
+            var kind = ApiFailureClassifier.Classify(exception, cancellationToken);
+
+            if (kind != ApiFailureKind.None
+                && exception is BarberSearchApiException
+                {
+                    StatusCode: HttpStatusCode.Unauthorized,
+                })
+            {
+                // Сессия погашена — это не ошибка чтения, а завершение входа; остальные сбои
+                // тихого чтения проглатываются и оставляют текущие данные.
+                await EndSessionAsync();
+            }
         }
     }
 
@@ -1450,12 +1627,14 @@ public sealed partial class MyReviewsViewModel : ObservableObject
 
             var head = group[0];
             var failed = head.Status == OutboxOperationStatus.Failed;
+            var conflict = head.Status == OutboxOperationStatus.Conflict;
             var failure = failed ? DescribeReviewOperationFailure(head) : null;
+            var conflictText = conflict ? OutboxText.DescribeConflict(head) : null;
 
             int? rating = null;
             string? text = null;
 
-            if (!failed)
+            if (!failed && !conflict)
             {
                 for (var index = group.Count - 1; index >= 0; index--)
                 {
@@ -1477,7 +1656,9 @@ public sealed partial class MyReviewsViewModel : ObservableObject
                 OutboxText.Status(head.Status),
                 failure,
                 rating,
-                text);
+                text,
+                conflict,
+                conflictText);
         }
 
         OnPropertyChanged(nameof(HasPendingCreates));
@@ -1744,6 +1925,72 @@ public sealed partial class MyReviewsViewModel : ObservableObject
             // зависеть от того, удалось ли перезаписать снимок.
         }
     }
+
+    /// <summary>
+    /// Пересобирает показанные строки из сырых ответов.
+    /// </summary>
+    /// <remarks>
+    /// Нужно тихому перечитыванию: оно меняет и сырой снимок кэша, и строки списка одной
+    /// операцией, не оставляя их расходящимися.
+    /// </remarks>
+    /// <param name="reviews">Строки в порядке списка.</param>
+    private void RebuildItems(IReadOnlyList<MyReviewResponse> reviews)
+    {
+        Items.Clear();
+        _loadedReviews.Clear();
+
+        foreach (var review in reviews)
+        {
+            _loadedReviews.Add(review);
+            Items.Add(new MyReviewListItem(review));
+        }
+    }
+
+    /// <summary>
+    /// Собирает список из новой первой страницы и уже загруженного хвоста.
+    /// </summary>
+    /// <remarks>
+    /// Если загружена только первая страница, она заменяет список целиком. Иначе хвост
+    /// сохраняется, а совпавшие с новой первой страницей строки не дублируются: тихое
+    /// перечитывание не должно сбрасывать страницы, которые человек уже долистал.
+    /// </remarks>
+    /// <param name="loaded">Строки на момент начала чтения.</param>
+    /// <param name="firstPage">Свежая первая страница сервера.</param>
+    /// <returns>Список для показа и снимка кэша.</returns>
+    private static List<MyReviewResponse> MergeFirstPage(
+        List<MyReviewResponse> loaded,
+        IReadOnlyList<MyReviewResponse> firstPage)
+    {
+        if (loaded.Count <= PageSize)
+        {
+            return firstPage.ToList();
+        }
+
+        var merged = firstPage.ToList();
+        var firstPageIds = firstPage.Select(review => review.Id).ToHashSet();
+
+        foreach (var review in loaded.Skip(PageSize))
+        {
+            if (!firstPageIds.Contains(review.Id))
+            {
+                merged.Add(review);
+            }
+        }
+
+        return merged;
+    }
+
+    /// <summary>
+    /// Приводит версию отзыва к значению для payload: <c>default</c> — отсутствие версии.
+    /// </summary>
+    /// <remarks>
+    /// Старые снимки могли не содержать версии; отправлять <c>0001-01-01</c> как реальное
+    /// ожидаемое время нельзя — для сервера это было бы заведомо чужим состоянием.
+    /// </remarks>
+    /// <param name="value">Версия из прочитанного ответа или <c>null</c>.</param>
+    /// <returns>Версия либо <c>null</c> для прежнего безусловного поведения.</returns>
+    private static DateTimeOffset? NormalizeVersion(DateTimeOffset? value) =>
+        value is { } version && version != default ? version : null;
 
     /// <summary>
     /// Собирает снимок из уже загруженных строк и новой страницы без дублей.

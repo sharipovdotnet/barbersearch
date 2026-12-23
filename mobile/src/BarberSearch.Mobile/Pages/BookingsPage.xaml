@@ -382,6 +382,21 @@
                                             Clicked="OnDeletePendingClicked"
                                             Text="{loc:Translate Key='Удалить'}" />
                                     </HorizontalStackLayout>
+                                    <!-- Конфликт отмены: статус «Нужно решить» уже в
+                                         OutboxStatusView, здесь объяснение и переход к
+                                         сравнению. «Повторить»/«Удалить» остаются только
+                                         у Failed и на конфликте не показываются. -->
+                                    <Label
+                                        FontSize="12"
+                                        IsVisible="{Binding HasPendingConflict}"
+                                        LineBreakMode="WordWrap"
+                                        Text="{Binding PendingConflictText}"
+                                        TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
+                                    <Button
+                                        Clicked="OnResolveConflictClicked"
+                                        HorizontalOptions="Start"
+                                        IsVisible="{Binding HasPendingConflict}"
+                                        Text="{loc:Translate Key='Решить'}" />
 
                                     <!-- Действия: перенос и звонок в первом ряду, карта и отмена
                                          во втором, отзыв в истории. Отмена — последней:

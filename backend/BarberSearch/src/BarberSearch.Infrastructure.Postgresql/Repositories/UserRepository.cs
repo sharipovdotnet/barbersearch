@@ -9,6 +9,7 @@ using BarberSearch.Contracts.Users.Admin;
 using BarberSearch.Contracts.Users.Favorites;
 using BarberSearch.Contracts.Users.Me;
 using BarberSearch.Domain.Common;
+using BarberSearch.Domain.BarberProfiles.Enums;
 using BarberSearch.Domain.Salons;
 using BarberSearch.Domain.Users;
 using BarberSearch.Domain.Users.ValueObjects;
@@ -476,7 +477,8 @@ public sealed class UserRepository : RepositoryBase<User>, IUserRepository
                 user.LastLoginAt,
                 user.IsAvatarBlocked,
                 user.AvatarModerationStatus,
-                user.AvatarRejectionReason))
+                user.AvatarRejectionReason,
+                user.UpdatedAt))
             .SingleOrDefaultAsync(cancellationToken);
 
         if (profile is null)
@@ -550,6 +552,95 @@ public sealed class UserRepository : RepositoryBase<User>, IUserRepository
 
         return rows;
     }
+
+    /// <summary>
+    /// Delta-проекция избранного: те же соединения и маски, что у списка, но порядок
+    /// <c>(updated_at, barber_profile_id)</c> и keyset-фильтр по нему.
+    /// </summary>
+    /// <param name="context">Контекст базы.</param>
+    /// <param name="userId">Владелец избранного.</param>
+    /// <param name="afterAt">Момент последней отданной строки либо <c>null</c> для полной выдачи.</param>
+    /// <param name="afterId">Идентификатор последней отданной строки.</param>
+    /// <param name="limit">Сколько строк прочитать (pageSize + 1).</param>
+    internal static IQueryable<FavoriteSyncRow> BuildSyncFavoritesQuery(
+        ApplicationDbContext context,
+        Guid userId,
+        DateTimeOffset? afterAt,
+        Guid? afterId,
+        int limit)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+
+        var joined =
+            from favorite in context.FavoriteBarbers.AsNoTracking()
+            join profile in context.BarberProfiles.AsNoTracking()
+                on favorite.BarberProfileId equals profile.Id
+            join publicOwner in AvatarVisibility.WherePublic(context.Users.AsNoTracking())
+                on profile.UserId equals publicOwner.Id into publicOwners
+            from publicOwner in publicOwners.DefaultIfEmpty()
+            join link in context.BarberSalons.AsNoTracking()
+                on profile.Id equals link.BarberProfileId into links
+            from link in links
+                .Where(candidate => candidate.IsPrimary)
+                .DefaultIfEmpty()
+            join salon in SalonVisibility.WherePublic(context.Salons.AsNoTracking())
+                on link.SalonId equals salon.Id into salons
+            from salon in salons.DefaultIfEmpty()
+            where favorite.UserId == userId
+            select new
+            {
+                favorite,
+                profile,
+                publicOwner,
+                salon
+            };
+
+        if (afterAt is { } at)
+        {
+            var id = afterId ?? Guid.Empty;
+            joined = joined.Where(row =>
+                row.favorite.UpdatedAt > at
+                || (row.favorite.UpdatedAt == at
+                    && row.favorite.BarberProfileId.CompareTo(id) > 0));
+        }
+
+        return joined
+            .OrderBy(row => row.favorite.UpdatedAt)
+            .ThenBy(row => row.favorite.BarberProfileId)
+            .Take(limit)
+            .Select(row => new FavoriteSyncRow(
+                row.favorite.BarberProfileId,
+                row.favorite.UpdatedAt,
+                row.profile.DisplayName.Value,
+                row.publicOwner == null ? null : row.publicOwner.AvatarUrl,
+                row.profile.Grade,
+                row.profile.Rating,
+                row.profile.ReviewsCount,
+                row.profile.IsVerified,
+                row.profile.IsActive,
+                row.salon == null ? null : row.salon.Name,
+                row.salon == null ? null : row.salon.City,
+                row.salon == null ? (PlaceKind?)null : row.salon.Kind,
+                row.favorite.CreatedAt));
+    }
+
+    /// <summary>
+    /// Плоская строка delta-проекции избранного до сборки <see cref="FavoriteBarberResponse"/>.
+    /// </summary>
+    internal sealed record FavoriteSyncRow(
+        Guid BarberProfileId,
+        DateTimeOffset UpdatedAt,
+        string DisplayName,
+        string? AvatarUrl,
+        Grade Grade,
+        decimal? Rating,
+        int ReviewsCount,
+        bool IsVerified,
+        bool IsActive,
+        string? PrimarySalonName,
+        string? City,
+        PlaceKind? PrimaryPlaceKind,
+        DateTimeOffset AddedAt);
 
     public async Task<Result<int, Failure>> CountActiveAdminsAsync(
         CancellationToken cancellationToken = default)

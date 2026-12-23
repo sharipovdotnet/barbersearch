@@ -1313,10 +1313,11 @@ public sealed class MyReviewsViewModelTests
             Guid reviewId,
             int rating,
             string? text,
-            CancellationToken cancellationToken = default) =>
+            CancellationToken cancellationToken = default,
+            DateTimeOffset? expectedUpdatedAt = null) =>
             Update(reviewId, rating, text);
 
-        public Task DeleteReviewAsync(Guid reviewId, CancellationToken cancellationToken = default)
+        public Task DeleteReviewAsync(Guid reviewId, CancellationToken cancellationToken = default, DateTimeOffset? expectedUpdatedAt = null)
         {
             DeleteCalls++;
 

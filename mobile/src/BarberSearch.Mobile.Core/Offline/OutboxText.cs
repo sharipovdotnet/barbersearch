@@ -23,13 +23,64 @@ public static class OutboxText
     /// Человеческое название состояния операции.
     /// </summary>
     /// <param name="status">Состояние строки.</param>
-    /// <returns>«Ожидает отправки», «Отправляется…» или «Не отправлено».</returns>
+    /// <returns>
+    /// «Ожидает отправки», «Отправляется…», «Не отправлено» или «Нужно решить» для конфликта.
+    /// </returns>
     public static string Status(OutboxOperationStatus status) => status switch
     {
         OutboxOperationStatus.Pending => Loc.T("Ожидает отправки"),
         OutboxOperationStatus.InFlight => Loc.T("Отправляется…"),
+        OutboxOperationStatus.Conflict => Loc.T("Нужно решить"),
         _ => Loc.T("Не отправлено"),
     };
+
+    /// <summary>
+    /// Объяснение конфликта с сервером для экрана сравнения и списка конфликтов.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Основной источник — публичный код конфликта: он задаёт ресурс, даже если экран
+    /// показывает строку другой операции. Если кода нет, ресурс определяется видом операции.
+    /// Неизвестный код не угадывается: человек увидит нейтральную строку, а не чужой текст.
+    /// </para>
+    /// <para>
+    /// Текст описывает только ситуацию («изменилось на сервере»); что именно выбрать —
+    /// «Оставить серверное» или «Повторить моё» — экран говорит отдельными строками.
+    /// </para>
+    /// </remarks>
+    /// <param name="operation">Операция в статусе <c>Conflict</c>.</param>
+    /// <returns>Строка для человека на текущем языке интерфейса.</returns>
+    public static string DescribeConflict(OutboxOperation operation)
+    {
+        ArgumentNullException.ThrowIfNull(operation);
+
+        var code = operation.Conflict?.Code ?? operation.LastErrorCode;
+
+        if (!string.IsNullOrWhiteSpace(code))
+        {
+            return Loc.T(code switch
+            {
+                "review.update.concurrencyConflict" or "review.delete.concurrencyConflict" =>
+                    "Отзыв изменился на сервере, пока приложение было без сети.",
+                "user.update.concurrencyConflict" =>
+                    "Профиль изменился на сервере, пока приложение было без сети.",
+                "booking.cancel.invalidStatus" or "booking.update.concurrencyConflict" =>
+                    "Запись изменилась на сервере, пока приложение было без сети.",
+                _ => "Есть изменения, которые требуют решения.",
+            });
+        }
+
+        return Loc.T(operation.Kind switch
+        {
+            OutboxOperationKind.ReviewUpdate or OutboxOperationKind.ReviewDelete =>
+                "Отзыв изменился на сервере, пока приложение было без сети.",
+            OutboxOperationKind.ProfileUpdate =>
+                "Профиль изменился на сервере, пока приложение было без сети.",
+            OutboxOperationKind.BookingCancel =>
+                "Запись изменилась на сервере, пока приложение было без сети.",
+            _ => "Есть изменения, которые требуют решения.",
+        });
+    }
 
     /// <summary>
     /// Причина, по которой операция не отправлена или отклонена сервером.

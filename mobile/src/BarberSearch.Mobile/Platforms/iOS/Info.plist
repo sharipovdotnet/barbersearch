@@ -27,6 +27,21 @@
 	<array>
 		<string>arm64</string>
 	</array>
+	<!--
+		Фоновая синхронизация — best-effort: система сама решает, когда дать окно.
+		fetch обслуживает периодический BGAppRefreshTask, processing — отложенный добор
+		очереди/изменений. Новых разрешений пользователя эти режимы не требуют.
+	-->
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>fetch</string>
+		<string>processing</string>
+	</array>
+	<key>BGTaskSchedulerPermittedIdentifiers</key>
+	<array>
+		<string>ru.klipp.mobile.sync.refresh</string>
+		<string>ru.klipp.mobile.sync.processing</string>
+	</array>
 	<key>UISupportedInterfaceOrientations</key>
 	<array>
 		<string>UIInterfaceOrientationPortrait</string>

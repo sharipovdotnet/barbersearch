@@ -1,6 +1,7 @@
 using BarberSearch.Application.Abstractions;
 using BarberSearch.Application.Common;
 using BarberSearch.Application.Reviews;
+using BarberSearch.Contracts.Common;
 using BarberSearch.Contracts.Reviews.UpdateReview;
 using CSharpFunctionalExtensions;
 using Microsoft.Extensions.Logging;
@@ -69,6 +70,24 @@ public class UpdateReviewHandler : ICommandHandler<UpdateReviewResponse, UpdateR
                 return Result.Failure<UpdateReviewResponse, Failure>(allowed.Error);
             }
 
+            // Ожидаемая версия проверяется после владения и до мутации. Совпала — обычная
+            // правка. Не совпала, но запрошенное состояние уже равно серверному (после той же
+            // нормализации, что у домена: оценка и текст без пробелов по краям) — успех без
+            // записи и без сдвига UpdatedAt: повтор после потерянного ответа не должен давать
+            // ложный конфликт. Иначе — 409, который клиент показывает человеку.
+            if (command.ExpectedUpdatedAt is { } expected && expected != review.UpdatedAt)
+            {
+                if (IsSameState(review, command.Rating, command.Text))
+                {
+                    return Result.Success<UpdateReviewResponse, Failure>(
+                        new UpdateReviewResponse(review.IsPublished, review.UpdatedAt));
+                }
+
+                return Result.Failure<UpdateReviewResponse, Failure>(new Failure(Error.Conflict(
+                    ApiErrorCodes.Review.UpdateConcurrencyConflict,
+                    "The review was modified by another request. Reload it and retry.")));
+            }
+
             var updated = review.Update(command.Rating, command.Text);
             if (updated.IsFailure)
             {
@@ -107,4 +126,12 @@ public class UpdateReviewHandler : ICommandHandler<UpdateReviewResponse, UpdateR
 
         return result;
     }
+
+    /// <summary>
+    /// Равно ли запрошенное состояние текущему после нормализации домена: оценка совпадает,
+    /// тексты совпадают без пробелов по краям (домен сравнивает их так же).
+    /// </summary>
+    private static bool IsSameState(Domain.Reviews.Review review, int rating, string? text)
+        => review.Rating == rating
+           && string.Equals(review.Text?.Trim(), text?.Trim(), StringComparison.Ordinal);
 }

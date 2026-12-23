@@ -690,7 +690,8 @@ public sealed class SearchOfflineTests
             string lastName,
             string? phoneNumber,
             string? avatarUrl,
-            CancellationToken cancellationToken = default) =>
+            CancellationToken cancellationToken = default,
+            DateTimeOffset? expectedUpdatedAt = null) =>
             throw new NotSupportedException("Поиск не правит профиль аккаунта.");
 
         public Task ChangePasswordAsync(

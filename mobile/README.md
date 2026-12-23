@@ -822,18 +822,20 @@ server is unreachable. Online behavior is unchanged.
   (`SessionCacheCleaner`) after clearing the token pair: every `user:` key is deleted, `public:`
   keys stay, and a cleanup failure never prevents `SessionEnded`. A session-less cold start runs
   the same cleanup in the background. The user cache survives process restarts and token rotation.
-- **Not in stage 1.** Writes (POST/PUT/DELETE/PATCH) stay online-only and are not queued or
-  applied optimistically. Slots, city suggestions, images/media, tokens, the push token,
-  PIN/biometrics and theme/language are not cached. There is no background sync, outbox,
+- **Not in stage 1.** At this stage writes (POST/PUT/DELETE/PATCH) stay online-only and are not
+  queued or applied optimistically. Slots, city suggestions, images/media, tokens, the push
+  token, PIN/biometrics and theme/language are not cached. There is no background sync, outbox,
   database encryption, image cache or realtime; cached screens refresh through their existing
   triggers (screen appearance, pull-to-refresh, the 30 s bookings/cabinet timers, the 7 s support
-  timer, search and retry).
+  timer, search and retry). Stage 2 later added the outbox and stage 3 the OS background sync,
+  delta and conflict handling; database encryption, media and realtime remain stage 4.
 - **How to verify.** `dotnet test tests/BarberSearch.Mobile.Core.Tests` covers the foundation
   (`OfflineReaderTests`, `SqliteLocalCacheTests`, `SessionCacheCleanerTests`,
   `TokenSessionCacheCleanupTests`, `OfflineTextTests`, `CacheKeysTests`) and the per-screen
   `*OfflineTests`. On a device: load the screens online, enable airplane mode, restart the app
-  and check that saved data appears under the notice; writes must still fail with the usual
-  network error, and signing out must clear `user:` data.
+  and check that saved data appears under the notice; at this stage writes must still fail with
+  the usual network error (stage 2 later queued the writes listed below), and signing out must
+  clear `user:` data.
 
 ## Offline writes (stage 2)
 
@@ -870,7 +872,8 @@ never writes optimistic data into `ILocalCache` and the cache keeps only confirm
   failures become `Failed` with a public code and are never retried automatically. `InFlight`
   rows return to `Pending` on the next start with the same key. Triggers: app start, app resume,
   connectivity change, enqueue, manual retry, pull-to-refresh, the existing screen timers and a
-  15 s foreground-only app timer. There is no OS background sync and no delta sync.
+  15 s foreground-only app timer. Stage 2 itself has no OS background sync and no delta sync;
+  stage 3 adds both (see «Offline sync (stage 3)» below).
 - **Session and logout.** Owner comes from the JWT `sub`, then cached `auth/me` or `me`, then an
   online `GET users/me`. Rows are owner-scoped: another account cannot see or send them. A `401`
   with an ended session pauses the queue and keeps it (`auth.401`, no `Failed`); after signing in
@@ -879,8 +882,9 @@ never writes optimistic data into `ILocalCache` and the cache keeps only confirm
   the session is cleared; cancel keeps everything. A session-less start does not clear the outbox.
 - **Profile.** Only name, last name and phone are queued; before `PUT users/me/profile` the engine
   does `GET users/me` and keeps the current `avatarUrl`, so a delayed save does not erase an
-  avatar uploaded elsewhere. Name fields are last-write-wins; there is no server version or
-  partial update, so concurrent edits from another device can be overwritten.
+  avatar uploaded elsewhere. Stage 2 sends no server version, so name fields are last-write-wins
+  and a concurrent edit from another device can be overwritten; stage 3 adds
+  `expectedUpdatedAt` and turns a differing edit into a conflict (see below).
 - **UI.** Each screen overlays its own pending operations from the outbox in memory (no cache
   writes): `Controls/OutboxStatusView` with «Ожидает отправки» / «Отправляется…» /
   «Не отправлено», a human-readable reason and «Повторить» / «Удалить». Text-bearing operations
@@ -892,6 +896,9 @@ never writes optimistic data into `ILocalCache` and the cache keeps only confirm
 - **Not in stage 2.** OS background sync (WorkManager/BGTaskScheduler), delta/`updatedAt`/
   tombstones, realtime, database or payload encryption, media in the outbox, booking creation or
   rescheduling, barber/admin operations, and the write operations listed as online-only above.
+  Stage 3 adds the OS background sync, delta, tombstones and conflict handling; realtime,
+  database or payload encryption, media in the outbox and booking creation/rescheduling remain
+  out (stage 4).
 - **How to verify.** `dotnet test tests/BarberSearch.Mobile.Core.Tests` covers the outbox store,
   service, sync engine, owner/session and text (`SqliteOutboxStoreTests`, `OutboxServiceTests`,
   `OutboxSyncServiceTests`, `OutboxOwnerProviderTests`, `OutboxSessionTests`, `OutboxTextTests`)
@@ -901,6 +908,147 @@ never writes optimistic data into `ILocalCache` and the cache keeps only confirm
   enable the network and check that the queue drains once without duplicates, that terminal errors
   offer Retry/Delete, that a `401` keeps the queue and that logout warns and clears only the
   current owner.
+
+## Offline sync (stage 3)
+
+Stage 3 adds a delta channel for the user's own data, background sync by the OS and server-side
+conditional writes with a conflict resolver. It does not rework stages 1 and 2: the outbox still
+sends first and delta second, and the delta engine never writes the stage 1 snapshots.
+
+- **Resources.** Five delta resources — `bookings`, `favorites`, `reviews`, `profile` and
+  `support` — served by `GET api/v1/sync/{resource}?cursor=&limit=`. The API stays v1 and
+  additive. The owner comes from the token (no `userId` parameter) and only the current user's
+  rows travel. Public catalogues, search, barber cards, the barber cabinet, admin queues and
+  counters stay on the stage 1 TTL cache or online reads.
+- **Version and cursors.** The version of a row is its `updatedAt`; no version column and no
+  `If-Match` are introduced. `updatedAt` is at once the delta cursor boundary, the expected
+  version of a conditional write (`expectedUpdatedAt`) and the version in a conflict snapshot.
+  A request without a cursor is a full sync. The cursor is opaque and bound to the user, the
+  resource and the server epoch; the client stores and returns it verbatim and never parses or
+  builds it. `SyncPageResponse<T>` carries `items`, `nextCursor` and `hasMore`. A page and its
+  cursor are written in one transaction, so `429`, `5xx`, transport or a killed process repeat
+  the page and do not move the cursor. `400 sync.cursor.invalid` (broken cursor format) and
+  `409 sync.cursor.reset` (another user, resource or epoch) both start a full sync and return no
+  data; a second reset in one run stops that resource. `404` on the sync route means an older
+  server without delta: delta pauses, keeps its data, and the outbox keeps working.
+- **Tombstones.** Review and favourite deletion stays a hard delete in the domain; the server
+  records `sync_tombstones(user_id, resource, entity_id, deleted_at)` in the same transaction and
+  delta returns a tombstone. The client keeps it in `sync_entity` as `is_deleted = 1` with
+  `deleted_at` and no payload. A full response contains live rows only; an incremental one
+  merges live rows and tombstones after the cursor. Bookings, profile and support requests are
+  not deleted by the user and have no tombstones.
+- **Full sync and generations.** A full sync opens a new generation and writes its pages there
+  while older rows stay readable; completion deletes the rows of other generations and promotes
+  the new one in a single transaction. An interrupted full sync resumes from its own cursor, and
+  a cursor reset or a killed process never wipes the old data. An empty last page means “no
+  data”. The stage 1 snapshots are not part of this: they stay in `offline-cache.db` and are not
+  deleted by delta.
+- **Storage.** A new `offline-sync.db` in the private app data directory contains `sync_state`
+  (cursor, generation, full-sync cursor), `sync_entity` (owner, resource, entity, `updated_at`,
+  `deleted_at`, `is_deleted`, JSON payload in `ApiJson.Options`, generation) and `sync_meta`
+  (`schema_version = 1`); an unknown schema fails closed. The owner is in every row and cursor,
+  one owner's data is invisible to another, and a page and its cursor are one transaction. The
+  `offline-outbox.db` moves to schema version 2: `outbox_operation` gains `conflict_json` and the
+  status `Conflict`, the v1 → v2 migration copies every row and `seq` in one transaction, and an
+  unknown version still fails closed. The v2 database is unreadable by a stage 2 build, so
+  rolling the app back requires clearing it or reinstalling. Neither database is encrypted
+  (encryption moved to stage 4).
+- **Delta and the cache.** Delta does not write `ILocalCache`, the outbox or the screens.
+  An `ISyncEvents.Changed` event is a logical invalidation: an active screen re-reads the first
+  page or the current state through its normal path, and its own network response refreshes the
+  snapshot; an inactive screen keeps its snapshot, and offline still shows the saved data with
+  the stage 1 notice. Pending outbox rows are overlaid again after the re-read and are never
+  confirmed or turned into conflicts by delta; a conflict is decided by the server's answer to
+  the operation itself. Triggers are app start, resume, a connectivity change, after outbox
+  `Completed`, the 5-minute foreground timer and a resolved conflict. One resource is
+  synchronized by one run at a time; the order is `profile`, `bookings`, `favorites`, `reviews`,
+  `support`. A failed resource does not block the others, except `401`/`403` or an ended session.
+- **Background sync is best-effort.** The foreground remains the main path. Android uses
+  WorkManager: unique periodic work with a 15-minute minimum and a network constraint, plus
+  unique one-time work; expedited on API 31+ and plain one-time work on 24–30 so no foreground
+  service is raised. WorkManager restores the periodic work after boot without a custom
+  `BOOT_COMPLETED` receiver. iOS uses `BGTaskScheduler` with `BGAppRefreshTask`
+  (`ru.klipp.mobile.sync.refresh`) and `BGProcessingTask` (`ru.klipp.mobile.sync.processing`,
+  network required), registered before launch returns, with an expiration handler and
+  `EarliestBeginDate`. Neither system guarantees a run, its time or its order; a force-stop on
+  Android or a force-quit on iOS suspends background work until the app is opened again. The
+  person is not promised a night-time or instant background sync — opening the app catches up.
+  Periodic work is ensured at sign-in and cancelled on sign-out. The worker never opens Shell,
+  pages or dialogs, never asks for permissions and shows no UI; it calls outbox and then delta
+  with the same single-flight Core services as the foreground and logs only operation ids,
+  kinds, statuses, HTTP and error codes and counts — never payloads, texts, names, phones,
+  emails, tokens or idempotency keys.
+- **No foreground service, sync notification or push wake-up.** A conflict found in the background is
+  stored silently and appears the next time the person opens the app. There is no foreground
+  service, no persistent notification, no local notification for conflicts and no FCM/APNs
+  silent push as a sync trigger: push delivery is not a guaranteed wake-up, iOS silent push is
+  not connected, and a new channel would need server sending, permissions and its own security
+  contour. Conflict is visible on the source screen and in the «Профиль» hub instead.
+- **Quick sign-in limit.** With biometric/PIN sign-in enabled the token pair may be sealed or
+  not on disk; a background start after process death cannot obtain the session without the
+  person. The worker finishes with `NoSession`, makes no request and shows no biometric/PIN
+  dialog; sync happens after the app is unlocked. The worker checks the owner and the session
+  generation before and after each stage and pauses if they change.
+- **Conditional writes.** `ReviewUpdate`, `ReviewDelete` and `ProfileUpdate` carry
+  `expectedUpdatedAt` in the outbox payload (the delete sends it as a query parameter); a new
+  mobile operation always sends the version it read. The server compares it and answers `409`
+  with the `current` extension (`SyncSnapshotResponse<T>`: `resource`, `id`, `updatedAt`, `data`
+  — a `MyReviewResponse`, `MyProfileResponse` or `BookingResponse`) instead of silently
+  overwriting. `BookingCancel` sends no version: its idempotency key covers the repeat and its
+  current status decides the outcome. Payloads from stage 2 without the field stay
+  unconditional, and the web and older builds keep answering as before.
+- **Automatic and manual conflicts.** Success without a question: a repeated favourite
+  (`409 duplicate`, `404 notFound`), a cancel with the same key, cancelling an already cancelled
+  booking, deleting an already deleted review (`404`), a review or profile update whose server
+  state already equals the request, and any idempotent no-op. Manual: a review edit with other
+  content, deleting a review that changed, a profile edit with other content, cancelling a
+  completed or no-show booking. `review.add.uniqueViolation`, a closed support request and
+  `support.request.alreadyActive` stay `Failed`, not conflicts.
+- **Outbox `Conflict`.** The new status is not retried automatically, blocks later operations
+  of the same entity and stores the server snapshot; a `409` with a readable `current` becomes
+  `Conflict`, while a `409` without it keeps the stage 2 outcome. A conflict is not removed by
+  Retry, is not expired by the Failed cleanup and counts in the logout warning. «Оставить
+  серверное» deletes the operation; «Повторить моё» takes the server version from the conflict
+  and returns the row to `Pending`; «Изменить» replaces the payload and does the same. The
+  idempotency key, kind, entity key and attempt count do not change.
+- **UI.** The source screen shows «Нужно решить» and «Решить» on `OutboxStatusView`
+  (Retry/Delete stay for `Failed`); the «Профиль» hub shows a
+  «Есть изменения, которые требуют решения (N)» row when N > 0 and updates it from
+  `IOutboxEvents`; the list screen `sync-conflicts` and the comparison screen
+  `sync-conflict?id=<operationId>` show the server and the person's version with «Оставить
+  серверное», «Повторить моё» and «Изменить», plus «Удалить всё равно» for a review deletion.
+  Cancelling a completed booking offers only «Оставить серверное». The screens use existing
+  borders, labels, fonts and button styles; no new design token, icon, animation or local
+  notification is introduced.
+- **Not in stage 3.** Offline booking creation/rescheduling (the slot cache and “slot is taken”
+  choice are a stage 4 slice), database/outbox/sync/payload encryption (moved to stage 4), media
+  and the image cache, realtime/WebSocket/SSE, silent push/APNs and push as a sync trigger,
+  delta for the cabinet/admin/notifications/counters/public catalogues, and a local-first read
+  from the canonical layer (screens still re-read the network). The eight outbox operation kinds
+  are unchanged.
+- **How to verify.** `dotnet test tests/BarberSearch.Mobile.Core.Tests` covers the store, delta
+  engine and API, triggers, background runner, outbox schema 2/conflict/resolver and the
+  screens' sync events (`SqliteSyncStoreTests`, `DeltaSyncServiceTests`, `SyncApiTests`,
+  `DeltaSyncCoordinatorTests`, `BackgroundSyncRunnerTests`, `OutboxConflictTests`,
+  `OutboxConflictResolverTests`, `SyncSessionCleanerTests`, `SyncDiagnosticsTests`, plus new
+  cases in `SqliteOutboxStoreTests`, `OutboxSyncServiceTests` and the screen `*OutboxTests`).
+  Build the Android target. On a device/emulator find and run the job:
+
+  ```powershell
+  adb shell dumpsys jobscheduler | Select-String -Pattern "ru.klipp.mobile"
+  adb shell cmd jobscheduler run -f ru.klipp.mobile <jobId>
+  adb shell am broadcast -a androidx.work.diagnostics.REQUEST_DIAGNOSTICS -p ru.klipp.mobile
+  ```
+
+  On macOS, Xcode's debugger simulates the iOS tasks with
+  `e -l objc -- (void)[[BGTaskScheduler sharedScheduler] _simulateLaunchForTaskWithIdentifier:@"ru.klipp.mobile.sync.refresh"]`
+  and the same for `…processing`; this cannot be checked on Windows. Manual scenario: load the
+  five screens online, change data from another device or the web, return to the app and check
+  that the active screen updates without pull-to-refresh and that pending/`Conflict` rows and
+  stage 1 snapshots survive; edit a review or the profile offline while changing it on the web,
+  then check `409 current`, «Нужно решить», the three choices and the hub counter; with quick
+  sign-in enabled, kill the process and let the background job run — it must finish `NoSession`
+  without a dialog.
 
 ## Build and run
 

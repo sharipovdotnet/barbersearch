@@ -16,6 +16,7 @@ using BarberSearch.Application.Users.RecordUserLogin;
 using BarberSearch.Application.Users.RemoveUserFavorite;
 using BarberSearch.Application.Users.UpdateUserProfile;
 using BarberSearch.Application.Users.UploadUserAvatar;
+using BarberSearch.Application.Sync;
 using BarberSearch.Contracts.Common;
 using BarberSearch.Contracts.Users.ChangeUserRole;
 using BarberSearch.Contracts.Users.CreateUser;
@@ -147,16 +148,37 @@ public class UsersController : ApiController
         Guid userId,
         [FromBody] UpdateUserProfileRequest request,
         [FromServices] ICommandHandler<UpdateUserProfileCommand> handler,
+        [FromServices] ICurrentUser currentUser,
+        [FromServices] ISyncSnapshotReader snapshots,
         CancellationToken cancellationToken)
     {
-        return ToActionResult(await handler.Handle(
+        var result = await handler.Handle(
             new UpdateUserProfileCommand(
                 userId,
                 request.FirstName,
                 request.LastName,
                 request.PhoneNumber,
-                request.AvatarUrl),
-            cancellationToken));
+                request.AvatarUrl,
+                request.ExpectedUpdatedAt),
+            cancellationToken);
+
+        // current — профиль самого вызывающего: администратор, правящий чужой профиль,
+        // снимок не получает (иначе в current уехал бы не тот пользователь), и клиент
+        // работает по errorCodes, как раньше.
+        if (result.IsFailure
+            && IsSnapshotConflict(result.Error, ApiErrorCodes.User.UpdateConcurrencyConflict)
+            && currentUser.TryGetUserId(out var currentUserId)
+            && currentUserId == userId)
+        {
+            var current = await ReadSnapshotAsync(
+                () => snapshots.GetProfileAsync(cancellationToken));
+            if (current is not null)
+            {
+                return FailureProblemDetails.CreateConflictWithCurrent(result.Error, current);
+            }
+        }
+
+        return ToActionResult(result);
     }
 
     /// <summary>

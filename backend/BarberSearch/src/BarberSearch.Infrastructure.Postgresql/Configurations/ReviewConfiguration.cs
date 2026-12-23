@@ -81,6 +81,10 @@ public class ReviewConfiguration : IEntityTypeConfiguration<Review>
             .IsDescending(false, true, false)
             .HasDatabaseName("ix_reviews_user_id_created_at_id");
 
+        // Delta-синхронизация: порядок (updated_at, id) в пределах автора.
+        builder.HasIndex(x => new { x.UserId, x.UpdatedAt, x.Id })
+            .HasDatabaseName("ix_reviews_user_id_updated_at_id");
+
         // Ключ идемпотентности уникален в пределах автора; отзывы без ключа в индекс не
         // попадают — старые строки и запросы без поля не конфликтуют между собой.
         builder.HasIndex(x => new { x.UserId, x.IdempotencyKey })
