@@ -76,12 +76,22 @@ public interface IReviewsApi
     /// <param name="rating">Оценка от 1 до 5.</param>
     /// <param name="text">Комментарий либо <c>null</c>, чтобы стереть его.</param>
     /// <param name="cancellationToken">Токен отмены.</param>
+    /// <param name="expectedUpdatedAt">
+    /// Версия, которую пользователь видел перед правкой, либо <c>null</c> для прежнего
+    /// безусловного поведения. При расхождении сервер отвечает <c>409</c> с расширением
+    /// <c>current</c>, а при уже применённых данных — успехом без новой записи.
+    /// </param>
     /// <returns>Новый статус публикации и время правки.</returns>
+    [SuppressMessage(
+        "Design",
+        "CA1068",
+        Justification = "Ожидаемая версия идёт после токена отмены, чтобы сохранить прежние позиционные вызовы; именованный аргумент outbox.")]
     Task<UpdateReviewResponse> UpdateReviewAsync(
         Guid reviewId,
         int rating,
         string? text,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default,
+        DateTimeOffset? expectedUpdatedAt = null);
 
     /// <summary>
     /// Удаляет отзыв автора.
@@ -89,8 +99,23 @@ public interface IReviewsApi
     /// <remarks>
     /// Ответ <c>204</c> несёт только успех; <c>404</c> означает, что отзыв уже удалён
     /// (в том числе другим устройством), и для списка это тот же результат.
+    /// Ожидаемая версия уходит query-параметром <c>expectedUpdatedAt</c>, а не телом:
+    /// тело у <c>DELETE</c> могут срезать прокси. <c>null</c> не добавляет параметр вовсе,
+    /// поэтому прежние вызовы шлют тот же адрес.
     /// </remarks>
     /// <param name="reviewId">Удаляемый отзыв.</param>
     /// <param name="cancellationToken">Токен отмены.</param>
-    Task DeleteReviewAsync(Guid reviewId, CancellationToken cancellationToken = default);
+    /// <param name="expectedUpdatedAt">
+    /// Версия, которую пользователь видел перед удалением, либо <c>null</c> для прежнего
+    /// безусловного поведения. Расхождение — <c>409 review.delete.concurrencyConflict</c>
+    /// с расширением <c>current</c>.
+    /// </param>
+    [SuppressMessage(
+        "Design",
+        "CA1068",
+        Justification = "Ожидаемая версия идёт после токена отмены, чтобы сохранить прежние позиционные вызовы; именованный аргумент outbox.")]
+    Task DeleteReviewAsync(
+        Guid reviewId,
+        CancellationToken cancellationToken = default,
+        DateTimeOffset? expectedUpdatedAt = null);
 }

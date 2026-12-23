@@ -183,6 +183,16 @@ public partial class AppShell : Shell
 			EditReviewPage.Route,
 			new PageRouteFactory<EditReviewPage>(services));
 
+		// Конфликты очереди открываются поверх стека «Профиля»: список ведёт на сравнение,
+		// а сравнение возвращает на предыдущий экран. Регистрация рядом с отзывами, потому
+		// что именно их правка чаще всего и создаёт конфликт.
+		Routing.RegisterRoute(
+			SyncRoutes.Conflicts,
+			new PageRouteFactory<SyncConflictsPage>(services));
+		Routing.RegisterRoute(
+			SyncRoutes.Conflict,
+			new PageRouteFactory<SyncConflictPage>(services));
+
 		// Избранное открывается кнопкой из «Профиля» и живёт поверх его стека: возврат
 		// оставляет хаб с его сессией на месте, а строка списка ведёт в карточку мастера.
 		Routing.RegisterRoute(

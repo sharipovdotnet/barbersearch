@@ -15,6 +15,7 @@ using BarberSearch.Mobile.Core.Localization;
 using BarberSearch.Mobile.Core.Media;
 using BarberSearch.Mobile.Core.Offline;
 using BarberSearch.Mobile.Core.Search;
+using BarberSearch.Mobile.Core.Sync;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 
@@ -986,6 +987,30 @@ public sealed partial class BarberCardViewModel : ObservableObject
         ArgumentNullException.ThrowIfNull(args);
 
         return Favorite.OnOutboxChangedAsync(args, cancellationToken);
+    }
+
+    /// <summary>
+    /// Применяет событие delta-синхронизации к карточке мастера.
+    /// </summary>
+    /// <remarks>
+    /// Избранное — единственный синхронизируемый ресурс карточки: профиль, отзывы и слоты
+    /// остаются онлайн- или TTL-чтениями. Событие <c>favorites</c> тихо перечитывает признак
+    /// «в избранном» штатным путём переключателя, не сбрасывая неподтверждённую операцию;
+    /// другие ресурсы карточку не интересуют. Страница зовёт метод на UI-потоке из
+    /// обработчика <see cref="ISyncEvents.Changed"/>.
+    /// </remarks>
+    /// <param name="resource">Ресурс, изменения которого применил delta-движок.</param>
+    /// <param name="cancellationToken">Токен отмены.</param>
+    public Task OnSyncAppliedAsync(
+        SyncResource resource,
+        CancellationToken cancellationToken = default)
+    {
+        if (resource != SyncResource.Favorites)
+        {
+            return Task.CompletedTask;
+        }
+
+        return Favorite.OnSyncAppliedAsync(resource, cancellationToken);
     }
 
     /// <summary>

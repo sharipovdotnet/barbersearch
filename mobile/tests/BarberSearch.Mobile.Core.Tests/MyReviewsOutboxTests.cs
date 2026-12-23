@@ -1,6 +1,8 @@
+using System.Text.Json;
 using BarberSearch.Contracts.Common;
 using BarberSearch.Contracts.Reviews.GetMyReviews;
 using BarberSearch.Contracts.Reviews.UpdateReview;
+using BarberSearch.Mobile.Core.Api;
 using BarberSearch.Mobile.Core.Api.Reviews;
 using BarberSearch.Mobile.Core.Auth;
 using BarberSearch.Mobile.Core.Offline;
@@ -45,6 +47,28 @@ public sealed class MyReviewsOutboxTests
         Assert.True(harness.ViewModel.HasPendingCreates);
         Assert.Empty(harness.ViewModel.Items);
         Assert.False(harness.ViewModel.ShowEmptyState);
+    }
+
+    [Fact]
+    public async Task EnqueueAsync_DeleteReviewWithBaseVersion_PayloadContainsVersion()
+    {
+        var harness = new Harness();
+        var reviewId = Guid.CreateVersion7();
+        var version = new DateTimeOffset(2026, 11, 15, 10, 30, 0, TimeSpan.Zero);
+
+        var enqueued = await harness.Outbox.EnqueueAsync(
+            OutboxOperations.DeleteReview(reviewId, version));
+
+        Assert.Equal(OutboxOperationOutcome.Enqueued, enqueued.Outcome);
+
+        var operation = Assert.Single(await harness.Outbox.GetOperationsAsync());
+        var payload = JsonSerializer.Deserialize<ReviewDeletePayload>(
+            operation.PayloadJson,
+            ApiJson.Options);
+
+        Assert.NotNull(payload);
+        Assert.Equal(reviewId, payload!.ReviewId);
+        Assert.Equal(version, payload.ExpectedUpdatedAt);
     }
 
     [Fact]
@@ -731,10 +755,11 @@ public sealed class MyReviewsOutboxTests
             Guid reviewId,
             int rating,
             string? text,
-            CancellationToken cancellationToken = default) =>
+            CancellationToken cancellationToken = default,
+            DateTimeOffset? expectedUpdatedAt = null) =>
             throw new NotSupportedException("Экран «Мои отзывы» не правит отзывы.");
 
-        public Task DeleteReviewAsync(Guid reviewId, CancellationToken cancellationToken = default)
+        public Task DeleteReviewAsync(Guid reviewId, CancellationToken cancellationToken = default, DateTimeOffset? expectedUpdatedAt = null)
         {
             DeleteCalls++;
 

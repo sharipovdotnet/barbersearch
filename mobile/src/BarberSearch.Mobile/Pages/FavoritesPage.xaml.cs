@@ -1,5 +1,6 @@
 using BarberSearch.Mobile.Core.Auth;
 using BarberSearch.Mobile.Core.Offline;
+using BarberSearch.Mobile.Core.Sync;
 using BarberSearch.Mobile.Core.ViewModels;
 
 namespace BarberSearch.Mobile.Pages;
@@ -29,6 +30,7 @@ public partial class FavoritesPage : ContentPage
     private readonly FavoritesViewModel _viewModel;
     private readonly TokenSession _session;
     private readonly IOutboxEvents _outboxEvents;
+    private readonly ISyncEvents? _syncEvents;
 
     /// <summary>
     /// Область «страница видна»: из неё растёт автоповтор, пока экран на виду.
@@ -43,10 +45,15 @@ public partial class FavoritesPage : ContentPage
     /// <param name="viewModel">Состояние экрана.</param>
     /// <param name="session">Сессия, чьё завершение возвращает карточку входа.</param>
     /// <param name="outboxEvents">Поток изменений очереди для пересчёта пометок строк.</param>
+    /// <param name="syncEvents">
+    /// Поток изменений канонического слоя: событие избранного тихо перечитывает список;
+    /// <c>null</c> — страница не подписывается на delta-события.
+    /// </param>
     public FavoritesPage(
         FavoritesViewModel viewModel,
         TokenSession session,
-        IOutboxEvents outboxEvents)
+        IOutboxEvents outboxEvents,
+        ISyncEvents? syncEvents = null)
     {
         ArgumentNullException.ThrowIfNull(viewModel);
         ArgumentNullException.ThrowIfNull(session);
@@ -57,6 +64,7 @@ public partial class FavoritesPage : ContentPage
         _viewModel = viewModel;
         _session = session;
         _outboxEvents = outboxEvents;
+        _syncEvents = syncEvents;
 
         BindingContext = viewModel;
     }
@@ -79,6 +87,12 @@ public partial class FavoritesPage : ContentPage
         _outboxEvents.Changed -= OnOutboxChanged;
         _outboxEvents.Changed += OnOutboxChanged;
 
+        if (_syncEvents is not null)
+        {
+            _syncEvents.Changed -= OnSyncChanged;
+            _syncEvents.Changed += OnSyncChanged;
+        }
+
         _visibility?.Dispose();
         _visibility = PageVisibility.Watch(
             this,
@@ -99,6 +113,7 @@ public partial class FavoritesPage : ContentPage
         _visibility = null;
 
         _outboxEvents.Changed -= OnOutboxChanged;
+        _syncEvents?.Changed -= OnSyncChanged;
         _session.SessionEnded -= OnSessionEnded;
 
         base.OnDisappearing();
@@ -162,4 +177,17 @@ public partial class FavoritesPage : ContentPage
     /// <param name="e">Что изменилось в очереди.</param>
     private void OnOutboxChanged(object? sender, OutboxChangedEventArgs e) =>
         Dispatcher.Dispatch(() => _ = _viewModel.OnOutboxChangedAsync(e));
+
+    /// <summary>
+    /// Передаёт событие delta-синхронизации во ViewModel на UI-поток.
+    /// </summary>
+    /// <remarks>
+    /// Событие приходит с фонового потока, где delta применила изменения. Переход на UI-поток —
+    /// работа страницы: Core про диспетчер MAUI не знает. Подписка живёт только пока страница
+    /// видна, поэтому скрытый экран не перечитывает данные по событию.
+    /// </remarks>
+    /// <param name="sender">Источник события.</param>
+    /// <param name="e">Применённые изменения ресурса.</param>
+    private void OnSyncChanged(object? sender, SyncAppliedEventArgs e) =>
+        Dispatcher.Dispatch(() => _ = _viewModel.OnSyncAppliedAsync(e.Resource));
 }

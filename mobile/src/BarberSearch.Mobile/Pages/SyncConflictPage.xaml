@@ -1,0 +1,178 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage
+    x:Class="BarberSearch.Mobile.Pages.SyncConflictPage"
+    xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+    xmlns:loc="clr-namespace:BarberSearch.Mobile.Localization"
+    xmlns:sync="clr-namespace:BarberSearch.Mobile.Core.ViewModels.Sync;assembly=BarberSearch.Mobile.Core"
+    x:DataType="sync:SyncConflictViewModel"
+    Shell.TabBarIsVisible="False"
+    Title="{loc:Translate Key='Что сохранить?'}">
+
+    <ScrollView>
+        <VerticalStackLayout Padding="16" Spacing="16">
+
+            <!-- Чтение операции. -->
+            <ActivityIndicator
+                HorizontalOptions="Center"
+                IsRunning="{Binding ShowLoading}"
+                IsVisible="{Binding ShowLoading}" />
+
+            <!-- Конфликта больше нет: операция удалена, решена или не найдена. -->
+            <VerticalStackLayout
+                IsVisible="{Binding ShowMissing}"
+                Spacing="12"
+                VerticalOptions="Center">
+                <Label
+                    FontFamily="GeistSemiBold"
+                    FontSize="16"
+                    HorizontalTextAlignment="Center"
+                    LineBreakMode="WordWrap"
+                    Text="{Binding MissingText}" />
+                <Button
+                    Clicked="OnCloseClicked"
+                    HorizontalOptions="Center"
+                    Text="{loc:Translate Key='Закрыть'}" />
+            </VerticalStackLayout>
+
+            <!-- Сравнение и решение. -->
+            <VerticalStackLayout
+                IsVisible="{Binding ShowConflict}"
+                Spacing="16">
+
+                <VerticalStackLayout Spacing="4">
+                    <Label
+                        FontFamily="GeistSemiBold"
+                        FontSize="20"
+                        LineBreakMode="WordWrap"
+                        Text="{loc:Translate Key='Что сохранить?'}" />
+                    <Label
+                        LineBreakMode="WordWrap"
+                        Text="{Binding Description}"
+                        TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
+                </VerticalStackLayout>
+
+                <!-- Серверный снимок. -->
+                <Border
+                    Padding="12"
+                    Stroke="{AppThemeBinding Light={StaticResource Border}, Dark={StaticResource BorderDark}}"
+                    StrokeShape="RoundRectangle 10">
+                    <VerticalStackLayout Spacing="8">
+                        <Label
+                            FontFamily="GeistSemiBold"
+                            FontSize="16"
+                            Text="{loc:Translate Key='На сервере'}" />
+                        <Label
+                            IsVisible="{Binding HasServerSummary}"
+                            LineBreakMode="WordWrap"
+                            Text="{Binding ServerSummary}" />
+                        <VerticalStackLayout
+                            BindableLayout.ItemsSource="{Binding ServerFields}"
+                            Spacing="6">
+                            <BindableLayout.ItemTemplate>
+                                <DataTemplate x:DataType="sync:SyncConflictField">
+                                    <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
+                                        <Label
+                                            FontSize="12"
+                                            Text="{Binding Label}"
+                                            TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}"
+                                            VerticalOptions="Start" />
+                                        <Label
+                                            Grid.Column="1"
+                                            LineBreakMode="WordWrap"
+                                            Text="{Binding Value}" />
+                                    </Grid>
+                                </DataTemplate>
+                            </BindableLayout.ItemTemplate>
+                        </VerticalStackLayout>
+                        <Label
+                            IsVisible="{Binding HasServerBody}"
+                            LineBreakMode="WordWrap"
+                            Text="{Binding ServerBody}" />
+                    </VerticalStackLayout>
+                </Border>
+
+                <!-- Вариант пользователя. -->
+                <Border
+                    Padding="12"
+                    Stroke="{AppThemeBinding Light={StaticResource Border}, Dark={StaticResource BorderDark}}"
+                    StrokeShape="RoundRectangle 10">
+                    <VerticalStackLayout Spacing="8">
+                        <Label
+                            FontFamily="GeistSemiBold"
+                            FontSize="16"
+                            Text="{loc:Translate Key='Ваш вариант'}" />
+                        <Label
+                            IsVisible="{Binding HasLocalSummary}"
+                            LineBreakMode="WordWrap"
+                            Text="{Binding LocalSummary}" />
+                        <VerticalStackLayout
+                            BindableLayout.ItemsSource="{Binding LocalFields}"
+                            Spacing="6">
+                            <BindableLayout.ItemTemplate>
+                                <DataTemplate x:DataType="sync:SyncConflictField">
+                                    <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
+                                        <Label
+                                            FontSize="12"
+                                            Text="{Binding Label}"
+                                            TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}"
+                                            VerticalOptions="Start" />
+                                        <Label
+                                            Grid.Column="1"
+                                            LineBreakMode="WordWrap"
+                                            Text="{Binding Value}" />
+                                    </Grid>
+                                </DataTemplate>
+                            </BindableLayout.ItemTemplate>
+                        </VerticalStackLayout>
+                        <Label
+                            IsVisible="{Binding HasLocalBody}"
+                            LineBreakMode="WordWrap"
+                            Text="{Binding LocalBody}" />
+                    </VerticalStackLayout>
+                </Border>
+
+                <!-- Ошибка последнего действия. -->
+                <Label
+                    IsVisible="{Binding HasError}"
+                    LineBreakMode="WordWrap"
+                    Text="{Binding ErrorMessage}"
+                    TextColor="{AppThemeBinding Light={StaticResource Destructive}, Dark={StaticResource DestructiveDark}}" />
+
+                <FlexLayout
+                    AlignItems="Center"
+                    Direction="Row"
+                    Wrap="Wrap">
+                    <Button
+                        Margin="0,0,8,8"
+                        Clicked="OnKeepServerClicked"
+                        Text="{loc:Translate Key='Оставить серверное'}" />
+                    <Button
+                        Margin="0,0,8,8"
+                        BackgroundColor="{AppThemeBinding Light={StaticResource Secondary}, Dark={StaticResource SecondaryDark}}"
+                        Clicked="OnRetryMineClicked"
+                        IsVisible="{Binding CanRetryMine}"
+                        Text="{loc:Translate Key='Повторить моё'}"
+                        TextColor="{AppThemeBinding Light={StaticResource SecondaryForeground}, Dark={StaticResource SecondaryForegroundDark}}" />
+                    <Button
+                        Margin="0,0,8,8"
+                        BackgroundColor="{AppThemeBinding Light={StaticResource Secondary}, Dark={StaticResource SecondaryDark}}"
+                        Clicked="OnEditClicked"
+                        IsVisible="{Binding CanEdit}"
+                        Text="{loc:Translate Key='Изменить'}"
+                        TextColor="{AppThemeBinding Light={StaticResource SecondaryForeground}, Dark={StaticResource SecondaryForegroundDark}}" />
+                    <Button
+                        Margin="0,0,8,8"
+                        BackgroundColor="{AppThemeBinding Light={StaticResource Secondary}, Dark={StaticResource SecondaryDark}}"
+                        Clicked="OnDeleteAnywayClicked"
+                        IsVisible="{Binding CanDeleteAnyway}"
+                        Text="{loc:Translate Key='Удалить всё равно'}"
+                        TextColor="{AppThemeBinding Light={StaticResource Destructive}, Dark={StaticResource DestructiveDark}}" />
+                </FlexLayout>
+
+            </VerticalStackLayout>
+
+        </VerticalStackLayout>
+    </ScrollView>
+
+</ContentPage>

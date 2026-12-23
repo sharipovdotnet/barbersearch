@@ -1,4 +1,5 @@
 using System.Net;
+using System.Text.Json;
 using BarberSearch.Contracts.Auth.Me;
 using BarberSearch.Contracts.BarberProfiles.GetBarberSlots;
 using BarberSearch.Contracts.Bookings.CreateBooking;
@@ -12,6 +13,7 @@ using BarberSearch.Contracts.SupportRequests.SendSupportMessage;
 using BarberSearch.Contracts.Users.Favorites;
 using BarberSearch.Contracts.Users.Me;
 using BarberSearch.Domain.Common;
+using BarberSearch.Domain.Bookings;
 using BarberSearch.Domain.SupportRequests;
 using BarberSearch.Domain.Users;
 using BarberSearch.Mobile.Core.Api;
@@ -280,6 +282,25 @@ public sealed class OutboxSyncServiceTests
 
         Assert.Equal(1, result.CompletedCount);
         Assert.Single(harness.Reviews.DeleteCalls);
+        Assert.Empty(await harness.Store.GetOperationsAsync(OwnerId));
+    }
+
+    [Fact]
+    public async Task SyncAsync_ReviewDeleteNotFoundWithoutCode_TreatedAsSuccess()
+    {
+        var harness = new OutboxSyncHarness(OwnerId, Start);
+
+        harness.Reviews.Delete = (_, _) =>
+            Task.FromException(ApiError(HttpStatusCode.NotFound));
+
+        await EnqueueAsync(
+            harness,
+            OutboxOperations.DeleteReview(ReviewId),
+            "key-1");
+
+        var result = await harness.Sync.SyncAsync(OutboxSyncTrigger.AppStart);
+
+        Assert.Equal(1, result.CompletedCount);
         Assert.Empty(await harness.Store.GetOperationsAsync(OwnerId));
     }
 
@@ -692,6 +713,403 @@ public sealed class OutboxSyncServiceTests
         Assert.Single(harness.Favorites.AddCalls);
     }
 
+    [Fact]
+    public async Task SyncAsync_InFlightRow_IsRecoveredAtStartOfRun()
+    {
+        var harness = new OutboxSyncHarness(OwnerId, Start);
+        var enqueued = await EnqueueAsync(
+            harness,
+            OutboxOperations.SetFavorite(BarberId, true),
+            "key-1");
+
+        await harness.Store.ClaimAsync(OwnerId, enqueued.Id, Start);
+
+        var result = await harness.Sync.SyncAsync(OutboxSyncTrigger.AppStart);
+
+        Assert.Equal(1, result.CompletedCount);
+        Assert.Empty(await harness.Store.GetOperationsAsync(OwnerId));
+        Assert.Single(harness.Favorites.AddCalls);
+    }
+
+    [Theory]
+    [InlineData(BookingStatus.Completed)]
+    [InlineData(BookingStatus.NoShow)]
+    public async Task SyncAsync_BookingCancelWithCurrentFinalStatus_CreatesConflict(BookingStatus status)
+    {
+        var harness = new OutboxSyncHarness(OwnerId, Start);
+        harness.Bookings.Cancel = (_, _, _) => Task.FromException(
+            CurrentError(
+                HttpStatusCode.Conflict,
+                "booking.cancel.invalidStatus",
+                BookingSnapshot(status)));
+
+        await EnqueueAsync(
+            harness,
+            OutboxOperations.CancelBooking(BookingId),
+            "key-1");
+
+        var result = await harness.Sync.SyncAsync(OutboxSyncTrigger.AppStart);
+
+        Assert.Equal(1, result.ConflictCount);
+        Assert.Equal(0, result.CompletedCount);
+        Assert.Equal(0, result.FailedCount);
+        Assert.Equal(1, result.PendingCount);
+
+        var operation = Assert.Single(await harness.Store.GetOperationsAsync(OwnerId));
+
+        Assert.Equal(OutboxOperationStatus.Conflict, operation.Status);
+        Assert.NotNull(operation.Conflict);
+        Assert.Equal("booking.cancel.invalidStatus", operation.Conflict!.Code);
+        Assert.Equal("bookings", operation.Conflict.Resource);
+        Assert.Equal(BookingId, operation.Conflict.EntityId);
+        Assert.Equal(Start, operation.Conflict.CurrentUpdatedAt);
+        Assert.NotNull(operation.Conflict.CurrentJson);
+        Assert.Equal(409, operation.LastHttpStatus);
+        Assert.Equal("booking.cancel.invalidStatus", operation.LastErrorCode);
+        Assert.Null(operation.NextAttemptAt);
+        Assert.Contains(
+            harness.Changes,
+            change => change.Kind == OutboxChangeKind.Conflict
+                && change.Operation.Id == operation.Id);
+        Assert.DoesNotContain(
+            harness.Changes,
+            change => change.Kind is OutboxChangeKind.Failed or OutboxChangeKind.Completed);
+    }
+
+    [Fact]
+    public async Task SyncAsync_BookingCancelWithCurrentCancelled_CompletesRow()
+    {
+        var harness = new OutboxSyncHarness(OwnerId, Start);
+        harness.Bookings.Cancel = (_, _, _) => Task.FromException(
+            CurrentError(
+                HttpStatusCode.Conflict,
+                "booking.cancel.invalidStatus",
+                BookingSnapshot(BookingStatus.Cancelled)));
+
+        await EnqueueAsync(
+            harness,
+            OutboxOperations.CancelBooking(BookingId),
+            "key-1");
+
+        var result = await harness.Sync.SyncAsync(OutboxSyncTrigger.AppStart);
+
+        Assert.Equal(1, result.CompletedCount);
+        Assert.Equal(0, result.ConflictCount);
+        Assert.Equal(0, result.FailedCount);
+        Assert.Empty(await harness.Store.GetOperationsAsync(OwnerId));
+
+        var change = Assert.Single(harness.Changes);
+
+        Assert.Equal(OutboxChangeKind.Completed, change.Kind);
+    }
+
+    [Fact]
+    public async Task SyncAsync_BookingCancelConcurrencyWithCurrentPending_RemainsRetryable()
+    {
+        var harness = new OutboxSyncHarness(OwnerId, Start);
+        harness.Bookings.Cancel = (_, _, _) => Task.FromException(
+            CurrentError(
+                HttpStatusCode.Conflict,
+                "booking.update.concurrencyConflict",
+                BookingSnapshot(BookingStatus.Pending)));
+
+        await EnqueueAsync(
+            harness,
+            OutboxOperations.CancelBooking(BookingId),
+            "key-1");
+
+        var result = await harness.Sync.SyncAsync(OutboxSyncTrigger.AppStart);
+
+        Assert.Equal(0, result.FailedCount);
+        Assert.Equal(0, result.ConflictCount);
+
+        var operation = Assert.Single(await harness.Store.GetOperationsAsync(OwnerId));
+
+        Assert.Equal(OutboxOperationStatus.Pending, operation.Status);
+        Assert.Null(operation.Conflict);
+        Assert.Equal("booking.update.concurrencyConflict", operation.LastErrorCode);
+        Assert.Equal(Start.AddSeconds(5), operation.NextAttemptAt);
+    }
+
+    [Fact]
+    public async Task SyncAsync_ReviewUpdateConflictWithSameData_CompletesAndPassesVersion()
+    {
+        var harness = new OutboxSyncHarness(OwnerId, Start);
+        var version = Start.AddHours(-1);
+        harness.Reviews.Update = (_, _, _, _, _) => Task.FromException<UpdateReviewResponse>(
+            CurrentError(
+                HttpStatusCode.Conflict,
+                "review.update.concurrencyConflict",
+                ReviewSnapshot(5, "Отлично")));
+
+        await EnqueueAsync(
+            harness,
+            OutboxOperations.UpdateReview(ReviewId, 5, "Отлично", version),
+            "key-1");
+
+        var result = await harness.Sync.SyncAsync(OutboxSyncTrigger.AppStart);
+
+        Assert.Equal(1, result.CompletedCount);
+        Assert.Equal(0, result.ConflictCount);
+        Assert.Empty(await harness.Store.GetOperationsAsync(OwnerId));
+
+        var call = Assert.Single(harness.Reviews.UpdateCalls);
+
+        Assert.Equal(version, call.ExpectedUpdatedAt);
+    }
+
+    [Fact]
+    public async Task SyncAsync_ReviewUpdateConflictWithDifferentData_CreatesConflict()
+    {
+        var harness = new OutboxSyncHarness(OwnerId, Start);
+        var version = Start.AddHours(-1);
+        harness.Reviews.Update = (_, _, _, _, _) => Task.FromException<UpdateReviewResponse>(
+            CurrentError(
+                HttpStatusCode.Conflict,
+                "review.update.concurrencyConflict",
+                ReviewSnapshot(4, "Серверный")));
+
+        await EnqueueAsync(
+            harness,
+            OutboxOperations.UpdateReview(ReviewId, 5, "Моё", version),
+            "key-1");
+
+        var result = await harness.Sync.SyncAsync(OutboxSyncTrigger.AppStart);
+
+        Assert.Equal(0, result.FailedCount);
+        Assert.Equal(0, result.CompletedCount);
+        Assert.Equal(1, result.ConflictCount);
+
+        var operation = Assert.Single(await harness.Store.GetOperationsAsync(OwnerId));
+
+        Assert.Equal(OutboxOperationStatus.Conflict, operation.Status);
+        Assert.NotNull(operation.Conflict);
+        Assert.Equal("review.update.concurrencyConflict", operation.Conflict!.Code);
+        Assert.Equal("reviews", operation.Conflict.Resource);
+        Assert.Equal(ReviewId, operation.Conflict.EntityId);
+        Assert.Equal(Start, operation.Conflict.CurrentUpdatedAt);
+        using var current = JsonDocument.Parse(operation.Conflict.CurrentJson!);
+
+        Assert.Equal(
+            "Серверный",
+            current.RootElement.GetProperty("text").GetString());
+        Assert.Equal(version, Assert.Single(harness.Reviews.UpdateCalls).ExpectedUpdatedAt);
+
+        var second = await harness.Sync.SyncAsync(OutboxSyncTrigger.PullToRefresh);
+
+        Assert.Equal(0, second.CompletedCount);
+        Assert.Equal(0, second.ConflictCount);
+        Assert.Equal(1, second.PendingCount);
+        Assert.Single(harness.Reviews.UpdateCalls);
+
+        var unchanged = Assert.Single(await harness.Store.GetOperationsAsync(OwnerId));
+
+        Assert.Equal(OutboxOperationStatus.Conflict, unchanged.Status);
+        Assert.NotNull(unchanged.Conflict);
+    }
+
+    [Fact]
+    public async Task SyncAsync_ReviewUpdateConflictWithoutCurrent_MarksFailed()
+    {
+        var harness = new OutboxSyncHarness(OwnerId, Start);
+        harness.Reviews.Update = (_, _, _, _, _) =>
+            Task.FromException<UpdateReviewResponse>(
+                ApiError(HttpStatusCode.Conflict, "review.update.concurrencyConflict"));
+
+        await EnqueueAsync(
+            harness,
+            OutboxOperations.UpdateReview(ReviewId, 5, "Моё", Start.AddHours(-1)),
+            "key-1");
+
+        var result = await harness.Sync.SyncAsync(OutboxSyncTrigger.AppStart);
+
+        Assert.Equal(1, result.FailedCount);
+        Assert.Equal(0, result.ConflictCount);
+
+        var operation = Assert.Single(await harness.Store.GetOperationsAsync(OwnerId));
+
+        Assert.Equal(OutboxOperationStatus.Failed, operation.Status);
+        Assert.Null(operation.Conflict);
+        Assert.Equal("review.update.concurrencyConflict", operation.LastErrorCode);
+    }
+
+    [Fact]
+    public async Task SyncAsync_ReviewDeleteConflictWithCurrent_CreatesConflict()
+    {
+        var harness = new OutboxSyncHarness(OwnerId, Start);
+        var version = Start.AddHours(-1);
+        harness.Reviews.Delete = (_, _) => Task.FromException(
+            CurrentError(
+                HttpStatusCode.Conflict,
+                "review.delete.concurrencyConflict",
+                ReviewSnapshot(5, "Отлично")));
+
+        await EnqueueAsync(
+            harness,
+            OutboxOperations.DeleteReview(ReviewId, version),
+            "key-1");
+
+        var result = await harness.Sync.SyncAsync(OutboxSyncTrigger.AppStart);
+
+        Assert.Equal(1, result.ConflictCount);
+        Assert.Equal(0, result.FailedCount);
+
+        var operation = Assert.Single(await harness.Store.GetOperationsAsync(OwnerId));
+
+        Assert.Equal(OutboxOperationStatus.Conflict, operation.Status);
+        Assert.Equal("review.delete.concurrencyConflict", operation.Conflict!.Code);
+        Assert.Equal("reviews", operation.Conflict.Resource);
+        Assert.Equal(ReviewId, operation.Conflict.EntityId);
+        Assert.Equal(version, Assert.Single(harness.Reviews.DeleteVersions));
+    }
+
+    [Fact]
+    public async Task SyncAsync_ProfileUpdateConflictWithSameData_CompletesAndPassesVersion()
+    {
+        var harness = new OutboxSyncHarness(OwnerId, Start);
+        var version = Start.AddHours(-1);
+        harness.Account.Profile = _ =>
+            Task.FromResult(Profile(OwnerId, "https://cdn/avatar.jpg"));
+        harness.Account.Update = (_, _, _, _, _, _) => Task.FromException(
+            CurrentError(
+                HttpStatusCode.Conflict,
+                "user.update.concurrencyConflict",
+                ProfileSnapshot("Имя", "Фамилия", "+79000000000")));
+
+        await EnqueueAsync(
+            harness,
+            OutboxOperations.UpdateProfile("Имя", "Фамилия", "+79000000000", version),
+            "key-1");
+
+        var result = await harness.Sync.SyncAsync(OutboxSyncTrigger.AppStart);
+
+        Assert.Equal(1, result.CompletedCount);
+        Assert.Equal(0, result.ConflictCount);
+        Assert.Empty(await harness.Store.GetOperationsAsync(OwnerId));
+
+        var update = Assert.Single(harness.Account.UpdateCalls);
+
+        Assert.Equal(version, update.ExpectedUpdatedAt);
+        Assert.Equal("https://cdn/avatar.jpg", update.AvatarUrl);
+    }
+
+    [Fact]
+    public async Task SyncAsync_ProfileUpdateConflictWithDifferentData_CreatesConflict()
+    {
+        var harness = new OutboxSyncHarness(OwnerId, Start);
+        var version = Start.AddHours(-1);
+        harness.Account.Profile = _ => Task.FromResult(Profile(OwnerId, null));
+        harness.Account.Update = (_, _, _, _, _, _) => Task.FromException(
+            CurrentError(
+                HttpStatusCode.Conflict,
+                "user.update.concurrencyConflict",
+                ProfileSnapshot("Другое", "Имя", null)));
+
+        await EnqueueAsync(
+            harness,
+            OutboxOperations.UpdateProfile("Имя", "Фамилия", null, version),
+            "key-1");
+
+        var result = await harness.Sync.SyncAsync(OutboxSyncTrigger.AppStart);
+
+        Assert.Equal(1, result.ConflictCount);
+        Assert.Equal(0, result.FailedCount);
+
+        var operation = Assert.Single(await harness.Store.GetOperationsAsync(OwnerId));
+
+        Assert.Equal(OutboxOperationStatus.Conflict, operation.Status);
+        Assert.Equal("user.update.concurrencyConflict", operation.Conflict!.Code);
+        Assert.Equal("profile", operation.Conflict.Resource);
+        Assert.Equal(OwnerId, operation.Conflict.EntityId);
+        Assert.Equal(version, Assert.Single(harness.Account.UpdateCalls).ExpectedUpdatedAt);
+    }
+
+    [Fact]
+    public async Task SyncAsync_ProfileUpdateConflictWithoutCurrent_MarksFailed()
+    {
+        var harness = new OutboxSyncHarness(OwnerId, Start);
+        harness.Account.Profile = _ => Task.FromResult(Profile(OwnerId, null));
+        harness.Account.Update = (_, _, _, _, _, _) => Task.FromException(
+            ApiError(HttpStatusCode.Conflict, "user.update.concurrencyConflict"));
+
+        await EnqueueAsync(
+            harness,
+            OutboxOperations.UpdateProfile("Имя", "Фамилия", null, Start.AddHours(-1)),
+            "key-1");
+
+        var result = await harness.Sync.SyncAsync(OutboxSyncTrigger.AppStart);
+
+        Assert.Equal(1, result.FailedCount);
+        Assert.Equal(0, result.ConflictCount);
+
+        var operation = Assert.Single(await harness.Store.GetOperationsAsync(OwnerId));
+
+        Assert.Equal(OutboxOperationStatus.Failed, operation.Status);
+        Assert.Null(operation.Conflict);
+    }
+
+    [Fact]
+    public async Task SyncAsync_ReviewUpdateWithoutExpectedVersion_PassesNull()
+    {
+        var harness = new OutboxSyncHarness(OwnerId, Start);
+
+        await EnqueueAsync(
+            harness,
+            OutboxOperations.UpdateReview(ReviewId, 4, "старое"),
+            "key-1");
+
+        var result = await harness.Sync.SyncAsync(OutboxSyncTrigger.AppStart);
+
+        Assert.Equal(1, result.CompletedCount);
+        Assert.Null(Assert.Single(harness.Reviews.UpdateCalls).ExpectedUpdatedAt);
+    }
+
+    [Fact]
+    public async Task SyncAsync_Conflict_BlocksSameEntityButNotOthers()
+    {
+        var harness = new OutboxSyncHarness(OwnerId, Start);
+        var version = Start.AddHours(-1);
+        harness.Reviews.Update = (_, _, _, _, _) => Task.FromException<UpdateReviewResponse>(
+            CurrentError(
+                HttpStatusCode.Conflict,
+                "review.update.concurrencyConflict",
+                ReviewSnapshot(4, "Серверный")));
+
+        var first = await EnqueueAsync(
+            harness,
+            OutboxOperations.UpdateReview(ReviewId, 5, "первое", version),
+            "key-1");
+
+        await harness.Store.ClaimAsync(OwnerId, first.Id, Start);
+
+        var second = await EnqueueAsync(
+            harness,
+            OutboxOperations.UpdateReview(ReviewId, 3, "второе", version),
+            "key-2");
+        await EnqueueAsync(
+            harness,
+            OutboxOperations.SetFavorite(BarberId, true),
+            "key-3");
+
+        var result = await harness.Sync.SyncAsync(OutboxSyncTrigger.AppStart);
+
+        Assert.Equal(1, result.CompletedCount);
+        Assert.Equal(1, result.ConflictCount);
+        Assert.Equal(0, result.FailedCount);
+        Assert.Equal(2, result.PendingCount);
+        Assert.Single(harness.Reviews.UpdateCalls);
+        Assert.Single(harness.Favorites.AddCalls);
+
+        var operations = await harness.Store.GetOperationsAsync(OwnerId);
+
+        Assert.Equal(2, operations.Count);
+        Assert.Equal(first.Id, operations[0].Id);
+        Assert.Equal(OutboxOperationStatus.Conflict, operations[0].Status);
+        Assert.Equal(second.Id, operations[1].Id);
+        Assert.Equal(OutboxOperationStatus.Pending, operations[1].Status);
+        Assert.Equal(OutboxOperationKind.ReviewUpdate, operations[1].Kind);
+    }
+
     private static Task<OutboxOperation> EnqueueAsync(
         OutboxSyncHarness harness,
         OutboxEnqueueRequest request,
@@ -721,10 +1139,67 @@ public sealed class OutboxSyncServiceTests
             null,
             false,
             PhotoModerationStatus.Approved,
-            null);
+            null,
+            Start);
 
     private static SupportMessageResponse MessageResponse() =>
         new(Guid.NewGuid(), SupportMessageSender.Customer, "текст", Start);
+
+    private static BarberSearchApiException CurrentError(
+        HttpStatusCode statusCode,
+        string code,
+        object current) =>
+        new(
+            statusCode,
+            "Request failed.",
+            [code],
+            new Dictionary<string, string[]>(),
+            current: JsonSerializer.SerializeToElement(current, ApiJson.Options));
+
+    private static object ReviewSnapshot(int rating, string? text) =>
+        new
+        {
+            resource = "reviews",
+            id = ReviewId,
+            updatedAt = Start,
+            data = new
+            {
+                id = ReviewId,
+                rating,
+                text,
+            },
+        };
+
+    private static object ProfileSnapshot(
+        string firstName,
+        string lastName,
+        string? phoneNumber) =>
+        new
+        {
+            resource = "profile",
+            id = OwnerId,
+            updatedAt = Start,
+            data = new
+            {
+                id = OwnerId,
+                firstName,
+                lastName,
+                phoneNumber,
+            },
+        };
+
+    private static object BookingSnapshot(BookingStatus status) =>
+        new
+        {
+            resource = "bookings",
+            id = BookingId,
+            updatedAt = Start,
+            data = new
+            {
+                id = BookingId,
+                status,
+            },
+        };
 }
 
 /// <summary>
@@ -897,11 +1372,19 @@ internal sealed class OutboxFakeReviewsApi : IReviewsApi
 
     public List<Guid> DeleteCalls { get; } = [];
 
+    public List<DateTimeOffset?> DeleteVersions { get; } = [];
+
+    public List<ReviewUpdateCall> UpdateCalls { get; } = [];
+
     public Func<Guid, int, string?, string?, CancellationToken, Task<Guid>> Create { get; set; } =
         (_, _, _, _, _) => Task.FromResult(Guid.NewGuid());
 
     public Func<Guid, CancellationToken, Task> Delete { get; set; } =
         (_, _) => Task.CompletedTask;
+
+    public Func<Guid, int, string?, DateTimeOffset?, CancellationToken, Task<UpdateReviewResponse>> Update
+    { get; set; } =
+        (_, _, _, _, _) => Task.FromResult(new UpdateReviewResponse(true, DateTimeOffset.UtcNow));
 
     public Task<Guid> CreateReviewAsync(
         Guid bookingId,
@@ -925,12 +1408,18 @@ internal sealed class OutboxFakeReviewsApi : IReviewsApi
         Guid reviewId,
         int rating,
         string? text,
-        CancellationToken cancellationToken = default) =>
-        Task.FromResult(new UpdateReviewResponse(true, DateTimeOffset.UtcNow));
+        CancellationToken cancellationToken = default,
+        DateTimeOffset? expectedUpdatedAt = null)
+    {
+        UpdateCalls.Add(new ReviewUpdateCall(reviewId, rating, text, expectedUpdatedAt));
 
-    public Task DeleteReviewAsync(Guid reviewId, CancellationToken cancellationToken = default)
+        return Update(reviewId, rating, text, expectedUpdatedAt, cancellationToken);
+    }
+
+    public Task DeleteReviewAsync(Guid reviewId, CancellationToken cancellationToken = default, DateTimeOffset? expectedUpdatedAt = null)
     {
         DeleteCalls.Add(reviewId);
+        DeleteVersions.Add(expectedUpdatedAt);
 
         return Delete(reviewId, cancellationToken);
     }
@@ -941,6 +1430,12 @@ internal sealed record ReviewCreateCall(
     int Rating,
     string? Text,
     string? IdempotencyKey);
+
+internal sealed record ReviewUpdateCall(
+    Guid ReviewId,
+    int Rating,
+    string? Text,
+    DateTimeOffset? ExpectedUpdatedAt);
 
 internal sealed class OutboxFakeSupportApi : ISupportApi
 {
@@ -1027,10 +1522,17 @@ internal sealed class OutboxFakeAccountApi : IAccountApi
         string lastName,
         string? phoneNumber,
         string? avatarUrl,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        DateTimeOffset? expectedUpdatedAt = null)
     {
         UpdateCalls.Add(
-            new OutboxProfileUpdateCall(userId, firstName, lastName, phoneNumber, avatarUrl));
+            new OutboxProfileUpdateCall(
+                userId,
+                firstName,
+                lastName,
+                phoneNumber,
+                avatarUrl,
+                expectedUpdatedAt));
 
         return Update(userId, firstName, lastName, phoneNumber, avatarUrl, cancellationToken);
     }
@@ -1056,4 +1558,5 @@ internal sealed record OutboxProfileUpdateCall(
     string FirstName,
     string LastName,
     string? PhoneNumber,
-    string? AvatarUrl);
+    string? AvatarUrl,
+    DateTimeOffset? ExpectedUpdatedAt = null);

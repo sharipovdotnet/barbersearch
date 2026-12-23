@@ -29,6 +29,10 @@ namespace BarberSearch.Mobile.Core.Offline;
 /// <param name="LastHttpStatus">HTTP-код последнего отказа либо <c>null</c>.</param>
 /// <param name="LastErrorCode">Первый публичный код ошибки, <c>transport</c> или <c>auth.401</c>.</param>
 /// <param name="LastErrorCodes">Все публичные коды последнего отказа.</param>
+/// <param name="Conflict">
+/// Серверный снимок для строки в статусе <c>Conflict</c>; у остальных статусов и прежних
+/// строк очереди равен <c>null</c>.
+/// </param>
 public sealed record OutboxOperation(
     Guid Id,
     Guid OwnerId,
@@ -43,4 +47,5 @@ public sealed record OutboxOperation(
     DateTimeOffset? NextAttemptAt,
     int? LastHttpStatus,
     string? LastErrorCode,
-    IReadOnlyList<string> LastErrorCodes);
+    IReadOnlyList<string> LastErrorCodes,
+    OutboxConflict? Conflict = null);

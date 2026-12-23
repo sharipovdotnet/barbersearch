@@ -1,6 +1,8 @@
 using BarberSearch.Mobile.Core.Auth;
 using BarberSearch.Mobile.Core.Localization;
+using BarberSearch.Mobile.Core.Navigation;
 using BarberSearch.Mobile.Core.Offline;
+using BarberSearch.Mobile.Core.Sync;
 using BarberSearch.Mobile.Core.ViewModels;
 
 namespace BarberSearch.Mobile.Pages;
@@ -31,6 +33,7 @@ public partial class MyReviewsPage : ContentPage
     private readonly MyReviewsViewModel _viewModel;
     private readonly TokenSession _session;
     private readonly IOutboxEvents? _outboxEvents;
+    private readonly ISyncEvents? _syncEvents;
 
     /// <summary>
     /// Область «страница видна»: из неё растут циклы автоповтора, пока экран на виду.
@@ -47,10 +50,15 @@ public partial class MyReviewsPage : ContentPage
     /// <param name="outboxEvents">
     /// События очереди для pending-состояния; <c>null</c> — экран без очереди.
     /// </param>
+    /// <param name="syncEvents">
+    /// События delta-синхронизации для тихого перечитывания списка; <c>null</c> — экран без
+    /// delta. Параметр необязательный и стоит последним, чтобы старые вызовы не менялись.
+    /// </param>
     public MyReviewsPage(
         MyReviewsViewModel viewModel,
         TokenSession session,
-        IOutboxEvents? outboxEvents = null)
+        IOutboxEvents? outboxEvents = null,
+        ISyncEvents? syncEvents = null)
     {
         ArgumentNullException.ThrowIfNull(viewModel);
         ArgumentNullException.ThrowIfNull(session);
@@ -60,10 +68,12 @@ public partial class MyReviewsPage : ContentPage
         _viewModel = viewModel;
         _session = session;
         _outboxEvents = outboxEvents;
+        _syncEvents = syncEvents;
 
         BindingContext = viewModel;
 
         _viewModel.EditRequested += OnEditRequested;
+        _viewModel.ResolveConflictRequested += OnResolveConflictRequested;
     }
 
     /// <summary>
@@ -84,6 +94,9 @@ public partial class MyReviewsPage : ContentPage
 
         _outboxEvents?.Changed -= OnOutboxChanged;
         _outboxEvents?.Changed += OnOutboxChanged;
+
+        _syncEvents?.Changed -= OnSyncChanged;
+        _syncEvents?.Changed += OnSyncChanged;
 
         _visibility?.Dispose();
         _visibility = PageVisibility.Watch(
@@ -113,6 +126,7 @@ public partial class MyReviewsPage : ContentPage
 
         _session.SessionEnded -= OnSessionEnded;
         _outboxEvents?.Changed -= OnOutboxChanged;
+        _syncEvents?.Changed -= OnSyncChanged;
 
         base.OnDisappearing();
     }
@@ -138,6 +152,17 @@ public partial class MyReviewsPage : ContentPage
         if (sender is Button button && button.BindingContext is MyReviewListItem item)
         {
             _viewModel.EditCommand.Execute(item);
+        }
+    }
+
+    /// <summary>
+    /// Открывает решение конфликта по строке отзыва.
+    /// </summary>
+    private void OnResolveConflictClicked(object? sender, EventArgs e)
+    {
+        if (sender is Button button && button.BindingContext is MyReviewListItem item)
+        {
+            _viewModel.ResolveConflictCommand.Execute(item);
         }
     }
 
@@ -284,6 +309,39 @@ public partial class MyReviewsPage : ContentPage
     /// </summary>
     private void OnOutboxChanged(object? sender, OutboxChangedEventArgs e) =>
         Dispatcher.Dispatch(() => _ = _viewModel.OnOutboxChangedAsync(e));
+
+    /// <summary>
+    /// Тихо перечитывает список на UI-потоке после применения delta-ресурса.
+    /// </summary>
+    /// <remarks>
+    /// Решение, относится ли ресурс к экрану, и защита от параллельных чтений живут в
+    /// ViewModel; страница только переводит событие на UI-поток. Форма правки при этом не
+    /// открывается, а успех outbox не показывается.
+    /// </remarks>
+    private void OnSyncChanged(object? sender, SyncAppliedEventArgs e) =>
+        Dispatcher.Dispatch(() => _ = _viewModel.OnSyncAppliedAsync(e.Resource));
+
+    /// <summary>
+    /// Открывает экран сравнения для конфликтной операции строки.
+    /// </summary>
+    private async void OnResolveConflictRequested(object? sender, Guid operationId)
+    {
+        if (_isNavigating)
+        {
+            return;
+        }
+
+        _isNavigating = true;
+
+        try
+        {
+            await Shell.Current.GoToAsync(SyncRoutes.ConflictLocation(operationId));
+        }
+        finally
+        {
+            _isNavigating = false;
+        }
+    }
 
     /// <summary>
     /// Закрывает стек кабинета и открывает вкладку «Профиль».

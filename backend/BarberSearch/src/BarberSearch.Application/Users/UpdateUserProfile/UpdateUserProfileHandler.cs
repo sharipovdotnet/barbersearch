@@ -1,5 +1,8 @@
 using BarberSearch.Application.Abstractions;
 using BarberSearch.Application.Common;
+using BarberSearch.Contracts.Common;
+using BarberSearch.Domain.Common.ValueObjects;
+using BarberSearch.Domain.Users;
 using CSharpFunctionalExtensions;
 using Microsoft.Extensions.Logging;
 using Shared;
@@ -46,6 +49,22 @@ public class UpdateUserProfileHandler : ICommandHandler<UpdateUserProfileCommand
             return allowed.Error;
         }
 
+        // Проверка версии после владения и до мутации: совпала — обычная правка; не совпала,
+        // но запрошенное состояние уже равно текущему после нормализации (телефон — object-
+        // значение, аватар — trim/пустое → null) — успех без записи и без сдвига UpdatedAt;
+        // иначе — 409. При невалидном вводе сравнение не срабатывает и домен вернёт свой 400.
+        if (command.ExpectedUpdatedAt is { } expected && expected != user.UpdatedAt)
+        {
+            if (IsSameProfile(user, command))
+            {
+                return UnitResult.Success<Failure>();
+            }
+
+            return new Failure(Error.Conflict(
+                ApiErrorCodes.User.UpdateConcurrencyConflict,
+                "The user profile was modified by another request. Reload it and retry."));
+        }
+
         var updated = user.UpdateProfile(
             command.FirstName,
             command.LastName,
@@ -65,5 +84,33 @@ public class UpdateUserProfileHandler : ICommandHandler<UpdateUserProfileCommand
         _logger.LogInformation("User {UserId} profile has been updated.", user.Id);
 
         return UnitResult.Success<Failure>();
+    }
+
+    /// <summary>
+    /// Равно ли запрошенное состояние профиля текущему после нормализации домена.
+    /// </summary>
+    private static bool IsSameProfile(User user, UpdateUserProfileCommand command)
+    {
+        if (!string.Equals(user.FirstName, command.FirstName, StringComparison.Ordinal)
+            || !string.Equals(user.LastName, command.LastName, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        var phoneNumberError = PhoneNumber.Validate(
+            command.PhoneNumber,
+            "user.updateProfile.phoneNumber",
+            nameof(command.PhoneNumber),
+            out var parsedPhoneNumber);
+        if (phoneNumberError is not null || user.PhoneNumber != parsedPhoneNumber)
+        {
+            return false;
+        }
+
+        var avatarUrl = string.IsNullOrWhiteSpace(command.AvatarUrl)
+            ? null
+            : command.AvatarUrl.Trim();
+
+        return string.Equals(user.AvatarUrl, avatarUrl, StringComparison.Ordinal);
     }
 }

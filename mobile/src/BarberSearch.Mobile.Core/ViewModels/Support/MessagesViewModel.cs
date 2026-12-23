@@ -11,6 +11,7 @@ using BarberSearch.Mobile.Core.Auth;
 using BarberSearch.Mobile.Core.Formatting;
 using BarberSearch.Mobile.Core.Localization;
 using BarberSearch.Mobile.Core.Offline;
+using BarberSearch.Mobile.Core.Sync;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 
@@ -113,6 +114,8 @@ public sealed partial class MessagesViewModel : ObservableObject
     private int? _loadedGeneration;
     private int _mutationEpoch;
     private int _outboxReloadActive;
+    private int _syncReloadActive;
+    private int _syncReloadPending;
     private bool _hasLoadedActive;
     private bool _isPollInFlight;
     private bool _isVisible = true;
@@ -501,6 +504,13 @@ public sealed partial class MessagesViewModel : ObservableObject
             return;
         }
 
+        // Идёт тихое перечитывание по delta: следующий тик опроса подождёт его конца.
+        // Второй параллельный запрос не нужен, данные всё равно придут этим чтением.
+        if (Volatile.Read(ref _syncReloadActive) != 0)
+        {
+            return;
+        }
+
         if (_loadedGeneration is { } loaded && loaded != _session.SessionGeneration)
         {
             ForgetAccountState();
@@ -590,6 +600,191 @@ public sealed partial class MessagesViewModel : ObservableObject
         {
             _isPollInFlight = false;
         }
+    }
+
+    /// <summary>
+    /// Тихо перечитывает видимую переписку после события delta-синхронизации.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Ресурс <c>support</c> — единственный, на который реагирует экран; остальные события
+    /// игнорируются. Чтение идёт штатным путём этапа 1 (с обновлением снимка), а очередь
+    /// заново накладывается поверх свежих серверных сообщений: неподтверждённые строки не
+    /// исчезают до подтверждения сервером, а совпадающие по идентификатору сообщения не
+    /// дублируются. Успех очереди здесь не показывается — событие delta не является
+    /// подтверждением операции.
+    /// </para>
+    /// <para>
+    /// Пока идёт отправка, опрос или перечитывание очереди, событие только запоминается:
+    /// после текущего чтения выполняется один отложенный проход, но не параллельный запрос.
+    /// Ошибка чтения остаётся тихой и не стирает показанную ленту и пометку офлайна.
+    /// </para>
+    /// </remarks>
+    /// <param name="resource">Ресурс, принятый delta-движком.</param>
+    /// <param name="cancellationToken">Токен отмены.</param>
+    public async Task OnSyncAppliedAsync(
+        SyncResource resource,
+        CancellationToken cancellationToken = default)
+    {
+        if (resource != SyncResource.Support
+            || !_isVisible
+            || cancellationToken.IsCancellationRequested)
+        {
+            return;
+        }
+
+        if (_loadedGeneration is { } loaded && loaded != _session.SessionGeneration)
+        {
+            // Событие принадлежит другому поколению сессии: штатный показ экрана сам
+            // перестроит состояние, читать чужую переписку здесь нельзя.
+            return;
+        }
+
+        if (!IsSignedIn)
+        {
+            return;
+        }
+
+        if (Interlocked.CompareExchange(ref _syncReloadActive, 1, 0) != 0)
+        {
+            Interlocked.Exchange(ref _syncReloadPending, 1);
+
+            return;
+        }
+
+        try
+        {
+            do
+            {
+                Interlocked.Exchange(ref _syncReloadPending, 0);
+                await RefreshFromSyncAsync(cancellationToken);
+            }
+            while (Interlocked.Exchange(ref _syncReloadPending, 0) == 1);
+        }
+        finally
+        {
+            Interlocked.Exchange(ref _syncReloadActive, 0);
+        }
+    }
+
+    /// <summary>
+    /// Один тихий проход перечитывания по событию delta с повторным наложением очереди.
+    /// </summary>
+    private async Task RefreshFromSyncAsync(CancellationToken cancellationToken)
+    {
+        if (!IsSignedIn)
+        {
+            return;
+        }
+
+        if (!_session.IsAuthenticated)
+        {
+            ApplySignedOutState();
+
+            return;
+        }
+
+        if (IsLoading || IsSubmitting || _isPollInFlight
+            || Volatile.Read(ref _outboxReloadActive) != 0)
+        {
+            return;
+        }
+
+        try
+        {
+            if (_closedRequest is { } closed)
+            {
+                await RefreshClosedRequestAsync(closed, cancellationToken);
+            }
+            else
+            {
+                await LoadActiveAsync(quiet: true, cancellationToken);
+            }
+
+            if (_outbox is not null)
+            {
+                await ApplyOutboxOverlayAsync(cancellationToken);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // Уход со страницы или отмена: показанные данные и пометка офлайна остаются.
+        }
+        catch (Exception)
+        {
+            // Delta-перечитывание — фоновая попытка: сбой не должен ломать ленту.
+        }
+    }
+
+    /// <summary>
+    /// Тихо перечитывает открытое закрытое обращение и его ленту.
+    /// </summary>
+    /// <remarks>
+    /// Закрытое обращение показывается только для чтения, но оператор мог успеть добавить
+    /// последнее сообщение до закрытия. Свежий ответ сети применяется через общую сверку
+    /// ленты, поэтому дубли по идентификатору не появляются, а временные строки очереди
+    /// остаются хвостом. Ответ из кэша этапа 1 не применяется: он не содержит новых данных
+    /// и не должен менять пометку офлайна.
+    /// </remarks>
+    private async Task RefreshClosedRequestAsync(
+        SupportRequestDetailResponse closed,
+        CancellationToken cancellationToken)
+    {
+        var stateVersion = _stateVersion;
+        var mutationEpoch = _mutationEpoch;
+        OfflineResult<SupportRequestDetailResponse> result;
+
+        try
+        {
+            result = await ReadRequestDetailAsync(closed.Id, cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            return;
+        }
+        catch (Exception exception)
+        {
+            if (stateVersion != _stateVersion)
+            {
+                return;
+            }
+
+            var failure = SupportErrors.Describe(exception, LoadErrorText);
+
+            if (failure.RequiresSignIn)
+            {
+                await EndSessionAsync();
+            }
+
+            return;
+        }
+
+        if (stateVersion != _stateVersion
+            || mutationEpoch != _mutationEpoch
+            || result.FromCache
+            || _closedRequest is not { } current
+            || current.Id != closed.Id)
+        {
+            return;
+        }
+
+        var detail = result.Value;
+
+        if (detail.Status == SupportRequestStatus.Closed)
+        {
+            _closedRequest = detail;
+        }
+        else
+        {
+            _closedRequest = null;
+            _active = detail;
+        }
+
+        _hasLoadedActive = true;
+        SetOfflineSavedAt(null);
+        ApplyLoadedMessages(true);
+        NotifyViewState();
+        await MarkReadIfNeededAsync(VisibleDetail, cancellationToken);
     }
 
     /// <summary>

@@ -9,6 +9,7 @@ using BarberSearch.Mobile.Core.Auth;
 using BarberSearch.Mobile.Core.Formatting;
 using BarberSearch.Mobile.Core.Localization;
 using BarberSearch.Mobile.Core.Offline;
+using BarberSearch.Mobile.Core.Sync;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using DomainPhoneNumber = BarberSearch.Domain.Common.ValueObjects.PhoneNumber;
@@ -32,6 +33,13 @@ namespace BarberSearch.Mobile.Core.ViewModels;
 /// перечитывания; отклонённая операция показывает прежние тексты полей, повтор и удаление, а
 /// удаление возвращает серверные значения профиля. Без очереди экран сохраняет напрямую, как
 /// раньше.
+/// </para>
+/// <para>
+/// Событие delta профиля запускает тихое перечитывание <c>/me</c>: baseline и версия
+/// обновляются только по серверному ответу, а ожидающая операция очереди остаётся. Если
+/// сервер вернул конфликт, строка сохраняет ввод и показывает «Нужно решить» с переходом на
+/// сравнение; штатная форма, открытая с <c>conflictOperationId</c>, сохраняет правку через
+/// резолвер и не создаёт вторую операцию.
 /// </para>
 /// <para>
 /// Профиль читается при каждом появлении экрана: первый раз с индикатором, повторно — молча,
@@ -67,6 +75,8 @@ public sealed partial class AccountProfileViewModel : ObservableObject
     private static string NetworkText => Loc.T("Нет связи с сервером. Проверьте подключение и повторите попытку.");
     private static string TooManyRequestsText => Loc.T("Слишком много запросов. Подождите минуту и повторите.");
     private static string SessionExpiredText => Loc.T("Сессия истекла — войдите снова.");
+    private static string ConflictFailedText => Loc.T("Изменение не отправлено из-за конфликта.");
+    private static string ConflictMissingText => Loc.T("Нет изменений, требующих решения.");
 
     private static string EmailRequiredText => Loc.T("Введите email.");
     private static string EmailInvalidText => Loc.T("Похоже, в адресе опечатка.");
@@ -127,6 +137,11 @@ public sealed partial class AccountProfileViewModel : ObservableObject
     private readonly IOutboxSync? _outboxSync;
 
     /// <summary>
+    /// Резолвер конфликтов очереди; <c>null</c> — экран не умеет изменять конфликтную операцию.
+    /// </summary>
+    private readonly IOutboxConflictResolver? _conflictResolver;
+
+    /// <summary>
     /// Вид последнего сбоя чтения профиля: по нему цикл решает, повторять ли чтение.
     /// </summary>
     /// <remarks>
@@ -159,18 +174,40 @@ public sealed partial class AccountProfileViewModel : ObservableObject
     private bool _isOutboxActionRunning;
 
     /// <summary>
-    /// Идёт тихое перечитывание профиля после события очереди.
+    /// Идёт тихое перечитывание профиля (после события очереди или delta).
     /// </summary>
-    private bool _isOutboxRefreshRunning;
+    private bool _isSilentRefreshRunning;
 
     /// <summary>
-    /// Во время перечитывания пришло ещё одно событие: после текущего чтения нужен ещё проход.
+    /// Во время перечитывания пришло событие подтверждения очереди: после текущего чтения
+    /// нужен ещё проход, который покажет «Изменения сохранены.».
     /// </summary>
     private bool _isOutboxRefreshPending;
+
+    /// <summary>
+    /// Во время перечитывания пришло событие delta: после текущего чтения нужен ещё проход.
+    /// </summary>
+    private bool _isSyncRefreshPending;
+
+    /// <summary>
+    /// Экран открыт из конфликта: сохранение идёт через резолвер, а не обычную постановку.
+    /// </summary>
+    private bool _isConflictMode;
+
+    /// <summary>
+    /// Идентификатор конфликтной операции, открытой для изменения.
+    /// </summary>
+    private Guid? _conflictOperationId;
+
+    /// <summary>
+    /// Найденная конфликтная операция пригодна для сохранения; иначе форма не сохраняется.
+    /// </summary>
+    private bool _hasConflictOperation;
 
     private string _baselineFirstName = string.Empty;
     private string _baselineLastName = string.Empty;
     private string _baselinePhone = string.Empty;
+    private DateTimeOffset? _baselineUpdatedAt;
     private bool _formInitialized;
 
     /// <summary>
@@ -193,7 +230,12 @@ public sealed partial class AccountProfileViewModel : ObservableObject
     /// </param>
     /// <param name="outboxSync">
     /// Движок отправки очереди; экран просит его проверить очередь при появлении. Необязательный
-    /// параметр стоит последним по той же причине.
+    /// параметр стоит после параметров этапа 1, чтобы прежние вызовы не менялись.
+    /// </param>
+    /// <param name="conflictResolver">
+    /// Резолвер конфликтов: в режиме «Изменить» сохранение заменяет payload конфликтной
+    /// операции и возвращает её в очередь. Необязательный параметр стоит последним, чтобы
+    /// прежние вызовы и тесты не менялись; без него конфликтный режим показывает ошибку.
     /// </param>
     public AccountProfileViewModel(
         IAccountApi accountApi,
@@ -202,7 +244,8 @@ public sealed partial class AccountProfileViewModel : ObservableObject
         AutoRetryLoop? autoRetry = null,
         IOfflineReader? offline = null,
         IOutbox? outbox = null,
-        IOutboxSync? outboxSync = null)
+        IOutboxSync? outboxSync = null,
+        IOutboxConflictResolver? conflictResolver = null)
     {
         ArgumentNullException.ThrowIfNull(accountApi);
         ArgumentNullException.ThrowIfNull(session);
@@ -217,7 +260,18 @@ public sealed partial class AccountProfileViewModel : ObservableObject
         _offline = offline;
         _outbox = outbox;
         _outboxSync = outboxSync;
+        _conflictResolver = conflictResolver;
     }
+
+    /// <summary>
+    /// Нажата «Решить» у конфликтной операции: страница открывает экран сравнения.
+    /// </summary>
+    public event EventHandler<Guid>? ResolveConflictRequested;
+
+    /// <summary>
+    /// Конфликтная правка сохранена в очередь: страница возвращается назад.
+    /// </summary>
+    public event EventHandler? ConflictResolved;
 
     /// <summary>
     /// Максимальная длина имени и фамилии — как в вебе.
@@ -491,8 +545,8 @@ public sealed partial class AccountProfileViewModel : ObservableObject
     public bool HasPendingOperation => _pendingOperation is not null;
 
     /// <summary>
-    /// Статус неподтверждённого сохранения: «Ожидает отправки», «Отправляется…» или
-    /// «Не отправлено».
+    /// Статус неподтверждённого сохранения: «Ожидает отправки», «Отправляется…»,
+    /// «Не отправлено» или «Нужно решить».
     /// </summary>
     public string PendingStatusText =>
         _pendingOperation is { } operation ? OutboxText.Status(operation.Status) : string.Empty;
@@ -501,6 +555,16 @@ public sealed partial class AccountProfileViewModel : ObservableObject
     /// Неподтверждённое сохранение окончательно отклонено сервером.
     /// </summary>
     public bool HasPendingFailure => _pendingOperation?.Status == OutboxOperationStatus.Failed;
+
+    /// <summary>
+    /// Неподтверждённое сохранение требует решения человека: сервер изменил профиль.
+    /// </summary>
+    public bool HasPendingConflict => _pendingOperation?.Status == OutboxOperationStatus.Conflict;
+
+    /// <summary>
+    /// Экран открыт в режиме изменения конфликтной операции.
+    /// </summary>
+    public bool IsConflictMode => _isConflictMode;
 
     /// <summary>
     /// Подпись статуса подтверждения email.
@@ -589,7 +653,11 @@ public sealed partial class AccountProfileViewModel : ObservableObject
     /// <summary>
     /// Можно ли нажать «Сохранить».
     /// </summary>
-    public bool CanSave => IsDirty && !IsSaving;
+    public bool CanSave => IsDirty
+        && !IsSaving
+        && (_isConflictMode
+            ? _hasConflictOperation
+            : _pendingOperation?.Status != OutboxOperationStatus.Conflict);
 
     /// <summary>
     /// Можно ли нажать «Отменить».
@@ -746,6 +814,152 @@ public sealed partial class AccountProfileViewModel : ObservableObject
     }
 
     /// <summary>
+    /// Применяет событие delta к экрану: для ресурса профиля тихо перечитывает <c>/me</c>.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Событие — только логическая инвалидация: экран ничего не подставляет из него сам и
+    /// после успешного чтения берёт поля, baseline и версию исключительно из серверного
+    /// ответа. Ожидающая операция outbox и её базовая версия при этом не сбрасываются:
+    /// существующее наложение pending сохраняется, а подтверждение операции по-прежнему
+    /// приходит только от сервера.
+    /// </para>
+    /// <para>
+    /// Чтение тихое: ошибка не показывается, текущие данные и пометка офлайна остаются.
+    /// Параллельных перечитываний нет — событие во время чтения ставит один отложенный проход.
+    /// </para>
+    /// </remarks>
+    /// <param name="resource">Ресурс, который сообщил об изменении.</param>
+    /// <param name="cancellationToken">Токен отмены.</param>
+    public async Task OnSyncAppliedAsync(
+        SyncResource resource,
+        CancellationToken cancellationToken = default)
+    {
+        if (resource != SyncResource.Profile)
+        {
+            return;
+        }
+
+        try
+        {
+            await RefreshAfterSyncAsync(cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            // Отмена — не ошибка: экран просто закрыли или ушли в фон.
+        }
+        catch (Exception)
+        {
+            // Сбой чтения после delta не должен ронять страницу: текущие данные остаются.
+        }
+    }
+
+    /// <summary>
+    /// Открывает экран в режиме изменения конфликтной операции профиля.
+    /// </summary>
+    /// <remarks>
+    /// Сначала читается профиль штатным путём, затем находится операция из очереди. Поля
+    /// формы заполняются из её payload, а сохранение уходит в резолвер, а не в обычную
+    /// постановку. Отсутствующая, уже решённая или чужая по виду операции остаётся на
+    /// экране понятной ошибкой: форма не сохраняется, как при конфликте, который исчез.
+    /// </remarks>
+    /// <param name="operationId">Идентификатор конфликтной операции из маршрута.</param>
+    /// <param name="cancellationToken">Токен отмены.</param>
+    public async Task InitializeConflictAsync(
+        Guid operationId,
+        CancellationToken cancellationToken = default)
+    {
+        _conflictOperationId = operationId;
+        _isConflictMode = true;
+        _hasConflictOperation = false;
+        ClearFormErrors();
+        Announcement = null;
+        OnPropertyChanged(nameof(IsConflictMode));
+        OnPropertyChanged(nameof(CanSave));
+
+        await InitializeAsync(cancellationToken);
+
+        if (!IsAuthenticated || cancellationToken.IsCancellationRequested)
+        {
+            return;
+        }
+
+        await LoadConflictOperationAsync(operationId, cancellationToken);
+    }
+
+    /// <summary>
+    /// Находит выбранную конфликтную операцию и заполняет по ней форму.
+    /// </summary>
+    /// <param name="operationId">Идентификатор операции.</param>
+    /// <param name="cancellationToken">Токен отмены.</param>
+    private async Task LoadConflictOperationAsync(
+        Guid operationId,
+        CancellationToken cancellationToken)
+    {
+        if (_outbox is null)
+        {
+            ApplyConflictUnavailable();
+            return;
+        }
+
+        IReadOnlyList<OutboxOperation> operations;
+
+        try
+        {
+            operations = await _outbox.GetOperationsAsync(
+                OutboxOperationKind.ProfileUpdate,
+                OutboxEntityKeys.Profile,
+                cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            return;
+        }
+        catch (Exception)
+        {
+            ApplyConflictUnavailable();
+            return;
+        }
+
+        var operation = operations.FirstOrDefault(candidate =>
+            candidate.Id == operationId
+            && candidate.Kind == OutboxOperationKind.ProfileUpdate
+            && candidate.Status == OutboxOperationStatus.Conflict);
+
+        var payload = operation is null ? null : ReadPendingPayload(operation);
+
+        if (operation is null || payload is null)
+        {
+            ApplyConflictUnavailable();
+            return;
+        }
+
+        _hasConflictOperation = true;
+        FirstName = payload.FirstName;
+        LastName = payload.LastName;
+        PhoneNumber = payload.PhoneNumber ?? string.Empty;
+        SetBaseline(FirstName, LastName, PhoneNumber);
+        _baselineUpdatedAt = NormalizeVersion(payload.ExpectedUpdatedAt);
+        ClearFormErrors();
+        Announcement = null;
+        SetPendingOperation(operation);
+        OnPropertyChanged(nameof(CanSave));
+    }
+
+    /// <summary>
+    /// Показывает, что конфликтной операции для правки больше нет, и запрещает сохранение.
+    /// </summary>
+    private void ApplyConflictUnavailable()
+    {
+        _hasConflictOperation = false;
+        FormError = ConflictMissingText;
+        Announcement = null;
+
+        OnPropertyChanged(nameof(CanSave));
+        OnPropertyChanged(nameof(CanCancel));
+    }
+
+    /// <summary>
     /// Завершается, когда цикл автоповтора останавливается: тесты ждут его вместо пауз.
     /// </summary>
     internal Task AutoRetryCompletion => _autoRetry.Completion;
@@ -795,6 +1009,7 @@ public sealed partial class AccountProfileViewModel : ObservableObject
             PhoneNumber = profile.PhoneNumber ?? string.Empty;
 
             SetBaseline(FirstName, LastName, PhoneNumber);
+            _baselineUpdatedAt = NormalizeVersion(profile.UpdatedAt);
         }
 
         OnPropertyChanged(nameof(IsDirty));
@@ -831,6 +1046,7 @@ public sealed partial class AccountProfileViewModel : ObservableObject
         _baselineFirstName = string.Empty;
         _baselineLastName = string.Empty;
         _baselinePhone = string.Empty;
+        _baselineUpdatedAt = null;
 
         FirstNameError = null;
         LastNameError = null;
@@ -850,6 +1066,10 @@ public sealed partial class AccountProfileViewModel : ObservableObject
         SetOfflineSavedAt(null);
         SetPendingOperation(null);
         _isOutboxRefreshPending = false;
+        _isSyncRefreshPending = false;
+        _isConflictMode = false;
+        _conflictOperationId = null;
+        _hasConflictOperation = false;
 
         OnPropertyChanged(nameof(IsDirty));
         OnPropertyChanged(nameof(CanSave));
@@ -857,6 +1077,7 @@ public sealed partial class AccountProfileViewModel : ObservableObject
         OnPropertyChanged(nameof(ShowContent));
         OnPropertyChanged(nameof(ShowLoading));
         OnPropertyChanged(nameof(ShowError));
+        OnPropertyChanged(nameof(IsConflictMode));
     }
 
     /// <summary>
@@ -904,7 +1125,7 @@ public sealed partial class AccountProfileViewModel : ObservableObject
     [RelayCommand]
     private async Task SaveAsync()
     {
-        if (!CanSave || _profile is null)
+        if (!CanSave || (_profile is null && !_isConflictMode))
         {
             return;
         }
@@ -945,10 +1166,22 @@ public sealed partial class AccountProfileViewModel : ObservableObject
 
         try
         {
+            if (_isConflictMode)
+            {
+                await SaveConflictAsync(firstName, lastName, phoneNumber);
+
+                return;
+            }
+
             if (_outbox is not null)
             {
                 await SaveToOutboxAsync(firstName, lastName, phoneNumber);
 
+                return;
+            }
+
+            if (_profile is null)
+            {
                 return;
             }
 
@@ -957,12 +1190,14 @@ public sealed partial class AccountProfileViewModel : ObservableObject
                 firstName,
                 lastName,
                 phoneNumber.Length == 0 ? null : phoneNumber,
-                _profile.AvatarUrl);
+                _profile.AvatarUrl,
+                expectedUpdatedAt: CurrentProfileVersion);
 
             FirstName = firstName;
             LastName = lastName;
             PhoneNumber = phoneNumber;
             SetBaseline(firstName, lastName, phoneNumber);
+            _baselineUpdatedAt = null;
 
             Announcement = SavedText;
         }
@@ -1007,7 +1242,8 @@ public sealed partial class AccountProfileViewModel : ObservableObject
             OutboxOperations.UpdateProfile(
                 firstName,
                 lastName,
-                phoneNumber.Length == 0 ? null : phoneNumber),
+                phoneNumber.Length == 0 ? null : phoneNumber,
+                CurrentProfileVersion),
             CancellationToken.None);
 
         if (result.Outcome == OutboxOperationOutcome.NoSession)
@@ -1045,6 +1281,102 @@ public sealed partial class AccountProfileViewModel : ObservableObject
             await RefreshPendingAsync(CancellationToken.None);
         }
     }
+
+    /// <summary>
+    /// Сохраняет изменённый конфликтный профиль через резолвер и просит страницу закрыться.
+    /// </summary>
+    /// <remarks>
+    /// Payload собирается той же фабрикой, что и обычная операция, но уходит не в
+    /// <see cref="IOutbox.EnqueueAsync"/>, а в <see cref="IOutboxConflictResolver.EditAndRetryAsync"/>:
+    /// серверную версию из снимка конфликта подставляет резолвер. Успех здесь означает лишь
+    /// возврат строки в очередь; подтверждение снова придёт только от сервера. Сбой
+    /// резолвера или хранилища показывается общим текстом и не роняет экран.
+    /// </remarks>
+    /// <param name="firstName">Обрезанное имя.</param>
+    /// <param name="lastName">Обрезанная фамилия.</param>
+    /// <param name="phoneNumber">Обрезанный телефон или пустая строка.</param>
+    private async Task SaveConflictAsync(string firstName, string lastName, string phoneNumber)
+    {
+        if (!_hasConflictOperation || _conflictOperationId is not { } operationId)
+        {
+            ApplyConflictUnavailable();
+            return;
+        }
+
+        var resolver = _conflictResolver;
+
+        if (resolver is null)
+        {
+            FormError = ConflictFailedText;
+            return;
+        }
+
+        var request = OutboxOperations.UpdateProfile(
+            firstName,
+            lastName,
+            phoneNumber.Length == 0 ? null : phoneNumber,
+            CurrentProfileVersion);
+
+        bool resolved;
+
+        try
+        {
+            resolved = await resolver.EditAndRetryAsync(
+                operationId,
+                request.PayloadJson,
+                CancellationToken.None);
+        }
+        catch (OperationCanceledException)
+        {
+            FormError = ConflictFailedText;
+            return;
+        }
+        catch (Exception)
+        {
+            FormError = ConflictFailedText;
+            return;
+        }
+
+        if (!resolved)
+        {
+            FormError = ConflictFailedText;
+            return;
+        }
+
+        FirstName = firstName;
+        LastName = lastName;
+        PhoneNumber = phoneNumber;
+        SetBaseline(firstName, lastName, phoneNumber);
+        ClearFormErrors();
+        Announcement = null;
+        ConflictResolved?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>
+    /// Версия серверного состояния, на котором основана показанная форма, либо <c>null</c>.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Версия следует за baseline формы, а не за последним прочитанным ответом: если человек
+    /// уже начал править поля, тихое перечитывание не подменяет их и не двигает базу — иначе
+    /// правка поверх невидимого серверного изменения прошла бы без конфликта. После
+    /// наложения pending baseline и версия берутся из его payload.
+    /// </para>
+    /// <para>
+    /// Старый снимок этапа 1 мог не содержать <c>updatedAt</c>: его значение по умолчанию —
+    /// не версия, а «версии нет». Такое значение уходит как <c>null</c>, сохраняя прежнее
+    /// безусловное поведение до первого успешного онлайн-чтения <c>/me</c>.
+    /// </para>
+    /// </remarks>
+    private DateTimeOffset? CurrentProfileVersion => _baselineUpdatedAt;
+
+    /// <summary>
+    /// Приводит версию из ответа или payload к значению, пригодному для запроса.
+    /// </summary>
+    /// <param name="updatedAt">Момент последнего изменения либо <c>null</c>.</param>
+    /// <returns>Момент либо <c>null</c> для значения по умолчанию старого снимка.</returns>
+    private static DateTimeOffset? NormalizeVersion(DateTimeOffset? updatedAt) =>
+        updatedAt is { } value && value != default ? value : null;
 
     /// <summary>
     /// Возвращает поля к последнему сохранённому значению.
@@ -1129,6 +1461,23 @@ public sealed partial class AccountProfileViewModel : ObservableObject
         finally
         {
             _isOutboxActionRunning = false;
+        }
+    }
+
+    /// <summary>
+    /// Просит страницу открыть экран сравнения для конфликтной операции профиля.
+    /// </summary>
+    /// <remarks>
+    /// Навигация — забота страницы: ViewModel поднимает событие с идентификатором операции
+    /// и остаётся проверяемой без MAUI. Для прежнего <c>Failed</c> эта команда не срабатывает:
+    /// у него остаются «Повторить» и «Удалить».
+    /// </remarks>
+    [RelayCommand]
+    private void ResolveConflict()
+    {
+        if (_pendingOperation is { Status: OutboxOperationStatus.Conflict } operation)
+        {
+            ResolveConflictRequested?.Invoke(this, operation.Id);
         }
     }
 
@@ -1269,11 +1618,22 @@ public sealed partial class AccountProfileViewModel : ObservableObject
     /// <param name="forceForm">
     /// Перезаписать форму серверными значениями даже при несохранённых правках.
     /// </param>
+    /// <param name="freshOnly">
+    /// Применять только ответ сервера: откат ридера на снимок этапа 1 не считается успешным
+    /// чтением и не трогает показанные данные и базовую версию. Нужно событию delta: снимок
+    /// не является серверным ответом, а экран уже показывает текущее состояние.
+    /// </param>
+    /// <param name="suppressError">
+    /// Не показывать причину сбоя и не запускать автоповтор: тихая инвалидация delta не
+    /// должна менять блок ошибки и текущие данные.
+    /// </param>
     /// <returns>Вид сбоя: по нему цикл решает, нужна ли ещё одна попытка.</returns>
     private async Task<ApiFailureKind> LoadProfileAsync(
         bool silent,
         CancellationToken cancellationToken,
-        bool forceForm = false)
+        bool forceForm = false,
+        bool freshOnly = false,
+        bool suppressError = false)
     {
         if (!silent)
         {
@@ -1285,6 +1645,13 @@ public sealed partial class AccountProfileViewModel : ObservableObject
         try
         {
             var (profile, offlineSavedAt) = await ReadProfileAsync(cancellationToken);
+
+            if (freshOnly && offlineSavedAt is not null)
+            {
+                // Откат на снимок этапа 1 — не серверный ответ: для delta-события он не должен
+                // подменять текущие поля, baseline и версию устаревшим состоянием.
+                return ApiFailureKind.Transport;
+            }
 
             ProfileError = null;
             _profileFailureKind = ApiFailureKind.None;
@@ -1307,26 +1674,42 @@ public sealed partial class AccountProfileViewModel : ObservableObject
         catch (BarberSearchApiException exception)
         {
             kind = ApiFailureClassifier.Classify(exception, cancellationToken);
-            ProfileError = exception.StatusCode == HttpStatusCode.TooManyRequests
-                ? TooManyRequestsText
-                : LoadFailedText;
+
+            if (!suppressError)
+            {
+                ProfileError = exception.StatusCode == HttpStatusCode.TooManyRequests
+                    ? TooManyRequestsText
+                    : LoadFailedText;
+            }
         }
         catch (HttpRequestException exception)
         {
             kind = ApiFailureClassifier.Classify(exception, cancellationToken);
-            ProfileError = NetworkText;
+
+            if (!suppressError)
+            {
+                ProfileError = NetworkText;
+            }
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
             // Таймаут транспорта приходит отменой: для человека это отсутствие связи.
             kind = ApiFailureKind.Transport;
-            ProfileError = NetworkText;
+
+            if (!suppressError)
+            {
+                ProfileError = NetworkText;
+            }
         }
         catch (InvalidOperationException)
         {
             // Пустой ответ сервера: для экрана это та же недоступность профиля.
             kind = ApiFailureKind.Terminal;
-            ProfileError = LoadFailedText;
+
+            if (!suppressError)
+            {
+                ProfileError = LoadFailedText;
+            }
         }
         finally
         {
@@ -1349,7 +1732,10 @@ public sealed partial class AccountProfileViewModel : ObservableObject
 
         // Сбой пришёл, пока страница видна: цикл может повторить чтение сам. Если он уже
         // работает, Start ничего не сделает — второй цикл удвоил бы запросы.
-        TryStartAutoRetry();
+        if (!suppressError)
+        {
+            TryStartAutoRetry();
+        }
 
         return kind;
     }
@@ -1512,6 +1898,13 @@ public sealed partial class AccountProfileViewModel : ObservableObject
         {
             ApplyPendingFailure(operation);
         }
+        else if (operation is { Status: OutboxOperationStatus.Conflict })
+        {
+            // Конфликт — не успех и не отказ этапа 2: прежнее «Изменения сохранены.» здесь
+            // не должно висеть рядом с «Нужно решить».
+            Announcement = null;
+            ClearOperationFailure();
+        }
         else
         {
             ClearOperationFailure();
@@ -1527,35 +1920,102 @@ public sealed partial class AccountProfileViewModel : ObservableObject
     /// неподтверждённой правки; сбой чтения подтверждённый успех не откатывает.
     /// </remarks>
     /// <param name="cancellationToken">Токен отмены.</param>
-    private async Task RefreshAfterOutboxAsync(CancellationToken cancellationToken)
+    private Task RefreshAfterOutboxAsync(CancellationToken cancellationToken) =>
+        RunSilentRefreshAsync(
+            announceSuccess: true,
+            freshOnly: false,
+            suppressError: false,
+            cancellationToken);
+
+    /// <summary>
+    /// Тихо перечитывает профиль после события delta, не более одного чтения одновременно.
+    /// </summary>
+    /// <remarks>
+    /// Событие, пришедшее во время чтения, ставит один отложенный проход. Успех outbox здесь
+    /// не показывается: delta не подтверждает операцию, а лишь сообщает, что ресурс изменился.
+    /// </remarks>
+    /// <param name="cancellationToken">Токен отмены.</param>
+    private Task RefreshAfterSyncAsync(CancellationToken cancellationToken) =>
+        RunSilentRefreshAsync(
+            announceSuccess: false,
+            freshOnly: true,
+            suppressError: true,
+            cancellationToken);
+
+    /// <summary>
+    /// Общий цикл тихого перечитывания: одно чтение за раз и не больше одного отложенного
+    /// прохода на все события очереди и delta.
+    /// </summary>
+    /// <param name="announceSuccess">
+    /// Показывать «Изменения сохранены.» после успешного прохода: так завершается
+    /// подтверждённая операция очереди, но не событие delta.
+    /// </param>
+    /// <param name="freshOnly">Применять только ответ сервера, а не снимок этапа 1.</param>
+    /// <param name="suppressError">
+    /// Не менять блок ошибки и не запускать автоповтор при сбое чтения.
+    /// </param>
+    /// <param name="cancellationToken">Токен отмены.</param>
+    private async Task RunSilentRefreshAsync(
+        bool announceSuccess,
+        bool freshOnly,
+        bool suppressError,
+        CancellationToken cancellationToken)
     {
-        if (_isOutboxRefreshRunning)
+        if (_isSilentRefreshRunning)
         {
-            _isOutboxRefreshPending = true;
+            if (announceSuccess)
+            {
+                _isOutboxRefreshPending = true;
+            }
+            else
+            {
+                _isSyncRefreshPending = true;
+            }
 
             return;
         }
 
-        _isOutboxRefreshRunning = true;
+        _isSilentRefreshRunning = true;
+        var announce = announceSuccess;
+        var requireFresh = freshOnly;
+        var hideError = suppressError;
 
         try
         {
-            do
+            while (true)
             {
+                var outboxPass = announce || _isOutboxRefreshPending;
+                var syncPass = _isSyncRefreshPending;
+                var announceThisPass = outboxPass;
+                var requireFreshThisPass = requireFresh || (syncPass && !outboxPass);
+                var hideErrorThisPass = hideError || (syncPass && !outboxPass);
+
                 _isOutboxRefreshPending = false;
+                _isSyncRefreshPending = false;
+                announce = false;
+                requireFresh = false;
+                hideError = false;
 
-                var kind = await LoadProfileAsync(silent: true, cancellationToken);
+                var kind = await LoadProfileAsync(
+                    silent: true,
+                    cancellationToken,
+                    freshOnly: requireFreshThisPass,
+                    suppressError: hideErrorThisPass);
 
-                if (kind == ApiFailureKind.None && !IsDirty && _pendingOperation is null)
+                if (announceThisPass && kind == ApiFailureKind.None && !IsDirty && _pendingOperation is null)
                 {
                     Announcement = SavedText;
                 }
+
+                if (!_isOutboxRefreshPending && !_isSyncRefreshPending)
+                {
+                    break;
+                }
             }
-            while (_isOutboxRefreshPending);
         }
         finally
         {
-            _isOutboxRefreshRunning = false;
+            _isSilentRefreshRunning = false;
         }
     }
 
@@ -1570,6 +2030,7 @@ public sealed partial class AccountProfileViewModel : ObservableObject
         PhoneNumber = payload.PhoneNumber ?? string.Empty;
 
         SetBaseline(FirstName, LastName, PhoneNumber);
+        _baselineUpdatedAt = NormalizeVersion(payload.ExpectedUpdatedAt);
     }
 
     /// <summary>
@@ -1602,6 +2063,8 @@ public sealed partial class AccountProfileViewModel : ObservableObject
         OnPropertyChanged(nameof(HasPendingOperation));
         OnPropertyChanged(nameof(PendingStatusText));
         OnPropertyChanged(nameof(HasPendingFailure));
+        OnPropertyChanged(nameof(HasPendingConflict));
+        OnPropertyChanged(nameof(CanSave));
     }
 
     /// <summary>

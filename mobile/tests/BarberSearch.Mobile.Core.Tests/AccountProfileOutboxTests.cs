@@ -90,6 +90,42 @@ public sealed class AccountProfileOutboxTests
     }
 
     [Fact]
+    public async Task EnqueueAsync_ProfileUpdateWithBaseVersion_PreservesVersionOnMerge()
+    {
+        var harness = new Harness();
+        var version = Now.AddHours(-1);
+
+        var first = await harness.Outbox.EnqueueAsync(
+            OutboxOperations.UpdateProfile("Анна", "Клиентова", null, version));
+        var second = await harness.Outbox.EnqueueAsync(
+            OutboxOperations.UpdateProfile(
+                "Ева",
+                "Новая",
+                "+79990000000",
+                version.AddHours(1)));
+
+        Assert.Equal(first.Operation!.Id, second.Operation!.Id);
+        Assert.Equal(OutboxOperationOutcome.Enqueued, second.Outcome);
+
+        var payload = JsonSerializer.Deserialize<ProfileUpdatePayload>(
+            second.Operation.PayloadJson,
+            ApiJson.Options);
+
+        Assert.NotNull(payload);
+        Assert.Equal("Ева", payload!.FirstName);
+        Assert.Equal("Новая", payload.LastName);
+        Assert.Equal("+79990000000", payload.PhoneNumber);
+        Assert.Equal(version, payload.ExpectedUpdatedAt);
+
+        var firstPayload = JsonSerializer.Deserialize<ProfileUpdatePayload>(
+            first.Operation.PayloadJson,
+            ApiJson.Options);
+
+        Assert.NotNull(firstPayload);
+        Assert.Equal(version, firstPayload!.ExpectedUpdatedAt);
+    }
+
+    [Fact]
     public async Task InitializeAsync_WithPendingProfileUpdate_AppliesPendingValuesAndStatus()
     {
         var harness = new Harness();
@@ -379,7 +415,8 @@ public sealed class AccountProfileOutboxTests
             null,
             false,
             PhotoModerationStatus.Approved,
-            null);
+            null,
+            new DateTimeOffset(2026, 1, 10, 9, 0, 0, TimeSpan.Zero));
 
     /// <summary>
     /// Тело сохранения профиля: все четыре поля уходят в <c>PUT</c> прямого пути.
@@ -546,7 +583,8 @@ public sealed class AccountProfileOutboxTests
             string lastName,
             string? phoneNumber,
             string? avatarUrl,
-            CancellationToken cancellationToken = default)
+            CancellationToken cancellationToken = default,
+            DateTimeOffset? expectedUpdatedAt = null)
         {
             UpdateRequests.Add(new UpdateRequest(userId, firstName, lastName, phoneNumber, avatarUrl));
 

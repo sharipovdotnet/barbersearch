@@ -9,6 +9,7 @@ using BarberSearch.Mobile.Core.Auth;
 using BarberSearch.Mobile.Core.Formatting;
 using BarberSearch.Mobile.Core.Localization;
 using BarberSearch.Mobile.Core.Offline;
+using BarberSearch.Mobile.Core.Sync;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 
@@ -380,6 +381,42 @@ public sealed partial class BarberFavoriteToggle : ObservableObject
             default:
                 await RefreshOutboxStateAsync(args.Operation, cancellationToken);
                 break;
+        }
+    }
+
+    /// <summary>
+    /// Тихо перечитывает избранное по событию delta-синхронизации.
+    /// </summary>
+    /// <remarks>
+    /// Событие <c>favorites</c> — логическая инвалидация, а не подтверждение операции
+    /// очереди: подтверждённый признак обновляется по серверному списку, а неотправленная
+    /// операция этого мастера накладывается заново, поэтому желаемое состояние и пометка
+    /// «Ожидает отправки»/«Отправляется…»/«Не отправлено» переживают чтение. Другие ресурсы
+    /// переключатель не интересуют; ошибка чтения не стирает показ и не показывает причину.
+    /// </remarks>
+    /// <param name="resource">Ресурс, изменения которого применил delta-движок.</param>
+    /// <param name="cancellationToken">Токен отмены.</param>
+    public async Task OnSyncAppliedAsync(
+        SyncResource resource,
+        CancellationToken cancellationToken = default)
+    {
+        if (resource != SyncResource.Favorites
+            || !IsAuthenticated
+            || !IsAvailable
+            || IsBusy
+            || _barberProfileId == Guid.Empty
+            || cancellationToken.IsCancellationRequested)
+        {
+            return;
+        }
+
+        try
+        {
+            await ReloadFavoritesSilentlyAsync(cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            // Отмена — не ошибка: экран закрыли или ушли с него, показ остаётся прежним.
         }
     }
 

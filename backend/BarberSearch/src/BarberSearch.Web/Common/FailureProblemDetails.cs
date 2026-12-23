@@ -1,5 +1,6 @@
 using BarberSearch.Contracts.BarberProfiles.BarberSchedule;
 using BarberSearch.Contracts.Common;
+using BarberSearch.Contracts.Sync;
 using BarberSearch.Web.Auth;
 using Microsoft.AspNetCore.Mvc;
 using Shared;
@@ -30,6 +31,18 @@ public static class FailureProblemDetails
     /// ответа <c>409 barberSchedule.conflict</c>.
     /// </summary>
     public const string CONFLICTS_EXTENSION = "conflicts";
+
+    /// <summary>
+    /// Имя расширения <see cref="ProblemDetails"/>, в котором конфликтный <c>409</c> несёт
+    /// актуальное состояние сущности — <see cref="SyncSnapshotResponse{T}"/>.
+    /// </summary>
+    /// <remarks>
+    /// <c>current</c> — не замена <c>errorCodes</c>: оба поля обязательны. Старый клиент
+    /// расширение не знает и продолжает работать по кодам ошибок; новый мобильный клиент
+    /// показывает конфликт и предлагает человеку выбор. Отсутствие снимка исходный <c>409</c>
+    /// не меняет.
+    /// </remarks>
+    public const string CURRENT_EXTENSION = "current";
 
     /// <summary>
     /// Код состояния HTTP для типа доменной ошибки. Маппинг явный для каждого значения
@@ -114,6 +127,38 @@ public static class FailureProblemDetails
 
         problemDetails.Extensions[ERROR_CODES_EXTENSION] = new[] { ApiErrorCodes.Schedule.Conflict };
         problemDetails.Extensions[CONFLICTS_EXTENSION] = conflicts;
+
+        return new ObjectResult(problemDetails);
+    }
+
+    /// <summary>
+    /// Собирает <c>409</c> с существующими <c>errorCodes</c>/<c>detail</c> и расширением
+    /// <c>current</c> — актуальным снимком сущности и его версией.
+    /// </summary>
+    /// <remarks>
+    /// Используется контроллерами при конфликте условной записи: статус и заголовок те же,
+    /// что у обычного <see cref="CreateResult"/>, поэтому старый клиент не отличает ответ.
+    /// </remarks>
+    /// <typeparam name="T">DTO снимка — тот же, что у обычного чтения/строки delta.</typeparam>
+    /// <param name="failure">Провал сценария с кодом конфликта.</param>
+    /// <param name="current">Актуальное состояние сущности.</param>
+    public static ObjectResult CreateConflictWithCurrent<T>(
+        Failure failure,
+        SyncSnapshotResponse<T> current) where T : class
+    {
+        ArgumentNullException.ThrowIfNull(failure);
+        ArgumentNullException.ThrowIfNull(current);
+
+        var problemDetails = new ProblemDetails
+        {
+            Status = StatusCodes.Status409Conflict,
+            Title = TitleFor(StatusCodes.Status409Conflict),
+            Detail = string.Join(" ", failure.Errors.Select(error => error.Message))
+        };
+
+        problemDetails.Extensions[ERROR_CODES_EXTENSION] =
+            failure.Errors.Select(error => error.Code).ToArray();
+        problemDetails.Extensions[CURRENT_EXTENSION] = current;
 
         return new ObjectResult(problemDetails);
     }

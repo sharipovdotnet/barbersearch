@@ -18,6 +18,7 @@ using BarberSearch.Application.Reviews;
 using BarberSearch.Application.Salons;
 using BarberSearch.Application.Specializations;
 using BarberSearch.Application.SupportRequests;
+using BarberSearch.Application.Sync;
 using BarberSearch.Application.Users;
 using BarberSearch.Infrastructure.Postgresql.Audit;
 using BarberSearch.Infrastructure.Postgresql.Repositories;
@@ -106,6 +107,9 @@ public static class DependencyInjection
         services.AddScoped<IQuickSignInDeviceRepository, QuickSignInDeviceRepository>();
         services.AddScoped<IPushSourceRepository, PushSourceRepository>();
         services.AddScoped<ITelegramUpdateRepository, TelegramUpdateRepository>();
+        services.AddScoped<ISyncRepository, SyncRepository>();
+        services.AddScoped<ISyncSnapshotReader, SyncSnapshotReader>();
+        services.AddScoped<ISyncTombstones, SyncTombstoneStore>();
         services.AddScoped<IUnitOfWork, UnitOfWork>();
 
         // Cross-aggregate чтение админской статистики: отдельный репозиторий, как у сводки.

@@ -1,5 +1,6 @@
 using BarberSearch.Mobile.Core.Offline;
 using BarberSearch.Mobile.Core.Search;
+using BarberSearch.Mobile.Core.Sync;
 using BarberSearch.Mobile.Core.ViewModels;
 using Microsoft.Maui.Accessibility;
 
@@ -34,6 +35,7 @@ public partial class BarberPage : ContentPage, IQueryAttributable
 
     private readonly BarberCardViewModel _viewModel;
     private readonly IOutboxEvents _outboxEvents;
+    private readonly ISyncEvents? _syncEvents;
 
     private Guid? _barberId;
     private bool _queryApplied;
@@ -50,7 +52,14 @@ public partial class BarberPage : ContentPage, IQueryAttributable
     /// </summary>
     /// <param name="viewModel">Состояние экрана.</param>
     /// <param name="outboxEvents">Источник событий очереди исходящих операций.</param>
-    public BarberPage(BarberCardViewModel viewModel, IOutboxEvents outboxEvents)
+    /// <param name="syncEvents">
+    /// Поток изменений канонического слоя: событие избранного тихо перечитывает сердечко;
+    /// <c>null</c> — страница не подписывается на delta-события.
+    /// </param>
+    public BarberPage(
+        BarberCardViewModel viewModel,
+        IOutboxEvents outboxEvents,
+        ISyncEvents? syncEvents = null)
     {
         ArgumentNullException.ThrowIfNull(viewModel);
         ArgumentNullException.ThrowIfNull(outboxEvents);
@@ -59,6 +68,7 @@ public partial class BarberPage : ContentPage, IQueryAttributable
 
         _viewModel = viewModel;
         _outboxEvents = outboxEvents;
+        _syncEvents = syncEvents;
 
         BindingContext = viewModel;
     }
@@ -129,6 +139,12 @@ public partial class BarberPage : ContentPage, IQueryAttributable
         _outboxEvents.Changed -= OnOutboxChanged;
         _outboxEvents.Changed += OnOutboxChanged;
 
+        if (_syncEvents is not null)
+        {
+            _syncEvents.Changed -= OnSyncChanged;
+            _syncEvents.Changed += OnSyncChanged;
+        }
+
         _visibility?.Dispose();
         _visibility = PageVisibility.Watch(
             this,
@@ -163,6 +179,7 @@ public partial class BarberPage : ContentPage, IQueryAttributable
         _viewModel.Reviews.PageChanged -= OnReviewsPageChanged;
 
         _outboxEvents.Changed -= OnOutboxChanged;
+        _syncEvents?.Changed -= OnSyncChanged;
 
         base.OnDisappearing();
     }
@@ -281,6 +298,18 @@ public partial class BarberPage : ContentPage, IQueryAttributable
     /// <param name="e">Изменение очереди.</param>
     private void OnOutboxChanged(object? sender, OutboxChangedEventArgs e) =>
         Dispatcher.Dispatch(() => _ = _viewModel.OnOutboxChangedAsync(e));
+
+    /// <summary>
+    /// Передаёт событие delta-синхронизации на UI-поток: Core про диспетчер MAUI не знает.
+    /// </summary>
+    /// <remarks>
+    /// Подписка живёт между <c>OnAppearing</c> и <c>OnDisappearing</c>: карточка остаётся в
+    /// стеке и возвращается, поэтому скрытый экран не перечитывает избранное по чужому событию.
+    /// </remarks>
+    /// <param name="sender">Источник событий синхронизации.</param>
+    /// <param name="e">Применённые изменения ресурса.</param>
+    private void OnSyncChanged(object? sender, SyncAppliedEventArgs e) =>
+        Dispatcher.Dispatch(() => _ = _viewModel.OnSyncAppliedAsync(e.Resource));
 
     /// <summary>
     /// Уводит на вкладку «Профиль» вместо отдельной формы входа.

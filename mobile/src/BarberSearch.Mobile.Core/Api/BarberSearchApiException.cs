@@ -31,7 +31,8 @@ public sealed class BarberSearchApiException : Exception
         IReadOnlyList<string> errorCodes,
         IReadOnlyDictionary<string, string[]> validationErrors,
         IReadOnlyList<ScheduleConflictResponse>? conflicts = null,
-        int? attemptsLeft = null)
+        int? attemptsLeft = null,
+        JsonElement? current = null)
         : base(message)
     {
         StatusCode = statusCode;
@@ -39,6 +40,7 @@ public sealed class BarberSearchApiException : Exception
         ValidationErrors = validationErrors;
         Conflicts = conflicts ?? [];
         AttemptsLeft = attemptsLeft;
+        Current = current;
     }
 
     /// <summary>
@@ -91,6 +93,24 @@ public sealed class BarberSearchApiException : Exception
     public int? AttemptsLeft { get; }
 
     /// <summary>
+    /// Актуальный снимок ресурса из расширения <c>current</c> ответа <c>409</c>; <c>null</c>,
+    /// если расширения нет или сервер не прислал объект.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Этап 3 добавляет к <c>409</c> расширение <c>current</c> с актуальным состоянием
+    /// сущности и её версией. Снимок — обычный JSON, а не отдельный контракт: его форму
+    /// задаёт ресурс, и разбирает её синхронизация, а не исключение. Свойство только для
+    /// чтения: снимок принадлежит ответу сервера и не должен подменяться вызывающим кодом.
+    /// </para>
+    /// <para>
+    /// Отсутствие расширения — не ошибка: так отвечает старый сервер и прежние коды
+    /// конфликтов. Тогда поведение остаётся прежним, по <see cref="ErrorCodes"/>.
+    /// </para>
+    /// </remarks>
+    public JsonElement? Current { get; }
+
+    /// <summary>
     /// Разбирает неуспешный ответ.
     /// </summary>
     /// <remarks>
@@ -132,18 +152,43 @@ public sealed class BarberSearchApiException : Exception
             problem?.ErrorCodes ?? [],
             problem?.Errors ?? NoValidationErrors,
             problem?.Conflicts,
-            problem?.AttemptsLeft);
+            problem?.AttemptsLeft,
+            ReadCurrent(problem?.Current));
+    }
+
+    /// <summary>
+    /// Достаёт снимок <c>current</c>, если сервер прислал объект.
+    /// </summary>
+    /// <remarks>
+    /// Расширение необязательно и относится только к конфликтам этапа 3. Значение другого
+    /// вида — не снимок: его игнорируем, чтобы не отдавать потребителю заведомо нечитаемый
+    /// JSON, но и не ронять разбор <c>errorCodes</c>/<c>errors</c>/<c>conflicts</c>.
+    /// Элемент клонируется: документ, из которого он получен, живёт только до конца разбора.
+    /// </remarks>
+    private static JsonElement? ReadCurrent(JsonElement? current)
+    {
+        if (current is not { } value)
+        {
+            return null;
+        }
+
+        if (value.ValueKind != JsonValueKind.Object)
+        {
+            return null;
+        }
+
+        return value.Clone();
     }
 
     /// <summary>
     /// Поля ProblemDetails, которые нужны клиенту: массив кодов, карта ошибок по полям,
-    /// конфликты и остаток попыток кода.
+    /// конфликты, остаток попыток кода и снимок конфликта.
     /// </summary>
     /// <remarks>
-    /// <c>conflicts</c> и <c>attemptsLeft</c> разбираются тем же сериализатором: расширения
-    /// ProblemDetails пишутся рядом с <c>status</c>/<c>detail</c>, а не в отдельном объекте.
-    /// Неразобранное расширение не отменяет коды ошибок — иначе <c>409</c> перестал бы
-    /// опознаваться как конфликт расписания.
+    /// <c>conflicts</c>, <c>attemptsLeft</c> и <c>current</c> разбираются тем же
+    /// сериализатором: расширения ProblemDetails пишутся рядом с <c>status</c>/<c>detail</c>,
+    /// а не в отдельном объекте. Неразобранное расширение не отменяет коды ошибок — иначе
+    /// <c>409</c> перестал бы опознаваться как конфликт расписания.
     /// </remarks>
     private sealed record ProblemPayload(
         string? Title,
@@ -152,5 +197,6 @@ public sealed class BarberSearchApiException : Exception
         string[]? ErrorCodes,
         Dictionary<string, string[]>? Errors,
         ScheduleConflictResponse[]? Conflicts,
-        int? AttemptsLeft);
+        int? AttemptsLeft,
+        JsonElement? Current);
 }

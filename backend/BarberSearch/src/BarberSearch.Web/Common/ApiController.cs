@@ -1,4 +1,5 @@
 using BarberSearch.Contracts.Common;
+using BarberSearch.Contracts.Sync;
 using BarberSearch.Application.Common;
 using BarberSearch.Application.SupportRequests;
 using CSharpFunctionalExtensions;
@@ -142,4 +143,41 @@ public abstract class ApiController : ControllerBase
     /// <param name="force">Сырое значение query-параметра или <c>null</c>.</param>
     protected static bool ReadForce(string? force)
         => string.Equals(force, "true", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Является ли провал <c>409</c> одним из кодов, для которых контроллер прикладывает
+    /// актуальный снимок <c>current</c>.
+    /// </summary>
+    /// <param name="failure">Провал сценария.</param>
+    /// <param name="codes">Публичные коды конфликта этой операции.</param>
+    protected static bool IsSnapshotConflict(Failure failure, params string[] codes)
+    {
+        ArgumentNullException.ThrowIfNull(failure);
+        ArgumentNullException.ThrowIfNull(codes);
+
+        return failure.Errors.Any(error =>
+            FailureProblemDetails.ToStatusCode(error.Type) == StatusCodes.Status409Conflict
+            && codes.Contains(error.Code, StringComparer.Ordinal));
+    }
+
+    /// <summary>
+    /// Читает снимок для <c>current</c>, не превращая исходный <c>409</c> в <c>500</c>:
+    /// любой сбой чтения (кроме отмены запроса) означает «снимка нет».
+    /// </summary>
+    /// <param name="read">Чтение снимка через <c>ISyncSnapshotReader</c>.</param>
+    protected static async Task<SyncSnapshotResponse<T>?> ReadSnapshotAsync<T>(
+        Func<Task<SyncSnapshotResponse<T>?>> read) where T : class
+    {
+        ArgumentNullException.ThrowIfNull(read);
+
+        try
+        {
+            return await read();
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            // Клиент всё равно должен получить исходный 409 и решать конфликт по errorCodes.
+            return null;
+        }
+    }
 }

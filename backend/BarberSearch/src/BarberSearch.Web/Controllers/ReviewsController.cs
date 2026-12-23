@@ -9,6 +9,7 @@ using BarberSearch.Application.Reviews.GetReviews;
 using BarberSearch.Application.Reviews.HideReview;
 using BarberSearch.Application.Reviews.PublishReview;
 using BarberSearch.Application.Reviews.UpdateReview;
+using BarberSearch.Application.Sync;
 using BarberSearch.Contracts.Common;
 using BarberSearch.Contracts.Reviews.CreateReview;
 using BarberSearch.Contracts.Reviews.GetMyReviews;
@@ -156,13 +157,33 @@ public class ReviewsController : ApiController
     /// </remarks>
     /// <param name="reviewId">Идентификатор отзыва.</param>
     /// <param name="handler">Обработчик команды.</param>
+    /// <param name="snapshots">Чтение актуального снимка для расширения <c>current</c>.</param>
     /// <param name="cancellationToken">Токен отмены.</param>
     [HttpDelete("{reviewId:guid}")]
     public async Task<ActionResult> Delete(
         Guid reviewId,
+        [FromQuery] DateTimeOffset? expectedUpdatedAt,
         [FromServices] ICommandHandler<DeleteReviewCommand> handler,
+        [FromServices] ISyncSnapshotReader snapshots,
         CancellationToken cancellationToken)
-        => ToActionResult(await handler.Handle(new DeleteReviewCommand(reviewId), cancellationToken));
+    {
+        var result = await handler.Handle(
+            new DeleteReviewCommand(reviewId, expectedUpdatedAt),
+            cancellationToken);
+
+        if (result.IsFailure
+            && IsSnapshotConflict(result.Error, ApiErrorCodes.Review.DeleteConcurrencyConflict))
+        {
+            var current = await ReadSnapshotAsync(
+                () => snapshots.GetReviewAsync(reviewId, cancellationToken));
+            if (current is not null)
+            {
+                return FailureProblemDetails.CreateConflictWithCurrent(result.Error, current);
+            }
+        }
+
+        return ToActionResult(result);
+    }
 
     /// <summary>
     /// Создаёт отзыв по завершённой брони. Отзыв скрыт до публикации администратором.
@@ -202,16 +223,37 @@ public class ReviewsController : ApiController
     /// <param name="reviewId">Идентификатор отзыва.</param>
     /// <param name="request">Новая оценка и текст.</param>
     /// <param name="handler">Обработчик команды.</param>
+    /// <param name="snapshots">Чтение актуального снимка для расширения <c>current</c>.</param>
     /// <param name="cancellationToken">Токен отмены.</param>
     [HttpPut("{reviewId:guid}")]
     public async Task<ActionResult<UpdateReviewResponse>> Update(
         Guid reviewId,
         [FromBody] UpdateReviewRequest request,
         [FromServices] ICommandHandler<UpdateReviewResponse, UpdateReviewCommand> handler,
+        [FromServices] ISyncSnapshotReader snapshots,
         CancellationToken cancellationToken)
-        => ToActionResult(await handler.Handle(
-            new UpdateReviewCommand(reviewId, request.Rating, request.Text),
-            cancellationToken));
+    {
+        var result = await handler.Handle(
+            new UpdateReviewCommand(
+                reviewId,
+                request.Rating,
+                request.Text,
+                request.ExpectedUpdatedAt),
+            cancellationToken);
+
+        if (result.IsFailure
+            && IsSnapshotConflict(result.Error, ApiErrorCodes.Review.UpdateConcurrencyConflict))
+        {
+            var current = await ReadSnapshotAsync(
+                () => snapshots.GetReviewAsync(reviewId, cancellationToken));
+            if (current is not null)
+            {
+                return FailureProblemDetails.CreateConflictWithCurrent(result.Error, current);
+            }
+        }
+
+        return ToActionResult(result);
+    }
 
     /// <summary>
     /// Публикует отзыв: он начинает участвовать в рейтинге барбера. Только администратор.

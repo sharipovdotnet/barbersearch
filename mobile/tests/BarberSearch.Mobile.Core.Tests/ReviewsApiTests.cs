@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 using System.Text;
 using System.Text.Json;
@@ -336,6 +337,166 @@ public sealed class ReviewsApiTests
     }
 
     [Fact]
+    public async Task UpdateReviewAsync_WithExpectedUpdatedAt_SendsVersionInBody()
+    {
+        const string updatedJson = """
+            {
+              "isPublished": true,
+              "updatedAt": "2026-12-23T10:15:00+00:00"
+            }
+            """;
+
+        var version = new DateTimeOffset(2026, 12, 23, 13, 15, 0, TimeSpan.FromHours(3));
+        var handler = new StubHandler(HttpStatusCode.OK, updatedJson);
+        using var httpClient = new HttpClient(handler) { BaseAddress = new Uri("http://localhost:5243/") };
+        var api = new ReviewsApi(httpClient);
+
+        await api.UpdateReviewAsync(ReviewId, 5, "Отличная стрижка", expectedUpdatedAt: version);
+
+        using var document = JsonDocument.Parse(handler.LastBody!);
+        var root = document.RootElement;
+
+        // Версия — последний необязательный параметр: именованный аргумент не требует
+        // передавать токен отмены, а старые вызовы без версии продолжают компилироваться.
+        Assert.True(root.TryGetProperty("expectedUpdatedAt", out var expected));
+        Assert.Equal(version, expected.GetDateTimeOffset());
+
+        // На провод версия уходит в UTC: сервер сравнивает инстанты, а не смещения.
+        Assert.Equal(TimeSpan.Zero, expected.GetDateTimeOffset().Offset);
+        Assert.Equal(5, root.GetProperty("rating").GetInt32());
+        Assert.Equal("Отличная стрижка", root.GetProperty("text").GetString());
+
+        var parsed = JsonSerializer.Deserialize<UpdateReviewRequest>(handler.LastBody!, ApiJson.Options);
+
+        Assert.NotNull(parsed);
+        Assert.Equal(version, parsed.ExpectedUpdatedAt);
+        Assert.Equal(TimeSpan.Zero, parsed.ExpectedUpdatedAt.GetValueOrDefault().Offset);
+    }
+
+    [Fact]
+    public async Task UpdateReviewAsync_WithoutExpectedUpdatedAt_KeepsPreviousBody()
+    {
+        const string updatedJson = """
+            {
+              "isPublished": false,
+              "updatedAt": "2026-12-23T10:15:00+00:00"
+            }
+            """;
+
+        var handler = new StubHandler(HttpStatusCode.OK, updatedJson);
+        using var httpClient = new HttpClient(handler) { BaseAddress = new Uri("http://localhost:5243/") };
+        var api = new ReviewsApi(httpClient);
+
+        // Прежний позиционный вызов с токеном отмены: версия не передаётся.
+        await api.UpdateReviewAsync(ReviewId, 4, null, CancellationToken.None);
+
+        using var document = JsonDocument.Parse(handler.LastBody!);
+        var root = document.RootElement;
+
+        // Без версии тело совпадает с этапом 2: expectedUpdatedAt нет вовсе, а не null.
+        Assert.False(root.TryGetProperty("expectedUpdatedAt", out _));
+        Assert.Equal(JsonValueKind.Null, root.GetProperty("text").ValueKind);
+    }
+
+    [Fact]
+    public async Task UpdateReviewAsync_ConflictWithCurrent_ParsesSnapshot()
+    {
+        const string problemJson = """
+            {
+              "status": 409,
+              "title": "Conflict",
+              "detail": "The review was changed.",
+              "errorCodes": ["review.update.concurrencyConflict"],
+              "current": {
+                "resource": "reviews",
+                "id": "9e100000-0000-4000-8000-0000000000c2",
+                "updatedAt": "2026-12-23T10:15:00+00:00",
+                "data": {
+                  "id": "9e100000-0000-4000-8000-0000000000c2",
+                  "rating": 5,
+                  "text": "Уже исправлено"
+                }
+              }
+            }
+            """;
+
+        var handler = new StubHandler(HttpStatusCode.Conflict, problemJson, "application/problem+json");
+        using var httpClient = new HttpClient(handler) { BaseAddress = new Uri("http://localhost:5243/") };
+        var api = new ReviewsApi(httpClient);
+
+        var exception = await Assert.ThrowsAsync<BarberSearchApiException>(
+            () => api.UpdateReviewAsync(
+                ReviewId,
+                4,
+                null,
+                expectedUpdatedAt: new DateTimeOffset(2026, 12, 23, 9, 0, 0, TimeSpan.Zero)));
+
+        Assert.Equal(HttpStatusCode.Conflict, exception.StatusCode);
+        Assert.Contains("review.update.concurrencyConflict", exception.ErrorCodes, StringComparer.Ordinal);
+
+        // Снимок лежит рядом с кодами, а не вместо них: по коду выбирается ветка, по
+        // снимку синхронизация сравнивает присланное с актуальным состоянием.
+        var current = exception.Current.GetValueOrDefault();
+
+        Assert.Equal(JsonValueKind.Object, current.ValueKind);
+        Assert.Equal("reviews", current.GetProperty("resource").GetString());
+        Assert.Equal(5, current.GetProperty("data").GetProperty("rating").GetInt32());
+        Assert.Equal("Уже исправлено", current.GetProperty("data").GetProperty("text").GetString());
+    }
+
+    [Fact]
+    public async Task UpdateReviewAsync_ConflictWithoutCurrent_LeavesCurrentNull()
+    {
+        const string problemJson = """
+            {
+              "status": 409,
+              "title": "Conflict",
+              "detail": "The review was changed.",
+              "errorCodes": ["review.update.concurrencyConflict"]
+            }
+            """;
+
+        var handler = new StubHandler(HttpStatusCode.Conflict, problemJson, "application/problem+json");
+        using var httpClient = new HttpClient(handler) { BaseAddress = new Uri("http://localhost:5243/") };
+        var api = new ReviewsApi(httpClient);
+
+        var exception = await Assert.ThrowsAsync<BarberSearchApiException>(
+            () => api.UpdateReviewAsync(ReviewId, 4, null));
+
+        // Ответ старого сервера: снимка нет, код конфликта разобран как раньше.
+        Assert.Null(exception.Current);
+        Assert.Equal(HttpStatusCode.Conflict, exception.StatusCode);
+        Assert.Contains("review.update.concurrencyConflict", exception.ErrorCodes, StringComparer.Ordinal);
+    }
+
+    [Fact]
+    public async Task UpdateReviewAsync_ConflictWithInvalidCurrent_KeepsErrorCodes()
+    {
+        const string problemJson = """
+            {
+              "status": 409,
+              "title": "Conflict",
+              "detail": "The review was changed.",
+              "errorCodes": ["review.update.concurrencyConflict"],
+              "current": "not-a-snapshot"
+            }
+            """;
+
+        var handler = new StubHandler(HttpStatusCode.Conflict, problemJson, "application/problem+json");
+        using var httpClient = new HttpClient(handler) { BaseAddress = new Uri("http://localhost:5243/") };
+        var api = new ReviewsApi(httpClient);
+
+        var exception = await Assert.ThrowsAsync<BarberSearchApiException>(
+            () => api.UpdateReviewAsync(ReviewId, 4, null));
+
+        // Невалидное расширение — не снимок, но и не повод потерять коды ошибок: иначе
+        // конфликт этапа 2 перестал бы опознаваться.
+        Assert.Equal(HttpStatusCode.Conflict, exception.StatusCode);
+        Assert.Contains("review.update.concurrencyConflict", exception.ErrorCodes, StringComparer.Ordinal);
+        Assert.Null(exception.Current);
+    }
+
+    [Fact]
     public async Task DeleteReviewAsync_ExistingReview_SendsDelete()
     {
         var handler = new StubHandler(HttpStatusCode.NoContent);
@@ -348,6 +509,83 @@ public sealed class ReviewsApiTests
         Assert.Equal(HttpMethod.Delete, handler.LastMethod);
         Assert.Equal($"/api/v1/reviews/{ReviewId:D}", handler.LastRequestUri!.AbsolutePath);
         Assert.True(string.IsNullOrEmpty(handler.LastBody));
+    }
+
+    [Fact]
+    public async Task DeleteReviewAsync_WithExpectedUpdatedAt_SendsQueryVersion()
+    {
+        var version = new DateTimeOffset(2026, 12, 23, 10, 15, 0, TimeSpan.Zero);
+        var handler = new StubHandler(HttpStatusCode.NoContent);
+        using var httpClient = new HttpClient(handler) { BaseAddress = new Uri("http://localhost:5243/") };
+        var api = new ReviewsApi(httpClient);
+
+        await api.DeleteReviewAsync(ReviewId, expectedUpdatedAt: version);
+
+        Assert.Equal(HttpMethod.Delete, handler.LastMethod);
+        Assert.Equal($"/api/v1/reviews/{ReviewId:D}", handler.LastRequestUri!.AbsolutePath);
+
+        // Версия уходит query-параметром: тело у DELETE не вводится, его могут срезать прокси.
+        var query = handler.LastRequestUri.Query;
+
+        Assert.StartsWith("?expectedUpdatedAt=", query, StringComparison.Ordinal);
+        Assert.True(string.IsNullOrEmpty(handler.LastBody));
+
+        // «+» смещения обязан быть экранирован: в строке запроса он иначе стал бы пробелом.
+        Assert.DoesNotContain("+", query, StringComparison.Ordinal);
+        Assert.Equal(version, ParseQueryMoment(handler.LastRequestUri));
+    }
+
+    [Fact]
+    public async Task DeleteReviewAsync_WithoutExpectedUpdatedAt_KeepsPreviousUrl()
+    {
+        var handler = new StubHandler(HttpStatusCode.NoContent);
+        using var httpClient = new HttpClient(handler) { BaseAddress = new Uri("http://localhost:5243/") };
+        var api = new ReviewsApi(httpClient);
+
+        // Прежний позиционный вызов: без версии параметр не добавляется вовсе.
+        await api.DeleteReviewAsync(ReviewId, CancellationToken.None);
+
+        Assert.Equal(string.Empty, handler.LastRequestUri!.Query);
+    }
+
+    [Fact]
+    public async Task DeleteReviewAsync_ConflictWithCurrent_ParsesSnapshot()
+    {
+        const string problemJson = """
+            {
+              "status": 409,
+              "title": "Conflict",
+              "detail": "The review was changed.",
+              "errorCodes": ["review.delete.concurrencyConflict"],
+              "current": {
+                "resource": "reviews",
+                "id": "9e100000-0000-4000-8000-0000000000c2",
+                "updatedAt": "2026-12-23T10:15:00+00:00",
+                "data": {
+                  "id": "9e100000-0000-4000-8000-0000000000c2",
+                  "rating": 4,
+                  "text": null
+                }
+              }
+            }
+            """;
+
+        var handler = new StubHandler(HttpStatusCode.Conflict, problemJson, "application/problem+json");
+        using var httpClient = new HttpClient(handler) { BaseAddress = new Uri("http://localhost:5243/") };
+        var api = new ReviewsApi(httpClient);
+
+        var exception = await Assert.ThrowsAsync<BarberSearchApiException>(
+            () => api.DeleteReviewAsync(
+                ReviewId,
+                expectedUpdatedAt: new DateTimeOffset(2026, 12, 23, 9, 0, 0, TimeSpan.Zero)));
+
+        Assert.Equal(HttpStatusCode.Conflict, exception.StatusCode);
+        Assert.Contains("review.delete.concurrencyConflict", exception.ErrorCodes, StringComparer.Ordinal);
+
+        var current = exception.Current.GetValueOrDefault();
+
+        Assert.Equal("reviews", current.GetProperty("resource").GetString());
+        Assert.Equal(4, current.GetProperty("data").GetProperty("rating").GetInt32());
     }
 
     [Fact]
@@ -374,6 +612,25 @@ public sealed class ReviewsApiTests
     }
 
     private static string CreatedJson() => $$"""{"id":"{{ReviewId:D}}"}""";
+
+    /// <summary>
+    /// Читает версию из query-параметра удаления.
+    /// </summary>
+    /// <remarks>
+    /// Значение декодируется и разбирается как ISO 8601 с исходным смещением: сервер получает
+    /// тот же инстант, что пришёл в <c>updatedAt</c>, а не настенное время устройства.
+    /// </remarks>
+    private static DateTimeOffset ParseQueryMoment(Uri uri)
+    {
+        const string prefix = "?expectedUpdatedAt=";
+
+        Assert.StartsWith(prefix, uri.Query, StringComparison.Ordinal);
+
+        return DateTimeOffset.Parse(
+            Uri.UnescapeDataString(uri.Query[prefix.Length..]),
+            CultureInfo.InvariantCulture,
+            DateTimeStyles.RoundtripKind);
+    }
 
     /// <summary>
     /// Ответ «мои отзывы»: один скрытый отзыв с контекстом визита.

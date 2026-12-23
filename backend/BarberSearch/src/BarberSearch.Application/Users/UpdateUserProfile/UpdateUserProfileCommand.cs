@@ -5,9 +5,18 @@ namespace BarberSearch.Application.Users.UpdateUserProfile;
 /// <summary>
 /// Команда обновления профиля пользователя.
 /// </summary>
+/// <param name="UserId">Идентификатор пользователя.</param>
+/// <param name="FirstName">Новое имя.</param>
+/// <param name="LastName">Новая фамилия.</param>
+/// <param name="PhoneNumber">Новый телефон либо <c>null</c>.</param>
+/// <param name="AvatarUrl">Новый URL аватара либо <c>null</c>.</param>
+/// <param name="ExpectedUpdatedAt">
+/// Ожидаемая версия профиля, которую видел пользователь; <c>null</c> — безусловная правка.
+/// </param>
 public record UpdateUserProfileCommand(
     Guid UserId,
     string FirstName,
     string LastName,
     string? PhoneNumber,
-    string? AvatarUrl) : ICommand;
+    string? AvatarUrl,
+    DateTimeOffset? ExpectedUpdatedAt = null) : ICommand;

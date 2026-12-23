@@ -161,5 +161,6 @@ public sealed class AccountTextTests
             null,
             false,
             PhotoModerationStatus.Approved,
-            null);
+            null,
+            new DateTimeOffset(2026, 1, 10, 9, 0, 0, TimeSpan.Zero));
 }

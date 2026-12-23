@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Diagnostics.CodeAnalysis;
 using System.Net.Http.Json;
+using System.Text.Json;
 using BarberSearch.Contracts.Common;
 using BarberSearch.Contracts.Reviews.CreateReview;
 using BarberSearch.Contracts.Reviews.GetMyReviews;
@@ -91,16 +92,25 @@ public sealed class ReviewsApi : IReviewsApi
     }
 
     /// <inheritdoc />
+    [SuppressMessage(
+        "Design",
+        "CA1068",
+        Justification = "Ожидаемая версия идёт после токена отмены, чтобы сохранить прежние позиционные вызовы; именованный аргумент outbox.")]
     public async Task<UpdateReviewResponse> UpdateReviewAsync(
         Guid reviewId,
         int rating,
         string? text,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        DateTimeOffset? expectedUpdatedAt = null)
     {
-        var request = new UpdateReviewRequest(rating, text);
+        // Версия нормализуется в UTC: сравнение на сервере идёт по инстанту, а единый
+        // пояс не даёт разным смещениям выглядеть разными версиями в логах и тестах.
+        var request = new UpdateReviewRequest(rating, text, expectedUpdatedAt?.ToUniversalTime());
+
+        using var content = CreateUpdateContent(request);
 
         using var response = await _httpClient
-            .PutAsJsonAsync(BuildReviewPath(reviewId), request, ApiJson.Options, cancellationToken)
+            .PutAsync(BuildReviewPath(reviewId), content, cancellationToken)
             .ConfigureAwait(false);
 
         if (!response.IsSuccessStatusCode)
@@ -118,10 +128,21 @@ public sealed class ReviewsApi : IReviewsApi
     }
 
     /// <inheritdoc />
-    public async Task DeleteReviewAsync(Guid reviewId, CancellationToken cancellationToken = default)
+    [SuppressMessage(
+        "Design",
+        "CA1068",
+        Justification = "Ожидаемая версия идёт после токена отмены, чтобы сохранить прежние позиционные вызовы; именованный аргумент outbox.")]
+    public async Task DeleteReviewAsync(
+        Guid reviewId,
+        CancellationToken cancellationToken = default,
+        DateTimeOffset? expectedUpdatedAt = null)
     {
+        // Версия уходит query-параметром: тело у DELETE могут срезать прокси. Без версии
+        // адрес не меняется вовсе — старые вызовы и серверы видят прежний запрос.
+        var path = BuildDeleteReviewPath(reviewId, expectedUpdatedAt);
+
         using var response = await _httpClient
-            .DeleteAsync(BuildReviewPath(reviewId), cancellationToken)
+            .DeleteAsync(path, cancellationToken)
             .ConfigureAwait(false);
 
         if (!response.IsSuccessStatusCode)
@@ -157,4 +178,43 @@ public sealed class ReviewsApi : IReviewsApi
     private static string BuildReviewPath(Guid reviewId) => string.Concat(
         ApiRoutes.Path("reviews/"),
         reviewId.ToString("D", CultureInfo.InvariantCulture));
+
+    /// <summary>
+    /// Собирает адрес удаления отзыва.
+    /// </summary>
+    /// <remarks>
+    /// <c>expectedUpdatedAt</c> нормализуется в UTC и пишется в ISO 8601, затем экранируется
+    /// целиком: неэкранированный «+» в строке запроса превратился бы в пробел, и сервер
+    /// получил бы другую версию. При <c>null</c> параметр не добавляется — адрес совпадает
+    /// с прежним.
+    /// </remarks>
+    private static string BuildDeleteReviewPath(Guid reviewId, DateTimeOffset? expectedUpdatedAt) =>
+        expectedUpdatedAt is { } version
+            ? string.Concat(
+                BuildReviewPath(reviewId),
+                "?expectedUpdatedAt=",
+                Uri.EscapeDataString(
+                    version.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture)))
+            : BuildReviewPath(reviewId);
+
+    /// <summary>
+    /// Собирает тело правки отзыва.
+    /// </summary>
+    /// <remarks>
+    /// Тело строится из контракта бэкенда, чтобы расхождение полей ломало сборку. Сериализатор
+    /// пишет <c>null</c>-расширения явно, а этап 3 требует прежний JSON у вызовов без версии:
+    /// поэтому отсутствующая <c>expectedUpdatedAt</c> удаляется из уже собранного тела.
+    /// </remarks>
+    private static JsonContent CreateUpdateContent(UpdateReviewRequest request)
+    {
+        var body = JsonSerializer.SerializeToNode(request, ApiJson.Options)?.AsObject()
+            ?? throw new InvalidOperationException("The review update request could not be serialized.");
+
+        if (request.ExpectedUpdatedAt is null)
+        {
+            body.Remove("expectedUpdatedAt");
+        }
+
+        return JsonContent.Create(body, options: ApiJson.Options);
+    }
 }

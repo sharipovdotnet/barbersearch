@@ -408,10 +408,11 @@ public sealed class ReviewBookingOutboxTests
             Guid reviewId,
             int rating,
             string? text,
-            CancellationToken cancellationToken = default) =>
+            CancellationToken cancellationToken = default,
+            DateTimeOffset? expectedUpdatedAt = null) =>
             throw new NotSupportedException("Экран отзыва не правит отзывы.");
 
-        public Task DeleteReviewAsync(Guid reviewId, CancellationToken cancellationToken = default) =>
+        public Task DeleteReviewAsync(Guid reviewId, CancellationToken cancellationToken = default, DateTimeOffset? expectedUpdatedAt = null) =>
             throw new NotSupportedException("Экран отзыва не удаляет отзывы.");
     }
 

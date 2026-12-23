@@ -29,13 +29,27 @@ public sealed record ReviewCreatePayload(Guid BookingId, int Rating, string? Tex
 /// <param name="ReviewId">Идентификатор отзыва.</param>
 /// <param name="Rating">Новая оценка от 1 до 5.</param>
 /// <param name="Text">Новый комментарий либо <c>null</c>.</param>
-public sealed record ReviewUpdatePayload(Guid ReviewId, int Rating, string? Text);
+/// <param name="ExpectedUpdatedAt">
+/// Версия отзыва, которую пользователь видел перед правкой, либо <c>null</c> для прежнего
+/// безусловного поведения. Поле аддитивно: <c>payload_version</c> остаётся 1.
+/// </param>
+public sealed record ReviewUpdatePayload(
+    Guid ReviewId,
+    int Rating,
+    string? Text,
+    DateTimeOffset? ExpectedUpdatedAt = null);
 
 /// <summary>
 /// Тело операции удаления отзыва.
 /// </summary>
 /// <param name="ReviewId">Идентификатор отзыва.</param>
-public sealed record ReviewDeletePayload(Guid ReviewId);
+/// <param name="ExpectedUpdatedAt">
+/// Версия удаляемого отзыва, которую пользователь видел, либо <c>null</c> для прежнего
+/// безусловного поведения.
+/// </param>
+public sealed record ReviewDeletePayload(
+    Guid ReviewId,
+    DateTimeOffset? ExpectedUpdatedAt = null);
 
 /// <summary>
 /// Тело сообщения в обращение поддержки.
@@ -69,4 +83,13 @@ public sealed record SupportRequestCreatePayload(SupportTopic Topic, string Mess
 /// <param name="FirstName">Имя.</param>
 /// <param name="LastName">Фамилия.</param>
 /// <param name="PhoneNumber">Телефон либо <c>null</c>.</param>
-public sealed record ProfileUpdatePayload(string FirstName, string LastName, string? PhoneNumber);
+/// <param name="ExpectedUpdatedAt">
+/// Версия профиля из прочитанного ответа либо <c>null</c> для прежнего безусловного
+/// поведения. Preflight <c>GET users/me</c> подставляет <c>avatarUrl</c>, но версию берёт
+/// из этого поля, а не из preflight-ответа.
+/// </param>
+public sealed record ProfileUpdatePayload(
+    string FirstName,
+    string LastName,
+    string? PhoneNumber,
+    DateTimeOffset? ExpectedUpdatedAt = null);

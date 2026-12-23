@@ -195,7 +195,8 @@ public sealed class OutboxOwnerProviderTests
             null,
             false,
             PhotoModerationStatus.Approved,
-            null);
+            null,
+            Now);
 
     private static string Jwt(Guid id) => JwtPayload(
         JsonSerializer.Serialize(new Dictionary<string, string> { ["sub"] = id.ToString() }));

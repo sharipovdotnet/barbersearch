@@ -417,7 +417,8 @@ public sealed class ProfileOfflineTests
             new DateTimeOffset(2026, 11, 1, 12, 30, 0, TimeSpan.Zero),
             false,
             PhotoModerationStatus.Approved,
-            null);
+            null,
+            new DateTimeOffset(2026, 1, 10, 9, 0, 0, TimeSpan.Zero));
 
     private static BarberRequestResponse RequestOf(BarberRequestStatus status) =>
         new(
@@ -659,7 +660,8 @@ public sealed class ProfileOfflineTests
             string lastName,
             string? phoneNumber,
             string? avatarUrl,
-            CancellationToken cancellationToken = default) =>
+            CancellationToken cancellationToken = default,
+            DateTimeOffset? expectedUpdatedAt = null) =>
             throw new NotSupportedException("Хаб не сохраняет личные данные.");
 
         public Task ChangePasswordAsync(

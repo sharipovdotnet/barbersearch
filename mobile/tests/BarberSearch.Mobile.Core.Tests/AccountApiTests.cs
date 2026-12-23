@@ -205,6 +205,138 @@ public sealed class AccountApiTests
     }
 
     [Fact]
+    public async Task UpdateProfileAsync_WithExpectedUpdatedAt_SendsVersionInBody()
+    {
+        var version = new DateTimeOffset(2026, 12, 23, 10, 15, 0, TimeSpan.Zero);
+        var handler = new StubHandler(HttpStatusCode.NoContent);
+        using var httpClient = new HttpClient(handler) { BaseAddress = new Uri("http://localhost:5243/") };
+        var api = new AccountApi(httpClient);
+
+        // Версия — последний необязательный параметр: именованный аргумент не требует
+        // передавать токен отмены, а прежние вызовы без версии продолжают компилироваться.
+        await api.UpdateProfileAsync(
+            Guid.Parse(UserId),
+            "Ева",
+            "Клиентова",
+            null,
+            AvatarUrl,
+            expectedUpdatedAt: version);
+
+        using var document = JsonDocument.Parse(handler.LastBody!);
+        var root = document.RootElement;
+
+        Assert.True(root.TryGetProperty("expectedUpdatedAt", out var expected));
+        Assert.Equal(version, expected.GetDateTimeOffset());
+
+        var parsed = JsonSerializer.Deserialize<UpdateUserProfileRequest>(handler.LastBody!, ApiJson.Options);
+
+        Assert.NotNull(parsed);
+        Assert.Equal(version, parsed.ExpectedUpdatedAt);
+    }
+
+    [Fact]
+    public async Task UpdateProfileAsync_WithoutExpectedUpdatedAt_KeepsPreviousBody()
+    {
+        var handler = new StubHandler(HttpStatusCode.NoContent);
+        using var httpClient = new HttpClient(handler) { BaseAddress = new Uri("http://localhost:5243/") };
+        var api = new AccountApi(httpClient);
+
+        // Именованный токен отмены — прежний способ вызова: новый параметр его не ломает.
+        await api.UpdateProfileAsync(
+            Guid.Parse(UserId),
+            "Ева",
+            "Клиентова",
+            null,
+            AvatarUrl,
+            cancellationToken: CancellationToken.None);
+
+        using var document = JsonDocument.Parse(handler.LastBody!);
+        var root = document.RootElement;
+
+        // Без версии тело совпадает с этапом 2: поля expectedUpdatedAt нет вовсе, а не null.
+        Assert.False(root.TryGetProperty("expectedUpdatedAt", out _));
+        Assert.Equal(JsonValueKind.Null, root.GetProperty("phoneNumber").ValueKind);
+        Assert.Equal(AvatarUrl, root.GetProperty("avatarUrl").GetString());
+    }
+
+    [Fact]
+    public async Task UpdateProfileAsync_ConflictWithCurrent_ParsesSnapshot()
+    {
+        const string problemJson = """
+            {
+              "status": 409,
+              "title": "Conflict",
+              "detail": "The profile was changed.",
+              "errorCodes": ["user.update.concurrencyConflict"],
+              "current": {
+                "resource": "profile",
+                "id": "0199d3b4-1f2c-7cc5-9c1a-2b3c4d5e6f70",
+                "updatedAt": "2026-12-23T10:15:00+00:00",
+                "data": {
+                  "firstName": "Ева",
+                  "lastName": "Клиентова",
+                  "phoneNumber": null,
+                  "avatarUrl": null
+                }
+              }
+            }
+            """;
+
+        var handler = new StubHandler(HttpStatusCode.Conflict, problemJson, "application/problem+json");
+        using var httpClient = new HttpClient(handler) { BaseAddress = new Uri("http://localhost:5243/") };
+        var api = new AccountApi(httpClient);
+
+        var exception = await Assert.ThrowsAsync<BarberSearchApiException>(
+            () => api.UpdateProfileAsync(
+                Guid.Parse(UserId),
+                "Ева",
+                "Клиентова",
+                null,
+                AvatarUrl,
+                expectedUpdatedAt: new DateTimeOffset(2026, 12, 23, 9, 0, 0, TimeSpan.Zero)));
+
+        Assert.Equal(HttpStatusCode.Conflict, exception.StatusCode);
+        Assert.Contains("user.update.concurrencyConflict", exception.ErrorCodes, StringComparer.Ordinal);
+
+        // Расширение не заменяет errorCodes: по коду экран отличает конфликт версии, а снимок
+        // нужен синхронизации, чтобы показать человеку актуальные значения.
+        var current = exception.Current.GetValueOrDefault();
+
+        Assert.Equal(JsonValueKind.Object, current.ValueKind);
+        Assert.Equal("profile", current.GetProperty("resource").GetString());
+        Assert.Equal(
+            new DateTimeOffset(2026, 12, 23, 10, 15, 0, TimeSpan.Zero),
+            current.GetProperty("updatedAt").GetDateTimeOffset());
+        Assert.Equal("Ева", current.GetProperty("data").GetProperty("firstName").GetString());
+        Assert.Equal(JsonValueKind.Null, current.GetProperty("data").GetProperty("phoneNumber").ValueKind);
+    }
+
+    [Fact]
+    public async Task UpdateProfileAsync_ConflictWithoutCurrent_LeavesCurrentNull()
+    {
+        const string problemJson = """
+            {
+              "status": 409,
+              "title": "Conflict",
+              "detail": "The profile was changed.",
+              "errorCodes": ["user.update.concurrencyConflict"]
+            }
+            """;
+
+        var handler = new StubHandler(HttpStatusCode.Conflict, problemJson, "application/problem+json");
+        using var httpClient = new HttpClient(handler) { BaseAddress = new Uri("http://localhost:5243/") };
+        var api = new AccountApi(httpClient);
+
+        var exception = await Assert.ThrowsAsync<BarberSearchApiException>(
+            () => api.UpdateProfileAsync(Guid.Parse(UserId), "Ева", "Клиентова", null, null));
+
+        // Ответ старого сервера: снимка нет, но код конфликта и статус разобраны как раньше.
+        Assert.Null(exception.Current);
+        Assert.Equal(HttpStatusCode.Conflict, exception.StatusCode);
+        Assert.Contains("user.update.concurrencyConflict", exception.ErrorCodes, StringComparer.Ordinal);
+    }
+
+    [Fact]
     public async Task ChangePasswordAsync_ValidPasswords_SendsPostWithBody()
     {
         var handler = new StubHandler(HttpStatusCode.NoContent);

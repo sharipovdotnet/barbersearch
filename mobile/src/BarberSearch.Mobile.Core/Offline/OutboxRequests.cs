@@ -35,9 +35,14 @@ public sealed record OutboxEnqueueResult(
 /// <param name="CompletedCount">Сколько операций подтверждено сервером в этом прогоне.</param>
 /// <param name="FailedCount">Сколько операций получило окончательный отказ в этом прогоне.</param>
 /// <param name="PendingCount">Сколько неотправленных строк осталось у текущего владельца.</param>
+/// <param name="ConflictCount">
+/// Сколько операций получило конфликт с сервером в этом прогоне. Они не отправляются до
+/// решения человека и входят в <paramref name="PendingCount"/> как неразрешённые строки.
+/// </param>
 public sealed record OutboxSyncResult(
     bool Offline,
     bool PausedForSession,
     int CompletedCount,
     int FailedCount,
-    int PendingCount);
+    int PendingCount,
+    int ConflictCount = 0);

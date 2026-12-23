@@ -8,6 +8,7 @@ using BarberSearch.Mobile.Core.Auth;
 using BarberSearch.Mobile.Core.Formatting;
 using BarberSearch.Mobile.Core.Localization;
 using BarberSearch.Mobile.Core.Offline;
+using BarberSearch.Mobile.Core.Sync;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 
@@ -62,17 +63,23 @@ public sealed partial class FavoritesViewModel : ObservableObject
     private int _generation;
 
     /// <summary>
-    /// Идёт тихое перечитывание после подтверждения операции; второе одновременно не
-    /// запускается, чтобы события очереди не устраивали гонку чтений. Пришедшее во время
-    /// чтения событие лишь просит повторить чтение после ответа.
+    /// Идёт тихое перечитывание после подтверждения операции или delta-события избранного;
+    /// второе одновременно не запускается, чтобы события не устраивали гонку чтений.
+    /// Пришедшее во время чтения событие лишь просит повторить чтение после ответа.
     /// </summary>
-    private int _outboxReloadActive;
+    private int _silentReloadActive;
 
     /// <summary>
-    /// Во время идущего чтения пришло ещё одно подтверждение: после ответа нужно перечитать
+    /// Во время идущего тихого чтения пришло ещё одно событие: после ответа нужно перечитать
     /// список ещё раз, иначе строка, снятая вторым событием, осталась бы на экране.
     /// </summary>
-    private int _outboxReloadRequested;
+    private int _silentReloadRequested;
+
+    /// <summary>
+    /// Сколько чтений списка выполняется сейчас. По счётчику delta-событие не запускает
+    /// второе чтение поверх первой загрузки, свайпа, автоповтора или чужого перечитывания.
+    /// </summary>
+    private int _loadsInProgress;
 
     /// <summary>
     /// Момент сохранения данных из кэша, которые сейчас показаны; <c>null</c> — данные свежие
@@ -349,6 +356,58 @@ public sealed partial class FavoritesViewModel : ObservableObject
     }
 
     /// <summary>
+    /// Тихо перечитывает список по событию delta-синхронизации избранного.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Событие delta — логическая инвалидация, а не подтверждение outbox: экран читает
+    /// серверный список штатным путём, заново накладывает неподтверждённые снятия и не
+    /// показывает успех операции. Другие ресурсы экран не интересуют.
+    /// </para>
+    /// <para>
+    /// Второе чтение одновременно не запускается: если идёт тихое перечитывание, событие
+    /// просит один отложенный проход; если экран занят первой загрузкой, свайпом,
+    /// автоповтором или другим чтением, delta-событие пропускается. Ошибка чтения не стирает
+    /// строки и пометку офлайна, а сама операция очереди при чтении не подтверждается.
+    /// </para>
+    /// </remarks>
+    /// <param name="resource">Ресурс, изменения которого применил delta-движок.</param>
+    /// <param name="cancellationToken">Токен отмены.</param>
+    public async Task OnSyncAppliedAsync(
+        SyncResource resource,
+        CancellationToken cancellationToken = default)
+    {
+        if (resource != SyncResource.Favorites
+            || !IsAuthenticated
+            || cancellationToken.IsCancellationRequested)
+        {
+            return;
+        }
+
+        // Уже идёт тихое перечитывание (очереди или по прошлому событию): второе не
+        // запускаем, но просим один отложенный проход — два события подряд дают два
+        // последовательных чтения, а не два параллельных.
+        if (Volatile.Read(ref _silentReloadActive) != 0)
+        {
+            Interlocked.Exchange(ref _silentReloadRequested, 1);
+
+            return;
+        }
+
+        // Экран занят другим чтением или действием: его ответ и так свежий, а параллельный
+        // запрос сдвинул бы поколение и выбросил нужный результат.
+        if (Volatile.Read(ref _loadsInProgress) != 0
+            || IsFirstLoading
+            || IsRefreshing
+            || IsAutoRetrying)
+        {
+            return;
+        }
+
+        await ReloadSilentlySerializedAsync(FirstPageMode.Sync, cancellationToken);
+    }
+
+    /// <summary>
     /// Сообщает, что страница видна, и запускает автоповтор ошибки чтения.
     /// </summary>
     /// <remarks>
@@ -463,17 +522,39 @@ public sealed partial class FavoritesViewModel : ObservableObject
     /// Ошибка тихого обновления не стирает уже загруженные строки и их причину — иначе свайп
     /// на плохой сети выглядел бы как исчезновение списка.
     /// </remarks>
-    /// <param name="mode">Показать индикатор, обновить молча или повторить в фоне.</param>
+    /// <param name="mode">Показать индикатор, обновить молча, повторить в фоне или обновить по delta.</param>
     /// <param name="cancellationToken">Токен отмены.</param>
     /// <returns>Вид сбоя: по нему цикл решает, нужна ли ещё одна попытка.</returns>
     private async Task<ApiFailureKind> LoadAsync(
         FirstPageMode mode,
         CancellationToken cancellationToken)
     {
+        Interlocked.Increment(ref _loadsInProgress);
+
+        try
+        {
+            return await LoadCoreAsync(mode, cancellationToken);
+        }
+        finally
+        {
+            Interlocked.Decrement(ref _loadsInProgress);
+        }
+    }
+
+    /// <summary>
+    /// Читает список и заменяет строки без учёта счётчика активных чтений.
+    /// </summary>
+    /// <param name="mode">Показать индикатор, обновить молча, повторить в фоне или обновить по delta.</param>
+    /// <param name="cancellationToken">Токен отмены.</param>
+    /// <returns>Вид сбоя: по нему цикл решает, нужна ли ещё одна попытка.</returns>
+    private async Task<ApiFailureKind> LoadCoreAsync(
+        FirstPageMode mode,
+        CancellationToken cancellationToken)
+    {
         _generation++;
         var generation = _generation;
 
-        if (mode != FirstPageMode.Retry)
+        if (mode is not (FirstPageMode.Retry or FirstPageMode.Sync))
         {
             ErrorMessage = null;
             _failureKind = ApiFailureKind.None;
@@ -497,12 +578,16 @@ public sealed partial class FavoritesViewModel : ObservableObject
                 return ApiFailureKind.None;
             }
 
+            cancellationToken.ThrowIfCancellationRequested();
+
             var operations = await ReadFavoriteOperationsAsync(cancellationToken);
 
             if (generation != _generation)
             {
                 return ApiFailureKind.None;
             }
+
+            cancellationToken.ThrowIfCancellationRequested();
 
             ReplaceItems(favorites.Value.Items, BuildFavoriteRemovals(operations));
 
@@ -527,6 +612,13 @@ public sealed partial class FavoritesViewModel : ObservableObject
                     // 401 окончателен по классификации и вдобавок гасит сессию: карточка
                     // входа важнее любого текста в списке.
                     await EndSessionAsync();
+                }
+                else if (mode == FirstPageMode.Sync)
+                {
+                    // Delta-событие — логическая инвалидация: сбой тихого перечитывания не
+                    // показывает новую ошибку и не стирает строки/пометку офлайна. Следующий
+                    // штатный повод (появление, свайп, таймер) прочитает список снова.
+                    kind = ApiFailureKind.None;
                 }
                 else
                 {
@@ -771,9 +863,26 @@ public sealed partial class FavoritesViewModel : ObservableObject
             return;
         }
 
-        if (Interlocked.CompareExchange(ref _outboxReloadActive, 1, 0) != 0)
+        await ReloadSilentlySerializedAsync(FirstPageMode.Silent, cancellationToken);
+    }
+
+    /// <summary>
+    /// Выполняет одно тихое перечитывание за раз и откладывает одно пришедшее во время него.
+    /// </summary>
+    /// <param name="mode">Режим чтения: обычный тихий или delta-режим с глотанием ошибок.</param>
+    /// <param name="cancellationToken">Токен отмены.</param>
+    private async Task ReloadSilentlySerializedAsync(
+        FirstPageMode mode,
+        CancellationToken cancellationToken)
+    {
+        if (!IsAuthenticated)
         {
-            Interlocked.Exchange(ref _outboxReloadRequested, 1);
+            return;
+        }
+
+        if (Interlocked.CompareExchange(ref _silentReloadActive, 1, 0) != 0)
+        {
+            Interlocked.Exchange(ref _silentReloadRequested, 1);
 
             return;
         }
@@ -782,20 +891,20 @@ public sealed partial class FavoritesViewModel : ObservableObject
         {
             do
             {
-                Interlocked.Exchange(ref _outboxReloadRequested, 0);
+                Interlocked.Exchange(ref _silentReloadRequested, 0);
 
                 if (!IsAuthenticated)
                 {
                     return;
                 }
 
-                await LoadAsync(FirstPageMode.Silent, cancellationToken);
+                await LoadAsync(mode, cancellationToken);
             }
-            while (Interlocked.Exchange(ref _outboxReloadRequested, 0) == 1);
+            while (Interlocked.Exchange(ref _silentReloadRequested, 0) == 1);
         }
         finally
         {
-            Volatile.Write(ref _outboxReloadActive, 0);
+            Volatile.Write(ref _silentReloadActive, 0);
         }
     }
 
@@ -922,7 +1031,8 @@ public sealed partial class FavoritesViewModel : ObservableObject
     }
 
     /// <summary>
-    /// Режим загрузки первой страницы: показать индикатор, обновить молча или повторить в фоне.
+    /// Режим загрузки первой страницы: показать индикатор, обновить молча, повторить в фоне
+    /// или обновить по delta-событию.
     /// </summary>
     private enum FirstPageMode
     {
@@ -934,5 +1044,11 @@ public sealed partial class FavoritesViewModel : ObservableObject
         /// Попытка цикла автоповтора: как <see cref="Silent"/>, но ошибка не стирается до ответа.
         /// </summary>
         Retry,
+
+        /// <summary>
+        /// Тихое перечитывание по delta-событию: ошибка чтения глотается без новой ошибки,
+        /// автоповтора и сброса показанных строк или пометки офлайна.
+        /// </summary>
+        Sync,
     }
 }

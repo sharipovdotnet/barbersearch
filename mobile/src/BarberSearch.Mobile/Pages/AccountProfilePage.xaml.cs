@@ -1,6 +1,8 @@
 using BarberSearch.Mobile.Core.Auth;
 using BarberSearch.Mobile.Core.Localization;
+using BarberSearch.Mobile.Core.Navigation;
 using BarberSearch.Mobile.Core.Offline;
+using BarberSearch.Mobile.Core.Sync;
 using BarberSearch.Mobile.Core.ViewModels;
 
 namespace BarberSearch.Mobile.Pages;
@@ -23,8 +25,14 @@ namespace BarberSearch.Mobile.Pages;
 /// должен держать её экземпляр после ухода. Событие приходит с фонового потока, поэтому
 /// обработчик сразу переходит в UI-поток.
 /// </para>
+/// <para>
+/// Страница открывается и в обычном режиме, и из конфликта по query-параметру
+/// <c>conflictOperationId</c>: тогда ViewModel заполняет форму из payload конфликтной
+/// операции, а сохранение идёт через резолвер. Подписка на delta живёт только на время
+/// видимости страницы; событие профиля тихо перечитывает <c>/me</c>.
+/// </para>
 /// </remarks>
-public partial class AccountProfilePage : ContentPage
+public partial class AccountProfilePage : ContentPage, IQueryAttributable
 {
     /// <summary>
     /// Маршрут экрана в Shell.
@@ -34,10 +42,12 @@ public partial class AccountProfilePage : ContentPage
     private readonly AccountProfileViewModel _viewModel;
     private readonly TokenSession _session;
     private readonly IOutboxEvents _outboxEvents;
+    private readonly ISyncEvents? _syncEvents;
 
     private IDispatcherTimer? _cooldownTimer;
     private bool _isNavigating;
     private bool _isConfirmingDelete;
+    private Guid? _conflictOperationId;
 
     /// <summary>
     /// Область «страница видна»: из неё растёт автоповтор, пока страница на виду.
@@ -51,10 +61,15 @@ public partial class AccountProfilePage : ContentPage
     /// <param name="session">Сессия, чьё завершение возвращает на вкладку «Профиль».</param>
     /// <param name="outboxEvents">События очереди: по ним экран пересчитывает неподтверждённое
     /// сохранение и после подтверждения тихо перечитывает профиль.</param>
+    /// <param name="syncEvents">
+    /// События delta: по ним экран тихо перечитывает профиль. Необязательный параметр стоит
+    /// последним, чтобы прежние вызовы и DI без источника событий не менялись.
+    /// </param>
     public AccountProfilePage(
         AccountProfileViewModel viewModel,
         TokenSession session,
-        IOutboxEvents outboxEvents)
+        IOutboxEvents outboxEvents,
+        ISyncEvents? syncEvents = null)
     {
         ArgumentNullException.ThrowIfNull(viewModel);
         ArgumentNullException.ThrowIfNull(session);
@@ -65,12 +80,37 @@ public partial class AccountProfilePage : ContentPage
         _viewModel = viewModel;
         _session = session;
         _outboxEvents = outboxEvents;
+        _syncEvents = syncEvents;
 
         BindingContext = viewModel;
+
+        _viewModel.ResolveConflictRequested += OnResolveConflictRequested;
+        _viewModel.ConflictResolved += OnConflictResolved;
     }
 
     /// <summary>
-    /// Читает профиль, запускает таймер кулдауна и подписывается на сессию и события очереди.
+    /// Принимает идентификатор конфликтной операции из маршрута.
+    /// </summary>
+    /// <remarks>
+    /// Обычный режим не содержит этого параметра: тогда страница ведёт себя как раньше.
+    /// Значение может прийти <see cref="Guid"/> или строкой из URL.
+    /// </remarks>
+    /// <param name="query">Параметры маршрута.</param>
+    public void ApplyQueryAttributes(IDictionary<string, object> query)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+
+        _conflictOperationId = query.TryGetValue(SyncRoutes.ConflictOperationIdQuery, out var value)
+            ? value switch
+            {
+                Guid id => id,
+                _ => Guid.TryParse(value?.ToString(), out var parsed) ? parsed : null,
+            }
+            : null;
+    }
+
+    /// <summary>
+    /// Читает профиль, запускает таймер кулдауна и подписывается на сессию, очередь и delta.
     /// </summary>
     /// <remarks>
     /// Область видимости создаётся до первой загрузки: сбой, пришедший из неё, уже может
@@ -95,7 +135,22 @@ public partial class AccountProfilePage : ContentPage
         _cooldownTimer ??= CreateCooldownTimer();
         _cooldownTimer.Start();
 
-        await _viewModel.InitializeAsync();
+        if (_conflictOperationId is { } conflictOperationId)
+        {
+            await _viewModel.InitializeConflictAsync(conflictOperationId);
+        }
+        else
+        {
+            await _viewModel.InitializeAsync();
+        }
+
+        // Подписка на delta создаётся после первого чтения: событие профиля не должно
+        // запускать второе чтение параллельно начальной загрузке экрана.
+        if (_syncEvents is not null)
+        {
+            _syncEvents.Changed -= OnSyncChanged;
+            _syncEvents.Changed += OnSyncChanged;
+        }
 
         if (!_viewModel.IsAuthenticated)
         {
@@ -120,6 +175,11 @@ public partial class AccountProfilePage : ContentPage
         _session.SessionEnded -= OnSessionEnded;
         _outboxEvents.Changed -= OnOutboxChanged;
 
+        if (_syncEvents is not null)
+        {
+            _syncEvents.Changed -= OnSyncChanged;
+        }
+
         base.OnDisappearing();
     }
 
@@ -142,6 +202,34 @@ public partial class AccountProfilePage : ContentPage
     /// </remarks>
     private void OnOutboxChanged(object? sender, OutboxChangedEventArgs e) =>
         Dispatcher.Dispatch(() => _ = _viewModel.OnOutboxChangedAsync(e));
+
+    /// <summary>
+    /// Передаёт событие delta ViewModel в UI-потоке.
+    /// </summary>
+    /// <remarks>
+    /// Событие приходит с потока синхронизации; ViewModel сам отсеивает чужие ресурсы,
+    /// тихо перечитывает профиль и не запускает второе чтение поверх идущего.
+    /// </remarks>
+    /// <param name="sender">Источник событий.</param>
+    /// <param name="e">Применённые изменения ресурса.</param>
+    private void OnSyncChanged(object? sender, SyncAppliedEventArgs e) =>
+        Dispatcher.Dispatch(() => _ = _viewModel.OnSyncAppliedAsync(e.Resource));
+
+    /// <summary>
+    /// Открывает экран сравнения для конфликтной операции в UI-потоке.
+    /// </summary>
+    /// <param name="sender">ViewModel.</param>
+    /// <param name="operationId">Идентификатор операции.</param>
+    private void OnResolveConflictRequested(object? sender, Guid operationId) =>
+        Dispatcher.Dispatch(async () => await OpenConflictAsync(operationId));
+
+    /// <summary>
+    /// Возвращает на предыдущий экран после сохранения конфликтной правки.
+    /// </summary>
+    /// <param name="sender">ViewModel.</param>
+    /// <param name="e">Аргументы события.</param>
+    private void OnConflictResolved(object? sender, EventArgs e) =>
+        Dispatcher.Dispatch(async () => await CloseAsync());
 
     /// <summary>
     /// Удаляет неотправленное сохранение после подтверждения потери правок.
@@ -200,6 +288,51 @@ public partial class AccountProfilePage : ContentPage
         try
         {
             await Shell.Current.GoToAsync("//profile");
+        }
+        finally
+        {
+            _isNavigating = false;
+        }
+    }
+
+    /// <summary>
+    /// Открывает экран сравнения для конфликтной операции.
+    /// </summary>
+    /// <param name="operationId">Идентификатор операции.</param>
+    private async Task OpenConflictAsync(Guid operationId)
+    {
+        if (_isNavigating)
+        {
+            return;
+        }
+
+        _isNavigating = true;
+
+        try
+        {
+            await Shell.Current.GoToAsync(SyncRoutes.ConflictLocation(operationId));
+        }
+        finally
+        {
+            _isNavigating = false;
+        }
+    }
+
+    /// <summary>
+    /// Возвращает назад после сохранения конфликтной правки.
+    /// </summary>
+    private async Task CloseAsync()
+    {
+        if (_isNavigating)
+        {
+            return;
+        }
+
+        _isNavigating = true;
+
+        try
+        {
+            await Shell.Current.GoToAsync("..");
         }
         finally
         {

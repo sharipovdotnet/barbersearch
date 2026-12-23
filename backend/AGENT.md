@@ -4,8 +4,8 @@
 > Code state: **15 projects**. The slice history (R-01…R-54 and later stages) lives in the
 > commit and PR history. §9.13 lists the open minor issues only; the closed history is in
 > `CODE-REVIEW.md`.
-> Tests: **754 domain + 1291 application + 488 infrastructure** unit tests, all green locally
-> (2026-12-03); the whole integration project **380 tests** is green on a local PostgreSQL 16
+> Tests: **882 domain + 1497 application + 682 infrastructure** unit tests, all green locally
+> (2026-12-23); the whole integration project **484 tests** is green on a local PostgreSQL 16
 > via `BARBERSEARCH_TEST_POSTGRES` (the VSTest testhost cannot open its parent process handle
 > in this sandbox, so `dotnet test` runs with `-p:BaseOutputPath=<temp>`, §5.2).
 > `dotnet ef migrations has-pending-model-changes` reports no pending changes.
@@ -27,7 +27,8 @@
 [§19. Email outbox](#19-email-outbox-added-2026-11-09) ·
 [§20. Push notifications: reminders and booking events](#20-push-notifications-reminders-and-booking-events-added-2026-11-15) ·
 [§21. Версионирование API](#21-версионирование-api-added-2026-12-11-r-55) ·
-[§22. Чат с поддержкой](#22-чат-с-поддержкой-обращения-и-очередь-оператора-added-2026-12-19)
+[§22. Чат с поддержкой](#22-чат-с-поддержкой-обращения-и-очередь-оператора-added-2026-12-19) ·
+[§23. User sync](#23-user-sync-delta-endpoint-tombstones-and-conditional-writes-added-2026-12-23)
 
 ---
 
@@ -149,10 +150,10 @@ backend/                                  ← workspace root
         │                                   SupportTelegramNotifier, очистка (§22)
         │
         ├── BarberSearch.Infrastructure.Postgresql/   ← Npgsql provider, DbContext, configs, repositories
-        │   ├── Configurations/           ← 31 × IEntityTypeConfiguration<T>
-        │   ├── Migrations/               ← 53 migrations + ApplicationDbContextModelSnapshot
-        │   ├── Repositories/             ← RepositoryBase<T> + 25 repository implementations
-        │   ├── ApplicationDbContext.cs   ← 31 DbSet + ApplyConfigurationsFromAssembly + extensions
+        │   ├── Configurations/           ← 32 × IEntityTypeConfiguration<T>
+        │   ├── Migrations/               ← 54 migrations + ApplicationDbContextModelSnapshot
+        │   ├── Repositories/             ← RepositoryBase<T> + 26 repository implementations
+        │   ├── ApplicationDbContext.cs   ← 32 DbSet + ApplyConfigurationsFromAssembly + extensions
         │   ├── DependencyInjection.cs    ← AddPostgresInfrastructure / AddRepositories
         │   └── BarberSearch.Infrastructure.Postgresql.csproj → Application, Domain
         │
@@ -205,7 +206,7 @@ backend/                                  ← workspace root
             ├── OpenApi/                  ← Bearer security scheme для Swagger UI
             ├── Common/                   ← ApiController (Result → HTTP) + FailureProblemDetails (ErrorType → status)
             │                               + MediaDelivery (разбор ?size, ETag/304, политика кэша)
-            ├── Controllers/              ← 38 контроллеров: 37 доменных (173 endpoints) + AuthController (14 actions)
+            ├── Controllers/              ← 39 контроллеров: 38 доменных (178 endpoints) + AuthController (14 actions)
             ├── Deployment/               ← StartupSettings, DataProtection, ForwardedHeaders, CORS,
             │                               rate limit, health checks + Serilog wiring (§18):
             │                               SerilogExtensions, LoggingLevels, FileLoggingSettings,
@@ -591,8 +592,8 @@ dotnet exec XunitRunner.dll <absolute path to BarberSearch.Application.UnitTests
 dotnet exec XunitRunner.dll <absolute path to BarberSearch.Infrastructure.UnitTests.dll>
 ```
 
-Актуальный baseline на 2026-12-04 (срез «вход по 4-значному коду»): domain **769**,
-application **1318**, infrastructure **491**, integration **398** — всего **2976**, все зелёные
+Актуальный baseline на 2026-12-23 (срез «User sync»): domain **882**,
+application **1497**, infrastructure **682**, integration **484** — всего **3545**, все зелёные
 на локальной PostgreSQL.
 История прогонов по срезам и
 негативные проверки живут в описании PR: отдельного `HANDOFF.md` в репозитории нет.
@@ -2713,7 +2714,7 @@ Caching before measuring is how a system becomes fast and wrong at the same time
 
 ## 16. Web / API layer (added 2026-10-16)
 
-**37 domain controllers (+ `AuthController`), 187 endpoints: 173 domain + 14 auth** — one endpoint
+**38 domain controllers (+ `AuthController`), 192 endpoints: 178 domain + 14 auth** — one endpoint
 per Application operation, plus the fourteen `AuthController` actions (§17). The route always names
 the aggregate that owns the child entity:
 
@@ -2751,6 +2752,7 @@ the aggregate that owns the child entity:
 | `AdminStatisticsController` | `api/admin/statistics` | 1 (aggregate read, admin only, required period) |
 | `BarberStatisticsController` | `api/barber/statistics` | 1 (aggregate read, `BarberOnly`, local salon days; `no-store` set by the action) |
 | `BarberRequestsController` | `api/barber-requests` | 2 (create + mine) |
+| `SyncController` | `api/sync` | 5 (delta reads for `bookings`, `favorites`, `reviews`, `profile`, `support`; §23) |
 | `AdminBarberRequestsController` | `api/admin/barber-requests` | 4 (list + by id + approve + reject, admin only) |
 | `PushDevicesController` | `api/push/devices` | 2 (register + unregister an FCM device; any authenticated role, `204`, §20.4) |
 | `AddressesController` | `api/addresses` | 2 (city suggestions anonymous, address suggestions any authenticated role, `addresses` limiter, §12) |
@@ -4417,6 +4419,10 @@ ProblemDetails (без 302), старый refresh `401`, `login` с новым �
 нового отзыва, и отдать это право админу значило бы дать ему менять историю автора.
 `Publish`/`Hide` отзыва и четыре admin-действия профиля закрыты атрибутом на действии, а не
 проверкой в обработчике: там решение зависит от роли, а не от загруженного ресурса.
+Снимок `current` конфликтного `409` читает тот же владелец из `ICurrentUser` и не расширяет права:
+для брони — владелец, барбер профиля или администратор; для отзыва — автор или администратор;
+профиль — только свой (`GET api/users/me`). Чужая сущность даёт `null`, и контроллер отвечает
+прежним `ProblemDetails` без `current` (§23).
 
 Салон (2026-11-06, issue-48) — первый ресурс с «мягким» владельцем: `OwnerUserId` nullable,
 `NULL` значит «салон создан администратором», и такой салон правит только администратор.
@@ -6295,6 +6301,10 @@ URL, который клиент вызвал: легаси-трафик счи�
 Необязательные поля `idempotencyKey` в запросах создания отзыва/обращения и отмены брони и
 новые коды `*idempotencyKey`/`*idempotencyConflict` из этапа 2 офлайн-очереди — аддитивные:
 запрос без ключа получает прежние `201`/`204`/`409`, поэтому `v2` не вводится.
+Delta-эндпоинты `api/v1/sync/{resource}`, необязательное поле `expectedUpdatedAt` в правке
+отзыва и профиля, необязательный query-параметр `expectedUpdatedAt` у `DELETE api/v1/reviews/{id}`,
+расширение `current` у `409` и новые коды `review.delete.concurrencyConflict`/`sync.*` — тоже
+аддитивные: старый клиент не передаёт новое поле и читает прежние ответы. `v2` не вводится (§23).
 
 Порядок для v2: добавить `ApiVersions.V2` в `ApiVersions.cs`; объявить
 `[ApiVersion(ApiVersions.V2)]` на новых действиях, а изменённое поведение продублировать — у v2
@@ -6682,3 +6692,210 @@ scope берётся `ISupportRequestRepository`. Удаляются тольк�
 | Infrastructure | `Configurations/SupportRequestConfiguration.cs`, `SupportMessageConfiguration.cs`, `Repositories/SupportRequestRepository.cs` (включая `GetRecentByUserAsync` в `BookingRepository`), `ApplicationDbContext` (`SupportRequests`, `SupportMessages`), миграции `20261219110621_AddSupportRequests` и `20261222192614_AddOutboxIdempotency` |
 | Web | `Controllers/SupportRequestsController.cs`, `AdminSupportRequestsController.cs`, `Support/SupportRequestCleanupService.cs`, `Deployment/StartupSettings.cs` (чтение/проверка `Support`), `Program.cs` (регистрация опций и воркера), `Common/ApiController.cs` (`ToCreatedActionResult`, `ToCreateResult`, `ToSendMessageResult`), `appsettings.json`; тесты — Domain/Application/Infrastructure/Integration |
 | Deploy | `deploy/.env.production.example` (блок `Support`), `DEPLOY.md` §4.8; локальный шаблон — `backend/.env.example` |
+
+---
+
+## 23. User sync: delta endpoint, tombstones and conditional writes (added 2026-12-23)
+
+**Scope.** Five user-owned resources are synchronised incrementally: `bookings`, `favorites`,
+`reviews`, `profile`, `support`. Public catalogues, search, barber profiles, the barber cabinet,
+admin lists and counters stay on their existing online endpoints and TTL cache. One endpoint per
+resource, always self-only: the owner comes from `ICurrentUser.RequireUserId()` (claim `sub`),
+there is no `userId` parameter and an administrator gets no foreign delta here.
+
+### 23.1 Routes and contracts
+
+`SyncController` (`api/v{version:apiVersion}/sync`, `[ApiVersion(ApiVersions.V1)]`,
+`[Authorize]`) exposes five explicit GET actions:
+
+| Action | Response |
+|---|---|
+| `GET api/v1/sync/bookings?cursor=&limit=` | `SyncPageResponse<BookingResponse>` |
+| `GET api/v1/sync/favorites?cursor=&limit=` | `SyncPageResponse<FavoriteBarberResponse>` |
+| `GET api/v1/sync/reviews?cursor=&limit=` | `SyncPageResponse<MyReviewResponse>` |
+| `GET api/v1/sync/profile?cursor=&limit=` | `SyncPageResponse<MyProfileResponse>` |
+| `GET api/v1/sync/support?cursor=&limit=` | `SyncPageResponse<SupportRequestDetailResponse>` |
+
+Contracts live in `BarberSearch.Contracts/Sync`: `SyncChangeResponse<T>(Id, UpdatedAt, DeletedAt,
+Data)`, `SyncPageResponse<T>(Items, NextCursor, HasMore)` and
+`SyncSnapshotResponse<T>(Resource, Id, UpdatedAt, Data)`. A live row has `UpdatedAt != null` and
+`Data != null`; a tombstone has `UpdatedAt == null`, `DeletedAt != null` and `Data == null`.
+`SyncSnapshotResponse<T>` is the `current` extension of a conflict `409`, not a page item.
+`MyProfileResponse` gained a trailing `DateTimeOffset UpdatedAt` (additive JSON field
+`updatedAt`): it is the profile version and the same value the profile delta returns.
+
+`cursor` is optional; absent or empty means a full synchronisation, a malformed value is
+`400 sync.cursor.invalid`. `limit` defaults to 100 and accepts 1..200, otherwise
+`400 sync.limit.invalid`. All errors are ordinary `ProblemDetails` with `errorCodes` and no
+`current`. Anonymous is `401`, an unknown route is `404`. The endpoint only reads, so no CSRF
+header is required and a cookie client may call it; there is no dedicated rate-limit policy,
+the global authenticated-read limit applies.
+
+### 23.2 Version, cursor and epoch
+
+`updatedAt` is the resource version — there is no `version` column and no `If-Match` header.
+The cursor is an opaque base64url JSON payload
+`{"v":1,"e":<epoch>,"u":"<userId>","r":"<resource>","t":"<timestamp>","id":"<guid>"}`:
+`v` is the format version, `e` the sync epoch, `u` the owner, `r` the resource, `t` the moment
+of the last row (`updated_at` for live rows, `deleted_at` for tombstones) and `id` its
+identifier. `SyncCursorCodec` encodes and validates it in Application; the full cursor is never
+logged (it contains the user id).
+
+Bad base64, JSON or shape is `400 sync.cursor.invalid`; a different owner, resource, epoch or
+an unknown version is `409 sync.cursor.reset` and no data is returned, so a foreign cursor
+cannot open foreign rows. The epoch is configuration `Sync:CurrentEpoch`
+(`SyncOptions.CurrentEpoch`, default `1`, read and range-checked in `StartupSettings`) and is
+registered as a singleton in `Program.cs`. Changing it is an explicit server-side reset for all
+clients: old cursors get `409 sync.cursor.reset`, and the mobile client starts a full
+synchronisation of a new generation without discarding its old local rows until it completes.
+
+Ordering and pagination are keyset on `(at, id)` ascending, never offset. The request reads
+`limit + 1` rows: the extra row sets `HasMore` but is not returned. A non-empty page always
+returns `NextCursor` (also when `HasMore == false`); an empty full page returns
+`NextCursor = null` so the client does not store an eternal cursor and repeats a full check.
+`HasMore` and `NextCursor` follow the same rule on every resource.
+
+### 23.3 Resource semantics and tombstones
+
+- `bookings` — every booking of the user in any status (`BookingResponse`), no tombstones.
+  `updated_at` moves on confirmation, reschedule, cancellation, completion, no-show, barber note
+  and price change; all existing domain paths already call `MarkUpdated`.
+- `favorites` — favourite membership (`FavoriteBarberResponse`, `Id = barberProfileId`,
+  `UpdatedAt = favorite_barbers.updated_at`). Removing a favourite writes a tombstone; adding it
+  back clears the tombstone in the same transaction.
+- `reviews` — the author's reviews in any status (`MyReviewResponse`, `UpdatedAt = reviews.updated_at`).
+  Edit, publication, hiding and moderation move `updated_at`; deleting a review writes a tombstone.
+  Admin `Publish`/`Hide` never write a tombstone: that is an update, not a deletion.
+- `profile` — the current user (`MyProfileResponse` with `UpdatedAt`), at most one row. Name,
+  phone, avatar and its moderation, verification and last login move `User.UpdatedAt`.
+- `support` — the user's requests with the full message feed (`SupportRequestDetailResponse`,
+  `UpdatedAt = support_requests.updated_at`). Messages, reads, closing and reopening (including
+  an operator reply) move `updated_at`; there are no deletions.
+
+Full synchronisation (no cursor) returns only live rows; tombstones never appear there because
+the client has no old state to delete. Incremental synchronisation merges live rows and the
+resource's tombstones after the cursor. The repository reads both sources in `(at, id)` order,
+each capped at `limit + 1`, and merges them in memory — the global first page is correct without
+a SQL `UNION`; identifier tie-breaking uses the canonical UUID string order, which matches
+PostgreSQL `uuid` byte order.
+
+Historical deletions are not backfilled: before this slice there were no canonical cursors, and
+the first contact is a full synchronisation that simply does not return deleted rows. A new
+favourite uses the same `barberProfileId`, so its handler must clear the tombstone; a new review
+always gets a new id.
+
+### 23.4 Schema and migration
+
+Migration `20261223061624_AddUserSync` creates the infrastructure table `sync_tombstones`
+(`user_id`, `resource`, `entity_id`, `deleted_at`; composite primary key
+`pk_sync_tombstones`; FK `fk_sync_tombstones_users_user_id` to `users` with `ON DELETE CASCADE`;
+check `ck_sync_tombstones_resource`: `resource IN ('favorites', 'reviews')`) and the index
+`ix_sync_tombstones_user_id_resource_deleted_at_id` on
+`(user_id, resource, deleted_at, entity_id)`. It also adds the delta indexes
+`ix_bookings_user_id_updated_at_id`, `ix_reviews_user_id_updated_at_id`,
+`ix_favorite_barbers_user_id_updated_at_id` and `ix_support_requests_user_id_updated_at_id`
+(`users` is read by primary key and gets no new index). `Down` drops the table and those four
+indexes. The model has no new domain columns, no `deleted_at` on domain entities and no separate
+version column; `dotnet ef migrations has-pending-model-changes` is clean.
+
+`SyncTombstone` is an infrastructure entity (`Infrastructure.Postgresql/Sync`), configured by
+`SyncTombstoneConfiguration`, mapped as `ApplicationDbContext.SyncTombstones`; the domain knows
+nothing about it. Handlers write tombstones through the Application abstraction
+`ISyncTombstones` (`SyncTombstoneStore`): `AddUserFavoriteHandler` clears a favourite tombstone
+after a successful save; `RemoveUserFavoriteHandler` is wrapped in `IUnitOfWork` and stages the
+tombstone before saving; `DeleteReviewHandler` stages the `reviews` tombstone in its existing
+transaction right before the hard delete. `StageDeletionAsync` adds the row to the context and
+the handler's own `SaveChanges` persists it, so the delete and the tombstone are atomic;
+`RemoveDeletionAsync` removes the favourite tombstone immediately inside the handler's
+transaction. `deleted_at` is UTC from the application `TimeProvider`, never the system clock in
+Web. A repeated deletion replaces `deleted_at`; a repeated delete of an already deleted review is
+the existing `404`.
+
+### 23.5 Conditional writes and `409 current`
+
+`UpdateReviewRequest` and `UpdateUserProfileRequest` carry a trailing optional
+`DateTimeOffset? ExpectedUpdatedAt = null`; `DELETE api/v1/reviews/{id}` takes the optional query
+`expectedUpdatedAt` (no DELETE body). Cancel booking has no version: its idempotency is the
+existing `idempotencyKey` and its conflict is the current status. A missing/null version keeps
+the previous unconditional behaviour for the web client and old app builds.
+
+Handlers check the version **after** loading the entity and verifying ownership and **before**
+mutating it:
+
+1. equal to the loaded `UpdatedAt` — the ordinary write;
+2. different, but the requested state already equals the current one after the domain's
+   normalisation (review: rating and trimmed text; profile: first/last name, phone value object
+   and trimmed/blank-to-null avatar) — success without a write and without moving `UpdatedAt`
+   (update review returns `UpdateReviewResponse` with the current `IsPublished`/`UpdatedAt`;
+   profile returns `204`);
+3. otherwise — `409` with the public code.
+
+Codes: review update keeps `review.update.concurrencyConflict`; review delete uses the new
+`review.delete.concurrencyConflict`; profile keeps `user.update.concurrencyConflict`; booking
+cancel keeps `booking.cancel.invalidStatus` (terminal status) and `booking.update.concurrencyConflict`
+(race). `ApiErrorCodes.Booking.CancelInvalidStatus` was added as a constant for the existing
+string value. `review.add.uniqueViolation` and `support.*` keep their old shape and no `current`.
+The existing `xmin` optimistic lock remains the last line of defence: a loser of a simultaneous
+write still gets `DbUpdateConcurrencyException`, mapped by the repository to the same
+`{operation}.concurrencyConflict` `409`, and the controller attaches the snapshot in that case too.
+
+`FailureProblemDetails` exposes `CURRENT_EXTENSION = "current"` and
+`CreateConflictWithCurrent<T>(failure, current)`: status `409`, the same `title`, `detail` and
+`errorCodes` as the ordinary failure, plus `current = SyncSnapshotResponse<T>`. `current.data`
+is the same DTO as the ordinary read/delta row. `ReviewsController` (Update, Delete),
+`UsersController` (UpdateProfile) and `BookingsController` (Cancel) read the snapshot through
+`ISyncSnapshotReader` only for the listed conflict codes:
+
+- review update/delete — the review snapshot for the author (or an administrator for update);
+  delete of a missing review stays `404` and reads no snapshot;
+- profile — the caller's own profile; an administrator editing another user's profile gets the
+  plain `409` (a foreign profile is never put into `current`);
+- booking cancel — the booking snapshot for its owner, the barber of the profile or an
+  administrator; only for `booking.cancel.invalidStatus` and
+  `booking.update.concurrencyConflict`, not for `404`.
+
+If the snapshot cannot be read (missing, foreign, any error except cancellation), the controller
+returns the previous `ProblemDetails` without `current`: a failed read never turns the original
+`409` into `500`. `ISyncSnapshotReader` takes the owner from `ICurrentUser` and enforces the
+same ownership rules as the operation, so `current` does not widen access. Old clients ignore
+the unknown extension and keep working from `errorCodes`.
+
+### 23.6 Idempotency, rights and API version
+
+Deltas are read-only and idempotent: repeating a page with the same cursor returns the same rows
+and the client upserts by `(owner, resource, entityId)`. Full sync never stores client state on
+the server. `expectedUpdatedAt` and the existing `idempotencyKey` are separate: the key answers
+"same request again", the version answers "the user saw this state"; a repeat with the same
+body and an old version is a no-op success, not a conflict. Cancel with the same key returns
+`204` even on a cancelled booking; a different key returns `409 booking.cancel.invalidStatus`
+with the booking in `current`.
+
+`ISyncRepository` lives in `Application/Sync` and is implemented by `SyncRepository` in
+Infrastructure; the five query handlers (`GetSyncBookings`, `GetSyncFavorites`, `GetSyncReviews`,
+`GetSyncProfile`, `GetSyncSupport`) share `SyncQueryRunner` (owner, limit, cursor, `limit + 1`,
+page builder). `ISyncSnapshotReader` is implemented by `SyncSnapshotReader`. All three
+abstractions are registered scoped in `AddRepositories`.
+
+The API stays at **v1**: the endpoint, the optional `expectedUpdatedAt` fields, the `current`
+extension and the new codes are additive, so no `v2` is introduced and `frontend/` is unchanged.
+The legacy unversioned `/api/sync/...` path works through the existing rewrite middleware.
+
+### 23.7 Tests and files
+
+Application unit: `SyncHandlerTests` (tombstone add/remove/rollback, delete tombstone, conditional
+writes with matching, mismatching and absent version, no-op success, `GetMyProfile` `UpdatedAt`,
+delta limit/cursor/error cases). Infrastructure unit: `SyncCursorCodecTests` and
+`SyncInfrastructureTests` (model of `sync_tombstones`, four `updated_at` indexes, SQL of the
+favourite/review sync builders, migration present, generated `Up` SQL and `Down` rollback).
+Integration: `SyncEndpointTests`, `SyncConflictTests`, `SyncIdempotencyTests`, `SyncSupportTests`
+(all five resources, full/incremental, pagination, tombstones, `updated_at` changes, user
+isolation, foreign cursor and epoch reset, malformed cursor and limit, anonymous/404, `409 current`
+for review update/delete, profile and booking cancel, no-op success, legacy requests without the
+field, concurrent write, repeated delete/page, support versions with the full feed).
+
+| Layer | Files |
+|---|---|
+| Contracts | `Sync/SyncChangeResponse.cs`, `SyncPageResponse.cs`, `SyncSnapshotResponse.cs`; `Users/Me/MyProfileResponse.cs` (`UpdatedAt`); `Reviews/UpdateReview/UpdateReviewRequest.cs` and `Users/UpdateUserProfile/UpdateUserProfileRequest.cs` (`ExpectedUpdatedAt`); `Common/ApiErrorCodes.cs` (`Sync.*`, `Review.DeleteConcurrencyConflict`, `Booking.CancelInvalidStatus`) |
+| Application | `Sync/` — `SyncOptions`, `SyncResources`, `SyncCursor`, `SyncCursorCodec`, `SyncChange`, `SyncPage`, `SyncPageBuilder`, `SyncPaging`, `SyncQuerySupport`, `SyncQueryRunner`, `ISyncRepository`, `ISyncTombstones`, `ISyncSnapshotReader`, `GetSync*/`; `Reviews/UpdateReview`, `Reviews/DeleteReview`, `Users/UpdateUserProfile`, `Users/AddUserFavorite`, `Users/RemoveUserFavorite` |
+| Infrastructure | `Sync/SyncTombstone.cs`, `Configurations/SyncTombstoneConfiguration.cs`, `ApplicationDbContext.SyncTombstones`, `Repositories/SyncRepository.cs`, `SyncTombstoneStore.cs`, `SyncSnapshotReader.cs`, `UserRepository.BuildSyncFavoritesQuery`, `ReviewRepository.BuildSyncReviewsQuery`, migration `20261223061624_AddUserSync` |
+| Web | `Controllers/SyncController.cs`; `Common/FailureProblemDetails.cs` (`CURRENT_EXTENSION`, `CreateConflictWithCurrent`); `Common/ApiController.cs` (`IsSnapshotConflict`, `ReadSnapshotAsync`); `ReviewsController`, `UsersController`, `BookingsController`; `Deployment/StartupSettings.cs` (`Sync`), `Program.cs` |

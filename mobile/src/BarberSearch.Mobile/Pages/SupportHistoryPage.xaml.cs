@@ -1,4 +1,5 @@
 using BarberSearch.Mobile.Core.Auth;
+using BarberSearch.Mobile.Core.Sync;
 using BarberSearch.Mobile.Core.ViewModels.Support;
 
 namespace BarberSearch.Mobile.Pages;
@@ -20,6 +21,7 @@ public partial class SupportHistoryPage : ContentPage
 
     private readonly SupportHistoryViewModel _viewModel;
     private readonly TokenSession _session;
+    private readonly ISyncEvents? _syncEvents;
 
     private bool _isNavigating;
 
@@ -28,7 +30,15 @@ public partial class SupportHistoryPage : ContentPage
     /// </summary>
     /// <param name="viewModel">Состояние истории.</param>
     /// <param name="session">Сессия, чьё завершение возвращает гейт входа.</param>
-    public SupportHistoryPage(SupportHistoryViewModel viewModel, TokenSession session)
+    /// <param name="syncEvents">
+    /// События delta-синхронизации: история тихо перечитывается по ресурсу <c>support</c>.
+    /// Параметр последний и необязательный, чтобы существующие вызовы (DI и тесты) остались
+    /// прежними.
+    /// </param>
+    public SupportHistoryPage(
+        SupportHistoryViewModel viewModel,
+        TokenSession session,
+        ISyncEvents? syncEvents = null)
     {
         ArgumentNullException.ThrowIfNull(viewModel);
         ArgumentNullException.ThrowIfNull(session);
@@ -37,6 +47,7 @@ public partial class SupportHistoryPage : ContentPage
 
         _viewModel = viewModel;
         _session = session;
+        _syncEvents = syncEvents;
 
         BindingContext = viewModel;
     }
@@ -50,6 +61,8 @@ public partial class SupportHistoryPage : ContentPage
 
         _session.SessionEnded -= OnSessionEnded;
         _session.SessionEnded += OnSessionEnded;
+        _syncEvents?.Changed -= OnSyncChanged;
+        _syncEvents?.Changed += OnSyncChanged;
 
         await _viewModel.InitializeAsync();
     }
@@ -60,6 +73,7 @@ public partial class SupportHistoryPage : ContentPage
     protected override void OnDisappearing()
     {
         _session.SessionEnded -= OnSessionEnded;
+        _syncEvents?.Changed -= OnSyncChanged;
 
         base.OnDisappearing();
     }
@@ -120,4 +134,12 @@ public partial class SupportHistoryPage : ContentPage
     /// <param name="e">Аргументы события.</param>
     private void OnSessionEnded(object? sender, EventArgs e) =>
         Dispatcher.Dispatch(_viewModel.ApplySignedOutState);
+
+    /// <summary>
+    /// Тихо перечитывает первую страницу истории после события delta на UI-потоке.
+    /// </summary>
+    /// <param name="sender">Источник события синхронизации.</param>
+    /// <param name="e">Какой ресурс изменился.</param>
+    private void OnSyncChanged(object? sender, SyncAppliedEventArgs e) =>
+        Dispatcher.Dispatch(() => _ = _viewModel.OnSyncAppliedAsync(e.Resource));
 }

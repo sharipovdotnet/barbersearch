@@ -7,6 +7,7 @@ using BarberSearch.Mobile.Core.Auth;
 using BarberSearch.Mobile.Core.Formatting;
 using BarberSearch.Mobile.Core.Localization;
 using BarberSearch.Mobile.Core.Offline;
+using BarberSearch.Mobile.Core.Sync;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 
@@ -49,6 +50,8 @@ public sealed partial class SupportRequestViewModel : ObservableObject
     private int _generation;
     private int _stateVersion;
     private int? _loadedGeneration;
+    private int _syncReloadActive;
+    private int _syncReloadPending;
     private bool _isVisible = true;
     private DateTimeOffset? _offlineSavedAt;
 
@@ -240,6 +243,133 @@ public sealed partial class SupportRequestViewModel : ObservableObject
         NotifyViewState();
 
         await LoadDetailAsync(requestId, cancellationToken);
+    }
+
+    /// <summary>
+    /// Тихо перечитывает открытое обращение после события delta-синхронизации.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Реагирует только на ресурс <c>support</c>. Деталь читается штатным путём этапа 1 (с
+    /// обновлением снимка) и применяется через общую сверку ленты: сообщения с одинаковым
+    /// идентификатором не дублируются, а неподтверждённых строк очереди на этой странице
+    /// нет — она только для чтения. Отметка прочтения остаётся онлайн-операцией и
+    /// отправляется только для свежего ответа сети при видимой странице.
+    /// </para>
+    /// <para>
+    /// Индикатор загрузки и ошибки экрана не включаются. Сбой чтения остаётся тихим и
+    /// оставляет показанную переписку и пометку офлайна; <c>401</c> гасит сессию. Пока идёт
+    /// загрузка, событие запоминается и выполняется одним отложенным проходом без
+    /// параллельного запроса.
+    /// </para>
+    /// </remarks>
+    /// <param name="resource">Ресурс, принятый delta-движком.</param>
+    /// <param name="cancellationToken">Токен отмены.</param>
+    public async Task OnSyncAppliedAsync(
+        SyncResource resource,
+        CancellationToken cancellationToken = default)
+    {
+        if (resource != SyncResource.Support
+            || !IsSignedIn
+            || !_isVisible
+            || _requestId is null
+            || cancellationToken.IsCancellationRequested)
+        {
+            return;
+        }
+
+        if (Interlocked.CompareExchange(ref _syncReloadActive, 1, 0) != 0)
+        {
+            Interlocked.Exchange(ref _syncReloadPending, 1);
+
+            return;
+        }
+
+        try
+        {
+            do
+            {
+                Interlocked.Exchange(ref _syncReloadPending, 0);
+                await RefreshFromSyncAsync(cancellationToken);
+            }
+            while (Interlocked.Exchange(ref _syncReloadPending, 0) == 1);
+        }
+        finally
+        {
+            Interlocked.Exchange(ref _syncReloadActive, 0);
+        }
+    }
+
+    /// <summary>
+    /// Один тихий проход перечитывания детали без индикатора загрузки.
+    /// </summary>
+    private async Task RefreshFromSyncAsync(CancellationToken cancellationToken)
+    {
+        if (!IsSignedIn)
+        {
+            return;
+        }
+
+        if (!_session.IsAuthenticated)
+        {
+            ApplySignedOutState();
+
+            return;
+        }
+
+        if (IsLoading || _requestId is not { } requestId)
+        {
+            return;
+        }
+
+        // Поколение и версия состояния на старте: запоздавший ответ не должен перезаписать
+        // более свежую загрузку или состояние нового аккаунта.
+        var generation = _generation;
+        var stateVersion = _stateVersion;
+
+        try
+        {
+            var result = await ReadDetailAsync(requestId, cancellationToken);
+
+            if (generation != _generation
+                || stateVersion != _stateVersion
+                || _requestId != requestId
+                || result.FromCache)
+            {
+                return;
+            }
+
+            var detail = result.Value;
+
+            _detail = detail;
+            _offlineSavedAt = null;
+            TopicLabel = SupportText.Topic(detail.Topic);
+            StatusLabel = SupportText.Status(detail.Status);
+            IsClosed = detail.Status == SupportRequestStatus.Closed;
+            SupportMessageSync.Sync(Messages, detail.Messages);
+            NotifyViewState();
+            await MarkReadIfNeededAsync(detail, cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            return;
+        }
+        catch (Exception exception)
+        {
+            if (stateVersion != _stateVersion)
+            {
+                return;
+            }
+
+            var failure = SupportErrors.Describe(exception, LoadErrorText);
+
+            if (failure.RequiresSignIn)
+            {
+                await EndSessionAsync();
+            }
+
+            // Остальные отказы тихие: показанная переписка и пометка офлайна остаются.
+        }
     }
 
     /// <summary>

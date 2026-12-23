@@ -319,7 +319,8 @@ public sealed partial class BookingListItem : ObservableObject
     public bool HasPendingOperation => _pendingOperation is not null;
 
     /// <summary>
-    /// Подпись состояния операции очереди: «Ожидает отправки», «Отправляется…» или «Не отправлено».
+    /// Подпись состояния операции очереди: «Ожидает отправки», «Отправляется…», «Не отправлено»
+    /// или «Нужно решить».
     /// </summary>
     public string PendingStatusText =>
         _pendingOperation is { } operation ? OutboxText.Status(operation.Status) : string.Empty;
@@ -338,12 +339,34 @@ public sealed partial class BookingListItem : ObservableObject
             : null;
 
     /// <summary>
+    /// Объяснение конфликта операции очереди для человека; <c>null</c>, пока операции нет или
+    /// она не в статусе <c>Conflict</c>.
+    /// </summary>
+    /// <remarks>
+    /// Берётся из <see cref="OutboxText.DescribeConflict"/>: текст объясняет, что сервер изменил
+    /// данные, и не дублируется в разметке. Статус «Нужно решить» уже несёт
+    /// <see cref="PendingStatusText"/>, поэтому отдельного статуса здесь нет.
+    /// </remarks>
+    public string? PendingConflictText =>
+        _pendingOperation is { Status: OutboxOperationStatus.Conflict } operation
+            ? OutboxText.DescribeConflict(operation)
+            : null;
+
+    /// <summary>
     /// Операция очереди отклонена: показываются причина, «Повторить» и «Удалить».
     /// </summary>
     public bool HasPendingFailure => PendingFailureText is not null;
 
     /// <summary>
-    /// Идентификатор операции очереди для ручного повтора или удаления.
+    /// Операция очереди требует решения человека: показываются «Нужно решить» и «Решить»,
+    /// а не «Повторить»/«Удалить», которые остаются только у <c>Failed</c>.
+    /// </summary>
+    public bool HasPendingConflict =>
+        _pendingOperation is { Status: OutboxOperationStatus.Conflict };
+
+    /// <summary>
+    /// Идентификатор операции очереди для ручного повтора, удаления или перехода к сравнению
+    /// конфликта.
     /// </summary>
     public Guid? PendingOperationId => _pendingOperation?.Id;
 
@@ -489,6 +512,8 @@ public sealed partial class BookingListItem : ObservableObject
         OnPropertyChanged(nameof(PendingStatusText));
         OnPropertyChanged(nameof(PendingFailureText));
         OnPropertyChanged(nameof(HasPendingFailure));
+        OnPropertyChanged(nameof(PendingConflictText));
+        OnPropertyChanged(nameof(HasPendingConflict));
         OnPropertyChanged(nameof(PendingOperationId));
         OnPropertyChanged(nameof(PendingOperationKind));
         OnPropertyChanged(nameof(CanReview));

@@ -120,6 +120,22 @@ public sealed class InMemoryOutboxStore : IOutboxStore
     }
 
     /// <inheritdoc />
+    public Task<OutboxOperation?> GetOperationAsync(
+        Guid ownerId,
+        Guid operationId,
+        CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        lock (_gate)
+        {
+            var row = Find(ownerId, operationId);
+
+            return Task.FromResult(row is null ? null : ToOperation(row));
+        }
+    }
+
+    /// <inheritdoc />
     public Task<OutboxOperation?> RetryAsync(
         Guid ownerId,
         Guid operationId,
@@ -132,7 +148,8 @@ public sealed class InMemoryOutboxStore : IOutboxStore
         {
             var row = Find(ownerId, operationId);
 
-            if (row is null || row.Status == OutboxOperationStatus.InFlight)
+            if (row is null
+                || row.Status is OutboxOperationStatus.InFlight or OutboxOperationStatus.Conflict)
             {
                 return Task.FromResult<OutboxOperation?>(null);
             }
@@ -333,6 +350,78 @@ public sealed class InMemoryOutboxStore : IOutboxStore
     }
 
     /// <inheritdoc />
+    public Task<OutboxOperation?> MarkConflictAsync(
+        Guid ownerId,
+        Guid operationId,
+        OutboxConflict conflict,
+        int? httpStatus,
+        string? errorCode,
+        IReadOnlyList<string> errorCodes,
+        DateTimeOffset now,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(conflict);
+        ArgumentNullException.ThrowIfNull(errorCodes);
+        cancellationToken.ThrowIfCancellationRequested();
+
+        lock (_gate)
+        {
+            var row = Find(ownerId, operationId);
+
+            if (row is null || row.Status != OutboxOperationStatus.InFlight)
+            {
+                return Task.FromResult<OutboxOperation?>(null);
+            }
+
+            row.Status = OutboxOperationStatus.Conflict;
+            row.Conflict = conflict;
+            row.LastHttpStatus = httpStatus;
+            row.LastErrorCode = errorCode;
+            row.LastErrorCodes.Clear();
+            row.LastErrorCodes.AddRange(errorCodes);
+            row.NextAttemptAt = null;
+            row.LockedAt = null;
+            row.UpdatedAt = now;
+
+            return Task.FromResult<OutboxOperation?>(ToOperation(row));
+        }
+    }
+
+    /// <inheritdoc />
+    public Task<OutboxOperation?> ResolveConflictAsync(
+        Guid ownerId,
+        Guid operationId,
+        string payloadJson,
+        DateTimeOffset now,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(payloadJson);
+        cancellationToken.ThrowIfCancellationRequested();
+
+        lock (_gate)
+        {
+            var row = Find(ownerId, operationId);
+
+            if (row is null || row.Status != OutboxOperationStatus.Conflict)
+            {
+                return Task.FromResult<OutboxOperation?>(null);
+            }
+
+            row.PayloadJson = payloadJson;
+            row.Status = OutboxOperationStatus.Pending;
+            row.NextAttemptAt = null;
+            row.LockedAt = null;
+            row.Conflict = null;
+            row.LastHttpStatus = null;
+            row.LastErrorCode = null;
+            row.LastErrorCodes.Clear();
+            row.UpdatedAt = now;
+
+            return Task.FromResult<OutboxOperation?>(ToOperation(row));
+        }
+    }
+
+    /// <inheritdoc />
     public Task SetMetaAsync(
         string key,
         string value,
@@ -376,13 +465,24 @@ public sealed class InMemoryOutboxStore : IOutboxStore
             .OrderBy(row => row.Seq)
             .ToList();
 
+        // Конфликт не сливается с новым вводом и не заменяется: пока человек не решил,
+        // повторное действие возвращает ту же строку и не создаёт вторую.
+        var conflict = same.FirstOrDefault(row => row.Status == OutboxOperationStatus.Conflict);
+
+        if (conflict is not null)
+        {
+            return ToOperation(conflict);
+        }
+
         var latest = same.LastOrDefault();
 
         if (latest is not null
             && latest.Status == OutboxOperationStatus.Pending
             && latest.Attempts == 0)
         {
-            latest.PayloadJson = request.PayloadJson;
+            latest.PayloadJson = OutboxPayloadVersion.PreserveExpectedVersion(
+                latest.PayloadJson,
+                request.PayloadJson);
             latest.UpdatedAt = now;
 
             return ToOperation(latest);
@@ -462,6 +562,7 @@ public sealed class InMemoryOutboxStore : IOutboxStore
             PayloadJson = request.PayloadJson,
             IdempotencyKey = request.IdempotencyKey!,
             Status = OutboxOperationStatus.Pending,
+            Conflict = null,
             CreatedAt = now,
             UpdatedAt = now,
         };
@@ -495,7 +596,8 @@ public sealed class InMemoryOutboxStore : IOutboxStore
             row.NextAttemptAt,
             row.LastHttpStatus,
             row.LastErrorCode,
-            row.LastErrorCodes.ToArray());
+            row.LastErrorCodes.ToArray(),
+            row.Conflict);
 
     /// <summary>
     /// Изменяемая строка очереди в памяти.
@@ -533,5 +635,7 @@ public sealed class InMemoryOutboxStore : IOutboxStore
         public string? LastErrorCode { get; set; }
 
         public List<string> LastErrorCodes { get; } = [];
+
+        public OutboxConflict? Conflict { get; set; }
     }
 }

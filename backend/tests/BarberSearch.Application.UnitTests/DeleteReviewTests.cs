@@ -208,6 +208,8 @@ public class DeleteReviewTests
             new FakeUnitOfWork(reviews, profiles),
             new ReviewRatingRecalculator(profiles, reviews),
             FakeCurrentUser.Anonymous(),
+            new FakeSyncTombstones(),
+            new FakeTimeProvider(DateTimeOffset.UtcNow),
             NullLogger<DeleteReviewHandler>.Instance);
 
         var result = await handler.Handle(
@@ -266,12 +268,18 @@ public class DeleteReviewTests
         FakeBarberProfileRepository profiles,
         Guid currentUserId,
         bool isAdmin = false)
-        => new(
+    {
+        var tombstones = new FakeSyncTombstones();
+
+        return new(
             reviews,
-            new FakeUnitOfWork(reviews, profiles),
+            new FakeUnitOfWork(reviews, profiles, tombstones),
             new ReviewRatingRecalculator(profiles, reviews),
             new FakeCurrentUser(currentUserId, isAdmin),
+            tombstones,
+            new FakeTimeProvider(DateTimeOffset.UtcNow),
             NullLogger<DeleteReviewHandler>.Instance);
+    }
 
     private static BarberProfile CreateProfile()
         => BarberProfile.Create(

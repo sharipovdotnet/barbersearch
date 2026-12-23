@@ -508,6 +508,9 @@ namespace BarberSearch.Infrastructure.Postgresql.Migrations
                     b.HasIndex("UserId", "StartAt")
                         .HasDatabaseName("ix_bookings_user_id_start_at");
 
+                    b.HasIndex("UserId", "UpdatedAt", "Id")
+                        .HasDatabaseName("ix_bookings_user_id_updated_at_id");
+
                     b.ToTable("bookings", null, t =>
                         {
                             t.HasCheckConstraint("ck_bookings_cancellation_idempotency_key", "cancellation_idempotency_key IS NULL OR char_length(cancellation_idempotency_key) BETWEEN 1 AND 128");
@@ -784,6 +787,9 @@ namespace BarberSearch.Infrastructure.Postgresql.Migrations
                     b.HasIndex("UserId", "BarberProfileId")
                         .IsUnique()
                         .HasDatabaseName("ux_favorite_barbers_user_id_barber_profile_id");
+
+                    b.HasIndex("UserId", "UpdatedAt", "Id")
+                        .HasDatabaseName("ix_favorite_barbers_user_id_updated_at_id");
 
                     b.ToTable("favorite_barbers", (string)null);
                 });
@@ -1547,6 +1553,9 @@ namespace BarberSearch.Infrastructure.Postgresql.Migrations
                         .IsDescending(false, true, false)
                         .HasDatabaseName("ix_reviews_user_id_created_at_id");
 
+                    b.HasIndex("UserId", "UpdatedAt", "Id")
+                        .HasDatabaseName("ix_reviews_user_id_updated_at_id");
+
                     b.ToTable("reviews", null, t =>
                         {
                             t.HasCheckConstraint("ck_reviews_idempotency_key", "idempotency_key IS NULL OR char_length(idempotency_key) BETWEEN 1 AND 128");
@@ -1967,6 +1976,9 @@ namespace BarberSearch.Infrastructure.Postgresql.Migrations
                         .IsDescending(false, true, true)
                         .HasDatabaseName("ix_support_requests_user_id_last_message_at");
 
+                    b.HasIndex("UserId", "UpdatedAt", "Id")
+                        .HasDatabaseName("ix_support_requests_user_id_updated_at_id");
+
                     b.ToTable("support_requests", null, t =>
                         {
                             t.HasCheckConstraint("ck_support_requests_closed_at", "((status = 'Closed' AND closed_at IS NOT NULL) OR (status <> 'Closed' AND closed_at IS NULL))");
@@ -2361,6 +2373,36 @@ namespace BarberSearch.Infrastructure.Postgresql.Migrations
                         .HasDatabaseName("ix_audit_log_occurred_at_id");
 
                     b.ToTable("audit_log", (string)null);
+                });
+
+            modelBuilder.Entity("BarberSearch.Infrastructure.Postgresql.Sync.SyncTombstone", b =>
+                {
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.Property<string>("Resource")
+                        .HasColumnType("text")
+                        .HasColumnName("resource");
+
+                    b.Property<Guid>("EntityId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("entity_id");
+
+                    b.Property<DateTimeOffset>("DeletedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("deleted_at");
+
+                    b.HasKey("UserId", "Resource", "EntityId")
+                        .HasName("pk_sync_tombstones");
+
+                    b.HasIndex("UserId", "Resource", "DeletedAt", "EntityId")
+                        .HasDatabaseName("ix_sync_tombstones_user_id_resource_deleted_at_id");
+
+                    b.ToTable("sync_tombstones", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_sync_tombstones_resource", "resource IN ('favorites', 'reviews')");
+                        });
                 });
 
             modelBuilder.Entity("BarberSearch.Infrastructure.Postgresql.Telegram.TelegramUpdate", b =>
@@ -2836,6 +2878,16 @@ namespace BarberSearch.Infrastructure.Postgresql.Migrations
                         .HasConstraintName("fk_working_schedules_barber_salons_barber_salon_id");
 
                     b.Navigation("BarberSalon");
+                });
+
+            modelBuilder.Entity("BarberSearch.Infrastructure.Postgresql.Sync.SyncTombstone", b =>
+                {
+                    b.HasOne("BarberSearch.Domain.Users.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_sync_tombstones_users_user_id");
                 });
 
             modelBuilder.Entity("BarberSearch.Domain.BarberProfiles.BarberProfile", b =>

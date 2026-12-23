@@ -1,5 +1,6 @@
 using System.Collections.Specialized;
 using BarberSearch.Mobile.Core.Auth;
+using BarberSearch.Mobile.Core.Sync;
 using BarberSearch.Mobile.Core.ViewModels.Support;
 
 namespace BarberSearch.Mobile.Pages;
@@ -29,6 +30,7 @@ public partial class SupportRequestPage : ContentPage, IQueryAttributable
 
     private readonly SupportRequestViewModel _viewModel;
     private readonly TokenSession _session;
+    private readonly ISyncEvents? _syncEvents;
 
     private IDisposable? _visibility;
     private Guid? _requestId;
@@ -46,7 +48,15 @@ public partial class SupportRequestPage : ContentPage, IQueryAttributable
     /// </summary>
     /// <param name="viewModel">Состояние обращения.</param>
     /// <param name="session">Сессия, чьё завершение возвращает гейт входа.</param>
-    public SupportRequestPage(SupportRequestViewModel viewModel, TokenSession session)
+    /// <param name="syncEvents">
+    /// События delta-синхронизации: деталь тихо перечитывается по ресурсу <c>support</c>.
+    /// Параметр последний и необязательный, чтобы существующие вызовы (DI и тесты) остались
+    /// прежними.
+    /// </param>
+    public SupportRequestPage(
+        SupportRequestViewModel viewModel,
+        TokenSession session,
+        ISyncEvents? syncEvents = null)
     {
         ArgumentNullException.ThrowIfNull(viewModel);
         ArgumentNullException.ThrowIfNull(session);
@@ -55,6 +65,7 @@ public partial class SupportRequestPage : ContentPage, IQueryAttributable
 
         _viewModel = viewModel;
         _session = session;
+        _syncEvents = syncEvents;
 
         BindingContext = viewModel;
 
@@ -113,6 +124,8 @@ public partial class SupportRequestPage : ContentPage, IQueryAttributable
 
         _session.SessionEnded -= OnSessionEnded;
         _session.SessionEnded += OnSessionEnded;
+        _syncEvents?.Changed -= OnSyncChanged;
+        _syncEvents?.Changed += OnSyncChanged;
 
         _visibility?.Dispose();
         _visibility = PageVisibility.Watch(this, OnShown, OnHidden);
@@ -142,6 +155,7 @@ public partial class SupportRequestPage : ContentPage, IQueryAttributable
         _isVisible = false;
         _viewModel.SetVisible(false);
         _session.SessionEnded -= OnSessionEnded;
+        _syncEvents?.Changed -= OnSyncChanged;
 
         base.OnDisappearing();
     }
@@ -207,6 +221,14 @@ public partial class SupportRequestPage : ContentPage, IQueryAttributable
         Dispatcher.Dispatch(_viewModel.ApplySignedOutState);
 
     /// <summary>
+    /// Тихо перечитывает обращение после события delta на UI-потоке.
+    /// </summary>
+    /// <param name="sender">Источник события синхронизации.</param>
+    /// <param name="e">Какой ресурс изменился.</param>
+    private void OnSyncChanged(object? sender, SyncAppliedEventArgs e) =>
+        Dispatcher.Dispatch(() => _ = _viewModel.OnSyncAppliedAsync(e.Resource));
+
+    /// <summary>
     /// Показывает экран, когда страница или приложение снова видны.
     /// </summary>
     /// <remarks>
@@ -242,6 +264,7 @@ public partial class SupportRequestPage : ContentPage, IQueryAttributable
     /// </remarks>
     private void SuspendVisibility()
     {
+        _syncEvents?.Changed -= OnSyncChanged;
         _visibility?.Dispose();
         _visibility = null;
         _isVisible = false;

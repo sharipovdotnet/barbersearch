@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using BarberSearch.Contracts.Auth.Me;
 using BarberSearch.Contracts.Users.Me;
 
@@ -54,13 +55,23 @@ public interface IAccountApi
     /// <param name="phoneNumber">Телефон либо <c>null</c>, чтобы очистить поле.</param>
     /// <param name="avatarUrl">Текущая ссылка на аватар либо <c>null</c>.</param>
     /// <param name="cancellationToken">Токен отмены.</param>
+    /// <param name="expectedUpdatedAt">
+    /// Версия профиля, которую пользователь видел перед правкой, либо <c>null</c> для
+    /// прежнего безусловного поведения. При расхождении сервер отвечает <c>409</c> с
+    /// расширением <c>current</c>, а при уже применённых данных — успехом без записи.
+    /// </param>
+    [SuppressMessage(
+        "Design",
+        "CA1068",
+        Justification = "Ожидаемая версия идёт после токена отмены, чтобы сохранить прежние позиционные вызовы; именованный аргумент outbox.")]
     Task UpdateProfileAsync(
         Guid userId,
         string firstName,
         string lastName,
         string? phoneNumber,
         string? avatarUrl,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default,
+        DateTimeOffset? expectedUpdatedAt = null);
 
     /// <summary>
     /// Меняет пароль текущего пользователя.

@@ -50,7 +50,8 @@ public interface IOutbox
     /// </summary>
     /// <remarks>
     /// Чистятся HTTP-код и коды ошибок, <c>NextAttemptAt</c> становится «сейчас»; ключ, payload
-    /// и число попыток не меняются. Операция в полёте не трогается.
+    /// и число попыток не меняются. Операция в полёте и конфликт не трогаются: для конфликта
+    /// есть <see cref="IOutboxConflictResolver"/>.
     /// </remarks>
     /// <param name="operationId">Идентификатор операции.</param>
     /// <param name="cancellationToken">Токен отмены.</param>
@@ -58,7 +59,7 @@ public interface IOutbox
     Task<bool> RetryAsync(Guid operationId, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Удаляет ожидающую или неуспешную операцию текущего владельца.
+    /// Удаляет ожидающую, неуспешную или конфликтную операцию текущего владельца.
     /// </summary>
     /// <remarks>
     /// Операция в полёте не удаляется: иначе поздний ответ остался бы без строки, а экран
@@ -84,6 +85,8 @@ public interface IOutbox
     /// Считает неотправленные операции текущего владельца для предупреждения при выходе.
     /// </summary>
     /// <param name="cancellationToken">Токен отмены.</param>
-    /// <returns>Число операций в статусах <c>Pending</c>, <c>InFlight</c> и <c>Failed</c>.</returns>
+    /// <returns>
+    /// Число операций в статусах <c>Pending</c>, <c>InFlight</c>, <c>Failed</c> и <c>Conflict</c>.
+    /// </returns>
     Task<int> CountUnsentAsync(CancellationToken cancellationToken = default);
 }

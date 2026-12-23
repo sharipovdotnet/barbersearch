@@ -277,17 +277,27 @@ public sealed class ReviewRepository : RepositoryBase<Review>, IReviewRepository
     /// <param name="userId">Автор отзыва.</param>
     /// <param name="cursor">Позиция продолжения или <c>null</c> для первой страницы.</param>
     /// <param name="limit">Сколько строк прочитать; <c>null</c> — без ограничения.</param>
+    /// <param name="reviewId">
+    /// Необязательный фильтр по одному отзыву (снимок текущего состояния для <c>409 current</c>);
+    /// применяется до соединений, чтобы не читать остальные отзывы автора.
+    /// </param>
     internal static IQueryable<MyReviewRow> BuildMyReviewsQuery(
         ApplicationDbContext context,
         Guid userId,
         ReviewCursor? cursor = null,
-        int? limit = null)
+        int? limit = null,
+        Guid? reviewId = null)
     {
         ArgumentNullException.ThrowIfNull(context);
 
         var reviews = context.Reviews
             .AsNoTracking()
             .Where(review => review.UserId == userId);
+
+        if (reviewId is { } singleId)
+        {
+            reviews = reviews.Where(review => review.Id == singleId);
+        }
 
         var bookings = context.Bookings.AsNoTracking();
 
@@ -370,7 +380,7 @@ public sealed class ReviewRepository : RepositoryBase<Review>, IReviewRepository
             row.salon.Name));
     }
 
-    private static MyReviewResponse ToMyResponse(MyReviewRow row)
+    internal static MyReviewResponse ToMyResponse(MyReviewRow row)
         => new(
             row.Id,
             row.Rating,
@@ -386,6 +396,107 @@ public sealed class ReviewRepository : RepositoryBase<Review>, IReviewRepository
                 row.Price,
                 row.ServiceName,
                 row.SalonName));
+
+    /// <summary>
+    /// Delta-проекция своих отзывов: те же соединения контекста визита, что у списка
+    /// «мои отзывы», но порядок <c>(updated_at, id)</c> и keyset-фильтр по нему.
+    /// </summary>
+    /// <param name="context">Контекст базы данных.</param>
+    /// <param name="userId">Автор отзыва.</param>
+    /// <param name="afterAt">Момент последней отданной строки либо <c>null</c> для полной выдачи.</param>
+    /// <param name="afterId">Идентификатор последней отданной строки.</param>
+    /// <param name="limit">Сколько строк прочитать (pageSize + 1).</param>
+    internal static IQueryable<MyReviewRow> BuildSyncReviewsQuery(
+        ApplicationDbContext context,
+        Guid userId,
+        DateTimeOffset? afterAt,
+        Guid? afterId,
+        int limit)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+
+        var reviews = context.Reviews
+            .AsNoTracking()
+            .Where(review => review.UserId == userId);
+
+        if (afterAt is { } at)
+        {
+            var id = afterId ?? Guid.Empty;
+            reviews = reviews.Where(review =>
+                review.UpdatedAt > at
+                || (review.UpdatedAt == at && review.Id.CompareTo(id) > 0));
+        }
+
+        var bookings = context.Bookings.AsNoTracking();
+
+        var barbers = context.BarberProfiles
+            .AsNoTracking()
+            .Select(profile => new
+            {
+                profile.Id,
+                DisplayName = profile.DisplayName.Value
+            });
+
+        var services = context.BarberServices
+            .AsNoTracking()
+            .Select(service => new
+            {
+                service.Id,
+                service.HairServiceId
+            });
+
+        var hairServices = context.HairServices
+            .AsNoTracking()
+            .Select(hairService => new
+            {
+                hairService.Id,
+                hairService.Name
+            });
+
+        var salons = context.Salons
+            .AsNoTracking()
+            .Select(salon => new
+            {
+                salon.Id,
+                salon.Name,
+                salon.TimeZoneId
+            });
+
+        var joined = from review in reviews
+                     join booking in bookings on review.BookingId equals booking.Id
+                     join barber in barbers on review.BarberProfileId equals barber.Id
+                     join service in services on booking.BarberServiceId equals service.Id
+                     join hairService in hairServices on service.HairServiceId equals hairService.Id
+                     join salon in salons on booking.SalonId equals salon.Id
+                     select new
+                     {
+                         review,
+                         booking,
+                         barber,
+                         hairService,
+                         salon
+                     };
+
+        return joined
+            .OrderBy(row => row.review.UpdatedAt)
+            .ThenBy(row => row.review.Id)
+            .Take(limit)
+            .Select(row => new MyReviewRow(
+                row.review.Id,
+                row.review.Rating,
+                row.review.Text,
+                row.review.IsPublished,
+                row.review.CreatedAt,
+                row.review.UpdatedAt,
+                row.barber.Id,
+                row.barber.DisplayName,
+                row.booking.Id,
+                row.booking.StartAt,
+                row.salon.TimeZoneId,
+                row.booking.Price,
+                row.hairService.Name,
+                row.salon.Name));
+    }
 
     /// <summary>
     /// Очередь модерации для админского экрана: скрытые отзывы всех барберов,

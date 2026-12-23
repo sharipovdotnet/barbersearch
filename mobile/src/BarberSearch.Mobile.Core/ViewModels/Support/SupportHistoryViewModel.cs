@@ -6,6 +6,7 @@ using BarberSearch.Mobile.Core.Auth;
 using BarberSearch.Mobile.Core.Formatting;
 using BarberSearch.Mobile.Core.Localization;
 using BarberSearch.Mobile.Core.Offline;
+using BarberSearch.Mobile.Core.Sync;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 
@@ -57,6 +58,8 @@ public sealed partial class SupportHistoryViewModel : ObservableObject
     private string? _nextCursor;
     private int _generation;
     private int? _loadedGeneration;
+    private int _syncReloadActive;
+    private int _syncReloadPending;
     private bool _hasLoaded;
 
     /// <summary>
@@ -373,6 +376,139 @@ public sealed partial class SupportHistoryViewModel : ObservableObject
         }
     }
 
+    /// <summary>
+    /// Тихо перечитывает актуальную историю после события delta-синхронизации.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Реагирует только на ресурс <c>support</c>; события остальных ресурсов игнорируются.
+    /// Первая страница читается штатным путём этапа 1 (с обновлением снимка), но уже
+    /// загруженные следующие страницы не исчезают: новые строки встают в начало, а прежние
+    /// строки, которых нет в свежей первой странице, остаются ниже без дублей по
+    /// идентификатору. Курсор продолжения сохраняется, чтобы догрузка не перескочила уже
+    /// показанные страницы.
+    /// </para>
+    /// <para>
+    /// Индикатор загрузки и ошибки экрана не включаются: событие delta — фоновая попытка
+    /// обновления, её сбой оставляет текущие строки, курсор и пометку офлайна. Пока идёт
+    /// загрузка или догрузка, запрос не запускается параллельно; повторные события
+    /// сливаются в один отложенный проход.
+    /// </para>
+    /// </remarks>
+    /// <param name="resource">Ресурс, принятый delta-движком.</param>
+    /// <param name="cancellationToken">Токен отмены.</param>
+    public async Task OnSyncAppliedAsync(
+        SyncResource resource,
+        CancellationToken cancellationToken = default)
+    {
+        if (resource != SyncResource.Support
+            || !IsSignedIn
+            || cancellationToken.IsCancellationRequested)
+        {
+            return;
+        }
+
+        if (Interlocked.CompareExchange(ref _syncReloadActive, 1, 0) != 0)
+        {
+            Interlocked.Exchange(ref _syncReloadPending, 1);
+
+            return;
+        }
+
+        try
+        {
+            do
+            {
+                Interlocked.Exchange(ref _syncReloadPending, 0);
+                await RefreshFirstPageForSyncAsync(cancellationToken);
+            }
+            while (Interlocked.Exchange(ref _syncReloadPending, 0) == 1);
+        }
+        finally
+        {
+            Interlocked.Exchange(ref _syncReloadActive, 0);
+        }
+    }
+
+    /// <summary>
+    /// Один тихий проход перечитывания первой страницы с сохранением уже показанных страниц.
+    /// </summary>
+    private async Task RefreshFirstPageForSyncAsync(CancellationToken cancellationToken)
+    {
+        if (!IsSignedIn)
+        {
+            return;
+        }
+
+        if (!_session.IsAuthenticated)
+        {
+            ApplySignedOutState();
+
+            return;
+        }
+
+        if (IsLoading || IsLoadingMore)
+        {
+            return;
+        }
+
+        var generation = ++_generation;
+        var loaded = _loadedSummaries.ToList();
+        var loadedCursor = _nextCursor;
+
+        try
+        {
+            var result = await ReadHistoryAsync(
+                async ct =>
+                {
+                    var page = await _supportApi.GetRequestsAsync(
+                        cursor: null,
+                        SupportText.HistoryPageSize,
+                        ct);
+
+                    return new SupportHistorySnapshot(
+                        MergeFirstPage(page.Items, loaded),
+                        ChooseNextCursor(page.NextCursor, loadedCursor, loaded.Count));
+                },
+                cancellationToken);
+
+            if (generation != _generation || result.FromCache)
+            {
+                // Ответ из кэша не приносит новых данных и не должен менять пометку офлайна.
+                return;
+            }
+
+            var snapshot = result.Value;
+            ReplaceItems(snapshot.Items);
+            _nextCursor = snapshot.NextCursor;
+            _hasLoaded = true;
+            LoadError = null;
+            LoadMoreError = null;
+            SetOfflineSavedAt(null);
+            NotifyViewState();
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            return;
+        }
+        catch (Exception exception)
+        {
+            if (generation != _generation)
+            {
+                return;
+            }
+
+            var failure = SupportErrors.Describe(exception, LoadErrorText);
+
+            if (failure.RequiresSignIn)
+            {
+                await EndSessionAsync();
+            }
+
+            // Остальные отказы тихие: строки, курсор и пометка офлайна остаются прежними.
+        }
+    }
+
     private async Task LoadMorePageAsync(string cursor, CancellationToken cancellationToken)
     {
         var generation = _generation;
@@ -547,6 +683,54 @@ public sealed partial class SupportHistoryViewModel : ObservableObject
 
         return merged;
     }
+
+    /// <summary>
+    /// Собирает свежую первую страницу с уже загруженными следующими страницами без дублей.
+    /// </summary>
+    /// <param name="page">Свежие строки первой страницы.</param>
+    /// <param name="loaded">Ранее загруженные строки в порядке показа.</param>
+    /// <returns>Новый список: свежие строки сверху, прежние — ниже.</returns>
+    private static List<SupportRequestSummaryResponse> MergeFirstPage(
+        IReadOnlyList<SupportRequestSummaryResponse> page,
+        List<SupportRequestSummaryResponse> loaded)
+    {
+        var merged = new List<SupportRequestSummaryResponse>(page.Count + loaded.Count);
+        var seen = new HashSet<Guid>();
+
+        foreach (var summary in page)
+        {
+            if (seen.Add(summary.Id))
+            {
+                merged.Add(summary);
+            }
+        }
+
+        foreach (var summary in loaded)
+        {
+            if (seen.Add(summary.Id))
+            {
+                merged.Add(summary);
+            }
+        }
+
+        return merged;
+    }
+
+    /// <summary>
+    /// Выбирает курсор продолжения после тихого перечитывания первой страницы.
+    /// </summary>
+    /// <remarks>
+    /// Если ранее были загружены следующие страницы, их курсор остаётся: иначе догрузка
+    /// заново запросила бы уже показанные строки. Когда раньше страницы не было, берётся
+    /// курсор свежей страницы.
+    /// </remarks>
+    private static string? ChooseNextCursor(
+        string? pageCursor,
+        string? loadedCursor,
+        int loadedCount) =>
+        loadedCount > 0 && loadedCursor is not null && pageCursor is not null
+            ? loadedCursor
+            : pageCursor;
 
     /// <summary>
     /// Запоминает момент сохранения показанных данных из кэша и поднимает уведомления пометки.

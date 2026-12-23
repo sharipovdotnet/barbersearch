@@ -105,6 +105,7 @@ public class UserOwnershipTests
             profiles,
             new FakeUnitOfWork(),
             new FakeCurrentUser(user.Id),
+            new FakeSyncTombstones(),
             NullLogger<AddUserFavoriteHandler>.Instance);
 
         var result = await handler.Handle(
@@ -127,6 +128,7 @@ public class UserOwnershipTests
             new FakeBarberProfileRepository(),
             new FakeUnitOfWork(),
             new FakeCurrentUser(user.Id),
+            new FakeSyncTombstones(),
             NullLogger<AddUserFavoriteHandler>.Instance);
 
         var result = await handler.Handle(
@@ -150,6 +152,7 @@ public class UserOwnershipTests
             new FakeBarberProfileRepository(),
             new FakeUnitOfWork(),
             new FakeCurrentUser(Guid.CreateVersion7()),
+            new FakeSyncTombstones(),
             NullLogger<AddUserFavoriteHandler>.Instance);
 
         var result = await handler.Handle(
@@ -171,7 +174,10 @@ public class UserOwnershipTests
         repository.Add(user);
         var handler = new RemoveUserFavoriteHandler(
             repository,
+            new FakeUnitOfWork(),
             new FakeCurrentUser(Guid.CreateVersion7()),
+            new FakeSyncTombstones(),
+            new FakeTimeProvider(DateTimeOffset.UtcNow),
             NullLogger<RemoveUserFavoriteHandler>.Instance);
 
         var result = await handler.Handle(

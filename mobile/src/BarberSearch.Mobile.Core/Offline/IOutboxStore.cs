@@ -50,6 +50,18 @@ public interface IOutboxStore
         CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Читает одну операцию владельца.
+    /// </summary>
+    /// <param name="ownerId">Владелец.</param>
+    /// <param name="operationId">Идентификатор операции.</param>
+    /// <param name="cancellationToken">Токен отмены.</param>
+    /// <returns>Операция либо <c>null</c>, если её нет или чтение не удалось.</returns>
+    Task<OutboxOperation?> GetOperationAsync(
+        Guid ownerId,
+        Guid operationId,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Возвращает ожидающую или неуспешную операцию в <c>Pending</c>, очищая ошибку.
     /// </summary>
     /// <param name="ownerId">Владелец.</param>
@@ -158,6 +170,52 @@ public interface IOutboxStore
         string? errorCode,
         IReadOnlyList<string> errorCodes,
         DateTimeOffset? nextAttemptAt,
+        DateTimeOffset now,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Переводит захваченную операцию в <c>Conflict</c> и сохраняет серверный снимок.
+    /// </summary>
+    /// <remarks>
+    /// Строка должна быть <c>InFlight</c>: поздний результат уже удалённой или разрешённой
+    /// строки не воскрешает её. Ошибки и пауза сбрасываются, <c>locked_at</c> очищается.
+    /// </remarks>
+    /// <param name="ownerId">Владелец.</param>
+    /// <param name="operationId">Идентификатор операции.</param>
+    /// <param name="conflict">Серверный снимок конфликта.</param>
+    /// <param name="httpStatus">HTTP-код ответа.</param>
+    /// <param name="errorCode">Первый публичный код ответа.</param>
+    /// <param name="errorCodes">Все публичные коды ответа.</param>
+    /// <param name="now">Текущий момент UTC.</param>
+    /// <param name="cancellationToken">Токен отмены.</param>
+    /// <returns>Обновлённая операция либо <c>null</c>, если строки нет или она не в полёте.</returns>
+    Task<OutboxOperation?> MarkConflictAsync(
+        Guid ownerId,
+        Guid operationId,
+        OutboxConflict conflict,
+        int? httpStatus,
+        string? errorCode,
+        IReadOnlyList<string> errorCodes,
+        DateTimeOffset now,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Разрешает конфликт: заменяет payload и возвращает строку в <c>Pending</c>.
+    /// </summary>
+    /// <remarks>
+    /// Ключ идемпотентности, вид, ключ сущности и число попыток не меняются. Снимок и ошибки
+    /// очищаются, поэтому строка снова отправляется штатно.
+    /// </remarks>
+    /// <param name="ownerId">Владелец.</param>
+    /// <param name="operationId">Идентификатор операции.</param>
+    /// <param name="payloadJson">Новый payload с актуальной ожидаемой версией.</param>
+    /// <param name="now">Текущий момент UTC.</param>
+    /// <param name="cancellationToken">Токен отмены.</param>
+    /// <returns>Обновлённая операция либо <c>null</c>, если строка не в <c>Conflict</c>.</returns>
+    Task<OutboxOperation?> ResolveConflictAsync(
+        Guid ownerId,
+        Guid operationId,
+        string payloadJson,
         DateTimeOffset now,
         CancellationToken cancellationToken = default);
 
