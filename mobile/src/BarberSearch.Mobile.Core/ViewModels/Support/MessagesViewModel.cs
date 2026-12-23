@@ -1,8 +1,11 @@
 using System.Collections.ObjectModel;
+using System.Text.Json;
+using BarberSearch.Contracts.Common;
 using BarberSearch.Contracts.SupportRequests;
 using BarberSearch.Contracts.SupportRequests.CreateSupportRequest;
 using BarberSearch.Contracts.SupportRequests.SendSupportMessage;
 using BarberSearch.Domain.SupportRequests;
+using BarberSearch.Mobile.Core.Api;
 using BarberSearch.Mobile.Core.Api.Support;
 using BarberSearch.Mobile.Core.Auth;
 using BarberSearch.Mobile.Core.Formatting;
@@ -24,8 +27,8 @@ namespace BarberSearch.Mobile.Core.ViewModels.Support;
 /// здесь остаются активный чат, вводный экран и закрытое обращение для чтения.
 /// </para>
 /// <para>
-/// В ленте только данные сервера: приветствий, автоответов, «печатает…» и оптимистичных
-/// сообщений нет. Опрос идёт таймером страницы через <see cref="PollAsync"/> — Core не
+/// Без очереди в ленте только данные сервера: приветствий, автоответов, «печатает…» и
+/// оптимистичных сообщений нет. Опрос идёт таймером страницы через <see cref="PollAsync"/> — Core не
 /// знает про таймеры. Он работает только пока показан открытый активный чат, не во время
 /// отправки, и не запускает второй запрос поверх идущего. Тихая ошибка опроса не стирает
 /// ленту и не показывает ошибку: следующий тик попробует снова.
@@ -56,9 +59,16 @@ namespace BarberSearch.Mobile.Core.ViewModels.Support;
 /// (общий ключ с экраном детали). Ответ <c>null</c> активного обращения — законный результат
 /// и тоже сохраняется: офлайн по нему открывается вводный экран. Показанные данные из кэша
 /// помечаются <see cref="OfflineNotice"/>; опрос офлайн читает кэш без сети и не стирает
-/// ленту, а отправка, создание и отметка прочитанным остаются онлайн-операциями. После
-/// успешной отправки или создания снимок активного обращения перезаписывается текущей
-/// лентой, чтобы следующий офлайн-опрос её не откатил.
+/// ленту, а без очереди отправка, создание и отметка прочитанным остаются онлайн-операциями.
+/// После успешной отправки или создания снимок активного обращения перезаписывается текущей
+/// лентой, чтобы следующий офлайн-опрос её не откатил. Отметка прочитанным остаётся онлайн
+/// и при включённой очереди.
+/// </para>
+/// <para>
+/// С включённой очередью отправка сообщения и создание обращения сначала ложатся в outbox.
+/// Экран показывает временную строку ленты со статусом операции, а после подтверждения
+/// сервером тихо перечитывает обращение и заменяет её серверным сообщением. Неподтверждённое
+/// состояние живёт только в памяти: в кэш этапа 1 оно не пишется.
 /// </para>
 /// </remarks>
 public sealed partial class MessagesViewModel : ObservableObject
@@ -86,16 +96,23 @@ public sealed partial class MessagesViewModel : ObservableObject
     private readonly ISupportApi _supportApi;
     private readonly TokenSession _session;
     private readonly IOfflineReader? _offline;
+    private readonly IOutbox? _outbox;
+    private readonly IOutboxSync? _outboxSync;
     private readonly SupportReadGate _readGate = new();
 
     private SupportRequestDetailResponse? _active;
     private SupportRequestDetailResponse? _closedRequest;
     private SendAttempt? _sendAttempt;
     private CreateAttempt? _createAttempt;
+    private List<OutboxOperation> _pendingOperations = [];
+    private readonly HashSet<Guid> _pendingDropsOnFreshLoad = [];
+    private readonly HashSet<Guid> _completedOperations = [];
+    private readonly HashSet<Guid> _alreadyActiveNotified = [];
     private int _activeGeneration;
     private int _stateVersion;
     private int? _loadedGeneration;
     private int _mutationEpoch;
+    private int _outboxReloadActive;
     private bool _hasLoadedActive;
     private bool _isPollInFlight;
     private bool _isVisible = true;
@@ -115,10 +132,18 @@ public sealed partial class MessagesViewModel : ObservableObject
     /// Ридер офлайн-чтения; <c>null</c> — чтение идёт прямо в API, как до появления кэша.
     /// Параметр последний и необязательный: существующие вызовы (DI и тесты) остаются прежними.
     /// </param>
+    /// <param name="outbox">
+    /// Очередь отправки сообщений и создания обращения; <c>null</c> — прежний прямой путь в API.
+    /// </param>
+    /// <param name="outboxSync">
+    /// Движок отправки очереди; <c>null</c> — экран не просит прогон при появлении и опросе.
+    /// </param>
     public MessagesViewModel(
         ISupportApi supportApi,
         TokenSession session,
-        IOfflineReader? offline = null)
+        IOfflineReader? offline = null,
+        IOutbox? outbox = null,
+        IOutboxSync? outboxSync = null)
     {
         ArgumentNullException.ThrowIfNull(supportApi);
         ArgumentNullException.ThrowIfNull(session);
@@ -126,6 +151,8 @@ public sealed partial class MessagesViewModel : ObservableObject
         _supportApi = supportApi;
         _session = session;
         _offline = offline;
+        _outbox = outbox;
+        _outboxSync = outboxSync;
 
         foreach (var topic in TopicOrder)
         {
@@ -226,19 +253,30 @@ public sealed partial class MessagesViewModel : ObservableObject
     /// Показывать ленту сообщений активного или закрытого обращения.
     /// </summary>
     public bool ShowThread =>
-        IsSignedIn && !IsLoading && LoadError is null && VisibleDetail is not null;
+        IsSignedIn
+        && !IsLoading
+        && LoadError is null
+        && (VisibleDetail is not null || HasVisiblePendingCreate);
 
     /// <summary>
     /// Показывать вводный экран: обращений нет, можно написать новый вопрос.
     /// </summary>
     public bool ShowIntro =>
-        IsSignedIn && !IsLoading && LoadError is null && VisibleDetail is null;
+        IsSignedIn
+        && !IsLoading
+        && LoadError is null
+        && VisibleDetail is null
+        && !HasVisiblePendingCreate;
 
     /// <summary>
     /// Показывать форму ввода: открыт активный чат или вводный экран.
     /// </summary>
     public bool ShowComposer =>
-        IsSignedIn && !IsLoading && LoadError is null && _closedRequest is null;
+        IsSignedIn
+        && !IsLoading
+        && LoadError is null
+        && _closedRequest is null
+        && !HasVisiblePendingCreate;
 
     /// <summary>
     /// Показывать выбор темы: форма видна, активного обращения нет.
@@ -263,7 +301,7 @@ public sealed partial class MessagesViewModel : ObservableObject
     /// <summary>
     /// Есть что показать в шапке: тема и статус видимого обращения.
     /// </summary>
-    public bool HasConversation => VisibleDetail is not null;
+    public bool HasConversation => VisibleDetail is not null || HasVisiblePendingCreate;
 
     /// <summary>
     /// Показывать действие закрытого обращения: «Начать новое обращение».
@@ -275,13 +313,19 @@ public sealed partial class MessagesViewModel : ObservableObject
     /// Подпись темы видимого обращения; <c>null</c>, когда переписки нет.
     /// </summary>
     public string? VisibleTopicLabel =>
-        VisibleDetail is { } detail ? SupportText.Topic(detail.Topic) : null;
+        VisibleDetail is { } detail
+            ? SupportText.Topic(detail.Topic)
+            : TryGetPendingCreate(out _, out var pending) ? SupportText.Topic(pending.Topic) : null;
 
     /// <summary>
     /// Подпись статуса видимого обращения; <c>null</c>, когда переписки нет.
     /// </summary>
     public string? VisibleStatusLabel =>
-        VisibleDetail is { } detail ? SupportText.Status(detail.Status) : null;
+        VisibleDetail is { } detail
+            ? SupportText.Status(detail.Status)
+            : TryGetPendingCreate(out var operation, out _)
+                ? OutboxText.Status(operation.Status)
+                : null;
 
     /// <summary>
     /// Можно ли нажать «Отправить».
@@ -328,7 +372,43 @@ public sealed partial class MessagesViewModel : ObservableObject
     /// </summary>
     public bool HasOfflineNotice => _offlineSavedAt is not null;
 
+    /// <summary>
+    /// В ленте есть неподтверждённая строка очереди.
+    /// </summary>
+    public bool HasPendingOperation => PrimaryPendingItem is not null;
+
+    /// <summary>
+    /// Статус неподтверждённой строки: «Ожидает отправки», «Отправляется…» или «Не отправлено».
+    /// </summary>
+    public string? PendingStatusText => PrimaryPendingItem?.PendingStatusText;
+
+    /// <summary>
+    /// Причина окончательного отказа неподтверждённой строки; <c>null</c>, пока её нет.
+    /// </summary>
+    public string? PendingFailureText => PrimaryPendingItem is { HasPendingFailure: true } item
+        ? item.PendingFailureText
+        : null;
+
     private SupportRequestDetailResponse? VisibleDetail => _closedRequest ?? _active;
+
+    /// <summary>
+    /// Вводный экран с неподтверждённым обращением: вместо формы показывается временная лента.
+    /// </summary>
+    private bool HasVisiblePendingCreate =>
+        VisibleDetail is null && TryGetPendingCreate(out _, out _);
+
+    /// <summary>
+    /// Последняя показанная неподтверждённая строка ленты.
+    /// </summary>
+    private SupportMessageItem? PrimaryPendingItem
+    {
+        get
+        {
+            var items = BuildPendingItems();
+
+            return items.Count == 0 ? null : items[items.Count - 1];
+        }
+    }
 
     /// <summary>
     /// Ключ кэша активного обращения.
@@ -379,6 +459,24 @@ public sealed partial class MessagesViewModel : ObservableObject
         _loadedGeneration = _session.SessionGeneration;
 
         await LoadActiveAsync(quiet: _hasLoadedActive, cancellationToken);
+
+        if (_outbox is not null && IsSignedIn)
+        {
+            await ApplyOutboxOverlayAsync(cancellationToken);
+
+            if (TryGetUnnotifiedAlreadyActiveCreate(out _))
+            {
+                Notice = Loc.T("У вас уже есть активное обращение.");
+
+                if (_active is null)
+                {
+                    await LoadActiveAsync(quiet: true, cancellationToken);
+                    await ApplyOutboxOverlayAsync(cancellationToken);
+                }
+            }
+
+            _outboxSync?.RequestSync(OutboxSyncTrigger.PullToRefresh);
+        }
     }
 
     /// <summary>
@@ -418,6 +516,13 @@ public sealed partial class MessagesViewModel : ObservableObject
             _loadedGeneration = _session.SessionGeneration;
 
             await LoadActiveAsync(quiet: false, cancellationToken);
+
+            if (_outbox is not null && IsSignedIn)
+            {
+                await ApplyOutboxOverlayAsync(cancellationToken);
+                _outboxSync?.RequestSync(OutboxSyncTrigger.PullToRefresh);
+            }
+
             return;
         }
 
@@ -437,16 +542,49 @@ public sealed partial class MessagesViewModel : ObservableObject
             return;
         }
 
-        if (_active is null || _closedRequest is not null)
-        {
-            return;
-        }
-
         _isPollInFlight = true;
 
         try
         {
+            if (_outbox is not null)
+            {
+                _outboxSync?.RequestSync(OutboxSyncTrigger.ScreenTimer);
+
+                var hadPendingCreate = TryGetPendingCreate(out _, out _);
+
+                await ApplyOutboxOverlayAsync(cancellationToken);
+
+                if (_active is null || _closedRequest is not null)
+                {
+                    // Обращение могло завершиться, пока экран показывал вводный экран или
+                    // закрытую переписку: тогда серверное чтение покажет созданное обращение.
+                    if (hadPendingCreate && !TryGetPendingCreate(out _, out _))
+                    {
+                        await LoadActiveAsync(quiet: true, cancellationToken);
+                        await ApplyOutboxOverlayAsync(cancellationToken);
+                    }
+                    else if (TryGetUnnotifiedAlreadyActiveCreate(out _))
+                    {
+                        Notice = Loc.T("У вас уже есть активное обращение.");
+                        await LoadActiveAsync(quiet: true, cancellationToken);
+                        await ApplyOutboxOverlayAsync(cancellationToken);
+                    }
+
+                    return;
+                }
+            }
+
+            if (_active is null || _closedRequest is not null)
+            {
+                return;
+            }
+
             await LoadActiveAsync(quiet: true, cancellationToken);
+
+            if (_outbox is not null)
+            {
+                await ApplyOutboxOverlayAsync(cancellationToken);
+            }
         }
         finally
         {
@@ -458,12 +596,16 @@ public sealed partial class MessagesViewModel : ObservableObject
     /// Отправляет сообщение в активное обращение или создаёт новое обращение.
     /// </summary>
     /// <remarks>
-    /// Возвращает <c>true</c> только после успеха сервера. Ошибка оставляет черновик на
-    /// месте; повтор после сетевого сбоя, <c>429</c> или <c>5xx</c> шлёт тот же
+    /// Без очереди возвращает <c>true</c> только после успеха сервера. Ошибка оставляет
+    /// черновик на месте; повтор после сетевого сбоя, <c>429</c> или <c>5xx</c> шлёт тот же
     /// <c>clientMessageId</c>, пока текст и адресат не изменились. Конфликты <c>409</c>
     /// показывают пояснение и тихо перечитывают состояние; <c>401</c> возвращает гейт.
+    /// С очередью успешная постановка уже очищает черновик: отправку и повтор выполняет
+    /// движок, а серверное подтверждение приходит событием и перечитыванием ленты.
     /// </remarks>
-    /// <returns><c>true</c>, если сообщение или обращение создано.</returns>
+    /// <returns>
+    /// <c>true</c>, если сообщение или обращение создано (без очереди) либо поставлено в неё.
+    /// </returns>
     public async Task<bool> SubmitAsync()
     {
         if (!IsSignedIn)
@@ -519,6 +661,11 @@ public sealed partial class MessagesViewModel : ObservableObject
 
         try
         {
+            if (_outbox is not null)
+            {
+                return await SubmitThroughOutboxAsync(active, text, draft, stateVersion);
+            }
+
             if (active is not null)
             {
                 return await SendToActiveAsync(active, text, draft, stateVersion);
@@ -903,7 +1050,405 @@ public sealed partial class MessagesViewModel : ObservableObject
         return false;
     }
 
-    private async Task LoadActiveAsync(bool quiet, CancellationToken cancellationToken)
+    /// <summary>
+    /// Ставит отправку сообщения или создание обращения в очередь и показывает временную строку.
+    /// </summary>
+    /// <remarks>
+    /// Черновик очищается только после успешной постановки. Отказ хранилища оставляет форму
+    /// как есть и показывает существующий текст ошибки; отсутствие владельца возвращает
+    /// состояние входа. Серверное подтверждение приходит позже событием очереди.
+    /// </remarks>
+    private async Task<bool> SubmitThroughOutboxAsync(
+        SupportRequestDetailResponse? active,
+        string text,
+        string draft,
+        int stateVersion)
+    {
+        var create = active is null;
+        var request = create
+            ? OutboxOperations.CreateSupportRequest(SelectedTopic, text)
+            : OutboxOperations.SendSupportMessage(active!.Id, text);
+        OutboxEnqueueResult result;
+
+        try
+        {
+            result = await _outbox!.EnqueueAsync(request);
+        }
+        catch (OperationCanceledException)
+        {
+            return false;
+        }
+
+        if (stateVersion != _stateVersion)
+        {
+            return false;
+        }
+
+        if (result.Outcome == OutboxOperationOutcome.Enqueued)
+        {
+            if (create)
+            {
+                _createAttempt = null;
+            }
+            else
+            {
+                _sendAttempt = null;
+            }
+
+            if (result.Operation is { } operation)
+            {
+                MergePendingOperation(operation);
+            }
+
+            ClearDraftAfterSuccess(draft);
+            return true;
+        }
+
+        if (result.Outcome == OutboxOperationOutcome.NoSession)
+        {
+            ApplySignedOutState();
+            return false;
+        }
+
+        MessageError = create ? CreateErrorText : SendErrorText;
+        CanRetryMessage = true;
+        return false;
+    }
+
+    /// <summary>
+    /// Добавляет или обновляет операцию в показанной очереди без чтения хранилища.
+    /// </summary>
+    /// <remarks>
+    /// Операция, уже подтверждённая событием <c>Completed</c>, не возвращается: иначе поздний
+    /// ответ постановки воскресил бы временную строку после её удаления из очереди.
+    /// </remarks>
+    private void MergePendingOperation(OutboxOperation operation)
+    {
+        if (!IsSupportOperation(operation) || _completedOperations.Contains(operation.Id))
+        {
+            return;
+        }
+
+        var pending = new List<OutboxOperation>(_pendingOperations);
+
+        pending.RemoveAll(item => item.Id == operation.Id);
+        pending.Add(operation);
+        _pendingOperations = pending;
+
+        ApplyVisibleMessages();
+        NotifyViewState();
+    }
+
+    /// <summary>
+    /// Пересчитывает неподтверждённые строки по событию очереди.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Событие приходит с того потока, где изменилась очередь; переход на UI-поток — работа
+    /// страницы. При подтверждении отправки лента сначала читается с сервера и только потом
+    /// снимается временная строка, чтобы сообщение не мигнуло и не задвоилось.
+    /// </para>
+    /// <para>
+    /// Подтверждение создания нового обращения и конфликт <c>409 alreadyActive</c> тихо
+    /// перечитывают активное обращение. Одновременно идёт не больше одного перечитывания.
+    /// </para>
+    /// </remarks>
+    /// <param name="args">Что изменилось в очереди и с какой операцией.</param>
+    /// <param name="cancellationToken">Токен отмены.</param>
+    public async Task OnOutboxChangedAsync(
+        OutboxChangedEventArgs args,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(args);
+
+        if (_outbox is null || !IsSignedIn || !IsSupportOperation(args.Operation))
+        {
+            return;
+        }
+
+        try
+        {
+            if (args.Kind == OutboxChangeKind.Completed)
+            {
+                _completedOperations.Add(args.Operation.Id);
+                _pendingDropsOnFreshLoad.Add(args.Operation.Id);
+                await ReloadAfterOutboxCompletedAsync(cancellationToken);
+                return;
+            }
+
+            await ApplyOutboxOverlayAsync(cancellationToken);
+
+            if (args.Kind == OutboxChangeKind.Deleted)
+            {
+                Notice = null;
+            }
+
+            if (args.Kind == OutboxChangeKind.Failed
+                && IsAlreadyActiveCreate(args.Operation))
+            {
+                _alreadyActiveNotified.Add(args.Operation.Id);
+                Notice = Loc.T("У вас уже есть активное обращение.");
+                await ReloadAfterOutboxCompletedAsync(cancellationToken);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // Уход со страницы или отмена: следующий показ применит очередь заново.
+        }
+    }
+
+    /// <summary>
+    /// Тихо перечитывает активное обращение после подтверждения операции.
+    /// </summary>
+    private async Task ReloadAfterOutboxCompletedAsync(CancellationToken cancellationToken)
+    {
+        if (!IsSignedIn || Interlocked.CompareExchange(ref _outboxReloadActive, 1, 0) != 0)
+        {
+            return;
+        }
+
+        try
+        {
+            await LoadActiveAsync(quiet: true, cancellationToken);
+            await ApplyOutboxOverlayAsync(cancellationToken);
+        }
+        finally
+        {
+            Interlocked.Exchange(ref _outboxReloadActive, 0);
+        }
+    }
+
+    /// <summary>
+    /// Читает операции поддержки и накладывает их на ленту.
+    /// </summary>
+    private async Task ApplyOutboxOverlayAsync(CancellationToken cancellationToken)
+    {
+        if (_outbox is null || !IsSignedIn)
+        {
+            return;
+        }
+
+        var stateVersion = _stateVersion;
+        IReadOnlyList<OutboxOperation> operations;
+
+        try
+        {
+            operations = await _outbox.GetOperationsAsync(cancellationToken);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+        catch (Exception)
+        {
+            // Очередь — подсказка поверх ленты: сбой чтения не должен её стирать.
+            return;
+        }
+
+        if (stateVersion != _stateVersion)
+        {
+            return;
+        }
+
+        var pending = new List<OutboxOperation>();
+
+        foreach (var operation in operations)
+        {
+            if (IsSupportOperation(operation))
+            {
+                pending.Add(operation);
+            }
+        }
+
+        // Подтверждённая операция остаётся в ленте до свежего серверного ответа: она исчезнет
+        // вместе с перечитыванием, а не раньше, иначе сообщение мигнёт.
+        foreach (var dropped in _pendingDropsOnFreshLoad)
+        {
+            if (pending.Any(operation => operation.Id == dropped))
+            {
+                continue;
+            }
+
+            var kept = _pendingOperations.FirstOrDefault(operation => operation.Id == dropped);
+
+            if (kept is not null)
+            {
+                pending.Add(kept);
+            }
+        }
+
+        _pendingOperations = pending;
+
+        ApplyVisibleMessages();
+        NotifyViewState();
+    }
+
+    /// <summary>
+    /// Применяет свежий серверный ответ, снимая подтверждённые временные строки.
+    /// </summary>
+    /// <param name="fresh">Ответ получен от сервера, а не из кэша этапа 1.</param>
+    private void ApplyLoadedMessages(bool fresh)
+    {
+        if (fresh && _pendingDropsOnFreshLoad.Count > 0)
+        {
+            _pendingOperations = _pendingOperations
+                .Where(operation => !_pendingDropsOnFreshLoad.Contains(operation.Id))
+                .ToList();
+            _pendingDropsOnFreshLoad.Clear();
+        }
+
+        ApplyVisibleMessages();
+    }
+
+    /// <summary>
+    /// Собирает временные строки ленты по операциям очереди.
+    /// </summary>
+    private List<SupportMessageItem> BuildPendingItems()
+    {
+        if (_outbox is null || _pendingOperations.Count == 0)
+        {
+            return [];
+        }
+
+        var items = new List<SupportMessageItem>();
+
+        if (VisibleDetail is { } detail)
+        {
+            var entityKey = OutboxEntityKeys.SupportRequest(detail.Id);
+
+            foreach (var operation in _pendingOperations)
+            {
+                if (operation.Kind != OutboxOperationKind.SupportMessageSend
+                    || !string.Equals(operation.EntityKey, entityKey, StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                SupportMessageSendPayload? payload;
+
+                try
+                {
+                    payload = JsonSerializer.Deserialize<SupportMessageSendPayload>(
+                        operation.PayloadJson,
+                        ApiJson.Options);
+                }
+                catch (JsonException)
+                {
+                    continue;
+                }
+
+                if (payload is null
+                    || payload.RequestId != detail.Id
+                    || string.IsNullOrEmpty(payload.Body))
+                {
+                    continue;
+                }
+
+                items.Add(SupportMessageItem.CreatePending(operation, payload.Body, _outbox));
+            }
+
+            return items;
+        }
+
+        if (TryGetPendingCreate(out var create, out var message))
+        {
+            items.Add(SupportMessageItem.CreatePending(create, message.Message, _outbox));
+        }
+
+        return items;
+    }
+
+    /// <summary>
+    /// Ищет неподтверждённое создание обращения последним нажатием пользователя.
+    /// </summary>
+    private bool TryGetPendingCreate(
+        out OutboxOperation operation,
+        out SupportRequestCreatePayload payload)
+    {
+        for (var index = _pendingOperations.Count - 1; index >= 0; index--)
+        {
+            var candidate = _pendingOperations[index];
+
+            if (candidate.Kind != OutboxOperationKind.SupportRequestCreate
+                || !string.Equals(
+                    candidate.EntityKey,
+                    OutboxEntityKeys.NewSupportRequest,
+                    StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            SupportRequestCreatePayload? parsed;
+
+            try
+            {
+                parsed = JsonSerializer.Deserialize<SupportRequestCreatePayload>(
+                    candidate.PayloadJson,
+                    ApiJson.Options);
+            }
+            catch (JsonException)
+            {
+                continue;
+            }
+
+            if (parsed is null || string.IsNullOrEmpty(parsed.Message))
+            {
+                continue;
+            }
+
+            operation = candidate;
+            payload = parsed;
+            return true;
+        }
+
+        operation = null!;
+        payload = null!;
+        return false;
+    }
+
+    /// <summary>
+    /// Виды операций, которые показываются на этом экране.
+    /// </summary>
+    private static bool IsSupportOperation(OutboxOperation operation) =>
+        operation.Kind is OutboxOperationKind.SupportMessageSend
+            or OutboxOperationKind.SupportRequestCreate;
+
+    /// <summary>
+    /// Сервер отклонил создание, потому что активное обращение уже есть.
+    /// </summary>
+    private static bool IsAlreadyActiveCreate(OutboxOperation operation) =>
+        operation.Kind == OutboxOperationKind.SupportRequestCreate
+        && (string.Equals(
+                operation.LastErrorCode,
+                ApiErrorCodes.Support.AlreadyActive,
+                StringComparison.Ordinal)
+            || operation.LastErrorCodes.Contains(
+                ApiErrorCodes.Support.AlreadyActive,
+                StringComparer.Ordinal));
+
+    /// <summary>
+    /// Находит ещё не обработанный конфликт <c>409 alreadyActive</c> в очереди.
+    /// </summary>
+    /// <remarks>
+    /// Состояние хранится в памяти: один и тот же отказ не должен заставлять экран
+    /// перечитывать активное обращение на каждом тике опроса.
+    /// </remarks>
+    private bool TryGetUnnotifiedAlreadyActiveCreate(out OutboxOperation operation)
+    {
+        foreach (var candidate in _pendingOperations)
+        {
+            if (IsAlreadyActiveCreate(candidate) && _alreadyActiveNotified.Add(candidate.Id))
+            {
+                operation = candidate;
+                return true;
+            }
+        }
+
+        operation = null!;
+        return false;
+    }
+
+    private async Task<bool> LoadActiveAsync(bool quiet, CancellationToken cancellationToken)
     {
         var generation = ++_activeGeneration;
         var mutationEpoch = _mutationEpoch;
@@ -920,7 +1465,7 @@ public sealed partial class MessagesViewModel : ObservableObject
 
             if (generation != _activeGeneration || mutationEpoch != _mutationEpoch)
             {
-                return;
+                return false;
             }
 
             var request = activeResult.Value;
@@ -943,13 +1488,13 @@ public sealed partial class MessagesViewModel : ObservableObject
 
                 _hasLoadedActive = true;
                 SetOfflineSavedAt(activeSavedAt);
-                ApplyVisibleMessages();
+                ApplyLoadedMessages(!activeResult.FromCache);
                 NotifyViewState();
                 await MarkReadIfNeededAsync(
                     VisibleDetail,
                     cancellationToken,
                     activeSavedAt is not null);
-                return;
+                return !activeResult.FromCache;
             }
 
             var previous = _active;
@@ -966,33 +1511,35 @@ public sealed partial class MessagesViewModel : ObservableObject
                     SetOfflineSavedAt(activeSavedAt);
                 }
 
-                ApplyVisibleMessages();
+                ApplyLoadedMessages(!activeResult.FromCache);
                 NotifyViewState();
                 await MarkReadIfNeededAsync(
                     VisibleDetail,
                     cancellationToken,
                     activeSavedAt is not null || HasOfflineNotice);
-                return;
+                return !activeResult.FromCache;
             }
 
             SupportRequestDetailResponse detail;
             DateTimeOffset? detailSavedAt;
+            var detailFromCache = false;
 
             try
             {
                 var detailResult = await ReadRequestDetailAsync(previous.Id, cancellationToken);
                 detail = detailResult.Value;
+                detailFromCache = detailResult.FromCache;
                 detailSavedAt = detailResult.FromCache ? detailResult.SavedAt : null;
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
-                return;
+                return false;
             }
             catch (Exception exception)
             {
                 if (generation != _activeGeneration)
                 {
-                    return;
+                    return false;
                 }
 
                 var failure = SupportErrors.Describe(exception, LoadErrorText);
@@ -1000,12 +1547,12 @@ public sealed partial class MessagesViewModel : ObservableObject
                 if (failure.RequiresSignIn)
                 {
                     await EndSessionAsync();
-                    return;
+                    return false;
                 }
 
                 if (mutationEpoch != _mutationEpoch)
                 {
-                    return;
+                    return false;
                 }
 
                 if (failure.IsNotFound)
@@ -1014,17 +1561,18 @@ public sealed partial class MessagesViewModel : ObservableObject
                     _closedRequest = null;
                     _hasLoadedActive = true;
                     SetOfflineSavedAt(null);
-                    ApplyVisibleMessages();
+                    ApplyLoadedMessages(true);
                     NotifyViewState();
+                    return true;
                 }
 
                 // Сеть или 5xx при чтении детали: ленту не трогаем, следующий тик повторит.
-                return;
+                return false;
             }
 
             if (generation != _activeGeneration || mutationEpoch != _mutationEpoch)
             {
-                return;
+                return false;
             }
 
             if (detail.Status == SupportRequestStatus.Closed)
@@ -1042,22 +1590,23 @@ public sealed partial class MessagesViewModel : ObservableObject
 
             _hasLoadedActive = true;
             SetOfflineSavedAt(detailSavedAt);
-            ApplyVisibleMessages();
+            ApplyLoadedMessages(!detailFromCache);
             NotifyViewState();
             await MarkReadIfNeededAsync(
                 VisibleDetail,
                 cancellationToken,
                 detailSavedAt is not null);
+            return !detailFromCache;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
-            return;
+            return false;
         }
         catch (Exception exception)
         {
             if (generation != _activeGeneration)
             {
-                return;
+                return false;
             }
 
             var failure = SupportErrors.Describe(exception, LoadErrorText);
@@ -1065,12 +1614,12 @@ public sealed partial class MessagesViewModel : ObservableObject
             if (failure.RequiresSignIn)
             {
                 await EndSessionAsync();
-                return;
+                return false;
             }
 
             if (mutationEpoch != _mutationEpoch)
             {
-                return;
+                return false;
             }
 
             if (!quiet)
@@ -1078,6 +1627,8 @@ public sealed partial class MessagesViewModel : ObservableObject
                 LoadError = failure.Message;
                 SetOfflineSavedAt(null);
             }
+
+            return false;
         }
         finally
         {
@@ -1291,9 +1842,16 @@ public sealed partial class MessagesViewModel : ObservableObject
 
     private void ApplyVisibleMessages()
     {
-        if (SupportMessageSync.Sync(
+        var changed = SupportMessageSync.Sync(
             Messages,
-            VisibleDetail?.Messages ?? Array.Empty<SupportMessageResponse>()))
+            VisibleDetail?.Messages ?? Array.Empty<SupportMessageResponse>());
+
+        if (_outbox is not null)
+        {
+            changed |= SupportMessageSync.SyncPending(Messages, BuildPendingItems());
+        }
+
+        if (changed)
         {
             NotifyMessagesState();
         }
@@ -1310,6 +1868,10 @@ public sealed partial class MessagesViewModel : ObservableObject
         _sendAttempt = null;
         _createAttempt = null;
         _readGate.Clear();
+        _pendingOperations = [];
+        _pendingDropsOnFreshLoad.Clear();
+        _completedOperations.Clear();
+        _alreadyActiveNotified.Clear();
 
         Messages.Clear();
         Draft = string.Empty;
@@ -1336,6 +1898,9 @@ public sealed partial class MessagesViewModel : ObservableObject
     {
         OnPropertyChanged(nameof(HasMessages));
         OnPropertyChanged(nameof(ShowMessagesEmpty));
+        OnPropertyChanged(nameof(HasPendingOperation));
+        OnPropertyChanged(nameof(PendingStatusText));
+        OnPropertyChanged(nameof(PendingFailureText));
     }
 
     private void NotifyViewState()

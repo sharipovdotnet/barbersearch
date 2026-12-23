@@ -1,4 +1,5 @@
 using BarberSearch.Contracts.Common;
+using BarberSearch.Application.Common;
 using BarberSearch.Application.SupportRequests;
 using CSharpFunctionalExtensions;
 using Microsoft.AspNetCore.Mvc;
@@ -67,6 +68,46 @@ public abstract class ApiController : ControllerBase
         => result.IsSuccess
             ? StatusCode(StatusCodes.Status201Created, result.Value)
             : FailureProblemDetails.CreateResult(result.Error);
+
+    /// <summary>
+    /// Ответ на создание с ключом идемпотентности: <c>201</c> с идентификатором нового
+    /// ресурса, <c>200</c> с тем же телом для идемпотентного повтора; провал —
+    /// <see cref="ProblemDetails"/>.
+    /// </summary>
+    /// <param name="result">Результат обработчика с признаком нового ресурса.</param>
+    protected ActionResult<CreatedResourceResponse> ToCreatedResult(
+        Result<CreateResult<Guid>, Failure> result)
+    {
+        if (result.IsFailure)
+        {
+            return FailureProblemDetails.CreateResult(result.Error);
+        }
+
+        var body = new CreatedResourceResponse(result.Value.Value);
+
+        return result.Value.IsNew
+            ? StatusCode(StatusCodes.Status201Created, body)
+            : Ok(body);
+    }
+
+    /// <summary>
+    /// Ответ на создание ресурса с телом и ключом идемпотентности: <c>201</c> с контрактом
+    /// нового ресурса, <c>200</c> с тем же контрактом для повтора; провал —
+    /// <see cref="ProblemDetails"/>.
+    /// </summary>
+    /// <param name="result">Результат обработчика с признаком нового ресурса.</param>
+    protected ActionResult<TResponse> ToCreateResult<TResponse>(
+        Result<CreateResult<TResponse>, Failure> result)
+    {
+        if (result.IsFailure)
+        {
+            return FailureProblemDetails.CreateResult(result.Error);
+        }
+
+        return result.Value.IsNew
+            ? StatusCode(StatusCodes.Status201Created, result.Value.Value)
+            : Ok(result.Value.Value);
+    }
 
     /// <summary>
     /// Ответ на отправку сообщения поддержки: <c>201</c> для нового сообщения, <c>200</c> для

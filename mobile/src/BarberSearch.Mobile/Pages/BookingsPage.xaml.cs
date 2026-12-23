@@ -1,6 +1,7 @@
 using BarberSearch.Mobile.Core.Auth;
 using BarberSearch.Mobile.Core.Localization;
 using BarberSearch.Mobile.Core.Location;
+using BarberSearch.Mobile.Core.Offline;
 using BarberSearch.Mobile.Core.ViewModels;
 
 namespace BarberSearch.Mobile.Pages;
@@ -38,6 +39,7 @@ public partial class BookingsPage : ContentPage
     private readonly BookingsViewModel _viewModel;
     private readonly TokenSession _session;
     private readonly IAddressGeocoder _geocoder;
+    private readonly IOutboxEvents _outboxEvents;
 
     private IDispatcherTimer? _timeTimer;
     private IDispatcherTimer? _refreshTimer;
@@ -49,17 +51,26 @@ public partial class BookingsPage : ContentPage
     /// <param name="viewModel">Состояние экрана.</param>
     /// <param name="session">Сессия, чьё завершение возвращает гейт входа.</param>
     /// <param name="geocoder">Перевод адреса салона в точку для маршрута.</param>
-    public BookingsPage(BookingsViewModel viewModel, TokenSession session, IAddressGeocoder geocoder)
+    /// <param name="outboxEvents">
+    /// События очереди: по ним строки пересчитывают неподтверждённое состояние.
+    /// </param>
+    public BookingsPage(
+        BookingsViewModel viewModel,
+        TokenSession session,
+        IAddressGeocoder geocoder,
+        IOutboxEvents outboxEvents)
     {
         ArgumentNullException.ThrowIfNull(viewModel);
         ArgumentNullException.ThrowIfNull(session);
         ArgumentNullException.ThrowIfNull(geocoder);
+        ArgumentNullException.ThrowIfNull(outboxEvents);
 
         InitializeComponent();
 
         _viewModel = viewModel;
         _session = session;
         _geocoder = geocoder;
+        _outboxEvents = outboxEvents;
 
         BindingContext = viewModel;
 
@@ -88,6 +99,9 @@ public partial class BookingsPage : ContentPage
         _session.SessionEnded -= OnSessionEnded;
         _session.SessionEnded += OnSessionEnded;
 
+        _outboxEvents.Changed -= OnOutboxChanged;
+        _outboxEvents.Changed += OnOutboxChanged;
+
         SubscribeWindowLifecycle();
         StartTimers();
 
@@ -109,6 +123,7 @@ public partial class BookingsPage : ContentPage
         _viewModel.StopAutoRetry();
 
         _session.SessionEnded -= OnSessionEnded;
+        _outboxEvents.Changed -= OnOutboxChanged;
 
         base.OnDisappearing();
     }
@@ -122,6 +137,16 @@ public partial class BookingsPage : ContentPage
     /// </remarks>
     private void OnSessionEnded(object? sender, EventArgs e) =>
         Dispatcher.Dispatch(_viewModel.ApplySignedOutState);
+
+    /// <summary>
+    /// Пересчитывает неподтверждённое состояние строк по событию очереди в UI-потоке.
+    /// </summary>
+    /// <remarks>
+    /// Событие приходит с фонового потока синхронизации, а ViewModel меняет привязанные
+    /// свойства; переход на UI-поток — работа страницы.
+    /// </remarks>
+    private void OnOutboxChanged(object? sender, OutboxChangedEventArgs e) =>
+        Dispatcher.Dispatch(() => _ = _viewModel.OnOutboxChangedAsync(e));
 
     /// <summary>
     /// Открывает экран переноса для выбранной строки.
@@ -241,6 +266,49 @@ public partial class BookingsPage : ContentPage
         {
             _viewModel.RequestReviewCommand.Execute(item);
         }
+    }
+
+    /// <summary>
+    /// Повторяет отклонённую операцию очереди по строке.
+    /// </summary>
+    private async void OnRetryPendingClicked(object? sender, EventArgs e)
+    {
+        if (sender is Button { BindingContext: BookingListItem item })
+        {
+            await _viewModel.RetryPendingAsync(item);
+        }
+    }
+
+    /// <summary>
+    /// Удаляет неотправленную операцию очереди по строке.
+    /// </summary>
+    /// <remarks>
+    /// Для отзыва спрашивается подтверждение: это текст человека, и удаление из очереди
+    /// означает, что он не уйдёт на сервер и будет потерян. Отмена записи текста не несёт,
+    /// поэтому удаляется без дополнительного вопроса.
+    /// </remarks>
+    private async void OnDeletePendingClicked(object? sender, EventArgs e)
+    {
+        if (sender is not Button { BindingContext: BookingListItem item })
+        {
+            return;
+        }
+
+        if (item.PendingOperationKind == OutboxOperationKind.ReviewCreate)
+        {
+            var accepted = await DisplayAlertAsync(
+                Loc.T("Удалить неотправленное изменение?"),
+                Loc.T("Изменение не отправлено на сервер и будет потеряно."),
+                Loc.T("Удалить"),
+                Loc.T("Отмена"));
+
+            if (!accepted)
+            {
+                return;
+            }
+        }
+
+        await _viewModel.DeletePendingAsync(item);
     }
 
     /// <summary>

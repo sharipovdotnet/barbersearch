@@ -102,6 +102,8 @@ public class BookingsController : ApiController
     /// <remarks>
     /// Тело необязательно, чтобы существующие вызовы без него продолжали работать:
     /// причина нужна только ветке барбера, и её отсутствие обрабатывает Application.
+    /// Необязательный <c>idempotencyKey</c> в теле делает повтор отмены идемпотентным:
+    /// уже отменённая бронь с тем же ключом отвечает <c>204</c> без повторных уведомлений.
     /// </remarks>
     [HttpPost("{bookingId:guid}/cancellation")]
     public async Task<ActionResult> Cancel(
@@ -110,7 +112,7 @@ public class BookingsController : ApiController
         [FromServices] ICommandHandler<CancelBookingCommand> handler,
         CancellationToken cancellationToken)
         => ToActionResult(await handler.Handle(
-            new CancelBookingCommand(bookingId, request?.Reason),
+            new CancelBookingCommand(bookingId, request?.Reason, request?.IdempotencyKey),
             cancellationToken));
 
     /// <summary>

@@ -1,5 +1,6 @@
 using BarberSearch.Mobile.Core.Auth;
 using BarberSearch.Mobile.Core.Localization;
+using BarberSearch.Mobile.Core.Offline;
 using BarberSearch.Mobile.Core.ViewModels;
 
 namespace BarberSearch.Mobile.Pages;
@@ -29,6 +30,7 @@ public partial class MyReviewsPage : ContentPage
 
     private readonly MyReviewsViewModel _viewModel;
     private readonly TokenSession _session;
+    private readonly IOutboxEvents? _outboxEvents;
 
     /// <summary>
     /// Область «страница видна»: из неё растут циклы автоповтора, пока экран на виду.
@@ -42,7 +44,13 @@ public partial class MyReviewsPage : ContentPage
     /// </summary>
     /// <param name="viewModel">Состояние экрана.</param>
     /// <param name="session">Сессия, чьё завершение возвращает на вкладку «Профиль».</param>
-    public MyReviewsPage(MyReviewsViewModel viewModel, TokenSession session)
+    /// <param name="outboxEvents">
+    /// События очереди для pending-состояния; <c>null</c> — экран без очереди.
+    /// </param>
+    public MyReviewsPage(
+        MyReviewsViewModel viewModel,
+        TokenSession session,
+        IOutboxEvents? outboxEvents = null)
     {
         ArgumentNullException.ThrowIfNull(viewModel);
         ArgumentNullException.ThrowIfNull(session);
@@ -51,6 +59,7 @@ public partial class MyReviewsPage : ContentPage
 
         _viewModel = viewModel;
         _session = session;
+        _outboxEvents = outboxEvents;
 
         BindingContext = viewModel;
 
@@ -72,6 +81,9 @@ public partial class MyReviewsPage : ContentPage
 
         _session.SessionEnded -= OnSessionEnded;
         _session.SessionEnded += OnSessionEnded;
+
+        _outboxEvents?.Changed -= OnOutboxChanged;
+        _outboxEvents?.Changed += OnOutboxChanged;
 
         _visibility?.Dispose();
         _visibility = PageVisibility.Watch(
@@ -100,6 +112,7 @@ public partial class MyReviewsPage : ContentPage
         _visibility = null;
 
         _session.SessionEnded -= OnSessionEnded;
+        _outboxEvents?.Changed -= OnOutboxChanged;
 
         base.OnDisappearing();
     }
@@ -164,6 +177,77 @@ public partial class MyReviewsPage : ContentPage
     }
 
     /// <summary>
+    /// Повторяет отклонённую операцию очереди по строке отзыва.
+    /// </summary>
+    private async void OnRetryOperationClicked(object? sender, EventArgs e)
+    {
+        if (sender is Button button
+            && button.BindingContext is MyReviewListItem item
+            && item.PendingOperationId is { } operationId)
+        {
+            await _viewModel.RetryOperationAsync(operationId);
+        }
+    }
+
+    /// <summary>
+    /// Отказывается от отклонённой операции очереди по строке отзыва после подтверждения.
+    /// </summary>
+    private async void OnDeleteOperationClicked(object? sender, EventArgs e)
+    {
+        if (sender is Button button
+            && button.BindingContext is MyReviewListItem item
+            && item.PendingOperationId is { } operationId)
+        {
+            await ConfirmDeleteOperationAsync(operationId);
+        }
+    }
+
+    /// <summary>
+    /// Повторяет отклонённое создание отзыва.
+    /// </summary>
+    private async void OnRetryCreateOperationClicked(object? sender, EventArgs e)
+    {
+        if (sender is Button button
+            && button.BindingContext is PendingReviewCreateItem item)
+        {
+            await _viewModel.RetryOperationAsync(item.OperationId);
+        }
+    }
+
+    /// <summary>
+    /// Отказывается от отклонённого создания отзыва после подтверждения.
+    /// </summary>
+    private async void OnDeleteCreateOperationClicked(object? sender, EventArgs e)
+    {
+        if (sender is Button button
+            && button.BindingContext is PendingReviewCreateItem item)
+        {
+            await ConfirmDeleteOperationAsync(item.OperationId);
+        }
+    }
+
+    /// <summary>
+    /// Подтверждает отказ от неотправленного изменения.
+    /// </summary>
+    /// <remarks>
+    /// Удаление операции — потеря пользовательского текста или отложенного удаления:
+    /// без подтверждения оно не выполняется.
+    /// </remarks>
+    private async Task ConfirmDeleteOperationAsync(Guid operationId)
+    {
+        var accepted = await DisplayAlertAsync(
+            Loc.T("Удалить неотправленное изменение?"),
+            Loc.T("Изменение не отправлено на сервер и будет потеряно."),
+            Loc.T("Удалить"),
+            Loc.T("Отмена"));
+
+        if (accepted)
+        {
+            await _viewModel.DeleteOperationAsync(operationId);
+        }
+    }
+
+    /// <summary>
     /// Уводит к «Записям» из пустого состояния.
     /// </summary>
     private async void OnGoToBookingsClicked(object? sender, EventArgs e)
@@ -194,6 +278,12 @@ public partial class MyReviewsPage : ContentPage
     /// </summary>
     private void OnSessionEnded(object? sender, EventArgs e) =>
         Dispatcher.Dispatch(async () => await ReturnToProfileAsync());
+
+    /// <summary>
+    /// Пересчитывает pending-состояние на UI-потоке после изменения очереди.
+    /// </summary>
+    private void OnOutboxChanged(object? sender, OutboxChangedEventArgs e) =>
+        Dispatcher.Dispatch(() => _ = _viewModel.OnOutboxChangedAsync(e));
 
     /// <summary>
     /// Закрывает стек кабинета и открывает вкладку «Профиль».

@@ -857,7 +857,10 @@ public sealed class RescheduleBookingViewModelTests
             CancellationToken cancellationToken = default) =>
             throw new NotSupportedException("Экран переноса не читает список записей.");
 
-        public Task CancelBookingAsync(Guid bookingId, CancellationToken cancellationToken = default) =>
+        public Task CancelBookingAsync(
+            Guid bookingId,
+            CancellationToken cancellationToken = default,
+            string? idempotencyKey = null) =>
             throw new NotSupportedException("Экран переноса не отменяет записи.");
     }
 

@@ -1,5 +1,6 @@
 using Asp.Versioning;
 using BarberSearch.Application.Abstractions;
+using BarberSearch.Application.Common;
 using BarberSearch.Application.SupportRequests;
 using BarberSearch.Application.SupportRequests.CreateSupportRequest;
 using BarberSearch.Application.SupportRequests.GetActiveSupportRequest;
@@ -76,7 +77,8 @@ public class SupportRequestsController : ApiController
             cancellationToken));
 
     /// <summary>
-    /// Создаёт обращение с первым сообщением клиента.
+    /// Создаёт обращение с первым сообщением клиента; <c>201</c> для нового, <c>200</c> с тем же
+    /// обращением для повтора по ключу идемпотентности.
     /// </summary>
     /// <param name="request">Тема, текст и ключ идемпотентности.</param>
     /// <param name="handler">Обработчик команды.</param>
@@ -85,10 +87,10 @@ public class SupportRequestsController : ApiController
     public async Task<ActionResult<SupportRequestDetailResponse>> Create(
         [FromBody] CreateSupportRequestRequest request,
         [FromServices] ICommandHandler<
-            SupportRequestDetailResponse,
+            CreateResult<SupportRequestDetailResponse>,
             CreateSupportRequestCommand> handler,
         CancellationToken cancellationToken)
-        => ToCreatedActionResult(await handler.Handle(
+        => ToCreateResult(await handler.Handle(
             new CreateSupportRequestCommand(request),
             cancellationToken));
 

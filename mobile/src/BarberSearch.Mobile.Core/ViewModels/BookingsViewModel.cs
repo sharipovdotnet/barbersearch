@@ -99,6 +99,27 @@ public sealed partial class BookingsViewModel : ObservableObject
     private readonly TokenSession _session;
     private readonly TimeProvider _timeProvider;
     private readonly IOfflineReader? _offline;
+    private readonly IOutbox? _outbox;
+    private readonly IOutboxSync? _outboxSync;
+
+    /// <summary>
+    /// Последний прочитанный снимок операций очереди: по нему строится pending-наложение строк.
+    /// </summary>
+    /// <remarks>
+    /// Чтение очереди — best-effort и только в памяти экрана: подтверждённые данные остаются
+    /// в кэше этапа 1, а неподтверждённые в него не пишутся.
+    /// </remarks>
+    private readonly List<OutboxOperation> _outboxOperations = [];
+
+    /// <summary>
+    /// Тихих перечитываний списка после события очереди идёт не больше одного одновременно.
+    /// </summary>
+    private bool _isOutboxRefreshRunning;
+
+    /// <summary>
+    /// Пока идёт перечитывание, пришло ещё одно событие: по его завершении нужен ещё один проход.
+    /// </summary>
+    private bool _isOutboxRefreshPending;
 
     /// <summary>
     /// Кэш карточек мастеров: <c>null</c> — карточка не загрузилась, повторять запрос не нужно.
@@ -195,6 +216,15 @@ public sealed partial class BookingsViewModel : ObservableObject
     /// необязательный и стоит последним, чтобы существующие позиционные вызовы (DI и тесты)
     /// не менялись.
     /// </param>
+    /// <param name="outbox">
+    /// Очередь исходящих операций; <c>null</c> — прежний прямой путь отмены через API. Параметр
+    /// необязательный и стоит после параметров этапа 1, чтобы существующие позиционные вызовы
+    /// (DI и тесты) не менялись.
+    /// </param>
+    /// <param name="outboxSync">
+    /// Движок отправки очереди: свайп и тридцатисекундный таймер просят его проверить очередь.
+    /// Необязательный параметр; без него таймеры и свайп работают как раньше.
+    /// </param>
     public BookingsViewModel(
         IBookingsApi bookingsApi,
         IBarberSearchApi barberApi,
@@ -203,7 +233,9 @@ public sealed partial class BookingsViewModel : ObservableObject
         TimeProvider timeProvider,
         AutoRetryLoop? autoRetry = null,
         AutoRetryLoop? loadMoreAutoRetry = null,
-        IOfflineReader? offline = null)
+        IOfflineReader? offline = null,
+        IOutbox? outbox = null,
+        IOutboxSync? outboxSync = null)
     {
         ArgumentNullException.ThrowIfNull(bookingsApi);
         ArgumentNullException.ThrowIfNull(barberApi);
@@ -217,6 +249,8 @@ public sealed partial class BookingsViewModel : ObservableObject
         _session = session;
         _timeProvider = timeProvider;
         _offline = offline;
+        _outbox = outbox;
+        _outboxSync = outboxSync;
 
         _autoRetry = autoRetry ?? new AutoRetryLoop();
         _autoRetry.StateChanged += OnAutoRetryStateChanged;
@@ -452,6 +486,8 @@ public sealed partial class BookingsViewModel : ObservableObject
         IsSignedIn = true;
         IsSessionExpired = false;
 
+        await RefreshOutboxOverlayAsync(cancellationToken);
+
         if (_isActionRunning)
         {
             return;
@@ -571,8 +607,15 @@ public sealed partial class BookingsViewModel : ObservableObject
     /// </remarks>
     public async Task AutoRefreshAsync()
     {
-        if (!IsSignedIn
-            || _isActionRunning
+        if (!IsSignedIn)
+        {
+            return;
+        }
+
+        // Тридцатисекундный таймер — один из штатных поводов отправить накопленную очередь.
+        _outboxSync?.RequestSync(OutboxSyncTrigger.ScreenTimer);
+
+        if (_isActionRunning
             || IsRefreshing
             || _isAutoRefreshing
             || _autoRetry.IsRunning
@@ -641,6 +684,7 @@ public sealed partial class BookingsViewModel : ObservableObject
         _userIdFailureKind = ApiFailureKind.None;
         _profiles.Clear();
         _profileSavedAt.Clear();
+        _outboxOperations.Clear();
         ShowProfilesWarning = false;
         Announcement = null;
         IsRefreshing = false;
@@ -707,6 +751,8 @@ public sealed partial class BookingsViewModel : ObservableObject
     /// Возвращает текст для нативного диалога либо <c>null</c>, когда всё получилось (или
     /// сессия истекла — тогда экран уже показал гейт). Повторное нажатие во время запроса
     /// игнорируется: строка помечена <see cref="BookingListItem.IsCancelling"/>.
+    /// При заданной очереди отмена лишь ставится в неё и сразу не удаляет строку и не
+    /// показывает подтверждение: это сделает событие <c>Completed</c> после ответа сервера.
     /// </remarks>
     /// <param name="item">Строка, которую отменяют.</param>
     /// <returns>Причина ошибки для показа либо <c>null</c>.</returns>
@@ -714,9 +760,14 @@ public sealed partial class BookingsViewModel : ObservableObject
     {
         ArgumentNullException.ThrowIfNull(item);
 
-        if (item.IsCancelling || !item.CanCancel)
+        if (item.IsCancelling || !item.CanCancel || item.HasPendingOperation)
         {
             return null;
+        }
+
+        if (_outbox is not null)
+        {
+            return await CancelQueuedAsync(item);
         }
 
         item.IsCancelling = true;
@@ -764,6 +815,142 @@ public sealed partial class BookingsViewModel : ObservableObject
             item.IsCancelling = false;
             _isActionRunning = false;
         }
+    }
+
+    /// <summary>
+    /// Ставит отмену в очередь и показывает на строке ожидающее состояние.
+    /// </summary>
+    /// <remarks>
+    /// Строка в списке и баннер не меняются: подтверждением служит только событие
+    /// <see cref="OutboxChangeKind.Completed"/> после ответа сервера. Без сессии экран
+    /// возвращается к гейту входа, а сбой хранилища даёт прежний текст ошибки отмены.
+    /// </remarks>
+    private async Task<string?> CancelQueuedAsync(BookingListItem item)
+    {
+        item.IsCancelling = true;
+        _isActionRunning = true;
+
+        try
+        {
+            var result = await _outbox!.EnqueueAsync(OutboxOperations.CancelBooking(item.Id));
+
+            switch (result.Outcome)
+            {
+                case OutboxOperationOutcome.Enqueued:
+                    if (result.Operation is not null)
+                    {
+                        // Строка показывает ожидание сразу, не дожидаясь чтения всей очереди.
+                        item.ApplyPendingOperation(result.Operation);
+                    }
+
+                    await RefreshOutboxOverlayAsync(CancellationToken.None);
+
+                    return null;
+
+                case OutboxOperationOutcome.NoSession:
+                    ApplySignedOutState();
+
+                    return null;
+
+                default:
+                    return CancelFailedText;
+            }
+        }
+        finally
+        {
+            item.IsCancelling = false;
+            _isActionRunning = false;
+        }
+    }
+
+    /// <summary>
+    /// Пересчитывает pending-наложение и применяет подтверждённые события очереди.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Вызывается страницей по <see cref="IOutboxEvents.Changed"/> уже в UI-потоке. На любое
+    /// событие своей брони пересчитывается наложение из очереди; <c>Completed</c> дополнительно
+    /// применяет однозначный подтверждённый эффект (снятая строка отменённой записи, баннер) и
+    /// запускает тихое перечитывание активного списка; терминальные конфликты <c>409</c>/<c>404</c>
+    /// тоже перечитывают список, чтобы строка перестала выглядеть актуальной.
+    /// </para>
+    /// <para>
+    /// Тихих перечитываний одновременно идёт не больше одного: событие, пришедшее во время
+    /// чтения, ставит ещё один проход после него. Ответ сервера об успехе не откатывается,
+    /// если перечитывание не удалось.
+    /// </para>
+    /// </remarks>
+    /// <param name="args">Событие очереди.</param>
+    /// <param name="cancellationToken">Токен отмены.</param>
+    public async Task OnOutboxChangedAsync(
+        OutboxChangedEventArgs args,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(args);
+
+        if (_outbox is null || !IsSignedIn)
+        {
+            return;
+        }
+
+        var operation = args.Operation;
+
+        if (operation.Kind is not (OutboxOperationKind.BookingCancel or OutboxOperationKind.ReviewCreate))
+        {
+            return;
+        }
+
+        await RefreshOutboxOverlayAsync(cancellationToken);
+
+        switch (args.Kind)
+        {
+            case OutboxChangeKind.Completed:
+                ApplyCompletedEffect(operation);
+                await RefreshAfterOutboxAsync();
+                break;
+
+            case OutboxChangeKind.Failed:
+                if (NeedsRefreshAfterFailure(operation))
+                {
+                    await RefreshAfterOutboxAsync();
+                }
+
+                break;
+        }
+    }
+
+    /// <summary>
+    /// Повторяет отклонённую операцию очереди по строке.
+    /// </summary>
+    /// <param name="item">Строка с отклонённой операцией.</param>
+    public async Task RetryPendingAsync(BookingListItem item)
+    {
+        ArgumentNullException.ThrowIfNull(item);
+
+        if (_outbox is null || item.PendingOperationId is not { } operationId)
+        {
+            return;
+        }
+
+        await _outbox.RetryAsync(operationId);
+        await RefreshOutboxOverlayAsync(CancellationToken.None);
+    }
+
+    /// <summary>
+    /// Удаляет неотправленную операцию очереди по строке.
+    /// </summary>
+    /// <param name="item">Строка с неотправленной операцией.</param>
+    public async Task DeletePendingAsync(BookingListItem item)
+    {
+        ArgumentNullException.ThrowIfNull(item);
+
+        if (_outbox is null || item.PendingOperationId is not { } operationId)
+        {
+            return;
+        }
+
+        await _outbox.DeleteAsync(operationId);
+        await RefreshOutboxOverlayAsync(CancellationToken.None);
     }
 
     /// <summary>
@@ -856,7 +1043,17 @@ public sealed partial class BookingsViewModel : ObservableObject
     [RelayCommand]
     private async Task RefreshAsync()
     {
-        if (!IsSignedIn || _isActionRunning)
+        if (!IsSignedIn)
+        {
+            IsRefreshing = false;
+
+            return;
+        }
+
+        // Свайп вниз — явный повод отправить очередь, даже если список занят действием.
+        _outboxSync?.RequestSync(OutboxSyncTrigger.PullToRefresh);
+
+        if (_isActionRunning)
         {
             IsRefreshing = false;
 
@@ -1558,6 +1755,7 @@ public sealed partial class BookingsViewModel : ObservableObject
         {
             var item = new BookingListItem(booking, Now());
             ApplyCachedProfile(item);
+            ApplyOutboxOverlay(item);
             AppendItem(state, item);
         }
 
@@ -1584,6 +1782,7 @@ public sealed partial class BookingsViewModel : ObservableObject
 
             var item = new BookingListItem(booking, Now());
             ApplyCachedProfile(item);
+            ApplyOutboxOverlay(item);
             AppendItem(state, item);
         }
 
@@ -1665,6 +1864,185 @@ public sealed partial class BookingsViewModel : ObservableObject
         }
 
         await LoadFirstPageAsync(ActiveState, FirstPageMode.Silent, CancellationToken.None);
+    }
+
+    /// <summary>
+    /// Перечитывает операции очереди и накладывает их на строки обеих вкладок.
+    /// </summary>
+    /// <remarks>
+    /// Чтение очереди best-effort: сбой не должен ломать уже показанный список. В кэш этапа 1
+    /// ничего не пишется — это только наложение в памяти экрана.
+    /// </remarks>
+    private async Task RefreshOutboxOverlayAsync(CancellationToken cancellationToken)
+    {
+        if (_outbox is null)
+        {
+            return;
+        }
+
+        var generation = _session.SessionGeneration;
+        IReadOnlyList<OutboxOperation> operations;
+
+        try
+        {
+            operations = await _outbox.GetOperationsAsync(cancellationToken);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+        catch (Exception)
+        {
+            return;
+        }
+
+        if (generation != _session.SessionGeneration)
+        {
+            // Пока читали очередь, аккаунт сменился: чужие операции накладывать нельзя.
+            return;
+        }
+
+        _outboxOperations.Clear();
+
+        foreach (var operation in operations)
+        {
+            if (operation.Kind is OutboxOperationKind.BookingCancel or OutboxOperationKind.ReviewCreate)
+            {
+                _outboxOperations.Add(operation);
+            }
+        }
+
+        foreach (var item in EnumerateItems())
+        {
+            item.ApplyPendingOperation(FindOutboxOperation(item.Id));
+        }
+    }
+
+    /// <summary>
+    /// Накладывает последний прочитанный снимок очереди на строку.
+    /// </summary>
+    private void ApplyOutboxOverlay(BookingListItem item) =>
+        item.ApplyPendingOperation(FindOutboxOperation(item.Id));
+
+    /// <summary>
+    /// Ищет операцию очереди по брони.
+    /// </summary>
+    /// <remarks>
+    /// <see cref="_outboxOperations"/> уже в порядке <c>seq</c>, поэтому первая подходящая
+    /// строка — голова сущности: именно она и показывает состояние, пока за ней ждёт следующая.
+    /// </remarks>
+    private OutboxOperation? FindOutboxOperation(Guid bookingId)
+    {
+        var key = OutboxEntityKeys.Booking(bookingId);
+
+        foreach (var operation in _outboxOperations)
+        {
+            if (string.Equals(operation.EntityKey, key, StringComparison.Ordinal))
+            {
+                return operation;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// Применяет подтверждённый сервером эффект операции очереди.
+    /// </summary>
+    private void ApplyCompletedEffect(OutboxOperation operation)
+    {
+        if (operation.Kind == OutboxOperationKind.BookingCancel)
+        {
+            var item = FindItem(operation.EntityKey);
+
+            if (item is null)
+            {
+                return;
+            }
+
+            var moment = item.MomentText;
+
+            RemoveItem(item);
+            UpdateNextBadge();
+            Announcement = BookingText.CancelAnnouncement(moment);
+            MarkHistoryDirty();
+
+            return;
+        }
+
+        if (operation.Kind == OutboxOperationKind.ReviewCreate)
+        {
+            // Кнопку и «Отзыв отправлен» обновит тихое перечитывание по данным сервера.
+            Announcement = BookingText.ReviewSubmittedAnnouncement;
+            MarkHistoryDirty();
+        }
+    }
+
+    /// <summary>
+    /// Ищет строку по ключу сущности очереди.
+    /// </summary>
+    private BookingListItem? FindItem(string entityKey) =>
+        EnumerateItems().FirstOrDefault(item =>
+            string.Equals(OutboxEntityKeys.Booking(item.Id), entityKey, StringComparison.Ordinal));
+
+    /// <summary>
+    /// Нужно ли перечитать список после терминального отказа операции.
+    /// </summary>
+    /// <remarks>
+    /// <c>409 booking.cancel.invalidStatus</c> и <c>404 booking.notFound</c> значат, что строка
+    /// устарела; <c>409 review.add.uniqueViolation</c> — что отзыв уже есть на сервере.
+    /// </remarks>
+    private static bool NeedsRefreshAfterFailure(OutboxOperation operation)
+    {
+        var code = operation.LastErrorCode;
+        var codes = operation.LastErrorCodes;
+
+        bool Has(string candidate) =>
+            string.Equals(code, candidate, StringComparison.Ordinal)
+            || codes.Contains(candidate, StringComparer.Ordinal);
+
+        return operation.Kind switch
+        {
+            OutboxOperationKind.BookingCancel =>
+                Has("booking.cancel.invalidStatus") || Has("booking.notFound"),
+            OutboxOperationKind.ReviewCreate => Has("review.add.uniqueViolation"),
+            _ => false,
+        };
+    }
+
+    /// <summary>
+    /// Тихо перечитывает активный список после события очереди, не более одного раза одновременно.
+    /// </summary>
+    private async Task RefreshAfterOutboxAsync()
+    {
+        if (_isOutboxRefreshRunning)
+        {
+            _isOutboxRefreshPending = true;
+
+            return;
+        }
+
+        _isOutboxRefreshRunning = true;
+
+        try
+        {
+            do
+            {
+                _isOutboxRefreshPending = false;
+
+                if (!IsSignedIn || _userId is null)
+                {
+                    return;
+                }
+
+                await LoadFirstPageAsync(ActiveState, FirstPageMode.Silent, CancellationToken.None);
+            }
+            while (_isOutboxRefreshPending);
+        }
+        finally
+        {
+            _isOutboxRefreshRunning = false;
+        }
     }
 
     /// <summary>

@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Diagnostics.CodeAnalysis;
 using System.Net.Http.Json;
 using BarberSearch.Contracts.Common;
 using BarberSearch.Contracts.Reviews.CreateReview;
@@ -31,13 +32,18 @@ public sealed class ReviewsApi : IReviewsApi
     }
 
     /// <inheritdoc />
+    [SuppressMessage(
+        "Design",
+        "CA1068",
+        Justification = "Ключ идемпотентности идёт после токена отмены, чтобы сохранить прежние позиционные вызовы; именованный аргумент outbox.")]
     public async Task<Guid> CreateReviewAsync(
         Guid bookingId,
         int rating,
         string? text,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        string? idempotencyKey = null)
     {
-        var request = new CreateReviewRequest(bookingId, rating, text);
+        var request = new CreateReviewRequest(bookingId, rating, text, idempotencyKey);
 
         using var response = await _httpClient
             .PostAsJsonAsync(ApiRoutes.Path("reviews"), request, ApiJson.Options, cancellationToken)

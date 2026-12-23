@@ -492,6 +492,91 @@ public class BookingTests
     }
 
     [Fact]
+    public void Cancel_WithIdempotencyKey_TrimsAndStoresKey()
+    {
+        var booking = CreateValidBooking();
+
+        var result = booking.Cancel(null, "  cancel-key  ");
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal("cancel-key", booking.CancellationIdempotencyKey);
+        Assert.Equal(BookingStatus.Cancelled, booking.Status);
+    }
+
+    [Fact]
+    public void Cancel_WithBlankIdempotencyKey_StoresNull()
+    {
+        var booking = CreateValidBooking();
+
+        var result = booking.Cancel(null, "   ");
+
+        Assert.True(result.IsSuccess);
+        Assert.Null(booking.CancellationIdempotencyKey);
+    }
+
+    [Fact]
+    public void Cancel_WithTooLongIdempotencyKey_ReturnsValidationAndKeepsPending()
+    {
+        var booking = CreateValidBooking();
+
+        var result = booking.Cancel(
+            null,
+            new string('a', Constants.MAX_IDEMPOTENCY_KEY_LENGTH + 1));
+
+        Assert.True(result.IsFailure);
+        Assert.Equal("booking.cancel.idempotencyKey", result.Error.Errors[0].Code);
+        Assert.Equal(ErrorType.VALIDATION, result.Error.Errors[0].Type);
+        Assert.Equal(BookingStatus.Pending, booking.Status);
+        Assert.Null(booking.CancellationIdempotencyKey);
+    }
+
+    [Fact]
+    public void Cancel_WithSameIdempotencyKeyOnCancelled_ReturnsSuccessWithoutMarkUpdated()
+    {
+        var booking = CreateValidBooking();
+        Assert.True(booking.Cancel(null, "cancel-key").IsSuccess);
+        var fixedUpdatedAt = new DateTimeOffset(2026, 5, 1, 12, 0, 0, TimeSpan.Zero);
+        typeof(Booking)
+            .GetProperty(nameof(Booking.UpdatedAt))!
+            .SetValue(booking, fixedUpdatedAt);
+
+        var result = booking.Cancel(null, " cancel-key ");
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal(BookingStatus.Cancelled, booking.Status);
+        Assert.Equal("cancel-key", booking.CancellationIdempotencyKey);
+        Assert.Equal(fixedUpdatedAt, booking.UpdatedAt);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("other-key")]
+    public void Cancel_WithDifferentOrMissingKeyOnCancelled_ReturnsInvalidStatus(string? key)
+    {
+        var booking = CreateValidBooking();
+        Assert.True(booking.Cancel(null, "cancel-key").IsSuccess);
+
+        var result = booking.Cancel(null, key);
+
+        Assert.True(result.IsFailure);
+        Assert.Equal("booking.cancel.invalidStatus", result.Error.Errors[0].Code);
+        Assert.Equal(ErrorType.CONFLICT, result.Error.Errors[0].Type);
+    }
+
+    [Fact]
+    public void Cancel_FromCompletedWithIdempotencyKey_ReturnsInvalidStatus()
+    {
+        var booking = CreateValidBooking();
+        booking.Confirm();
+        booking.Complete();
+
+        var result = booking.Cancel(null, "cancel-key");
+
+        Assert.True(result.IsFailure);
+        Assert.Equal("booking.cancel.invalidStatus", result.Error.Errors[0].Code);
+    }
+
+    [Fact]
     public void MarkNoShow_FromConfirmed_Succeeds()
     {
         var booking = CreateValidBooking();

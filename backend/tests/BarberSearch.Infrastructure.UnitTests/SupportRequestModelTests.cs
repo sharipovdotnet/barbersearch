@@ -66,6 +66,16 @@ public class SupportRequestModelTests
             item => Assert.Equal("user_id", item.GetColumnName()),
             item => Assert.Equal("last_message_at", item.GetColumnName()),
             item => Assert.Equal("id", item.GetColumnName()));
+
+        var idempotency = Assert.Single(
+            entity.GetIndexes(),
+            candidate => candidate.GetDatabaseName() == "ux_support_requests_user_id_idempotency_key");
+        Assert.True(idempotency.IsUnique);
+        Assert.Equal("idempotency_key IS NOT NULL", idempotency.GetFilter());
+        Assert.Collection(
+            idempotency.Properties,
+            item => Assert.Equal("user_id", item.GetColumnName()),
+            item => Assert.Equal("idempotency_key", item.GetColumnName()));
     }
 
     [Fact]
@@ -79,7 +89,7 @@ public class SupportRequestModelTests
         var constraints = entity.GetCheckConstraints()
             .ToDictionary(constraint => constraint.Name!, constraint => constraint.Sql!);
 
-        Assert.Equal(3, constraints.Count);
+        Assert.Equal(4, constraints.Count);
         Assert.Equal(
             "topic IN ('Booking', 'Payment', 'Account', 'Other')",
             constraints["ck_support_requests_topic"]);
@@ -89,6 +99,9 @@ public class SupportRequestModelTests
         Assert.Equal(
             "((status = 'Closed' AND closed_at IS NOT NULL) OR (status <> 'Closed' AND closed_at IS NULL))",
             constraints["ck_support_requests_closed_at"]);
+        Assert.Equal(
+            "idempotency_key IS NULL OR char_length(idempotency_key) BETWEEN 1 AND 128",
+            constraints["ck_support_requests_idempotency_key"]);
 
         var foreignKey = Assert.Single(entity.GetForeignKeys());
         Assert.Equal("fk_support_requests_users_user_id", foreignKey.GetConstraintName());

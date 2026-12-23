@@ -1,3 +1,4 @@
+using BarberSearch.Mobile.Core.Offline;
 using BarberSearch.Mobile.Core.Search;
 using BarberSearch.Mobile.Core.ViewModels;
 using Microsoft.Maui.Accessibility;
@@ -19,6 +20,10 @@ namespace BarberSearch.Mobile.Pages;
 /// карточка остаётся в стеке и возвращается, поэтому подписка в конструкторе пережила бы
 /// первый уход, а снятие при уходе без повторной подписки сломало бы прокрутку после возврата.
 /// </para>
+/// <para>
+/// Подписка на события очереди живёт по тому же правилу: пока карточка на экране, она
+/// пересчитывает неотправленное состояние избранного, а после возврата подписывается снова.
+/// </para>
 /// </remarks>
 public partial class BarberPage : ContentPage, IQueryAttributable
 {
@@ -28,6 +33,7 @@ public partial class BarberPage : ContentPage, IQueryAttributable
     public const string Route = "barber";
 
     private readonly BarberCardViewModel _viewModel;
+    private readonly IOutboxEvents _outboxEvents;
 
     private Guid? _barberId;
     private bool _queryApplied;
@@ -43,13 +49,16 @@ public partial class BarberPage : ContentPage, IQueryAttributable
     /// Создаёт карточку.
     /// </summary>
     /// <param name="viewModel">Состояние экрана.</param>
-    public BarberPage(BarberCardViewModel viewModel)
+    /// <param name="outboxEvents">Источник событий очереди исходящих операций.</param>
+    public BarberPage(BarberCardViewModel viewModel, IOutboxEvents outboxEvents)
     {
         ArgumentNullException.ThrowIfNull(viewModel);
+        ArgumentNullException.ThrowIfNull(outboxEvents);
 
         InitializeComponent();
 
         _viewModel = viewModel;
+        _outboxEvents = outboxEvents;
 
         BindingContext = viewModel;
     }
@@ -117,6 +126,9 @@ public partial class BarberPage : ContentPage, IQueryAttributable
         _viewModel.Reviews.PageChanged -= OnReviewsPageChanged;
         _viewModel.Reviews.PageChanged += OnReviewsPageChanged;
 
+        _outboxEvents.Changed -= OnOutboxChanged;
+        _outboxEvents.Changed += OnOutboxChanged;
+
         _visibility?.Dispose();
         _visibility = PageVisibility.Watch(
             this,
@@ -149,6 +161,8 @@ public partial class BarberPage : ContentPage, IQueryAttributable
         _visibility = null;
 
         _viewModel.Reviews.PageChanged -= OnReviewsPageChanged;
+
+        _outboxEvents.Changed -= OnOutboxChanged;
 
         base.OnDisappearing();
     }
@@ -259,6 +273,14 @@ public partial class BarberPage : ContentPage, IQueryAttributable
     private void OnReviewsPageChanged(object? sender, EventArgs e) =>
         Dispatcher.Dispatch(async () =>
             await PageScroll.ScrollToAsync(ReviewsSection, ScrollToPosition.Start, true));
+
+    /// <summary>
+    /// Передаёт событие очереди на UI-поток: Core про диспетчер MAUI не знает.
+    /// </summary>
+    /// <param name="sender">Источник событий очереди.</param>
+    /// <param name="e">Изменение очереди.</param>
+    private void OnOutboxChanged(object? sender, OutboxChangedEventArgs e) =>
+        Dispatcher.Dispatch(() => _ = _viewModel.OnOutboxChangedAsync(e));
 
     /// <summary>
     /// Уводит на вкладку «Профиль» вместо отдельной формы входа.

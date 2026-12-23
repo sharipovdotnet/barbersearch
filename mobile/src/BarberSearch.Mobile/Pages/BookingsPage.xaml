@@ -360,6 +360,29 @@
                                         Text="{Binding CancellationText}"
                                         TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
 
+                                    <!-- Неподтверждённая операция очереди по этой записи: статус из
+                                         OutboxText и, при отказе сервера, причина с повтором и
+                                         удалением. Пока статуса нет, строки высоты не занимают. -->
+                                    <controls:OutboxStatusView
+                                        IsVisible="{Binding HasPendingOperation}"
+                                        Text="{Binding PendingStatusText}" />
+                                    <Label
+                                        FontSize="12"
+                                        IsVisible="{Binding HasPendingFailure}"
+                                        LineBreakMode="WordWrap"
+                                        Text="{Binding PendingFailureText}"
+                                        TextColor="{AppThemeBinding Light={StaticResource Destructive}, Dark={StaticResource DestructiveDark}}" />
+                                    <HorizontalStackLayout
+                                        IsVisible="{Binding HasPendingFailure}"
+                                        Spacing="8">
+                                        <Button
+                                            Clicked="OnRetryPendingClicked"
+                                            Text="{loc:Translate Key='Повторить'}" />
+                                        <Button
+                                            Clicked="OnDeletePendingClicked"
+                                            Text="{loc:Translate Key='Удалить'}" />
+                                    </HorizontalStackLayout>
+
                                     <!-- Действия: перенос и звонок в первом ряду, карта и отмена
                                          во втором, отзыв в истории. Отмена — последней:
                                          необратимое действие не должно стоять первым под пальцем.
@@ -435,6 +458,12 @@
                                                     <Button.Triggers>
                                                         <DataTrigger
                                                             Binding="{Binding IsCancelling}"
+                                                            TargetType="Button"
+                                                            Value="True">
+                                                            <Setter Property="IsEnabled" Value="False" />
+                                                        </DataTrigger>
+                                                        <DataTrigger
+                                                            Binding="{Binding HasPendingOperation}"
                                                             TargetType="Button"
                                                             Value="True">
                                                             <Setter Property="IsEnabled" Value="False" />

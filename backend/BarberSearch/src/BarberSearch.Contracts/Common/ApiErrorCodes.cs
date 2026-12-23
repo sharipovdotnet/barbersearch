@@ -326,6 +326,11 @@ public static class ApiErrorCodes
         public const string CancelReasonTooLong = "booking.cancel.reasonTooLong";
 
         /// <summary>
+        /// Ключ идемпотентности отмены длиннее <c>128</c> символов; <c>400</c>.
+        /// </summary>
+        public const string CancelIdempotencyKeyInvalid = "booking.cancel.idempotencyKey";
+
+        /// <summary>
         /// Пользователь для ручной записи не найден или неактивен; <c>404</c>.
         /// </summary>
         /// <remarks>
@@ -1415,6 +1420,16 @@ public static class ApiErrorCodes
         public const string AddUniqueViolation = AddPrefix + ".uniqueViolation";
 
         /// <summary>
+        /// Ключ идемпотентности создания отзыва длиннее <c>128</c> символов; <c>400</c>.
+        /// </summary>
+        public const string CreateIdempotencyKeyInvalid = "review.create.idempotencyKey";
+
+        /// <summary>
+        /// Тот же ключ идемпотентности с другим телом отзыва; <c>409</c>.
+        /// </summary>
+        public const string CreateIdempotencyConflict = "review.create.idempotencyConflict";
+
+        /// <summary>
         /// Строку изменил или удалил параллельный запрос; <c>409</c>.
         /// </summary>
         public const string UpdateConcurrencyConflict = UpdatePrefix + ".concurrencyConflict";
@@ -1891,6 +1906,16 @@ public static class ApiErrorCodes
 
         /// <summary>У пользователя уже есть активное обращение; <c>409</c>.</summary>
         public const string AlreadyActive = "support.request.alreadyActive";
+
+        /// <summary>
+        /// Ключ идемпотентности создания обращения длиннее <c>128</c> символов; <c>400</c>.
+        /// </summary>
+        public const string RequestIdempotencyKeyInvalid = "support.request.idempotencyKey";
+
+        /// <summary>
+        /// Тот же ключ идемпотентности с другим телом обращения; <c>409</c>.
+        /// </summary>
+        public const string RequestIdempotencyConflict = "support.request.idempotencyConflict";
 
         /// <summary>Обращение закрыто, новые сообщения запрещены обеим сторонам; <c>409</c>.</summary>
         public const string Closed = "support.request.closed";

@@ -2095,6 +2095,40 @@ base addresses, `ProductionEndpoints` the production one.
   `en.json`); `Controls/OfflineNoticeView` is bound to `OfflineNotice`/`HasOfflineNotice`, and a
   cached read never replaces a terminal response.
 
+### Offline writes (stage 2)
+
+- Stage 2 writes are outbox-first for `FavoriteSet`, `BookingCancel`, `ReviewCreate`,
+  `ReviewUpdate`, `ReviewDelete`, `SupportMessageSend`, `SupportRequestCreate` and
+  `ProfileUpdate`: every production call goes through `IOutbox.EnqueueAsync` even online, and a
+  sync run is requested right after. `IOutbox`/`IOutboxSync` are optional trailing ViewModel
+  parameters; `null` keeps the old direct-API path for compatibility tests and DI-less screens.
+- The outbox is a separate `offline-outbox.db` (its own schema, `seq` ordering and indexes) and
+  is not part of `ILocalCache`. The cache stores only confirmed server responses; optimistic
+  state is an in-memory overlay in the ViewModel. The outbox is deliberately **not** registered
+  with `ISessionDataCleaner` and `TokenSession` is unchanged.
+- Idempotency keys are request-body fields, not a global header. A row's key is generated once
+  at enqueue and never changes. Reviews, support-request creation and booking cancellation get
+  server-side keys on the entity (replay `200`/`204`, different body `409 idempotencyConflict`);
+  support messages keep `clientMessageId` and a replay in a closed request now returns the
+  existing message; favorites, review update/delete and profile use natural idempotency or a
+  local-only key.
+- The owner is resolved from the JWT `sub`, then cached `auth/me`/`me`, then an online
+  `GET users/me`; rows are filtered by `owner_id`. Explicit logout clears only the current
+  owner's rows after the user confirms the warning on the Profile screen; a `401`/session end
+  keeps and pauses the queue, and another account cannot see or send those rows.
+- Sync is single-flight, FIFO per `owner_id + entity_key`, one HTTP request at a time; retryable
+  errors back off (5 s, 15 s, 60 s, 5 min, 15 min, 1 h), terminal errors become `Failed` with
+  Retry/Delete, `InFlight` rows are recovered on start with the same key. Triggers are app
+  start/resume, connectivity, enqueue, manual retry, pull-to-refresh, existing screen timers and
+  a 15 s foreground timer. No OS background sync, delta or realtime is in this stage.
+- `ProfileUpdate` queues only name, last name and phone; before `PUT` the engine reads
+  `GET users/me` to keep the current `avatarUrl`. The server has no version or partial update,
+  so name edits are last-write-wins and a concurrent edit from another device may be overwritten.
+- Everything not listed in README "Offline writes (stage 2)" stays online, including booking
+  creation/rescheduling, barber/admin operations, media/auth/push, and `MarkReadAsync`.
+  Remaining work for stage 3: OS background sync, delta/`updatedAt`/tombstones, encryption,
+  media and realtime.
+
 ## 6. What the backend still lacks
 
 The mobile MVP is blocked by one backend change (`backend/`) that does not exist yet (item 2). The

@@ -292,7 +292,8 @@
                             <Grid
                                 Margin="0,0,0,8"
                                 ColumnDefinitions="*,*,*,*,*"
-                                ColumnSpacing="0">
+                                ColumnSpacing="0"
+                                RowDefinitions="Auto,Auto">
                                 <!--
                                     Поддержка занимает колонки 0–3 и прижата влево, клиент —
                                     колонки 1–4 и прижат вправо. Ширина пузыря не задана:
@@ -369,6 +370,45 @@
                                         </HorizontalStackLayout>
                                     </VerticalStackLayout>
                                 </Border>
+
+                                <!--
+                                    Временное сообщение очереди: статус, причина отказа и ручные
+                                    действия. Строка идёт под пузырём, чтобы не менять его
+                                    ширину и цвет; до подтверждения сервером сообщение не
+                                    выглядит отправленным.
+                                -->
+                                <VerticalStackLayout
+                                    Grid.Row="1"
+                                    Grid.ColumnSpan="5"
+                                    HorizontalOptions="End"
+                                    IsVisible="{Binding HasPendingOperation}"
+                                    Spacing="6">
+                                    <controls:OutboxStatusView
+                                        HorizontalOptions="End"
+                                        Text="{Binding PendingStatusText}" />
+                                    <Label
+                                        FontSize="12"
+                                        HorizontalTextAlignment="End"
+                                        IsVisible="{Binding HasPendingFailure}"
+                                        LineBreakMode="WordWrap"
+                                        Text="{Binding PendingFailureText}"
+                                        TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
+                                    <HorizontalStackLayout
+                                        HorizontalOptions="End"
+                                        IsVisible="{Binding ShowPendingActions}"
+                                        Spacing="8">
+                                        <Button
+                                            BackgroundColor="{AppThemeBinding Light={StaticResource Secondary}, Dark={StaticResource SecondaryDark}}"
+                                            Command="{Binding RetryPendingCommand}"
+                                            Text="{loc:Translate Key='Повторить'}"
+                                            TextColor="{AppThemeBinding Light={StaticResource SecondaryForeground}, Dark={StaticResource SecondaryForegroundDark}}" />
+                                        <Button
+                                            BackgroundColor="{AppThemeBinding Light={StaticResource Secondary}, Dark={StaticResource SecondaryDark}}"
+                                            Clicked="OnDeletePendingClicked"
+                                            Text="{loc:Translate Key='Удалить'}"
+                                            TextColor="{AppThemeBinding Light={StaticResource Destructive}, Dark={StaticResource DestructiveDark}}" />
+                                    </HorizontalStackLayout>
+                                </VerticalStackLayout>
                             </Grid>
                         </DataTemplate>
                     </CollectionView.ItemTemplate>

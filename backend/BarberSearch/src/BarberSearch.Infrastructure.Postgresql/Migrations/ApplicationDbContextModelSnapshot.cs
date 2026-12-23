@@ -406,6 +406,11 @@ namespace BarberSearch.Infrastructure.Postgresql.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("barber_service_id");
 
+                    b.Property<string>("CancellationIdempotencyKey")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("cancellation_idempotency_key");
+
                     b.Property<string>("CancellationReason")
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)")
@@ -505,6 +510,8 @@ namespace BarberSearch.Infrastructure.Postgresql.Migrations
 
                     b.ToTable("bookings", null, t =>
                         {
+                            t.HasCheckConstraint("ck_bookings_cancellation_idempotency_key", "cancellation_idempotency_key IS NULL OR char_length(cancellation_idempotency_key) BETWEEN 1 AND 128");
+
                             t.HasCheckConstraint("ck_bookings_cancellation_reason", "cancellation_reason IS NULL OR char_length(cancellation_reason) BETWEEN 1 AND 500");
 
                             t.HasCheckConstraint("ck_bookings_customer", "(user_id IS NOT NULL AND guest_first_name IS NULL AND guest_last_name IS NULL AND guest_phone IS NULL) OR (user_id IS NULL AND guest_first_name IS NOT NULL AND guest_phone IS NOT NULL)");
@@ -1479,6 +1486,11 @@ namespace BarberSearch.Infrastructure.Postgresql.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
 
+                    b.Property<string>("IdempotencyKey")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("idempotency_key");
+
                     b.Property<bool>("IsPublished")
                         .HasColumnType("boolean")
                         .HasColumnName("is_published");
@@ -1521,6 +1533,11 @@ namespace BarberSearch.Infrastructure.Postgresql.Migrations
                         .HasDatabaseName("ix_reviews_moderation_updated_at_id")
                         .HasFilter("is_published = false");
 
+                    b.HasIndex("UserId", "IdempotencyKey")
+                        .IsUnique()
+                        .HasDatabaseName("ux_reviews_user_id_idempotency_key")
+                        .HasFilter("idempotency_key IS NOT NULL");
+
                     b.HasIndex("IsPublished", "CreatedAt", "Id")
                         .IsDescending(false, true, false)
                         .HasDatabaseName("ix_reviews_published_created_at_id")
@@ -1532,6 +1549,8 @@ namespace BarberSearch.Infrastructure.Postgresql.Migrations
 
                     b.ToTable("reviews", null, t =>
                         {
+                            t.HasCheckConstraint("ck_reviews_idempotency_key", "idempotency_key IS NULL OR char_length(idempotency_key) BETWEEN 1 AND 128");
+
                             t.HasCheckConstraint("ck_reviews_rating", "rating BETWEEN 1 AND 5");
 
                             t.HasCheckConstraint("ck_reviews_text", "text IS NULL OR char_length(text) <= 2000");
@@ -1888,6 +1907,11 @@ namespace BarberSearch.Infrastructure.Postgresql.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("customer_last_read_at");
 
+                    b.Property<string>("IdempotencyKey")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("idempotency_key");
+
                     b.Property<DateTimeOffset>("LastMessageAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("last_message_at");
@@ -1931,6 +1955,11 @@ namespace BarberSearch.Infrastructure.Postgresql.Migrations
                     b.HasIndex("LastMessageAt", "Id")
                         .HasDatabaseName("ix_support_requests_last_message_at_id");
 
+                    b.HasIndex("UserId", "IdempotencyKey")
+                        .IsUnique()
+                        .HasDatabaseName("ux_support_requests_user_id_idempotency_key")
+                        .HasFilter("idempotency_key IS NOT NULL");
+
                     b.HasIndex("Status", "LastMessageAt", "Id")
                         .HasDatabaseName("ix_support_requests_status_last_message_at_id");
 
@@ -1941,6 +1970,8 @@ namespace BarberSearch.Infrastructure.Postgresql.Migrations
                     b.ToTable("support_requests", null, t =>
                         {
                             t.HasCheckConstraint("ck_support_requests_closed_at", "((status = 'Closed' AND closed_at IS NOT NULL) OR (status <> 'Closed' AND closed_at IS NULL))");
+
+                            t.HasCheckConstraint("ck_support_requests_idempotency_key", "idempotency_key IS NULL OR char_length(idempotency_key) BETWEEN 1 AND 128");
 
                             t.HasCheckConstraint("ck_support_requests_status", "status IN ('AwaitingSupport', 'AwaitingCustomer', 'Closed')");
 

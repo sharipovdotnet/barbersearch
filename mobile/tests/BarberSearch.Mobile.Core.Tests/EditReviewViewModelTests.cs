@@ -292,7 +292,8 @@ public sealed class EditReviewViewModelTests
             Guid bookingId,
             int rating,
             string? text,
-            CancellationToken cancellationToken = default) =>
+            CancellationToken cancellationToken = default,
+            string? idempotencyKey = null) =>
             throw new NotSupportedException("Экран правки не создаёт отзывы.");
 
         public Task<PagedResponse<MyReviewResponse>> GetMyReviewsAsync(

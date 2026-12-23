@@ -249,7 +249,7 @@ public class DeleteReviewTests
 
         var deleteHandler = CreateDeleteHandler(reviews, profiles, clientId);
         Assert.True((await deleteHandler.Handle(
-            new DeleteReviewCommand(first.Value),
+            new DeleteReviewCommand(first.Value.Value),
             CancellationToken.None)).IsSuccess);
 
         // Уникальный индекс по брони освобождён: автор может оставить отзыв снова.
@@ -258,7 +258,7 @@ public class DeleteReviewTests
             CancellationToken.None);
 
         Assert.True(second.IsSuccess);
-        Assert.NotEqual(first.Value, second.Value);
+        Assert.NotEqual(first.Value.Value, second.Value.Value);
     }
 
     private static DeleteReviewHandler CreateDeleteHandler(

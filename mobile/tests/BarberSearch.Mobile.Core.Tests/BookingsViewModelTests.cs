@@ -2096,7 +2096,10 @@ public sealed class BookingsViewModelTests
             return GetBookings(scope, userId, cursor);
         }
 
-        public Task CancelBookingAsync(Guid bookingId, CancellationToken cancellationToken = default)
+        public Task CancelBookingAsync(
+            Guid bookingId,
+            CancellationToken cancellationToken = default,
+            string? idempotencyKey = null)
         {
             CancelCalls.Add(bookingId);
 

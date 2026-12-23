@@ -5,6 +5,7 @@ using BarberSearch.Application.Common;
 using BarberSearch.Application.Push.BarberBooking;
 using BarberSearch.Application.Push.BookingStatus;
 using BarberSearch.Contracts.Common;
+using BarberSearch.Domain.Bookings;
 using CSharpFunctionalExtensions;
 using Microsoft.Extensions.Logging;
 using Shared;
@@ -100,6 +101,24 @@ public class CancelBookingHandler : ICommandHandler<CancelBookingCommand>
             isBarberCancellation = !_currentUser.IsAdmin;
         }
 
+        // Повтор отмены с тем же ключом — успех без сохранения и без уведомлений: сама
+        // отмена уже выполнена победителем. Проверка стоит до требования причины: повтор
+        // не является новой отменой.
+        var normalizedKey = Booking.NormalizeCancellationIdempotencyKey(command.IdempotencyKey);
+        if (booking.Status == BookingStatus.Cancelled
+            && normalizedKey is not null
+            && string.Equals(
+                booking.CancellationIdempotencyKey,
+                normalizedKey,
+                StringComparison.Ordinal))
+        {
+            _logger.LogInformation(
+                "Booking {BookingId} has been returned by cancellation idempotency key.",
+                booking.Id);
+
+            return UnitResult.Success<Failure>();
+        }
+
         if (isBarberCancellation && string.IsNullOrWhiteSpace(command.CancellationReason))
         {
             return new Failure(Error.Validation(
@@ -108,7 +127,7 @@ public class CancelBookingHandler : ICommandHandler<CancelBookingCommand>
                 nameof(command.CancellationReason)));
         }
 
-        var cancelled = booking.Cancel(command.CancellationReason);
+        var cancelled = booking.Cancel(command.CancellationReason, normalizedKey);
         if (cancelled.IsFailure)
         {
             return cancelled.Error;
@@ -117,6 +136,27 @@ public class CancelBookingHandler : ICommandHandler<CancelBookingCommand>
         var saved = await _repository.UpdateAsync(booking, cancellationToken);
         if (saved.IsFailure)
         {
+            // Гонка: пока мы отменяли, тот же запрос с тем же ключом уже сохранил отмену.
+            // Перечитываем бронь и, если повтор с тем же ключом уже применён, отвечаем
+            // успехом без повторных уведомлений.
+            if (normalizedKey is not null)
+            {
+                var reloaded = await _repository.GetByIdAsync(command.BookingId, cancellationToken);
+                if (reloaded.IsSuccess
+                    && reloaded.Value.Status == BookingStatus.Cancelled
+                    && string.Equals(
+                        reloaded.Value.CancellationIdempotencyKey,
+                        normalizedKey,
+                        StringComparison.Ordinal))
+                {
+                    _logger.LogInformation(
+                        "Booking {BookingId} has been returned by cancellation idempotency key after a conflicting save.",
+                        reloaded.Value.Id);
+
+                    return UnitResult.Success<Failure>();
+                }
+            }
+
             return saved.Error;
         }
 

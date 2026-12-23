@@ -1,6 +1,7 @@
 using BarberSearch.Contracts.Reviews.GetMyReviews;
 using BarberSearch.Contracts.Reviews.UpdateReview;
 using BarberSearch.Mobile.Core.Formatting;
+using BarberSearch.Mobile.Core.Offline;
 using CommunityToolkit.Mvvm.ComponentModel;
 
 namespace BarberSearch.Mobile.Core.ViewModels;
@@ -26,6 +27,9 @@ public sealed partial class MyReviewListItem : ObservableObject
     private readonly DateTimeOffset _createdAt;
 
     private DateTimeOffset _updatedAt;
+    private int _serverRating;
+    private string? _serverText;
+    private bool _serverIsPublished;
 
     /// <summary>
     /// Создаёт строку из ответа API.
@@ -37,6 +41,9 @@ public sealed partial class MyReviewListItem : ObservableObject
 
         _createdAt = review.CreatedAt;
         _updatedAt = review.UpdatedAt;
+        _serverRating = review.Rating;
+        _serverText = review.Text;
+        _serverIsPublished = review.IsPublished;
 
         Id = review.Id;
         TimeZone = SalonClock.TryResolve(review.Visit.TimeZoneId);
@@ -142,12 +149,119 @@ public sealed partial class MyReviewListItem : ObservableObject
     /// </summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsNotDeleting))]
+    [NotifyPropertyChangedFor(nameof(CanModify))]
     private bool _isDeleting;
 
     /// <summary>
     /// Кнопки строки доступны: удаление не идёт.
     /// </summary>
     public bool IsNotDeleting => !IsDeleting;
+
+    /// <summary>
+    /// По строке есть операция очереди: подтверждённое состояние менять нельзя.
+    /// </summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanModify))]
+    private bool _hasPendingOperation;
+
+    /// <summary>
+    /// Операция очереди по строке отклонена сервером и ждёт решения человека.
+    /// </summary>
+    [ObservableProperty]
+    private bool _hasPendingFailure;
+
+    /// <summary>
+    /// Причина отказа операции по строке для показа; <c>null</c>, когда отказа нет.
+    /// </summary>
+    [ObservableProperty]
+    private string? _pendingFailureText;
+
+    /// <summary>
+    /// Статус операции очереди по строке: «Ожидает отправки», «Отправляется…» или «Не отправлено».
+    /// </summary>
+    [ObservableProperty]
+    private string _pendingStatusText = string.Empty;
+
+    /// <summary>
+    /// Идентификатор головной операции очереди по строке; по нему работают «Повторить»/«Удалить».
+    /// </summary>
+    [ObservableProperty]
+    private Guid? _pendingOperationId;
+
+    /// <summary>
+    /// Вид головной операции очереди по строке.
+    /// </summary>
+    [ObservableProperty]
+    private OutboxOperationKind? _pendingOperationKind;
+
+    /// <summary>
+    /// «Изменить»/«Удалить» отзыва доступны: нет удаления и нет операции очереди.
+    /// </summary>
+    public bool CanModify => !IsDeleting && !HasPendingOperation;
+
+    /// <summary>
+    /// Показывает операцию очереди поверх строки.
+    /// </summary>
+    /// <remarks>
+    /// Ожидающая правка показывает новые оценку и текст, но статус публикации всегда остаётся
+    /// серверным. Отклонённая операция и удаление показывают подтверждённые значения сервера:
+    /// неподтверждённый текст не должен выглядеть применённым.
+    /// </remarks>
+    /// <param name="operationId">Идентификатор головной операции.</param>
+    /// <param name="kind">Вид головной операции.</param>
+    /// <param name="isFailed">Операция отклонена сервером.</param>
+    /// <param name="statusText">Текст статуса очереди.</param>
+    /// <param name="failureText">Причина отказа; <c>null</c>, когда её нет.</param>
+    /// <param name="rating">Новая оценка ожидающей правки; <c>null</c> — показать серверную.</param>
+    /// <param name="text">Новый текст ожидающей правки; <c>null</c> — показать серверный/пустой.</param>
+    public void ShowPendingOperation(
+        Guid operationId,
+        OutboxOperationKind kind,
+        bool isFailed,
+        string statusText,
+        string? failureText,
+        int? rating,
+        string? text)
+    {
+        PendingOperationId = operationId;
+        PendingOperationKind = kind;
+        PendingStatusText = statusText;
+        HasPendingFailure = isFailed;
+        PendingFailureText = failureText;
+        HasPendingOperation = true;
+
+        if (!isFailed && rating is { } pendingRating)
+        {
+            ApplyValues(pendingRating, text, _serverIsPublished);
+        }
+        else
+        {
+            ApplyValues(_serverRating, _serverText, _serverIsPublished);
+        }
+    }
+
+    /// <summary>
+    /// Снимает операцию очереди и возвращает подтверждённые значения сервера.
+    /// </summary>
+    public void ClearPendingOperation()
+    {
+        if (!HasPendingOperation
+            && !HasPendingFailure
+            && PendingOperationId is null
+            && string.IsNullOrEmpty(PendingStatusText))
+        {
+            return;
+        }
+
+        PendingOperationId = null;
+        PendingOperationKind = null;
+        PendingStatusText = string.Empty;
+        HasPendingFailure = false;
+        PendingFailureText = null;
+        HasPendingOperation = false;
+
+        ApplyValues(_serverRating, _serverText, _serverIsPublished);
+    }
 
     /// <summary>
     /// Применяет результат правки: новую оценку, текст и статус из ответа.
@@ -165,9 +279,30 @@ public sealed partial class MyReviewListItem : ObservableObject
         ArgumentNullException.ThrowIfNull(response);
 
         _updatedAt = response.UpdatedAt;
+        _serverRating = rating;
+        _serverText = text;
+        _serverIsPublished = response.IsPublished;
 
         ApplyValues(rating, text, response.IsPublished);
         OnPropertyChanged(nameof(UpdatedAt));
+    }
+
+    /// <summary>
+    /// Применяет подтверждённую сервером правку до тихого перечитывания списка.
+    /// </summary>
+    /// <remarks>
+    /// Подтверждение пришло событием очереди, поэтому статус публикации и дата правки
+    /// остаются прежними до перечитывания: новый статус знает только сервер. Значения
+    /// оценки и текста уже подтверждены и не откатываются, если перечитать список не вышло.
+    /// </remarks>
+    /// <param name="rating">Новая оценка от 1 до 5.</param>
+    /// <param name="text">Новый текст; <c>null</c> — без комментария.</param>
+    public void ApplyConfirmedUpdate(int rating, string? text)
+    {
+        _serverRating = rating;
+        _serverText = text;
+
+        ApplyValues(rating, text, _serverIsPublished);
     }
 
     /// <summary>
@@ -184,4 +319,90 @@ public sealed partial class MyReviewListItem : ObservableObject
         ReviewDateText = ReviewText.ReviewDate(_createdAt, TimeZone);
         BodyText = ReviewText.Body(text);
     }
+}
+
+/// <summary>
+/// Карточка ожидающего создания отзыва вверху списка «Мои отзывы».
+/// </summary>
+/// <remarks>
+/// Операция <c>ReviewCreate</c> несёт только оценку, текст и бронь. Мастер и визит для неё
+/// неизвестны: список не додумывает их из брони, иначе карточка выглядела бы серверной.
+/// </remarks>
+public sealed class PendingReviewCreateItem
+{
+    /// <summary>
+    /// Создаёт карточку из операции очереди.
+    /// </summary>
+    /// <param name="operationId">Идентификатор операции.</param>
+    /// <param name="rating">Оценка от 1 до 5.</param>
+    /// <param name="text">Текст отзыва; <c>null</c> — оценки без комментария.</param>
+    /// <param name="pendingStatusText">Статус операции для человека.</param>
+    /// <param name="pendingFailureText">Причина отказа; <c>null</c>, когда её нет.</param>
+    public PendingReviewCreateItem(
+        Guid operationId,
+        int rating,
+        string? text,
+        string pendingStatusText,
+        string? pendingFailureText)
+    {
+        OperationId = operationId;
+        Rating = rating;
+        Text = text;
+        Stars = ReviewText.Stars(rating);
+        RatingText = ReviewText.Rating(rating);
+        BodyText = ReviewText.Body(text);
+        PendingStatusText = pendingStatusText;
+        PendingFailureText = pendingFailureText;
+        HasPendingFailure = pendingFailureText is not null;
+    }
+
+    /// <summary>
+    /// Идентификатор операции очереди.
+    /// </summary>
+    public Guid OperationId { get; }
+
+    /// <summary>
+    /// Оценка от 1 до 5.
+    /// </summary>
+    public int Rating { get; }
+
+    /// <summary>
+    /// Текст отзыва; <c>null</c> — оценки без комментария.
+    /// </summary>
+    public string? Text { get; }
+
+    /// <summary>
+    /// Звёзды одной строкой: «★★★★☆».
+    /// </summary>
+    public string Stars { get; }
+
+    /// <summary>
+    /// Оценка числом: «5 / 5».
+    /// </summary>
+    public string RatingText { get; }
+
+    /// <summary>
+    /// Тело отзыва либо «Без комментария.».
+    /// </summary>
+    public string BodyText { get; }
+
+    /// <summary>
+    /// Карточка показывает операцию очереди: статус у неё есть всегда, пока строка жива.
+    /// </summary>
+    public bool HasPendingOperation => !string.IsNullOrEmpty(PendingStatusText);
+
+    /// <summary>
+    /// Статус операции: «Ожидает отправки», «Отправляется…» или «Не отправлено».
+    /// </summary>
+    public string PendingStatusText { get; }
+
+    /// <summary>
+    /// Операция отклонена сервером.
+    /// </summary>
+    public bool HasPendingFailure { get; }
+
+    /// <summary>
+    /// Причина отказа для показа; <c>null</c>, когда отказа нет.
+    /// </summary>
+    public string? PendingFailureText { get; }
 }

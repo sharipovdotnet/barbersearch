@@ -120,4 +120,65 @@ public class ReviewTests
         Assert.True(review.Publish().IsSuccess);
         Assert.True(review.IsPublished);
     }
+
+    [Fact]
+    public void Create_WithIdempotencyKey_TrimsAndStoresKey()
+    {
+        var result = Review.Create(
+            CreateBooking(),
+            Guid.CreateVersion7(),
+            5,
+            "Great!",
+            "  key-1  ");
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal("key-1", result.Value.IdempotencyKey);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public void Create_WithBlankIdempotencyKey_StoresNull(string? idempotencyKey)
+    {
+        var result = Review.Create(
+            CreateBooking(),
+            Guid.CreateVersion7(),
+            5,
+            "Great!",
+            idempotencyKey);
+
+        Assert.True(result.IsSuccess);
+        Assert.Null(result.Value.IdempotencyKey);
+    }
+
+    [Fact]
+    public void Create_WithMaxLengthIdempotencyKey_Succeeds()
+    {
+        var key = new string('a', Constants.MAX_IDEMPOTENCY_KEY_LENGTH);
+
+        var result = Review.Create(
+            CreateBooking(),
+            Guid.CreateVersion7(),
+            5,
+            "Great!",
+            key);
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal(key, result.Value.IdempotencyKey);
+    }
+
+    [Fact]
+    public void Create_WithTooLongIdempotencyKey_FailsWithIdempotencyKeyCode()
+    {
+        var result = Review.Create(
+            CreateBooking(),
+            Guid.CreateVersion7(),
+            5,
+            "Great!",
+            new string('a', Constants.MAX_IDEMPOTENCY_KEY_LENGTH + 1));
+
+        Assert.True(result.IsFailure);
+        Assert.Equal("review.create.idempotencyKey", result.Error.Errors[0].Code);
+    }
 }

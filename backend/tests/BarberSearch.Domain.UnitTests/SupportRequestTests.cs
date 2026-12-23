@@ -429,4 +429,124 @@ public class SupportRequestTests
             && message.Sender == SupportMessageSender.Customer
             && message.AuthorUserId == UserId);
     }
+
+    [Fact]
+    public void Create_WithIdempotencyKey_TrimsAndStoresKey()
+    {
+        var result = SupportRequest.Create(
+            UserId,
+            SupportTopic.Other,
+            "Текст",
+            "c-1",
+            Now,
+            "  request-key  ");
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal("request-key", result.Value.IdempotencyKey);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public void Create_WithBlankIdempotencyKey_StoresNull(string? idempotencyKey)
+    {
+        var result = SupportRequest.Create(
+            UserId,
+            SupportTopic.Other,
+            "Текст",
+            "c-1",
+            Now,
+            idempotencyKey);
+
+        Assert.True(result.IsSuccess);
+        Assert.Null(result.Value.IdempotencyKey);
+    }
+
+    [Fact]
+    public void Create_WithMaxLengthIdempotencyKey_Succeeds()
+    {
+        var key = new string('a', Constants.MAX_IDEMPOTENCY_KEY_LENGTH);
+
+        var result = SupportRequest.Create(
+            UserId,
+            SupportTopic.Other,
+            "Текст",
+            "c-1",
+            Now,
+            key);
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal(key, result.Value.IdempotencyKey);
+    }
+
+    [Fact]
+    public void Create_WithTooLongIdempotencyKey_FailsWithIdempotencyKeyCode()
+    {
+        var result = SupportRequest.Create(
+            UserId,
+            SupportTopic.Other,
+            "Текст",
+            "c-1",
+            Now,
+            new string('a', Constants.MAX_IDEMPOTENCY_KEY_LENGTH + 1));
+
+        Assert.True(result.IsFailure);
+        Assert.Contains(
+            result.Error.Errors,
+            error => error.Code == "support.request.idempotencyKey");
+    }
+
+    [Fact]
+    public void AddCustomerMessage_InClosedRequest_ReplayReturnsExistingWithoutMutation()
+    {
+        var request = CreateValidRequest();
+        var first = Assert.Single(request.Messages);
+        Assert.True(request.Close(Now.AddMinutes(1)).IsSuccess);
+
+        var result = request.AddCustomerMessage("Другой текст", "c-1", Now.AddMinutes(2));
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal(first.Id, result.Value.Id);
+        Assert.Equal("Здравствуйте, помогите с записью.", result.Value.Body);
+        Assert.Single(request.Messages);
+        Assert.Equal(SupportRequestStatus.Closed, request.Status);
+        Assert.Equal(Now.AddMinutes(1), request.UpdatedAt);
+    }
+
+    [Fact]
+    public void AddOperatorMessage_InClosedRequest_ReplayReturnsExistingWithoutMutation()
+    {
+        var request = CreateValidRequest();
+        var at = Now.AddMinutes(5);
+        var first = request.AddOperatorMessage(AdminId, "Отвечаю.", "op-1", at).Value;
+        Assert.True(request.Close(Now.AddMinutes(6)).IsSuccess);
+        var closedAt = request.UpdatedAt;
+
+        var result = request.AddOperatorMessage(
+            AdminId,
+            "Другой текст",
+            "op-1",
+            Now.AddMinutes(7));
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal(first.Id, result.Value.Id);
+        Assert.Equal("Отвечаю.", result.Value.Body);
+        Assert.Equal(2, request.Messages.Count);
+        Assert.Equal(SupportRequestStatus.Closed, request.Status);
+        Assert.Equal(closedAt, request.UpdatedAt);
+    }
+
+    [Fact]
+    public void AddCustomerMessage_ToClosedRequest_NewMessageStillClosed()
+    {
+        var request = CreateValidRequest();
+        Assert.True(request.Close(Now.AddMinutes(1)).IsSuccess);
+
+        var result = request.AddCustomerMessage("Новое", "c-2", Now.AddMinutes(2));
+
+        Assert.True(result.IsFailure);
+        Assert.Equal("support.request.closed", result.Error.Errors[0].Code);
+        Assert.Single(request.Messages);
+    }
 }

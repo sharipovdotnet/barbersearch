@@ -26,6 +26,11 @@ public class Booking : AggregateRoot
     private const string CANCELLATION_REASON_TOO_LONG_CODE = "booking.cancel.reasonTooLong";
 
     /// <summary>
+    /// Публичный код ошибки «ключ идемпотентности отмены длиннее предела»; <c>400</c>.
+    /// </summary>
+    private const string CANCELLATION_IDEMPOTENCY_KEY_INVALID_CODE = "booking.cancel.idempotencyKey";
+
+    /// <summary>
     /// Публичный код ошибки «заметка клиента длиннее
     /// <see cref="Constants.MAX_CUSTOMER_NOTE_LENGTH"/> символов»; <c>400</c>.
     /// </summary>
@@ -129,6 +134,16 @@ public class Booking : AggregateRoot
     /// </summary>
     public string? CancellationReason { get; private set; }
 
+    /// <summary>
+    /// Ключ идемпотентности отмены; <c>null</c> — отмена без ключа.
+    /// </summary>
+    /// <remarks>
+    /// Привязан к конкретной брони: повтор отмены с тем же ключом после обрыва сети
+    /// возвращает успех без повторных уведомлений, а отмена без ключа или с другим ключом
+    /// уже отменённой брони по-прежнему <c>409 booking.cancel.invalidStatus</c>.
+    /// </remarks>
+    public string? CancellationIdempotencyKey { get; private set; }
+
     private Booking()
     {
     }
@@ -144,6 +159,14 @@ public class Booking : AggregateRoot
     /// </remarks>
     public static string NormalizeIdempotencyKey(string? idempotencyKey)
         => idempotencyKey?.Trim() ?? string.Empty;
+
+    /// <summary>
+    /// Приводит ключ идемпотентности отмены к каноническому виду: срезает пробелы по краям,
+    /// пустой ключ превращает в <c>null</c>.
+    /// </summary>
+    /// <param name="idempotencyKey">Ключ из запроса или <c>null</c>.</param>
+    public static string? NormalizeCancellationIdempotencyKey(string? idempotencyKey)
+        => string.IsNullOrWhiteSpace(idempotencyKey) ? null : idempotencyKey.Trim();
 
     /// <summary>
     /// Проверяет ключ идемпотентности; возвращает <c>null</c>, если он корректен.
@@ -411,18 +434,47 @@ public class Booking : AggregateRoot
     }
 
     /// <summary>
-    /// Отмена. Недоступна для уже завершённой и уже отменённой брони.
+    /// Отмена. Недоступна для уже завершённой и уже отменённой брони, кроме повтора с тем же
+    /// ключом идемпотентности.
     /// </summary>
     /// <param name="cancellationReason">
     /// Причина отмены, если её указал барбер. Пробелы по краям срезаются, пустая строка
     /// сохраняется как <c>null</c>. Обязательность причины для барбера проверяет Application:
     /// отмена клиентом причины не требует.
     /// </param>
-    public UnitResult<Failure> Cancel(string? cancellationReason = null)
+    /// <param name="idempotencyKey">
+    /// Ключ идемпотентности отмены; срезается по краям, пустой — <c>null</c>, не длиннее
+    /// <see cref="Constants.MAX_IDEMPOTENCY_KEY_LENGTH"/> символов. Повтор отмены уже отменённой
+    /// брони с тем же ключом — успех без изменений и без <c>MarkUpdated</c>; без ключа или с
+    /// другим ключом — прежний <c>409 booking.cancel.invalidStatus</c>.
+    /// </param>
+    public UnitResult<Failure> Cancel(
+        string? cancellationReason = null,
+        string? idempotencyKey = null)
     {
+        var normalizedKey = NormalizeCancellationIdempotencyKey(idempotencyKey);
+
+        if (Status == BookingStatus.Cancelled
+            && normalizedKey is not null
+            && string.Equals(CancellationIdempotencyKey, normalizedKey, StringComparison.Ordinal))
+        {
+            return DomainErrors.Ok();
+        }
+
         if (Status is BookingStatus.Completed or BookingStatus.Cancelled)
         {
             return InvalidStatus("booking.cancel.invalidStatus", BookingStatus.Cancelled);
+        }
+
+        if (normalizedKey is { Length: > Constants.MAX_IDEMPOTENCY_KEY_LENGTH })
+        {
+            return DomainErrors.Fail(Error.Validation(
+                CANCELLATION_IDEMPOTENCY_KEY_INVALID_CODE,
+                $"""
+                 Idempotency key cannot be longer than
+                 {Constants.MAX_IDEMPOTENCY_KEY_LENGTH} characters.
+                 """,
+                nameof(idempotencyKey)));
         }
 
         var normalizedReason = string.IsNullOrWhiteSpace(cancellationReason)
@@ -438,6 +490,7 @@ public class Booking : AggregateRoot
         }
 
         CancellationReason = normalizedReason;
+        CancellationIdempotencyKey = normalizedKey;
         Status = BookingStatus.Cancelled;
         MarkUpdated();
 

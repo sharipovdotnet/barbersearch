@@ -13,8 +13,9 @@ namespace BarberSearch.Application.SupportRequests.Admin.SendAdminSupportMessage
 /// </summary>
 /// <remarks>
 /// <para>
-/// Закрытое обращение — <c>409 support.request.closed</c> (сначала переоткрыть). Повтор с тем
-/// же <c>clientMessageId</c> возвращает существующее сообщение с <c>IsNew = false</c>.
+/// Повтор с тем же <c>clientMessageId</c> возвращает существующее сообщение с
+/// <c>IsNew = false</c> — даже в закрытом обращении. Новое сообщение в закрытое обращение —
+/// <c>409 support.request.closed</c> (сначала переоткрыть).
 /// Гонка на уникальном индексе перечитывает сообщение победителя, проигранный <c>xmin</c> —
 /// <c>409 support.request.conflict</c>.
 /// </para>
@@ -83,15 +84,15 @@ public sealed class SendAdminSupportMessageHandler
 
                 var request = requestResult.Value;
 
-                if (request.Status == SupportRequestStatus.Closed)
-                {
-                    return SupportRequestFailures.Closed();
-                }
-
                 var existing = request.FindMessage(clientMessageId);
                 if (existing is not null)
                 {
                     return new SendOutcome(request, existing, IsNew: false);
+                }
+
+                if (request.Status == SupportRequestStatus.Closed)
+                {
+                    return SupportRequestFailures.Closed();
                 }
 
                 var added = request.AddOperatorMessage(

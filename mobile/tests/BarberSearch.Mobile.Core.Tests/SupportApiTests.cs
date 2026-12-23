@@ -156,6 +156,61 @@ public sealed class SupportApiTests
     }
 
     [Fact]
+    public async Task CreateRequestAsync_WithIdempotencyKey_SendsBothKeys()
+    {
+        var handler = new StubHandler(HttpStatusCode.Created, DetailJson());
+        using var httpClient = new HttpClient(handler) { BaseAddress = new Uri("http://localhost:5243/") };
+        var api = new SupportApi(httpClient);
+        var request = new CreateSupportRequestRequest(
+            SupportTopic.Booking,
+            "Не могу отменить запись",
+            ClientMessageId,
+            "support-key");
+
+        await api.CreateRequestAsync(request);
+
+        using var document = JsonDocument.Parse(handler.LastBody!);
+        var root = document.RootElement;
+
+        Assert.Equal("support-key", root.GetProperty("idempotencyKey").GetString());
+        Assert.Equal(ClientMessageId, root.GetProperty("clientMessageId").GetString());
+    }
+
+    [Fact]
+    public async Task CreateRequestAsync_ReplayOk_ReturnsExistingRequest()
+    {
+        var handler = new StubHandler(HttpStatusCode.OK, DetailJson());
+        using var httpClient = new HttpClient(handler) { BaseAddress = new Uri("http://localhost:5243/") };
+        var api = new SupportApi(httpClient);
+        var request = new CreateSupportRequestRequest(
+            SupportTopic.Booking,
+            "Не могу отменить запись",
+            ClientMessageId,
+            "support-key");
+
+        // Повтор по ключу отвечает 200 тем же обращением: клиент обязан разобрать его как успех.
+        var detail = await api.CreateRequestAsync(request);
+
+        Assert.Equal(RequestId, detail.Id);
+        Assert.Equal(SupportTopic.Booking, detail.Topic);
+    }
+
+    [Fact]
+    public async Task SendMessageAsync_ReplayOk_ReturnsExistingMessage()
+    {
+        var handler = new StubHandler(HttpStatusCode.OK, MessageJson());
+        using var httpClient = new HttpClient(handler) { BaseAddress = new Uri("http://localhost:5243/") };
+        var api = new SupportApi(httpClient);
+
+        var message = await api.SendMessageAsync(
+            RequestId,
+            new SendSupportMessageRequest("Отправляю чек", ClientMessageId));
+
+        Assert.Equal(MessageId, message.Id);
+        Assert.Equal("Отправляю чек", message.Body);
+    }
+
+    [Fact]
     public async Task GetRequestAsync_ById_ReadsConversation()
     {
         var handler = new StubHandler(HttpStatusCode.OK, DetailJson());

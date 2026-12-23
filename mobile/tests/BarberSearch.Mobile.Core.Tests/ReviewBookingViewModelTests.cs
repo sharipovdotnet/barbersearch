@@ -249,7 +249,8 @@ public sealed class ReviewBookingViewModelTests
             Guid bookingId,
             int rating,
             string? text,
-            CancellationToken cancellationToken = default)
+            CancellationToken cancellationToken = default,
+            string? idempotencyKey = null)
         {
             Requests.Add(new ReviewRequest(bookingId, rating, text));
 

@@ -42,6 +42,10 @@ public class BookingConfiguration : IEntityTypeConfiguration<Booking>
                 "ck_bookings_cancellation_reason",
                 FormattableString.Invariant(
                     $"cancellation_reason IS NULL OR char_length(cancellation_reason) BETWEEN 1 AND {Constants.MAX_CANCELLATION_REASON_LENGTH}"));
+            table.HasCheckConstraint(
+                "ck_bookings_cancellation_idempotency_key",
+                FormattableString.Invariant(
+                    $"cancellation_idempotency_key IS NULL OR char_length(cancellation_idempotency_key) BETWEEN 1 AND {Constants.MAX_IDEMPOTENCY_KEY_LENGTH}"));
 
             // Бронь — либо клиент, либо гость: оба вида одновременно недопустимы, и у гостя
             // обязательны имя и телефон. Это тот же инвариант, что проверяет Booking.Create,
@@ -106,6 +110,9 @@ public class BookingConfiguration : IEntityTypeConfiguration<Booking>
             .HasMaxLength(Constants.MAX_BARBER_NOTE_LENGTH);
         builder.Property(x => x.CancellationReason).HasColumnName("cancellation_reason")
             .HasMaxLength(Constants.MAX_CANCELLATION_REASON_LENGTH);
+        builder.Property(x => x.CancellationIdempotencyKey)
+            .HasColumnName("cancellation_idempotency_key")
+            .HasMaxLength(Constants.MAX_IDEMPOTENCY_KEY_LENGTH);
 
         // Ключ идемпотентности защищает от повторной брони при обрыве сети у клиента.
         // Область уникальности — пара (пользователь, ключ): разные клиенты могут

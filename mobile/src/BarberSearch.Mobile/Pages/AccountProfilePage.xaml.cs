@@ -1,4 +1,6 @@
 using BarberSearch.Mobile.Core.Auth;
+using BarberSearch.Mobile.Core.Localization;
+using BarberSearch.Mobile.Core.Offline;
 using BarberSearch.Mobile.Core.ViewModels;
 
 namespace BarberSearch.Mobile.Pages;
@@ -16,6 +18,11 @@ namespace BarberSearch.Mobile.Pages;
 /// Секундный таймер здесь, а не во ViewModel: кулдаун отправки письма — это «часы экрана»,
 /// а платформенный таймер Core не знает. Тик только уменьшает счётчик — сеть не трогается.
 /// </para>
+/// <para>
+/// Подписка на события очереди живёт только пока страница на экране: singleton-источник не
+/// должен держать её экземпляр после ухода. Событие приходит с фонового потока, поэтому
+/// обработчик сразу переходит в UI-поток.
+/// </para>
 /// </remarks>
 public partial class AccountProfilePage : ContentPage
 {
@@ -26,9 +33,11 @@ public partial class AccountProfilePage : ContentPage
 
     private readonly AccountProfileViewModel _viewModel;
     private readonly TokenSession _session;
+    private readonly IOutboxEvents _outboxEvents;
 
     private IDispatcherTimer? _cooldownTimer;
     private bool _isNavigating;
+    private bool _isConfirmingDelete;
 
     /// <summary>
     /// Область «страница видна»: из неё растёт автоповтор, пока страница на виду.
@@ -40,21 +49,28 @@ public partial class AccountProfilePage : ContentPage
     /// </summary>
     /// <param name="viewModel">Состояние экрана.</param>
     /// <param name="session">Сессия, чьё завершение возвращает на вкладку «Профиль».</param>
-    public AccountProfilePage(AccountProfileViewModel viewModel, TokenSession session)
+    /// <param name="outboxEvents">События очереди: по ним экран пересчитывает неподтверждённое
+    /// сохранение и после подтверждения тихо перечитывает профиль.</param>
+    public AccountProfilePage(
+        AccountProfileViewModel viewModel,
+        TokenSession session,
+        IOutboxEvents outboxEvents)
     {
         ArgumentNullException.ThrowIfNull(viewModel);
         ArgumentNullException.ThrowIfNull(session);
+        ArgumentNullException.ThrowIfNull(outboxEvents);
 
         InitializeComponent();
 
         _viewModel = viewModel;
         _session = session;
+        _outboxEvents = outboxEvents;
 
         BindingContext = viewModel;
     }
 
     /// <summary>
-    /// Читает профиль, запускает таймер кулдауна и подписывается на завершение сессии.
+    /// Читает профиль, запускает таймер кулдауна и подписывается на сессию и события очереди.
     /// </summary>
     /// <remarks>
     /// Область видимости создаётся до первой загрузки: сбой, пришедший из неё, уже может
@@ -66,6 +82,9 @@ public partial class AccountProfilePage : ContentPage
 
         _session.SessionEnded -= OnSessionEnded;
         _session.SessionEnded += OnSessionEnded;
+
+        _outboxEvents.Changed -= OnOutboxChanged;
+        _outboxEvents.Changed += OnOutboxChanged;
 
         _visibility?.Dispose();
         _visibility = PageVisibility.Watch(
@@ -99,6 +118,7 @@ public partial class AccountProfilePage : ContentPage
         _cooldownTimer?.Stop();
 
         _session.SessionEnded -= OnSessionEnded;
+        _outboxEvents.Changed -= OnOutboxChanged;
 
         base.OnDisappearing();
     }
@@ -111,6 +131,55 @@ public partial class AccountProfilePage : ContentPage
     /// </remarks>
     private void OnSessionEnded(object? sender, EventArgs e) =>
         Dispatcher.Dispatch(async () => await ReturnToProfileAsync());
+
+    /// <summary>
+    /// Передаёт событие очереди ViewModel в UI-потоке.
+    /// </summary>
+    /// <remarks>
+    /// Событие приходит с того потока, где изменилась очередь (часто фонового); привязки и
+    /// перечитывание профиля должны идти в UI-потоке. Задача не ожидается: подтверждённый
+    /// успех и ошибки чтения ViewModel обрабатывает сам, а страница не должна блокироваться.
+    /// </remarks>
+    private void OnOutboxChanged(object? sender, OutboxChangedEventArgs e) =>
+        Dispatcher.Dispatch(() => _ = _viewModel.OnOutboxChangedAsync(e));
+
+    /// <summary>
+    /// Удаляет неотправленное сохранение после подтверждения потери правок.
+    /// </summary>
+    /// <remarks>
+    /// Диалог спрашивает страница, а не ViewModel: <c>DisplayAlertAsync</c> — платформенный
+    /// вызов, а Core про MAUI не знает. После удаления ViewModel сам возвращает серверные
+    /// значения профиля.
+    /// </remarks>
+    private async void OnDeletePendingClicked(object? sender, EventArgs e)
+    {
+        if (_isConfirmingDelete)
+        {
+            return;
+        }
+
+        _isConfirmingDelete = true;
+
+        try
+        {
+            var accepted = await DisplayAlertAsync(
+                Loc.T("Удалить неотправленное изменение?"),
+                Loc.T("Изменение не отправлено на сервер и будет потеряно."),
+                Loc.T("Удалить"),
+                Loc.T("Отмена"));
+
+            if (!accepted)
+            {
+                return;
+            }
+
+            await _viewModel.DeletePendingCommand.ExecuteAsync(null);
+        }
+        finally
+        {
+            _isConfirmingDelete = false;
+        }
+    }
 
     /// <summary>
     /// Закрывает стек кабинета и открывает вкладку «Профиль».

@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using System.Net;
+using System.Text.Json;
 using BarberSearch.Contracts.Users.Favorites;
 using BarberSearch.Mobile.Core.Api;
 using BarberSearch.Mobile.Core.Api.Favorites;
@@ -39,6 +40,12 @@ namespace BarberSearch.Mobile.Core.ViewModels;
 /// мастера, — и помечает его датой сохранения. Без сохранённой копии остаётся обычная ошибка
 /// связи с прежним повтором.
 /// </para>
+/// <para>
+/// Неподтверждённое снятие из очереди outbox не убирает строку: она остаётся с пометкой
+/// «Ожидает отправки»/«Отправляется…», а при окончательном отказе — с причиной и ручными
+/// «Повторить»/«Удалить». Добавление в список не попадает до подтверждения сервером:
+/// серверных данных для новой строки ещё нет.
+/// </para>
 /// </remarks>
 public sealed partial class FavoritesViewModel : ObservableObject
 {
@@ -47,10 +54,25 @@ public sealed partial class FavoritesViewModel : ObservableObject
     private readonly IFavoritesApi _favoritesApi;
     private readonly TokenSession _session;
     private readonly IOfflineReader? _offline;
+    private readonly IOutbox? _outbox;
+    private readonly IOutboxSync? _outboxSync;
 
     private readonly AutoRetryLoop _autoRetry;
 
     private int _generation;
+
+    /// <summary>
+    /// Идёт тихое перечитывание после подтверждения операции; второе одновременно не
+    /// запускается, чтобы события очереди не устраивали гонку чтений. Пришедшее во время
+    /// чтения событие лишь просит повторить чтение после ответа.
+    /// </summary>
+    private int _outboxReloadActive;
+
+    /// <summary>
+    /// Во время идущего чтения пришло ещё одно подтверждение: после ответа нужно перечитать
+    /// список ещё раз, иначе строка, снятая вторым событием, осталась бы на экране.
+    /// </summary>
+    private int _outboxReloadRequested;
 
     /// <summary>
     /// Момент сохранения данных из кэша, которые сейчас показаны; <c>null</c> — данные свежие
@@ -79,14 +101,24 @@ public sealed partial class FavoritesViewModel : ObservableObject
     /// </param>
     /// <param name="offline">
     /// Ридер офлайн-чтения; <c>null</c> — чтение идёт прямо в API, как до появления кэша.
-    /// Параметр последний и необязательный: существующие вызовы остаются прежними.
+    /// Параметр необязательный: существующие вызовы остаются прежними.
+    /// </param>
+    /// <param name="outbox">
+    /// Очередь исходящих операций; <c>null</c> — экран работает по-прежнему и не знает про
+    /// неподтверждённые снятия избранного.
+    /// </param>
+    /// <param name="outboxSync">
+    /// Движок отправки очереди; <c>null</c> — экран не просит прогон при появлении и
+    /// обновлении списка. Параметры добавлены последними, чтобы существующие вызовы не менялись.
     /// </param>
     /// <exception cref="ArgumentNullException">Зависимость не передана.</exception>
     public FavoritesViewModel(
         IFavoritesApi favoritesApi,
         TokenSession session,
         AutoRetryLoop? autoRetry = null,
-        IOfflineReader? offline = null)
+        IOfflineReader? offline = null,
+        IOutbox? outbox = null,
+        IOutboxSync? outboxSync = null)
     {
         ArgumentNullException.ThrowIfNull(favoritesApi);
         ArgumentNullException.ThrowIfNull(session);
@@ -94,6 +126,8 @@ public sealed partial class FavoritesViewModel : ObservableObject
         _favoritesApi = favoritesApi;
         _session = session;
         _offline = offline;
+        _outbox = outbox;
+        _outboxSync = outboxSync;
 
         _autoRetry = autoRetry ?? new AutoRetryLoop();
         _autoRetry.StateChanged += OnAutoRetryStateChanged;
@@ -253,6 +287,7 @@ public sealed partial class FavoritesViewModel : ObservableObject
         if (!HasLoaded)
         {
             await InitializeAsync(cancellationToken);
+            RequestOutboxSync();
 
             return;
         }
@@ -262,7 +297,55 @@ public sealed partial class FavoritesViewModel : ObservableObject
             return;
         }
 
+        RequestOutboxSync();
+
         await LoadAsync(FirstPageMode.Silent, cancellationToken);
+    }
+
+    /// <summary>
+    /// Пересчитывает неподтверждённое состояние по событию очереди и при подтверждении
+    /// операции тихо перечитывает список.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Событие приходит с того потока, где изменилась очередь; переход на UI-поток — работа
+    /// страницы. Метод не бросает наружу: очередь — подсказка поверх данных, а не источник
+    /// истины для списка.
+    /// </para>
+    /// <para>
+    /// При <see cref="OutboxChangeKind.Completed"/> для избранного пометка снимается сразу,
+    /// а список перечитывается тихо. Если перечитывание уже идёт, второе не запускается:
+    /// подтверждённый сервером снимок всё равно придёт из текущего чтения.
+    /// </para>
+    /// </remarks>
+    /// <param name="args">Что изменилось в очереди и с какой операцией.</param>
+    /// <param name="cancellationToken">Токен отмены.</param>
+    public async Task OnOutboxChangedAsync(
+        OutboxChangedEventArgs args,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(args);
+
+        if (_outbox is null
+            || args.Operation.Kind != OutboxOperationKind.FavoriteSet
+            || !IsAuthenticated)
+        {
+            return;
+        }
+
+        try
+        {
+            await ApplyOutboxOverlayAsync(cancellationToken);
+
+            if (args.Kind == OutboxChangeKind.Completed)
+            {
+                await ReloadAfterOutboxCompletedAsync(cancellationToken);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // Уход со страницы или отмена: следующий показ применит overlay заново.
+        }
     }
 
     /// <summary>
@@ -337,6 +420,8 @@ public sealed partial class FavoritesViewModel : ObservableObject
 
         try
         {
+            RequestOutboxSync();
+
             await LoadAsync(FirstPageMode.Silent, CancellationToken.None);
         }
         finally
@@ -412,12 +497,14 @@ public sealed partial class FavoritesViewModel : ObservableObject
                 return ApiFailureKind.None;
             }
 
-            Items.Clear();
+            var operations = await ReadFavoriteOperationsAsync(cancellationToken);
 
-            foreach (var favorite in favorites.Value.Items)
+            if (generation != _generation)
             {
-                Items.Add(new FavoriteBarberItem(favorite));
+                return ApiFailureKind.None;
             }
+
+            ReplaceItems(favorites.Value.Items, BuildFavoriteRemovals(operations));
 
             SetOfflineSavedAt(favorites.SavedAt);
             IsFirstLoading = false;
@@ -485,6 +572,231 @@ public sealed partial class FavoritesViewModel : ObservableObject
             cancellationToken);
 
         return (result.Value, result.FromCache ? result.SavedAt : null);
+    }
+
+    /// <summary>
+    /// Просит движок отправить очередь при появлении экрана и обновлении свайпом.
+    /// </summary>
+    /// <remarks>
+    /// Прогон фоновый: экран не ждёт сеть. Триггер один и тот же — человек явно обновил
+    /// список или вернулся на него, поэтому пауза <c>NextAttemptAt</c> не должна задерживать
+    /// отправку уже готовых операций.
+    /// </remarks>
+    private void RequestOutboxSync()
+    {
+        if (!IsAuthenticated)
+        {
+            return;
+        }
+
+        _outboxSync?.RequestSync(OutboxSyncTrigger.PullToRefresh);
+    }
+
+    /// <summary>
+    /// Читает операции избранного текущего владельца.
+    /// </summary>
+    /// <remarks>
+    /// Сбой очереди не отменяет чтение списка: overlay — подсказка, а не источник истины.
+    /// Отмена вызывающего пробрасывается, чтобы отменённое чтение не применило строки.
+    /// </remarks>
+    /// <param name="cancellationToken">Токен отмены.</param>
+    /// <returns>Операции в порядке <c>seq</c>; при сбое очереди или её отсутствии — пусто.</returns>
+    private async Task<IReadOnlyList<OutboxOperation>> ReadFavoriteOperationsAsync(
+        CancellationToken cancellationToken)
+    {
+        if (_outbox is null)
+        {
+            return [];
+        }
+
+        try
+        {
+            return await _outbox.GetOperationsAsync(
+                OutboxOperationKind.FavoriteSet,
+                null,
+                cancellationToken);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception)
+        {
+            return [];
+        }
+    }
+
+    /// <summary>
+    /// Собирает последнюю операцию снятия по каждой строке.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Берется последнее нажатие пользователя по мастеру: добавление отменяет пометку
+    /// снятия (в список оно ничего не добавляет — серверных данных для новой строки ещё нет).
+    /// Снятие, ожидающее отправки, в полёте или отклонённое, оставляет подтверждённую строку
+    /// на экране до ответа сервера.
+    /// </para>
+    /// <para>
+    /// Тело операции читается из payload: ключ сущности и вид проверены при постановке, а
+    /// испорченный payload не должен ронять весь список.
+    /// </para>
+    /// </remarks>
+    /// <param name="operations">Операции вида <c>FavoriteSet</c> в порядке <c>seq</c>.</param>
+    /// <returns>Операции снятия по профилям мастеров.</returns>
+    private static Dictionary<Guid, OutboxOperation> BuildFavoriteRemovals(
+        IReadOnlyList<OutboxOperation> operations)
+    {
+        var removals = new Dictionary<Guid, OutboxOperation>();
+
+        foreach (var operation in operations)
+        {
+            FavoriteSetPayload? payload;
+
+            try
+            {
+                payload = JsonSerializer.Deserialize<FavoriteSetPayload>(
+                    operation.PayloadJson,
+                    ApiJson.Options);
+            }
+            catch (JsonException)
+            {
+                continue;
+            }
+
+            if (payload is null)
+            {
+                continue;
+            }
+
+            if (payload.IsFavorite)
+            {
+                removals.Remove(payload.BarberProfileId);
+                continue;
+            }
+
+            removals[payload.BarberProfileId] = operation;
+        }
+
+        return removals;
+    }
+
+    /// <summary>
+    /// Заменяет строки списка подтверждённым ответом и накладывает неподтверждённые снятия.
+    /// </summary>
+    /// <remarks>
+    /// Строка с ожидающим или отклонённым снятием не удаляется до подтверждения: если новый
+    /// снимок сервера её уже не содержит, показываем прежнюю строку с пометкой. После
+    /// <c>Completed</c> или ручного удаления операции пометка снимается, и следующий снимок
+    /// убирает строку штатно.
+    /// </remarks>
+    /// <param name="favorites">Подтверждённый список мастеров.</param>
+    /// <param name="removals">Операции снятия по профилям мастеров.</param>
+    private void ReplaceItems(
+        IReadOnlyList<FavoriteBarberResponse> favorites,
+        Dictionary<Guid, OutboxOperation> removals)
+    {
+        var previous = new Dictionary<Guid, FavoriteBarberItem>();
+
+        foreach (var item in Items)
+        {
+            previous[item.BarberProfileId] = item;
+        }
+
+        var next = new List<FavoriteBarberItem>(favorites.Count);
+        var present = new HashSet<Guid>();
+
+        foreach (var favorite in favorites)
+        {
+            var item = new FavoriteBarberItem(favorite, _outbox);
+
+            if (removals.TryGetValue(item.BarberProfileId, out var operation))
+            {
+                item.ApplyPending(operation);
+            }
+
+            next.Add(item);
+            present.Add(item.BarberProfileId);
+        }
+
+        foreach (var (barberProfileId, operation) in removals)
+        {
+            if (present.Contains(barberProfileId)
+                || !previous.TryGetValue(barberProfileId, out var kept))
+            {
+                continue;
+            }
+
+            kept.ApplyPending(operation);
+            next.Add(kept);
+        }
+
+        Items.Clear();
+
+        foreach (var item in next)
+        {
+            Items.Add(item);
+        }
+    }
+
+    /// <summary>
+    /// Пересчитывает пометки строк по текущему состоянию очереди.
+    /// </summary>
+    /// <param name="cancellationToken">Токен отмены.</param>
+    private async Task ApplyOutboxOverlayAsync(CancellationToken cancellationToken)
+    {
+        var operations = await ReadFavoriteOperationsAsync(cancellationToken);
+        var removals = BuildFavoriteRemovals(operations);
+
+        foreach (var item in Items)
+        {
+            if (removals.TryGetValue(item.BarberProfileId, out var operation))
+            {
+                item.ApplyPending(operation);
+            }
+            else
+            {
+                item.ClearPending();
+            }
+        }
+    }
+
+    /// <summary>
+    /// Тихо перечитывает список после подтверждения операции, не запуская параллельное чтение.
+    /// </summary>
+    /// <param name="cancellationToken">Токен отмены.</param>
+    private async Task ReloadAfterOutboxCompletedAsync(CancellationToken cancellationToken)
+    {
+        if (!IsAuthenticated)
+        {
+            return;
+        }
+
+        if (Interlocked.CompareExchange(ref _outboxReloadActive, 1, 0) != 0)
+        {
+            Interlocked.Exchange(ref _outboxReloadRequested, 1);
+
+            return;
+        }
+
+        try
+        {
+            do
+            {
+                Interlocked.Exchange(ref _outboxReloadRequested, 0);
+
+                if (!IsAuthenticated)
+                {
+                    return;
+                }
+
+                await LoadAsync(FirstPageMode.Silent, cancellationToken);
+            }
+            while (Interlocked.Exchange(ref _outboxReloadRequested, 0) == 1);
+        }
+        finally
+        {
+            Volatile.Write(ref _outboxReloadActive, 0);
+        }
     }
 
     /// <summary>

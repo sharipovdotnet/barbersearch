@@ -69,7 +69,7 @@ public class ReviewRatingTests
         Assert.True(created.IsSuccess);
         Assert.Null(profile.Rating);
 
-        var stored = (await reviews.GetByIdAsync(created.Value)).Value;
+        var stored = (await reviews.GetByIdAsync(created.Value.Value)).Value;
         var publishHandler = CreatePublishHandler(reviews, profiles);
         var published = await publishHandler.Handle(
             new PublishReviewCommand(stored.Id),

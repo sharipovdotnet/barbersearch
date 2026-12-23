@@ -3,6 +3,9 @@ using BarberSearch.Domain.BarberProfiles.Enums;
 using BarberSearch.Domain.Salons;
 using BarberSearch.Mobile.Core.Formatting;
 using BarberSearch.Mobile.Core.Localization;
+using BarberSearch.Mobile.Core.Offline;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
 
 namespace BarberSearch.Mobile.Core.ViewModels;
 
@@ -22,17 +25,24 @@ namespace BarberSearch.Mobile.Core.ViewModels;
 /// при этом остаётся в избранном — это закладка пользователя, а не витрина.
 /// </para>
 /// </remarks>
-public sealed class FavoriteBarberItem
+public sealed partial class FavoriteBarberItem : ObservableObject
 {
+    private readonly IOutbox? _outbox;
+
     /// <summary>
     /// Создаёт строку из ответа сервера.
     /// </summary>
     /// <param name="favorite">Элемент списка избранного.</param>
+    /// <param name="outbox">
+    /// Очередь операций для «Повторить»/«Удалить» неуспешного снятия; <c>null</c> — строка
+    /// не управляет очередью (прежний путь без outbox).
+    /// </param>
     /// <exception cref="ArgumentNullException">Элемент не передан.</exception>
-    public FavoriteBarberItem(FavoriteBarberResponse favorite)
+    public FavoriteBarberItem(FavoriteBarberResponse favorite, IOutbox? outbox = null)
     {
         ArgumentNullException.ThrowIfNull(favorite);
 
+        _outbox = outbox;
         BarberProfileId = favorite.BarberProfileId;
         DisplayName = favorite.DisplayName?.Trim() ?? string.Empty;
         GradeText = BarberText.GradeText(favorite.Grade);
@@ -47,6 +57,19 @@ public sealed class FavoriteBarberItem
         IsActive = favorite.IsActive;
         AddedAt = favorite.AddedAt;
     }
+
+    /// <summary>
+    /// Неподтверждённое снятие этой строки; <c>null</c> — показано подтверждённое состояние.
+    /// </summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasPendingOperation))]
+    [NotifyPropertyChangedFor(nameof(PendingStatusText))]
+    [NotifyPropertyChangedFor(nameof(HasPendingFailure))]
+    [NotifyPropertyChangedFor(nameof(PendingFailureText))]
+    [NotifyPropertyChangedFor(nameof(ShowPendingActions))]
+    [NotifyCanExecuteChangedFor(nameof(RetryPendingCommand))]
+    [NotifyCanExecuteChangedFor(nameof(DeletePendingCommand))]
+    private OutboxOperation? _pendingOperation;
 
     /// <summary>
     /// Профиль мастера: по нему открывается карточка.
@@ -106,6 +129,90 @@ public sealed class FavoriteBarberItem
     /// Нужно ли показывать <see cref="StatusText"/>.
     /// </summary>
     public bool HasStatus => StatusText.Length > 0;
+
+    /// <summary>
+    /// Показывать пометку неподтверждённого состояния.
+    /// </summary>
+    public bool HasPendingOperation => PendingOperation is not null;
+
+    /// <summary>
+    /// «Ожидает отправки», «Отправляется…» или «Не отправлено».
+    /// </summary>
+    public string PendingStatusText =>
+        PendingOperation is { } operation ? OutboxText.Status(operation.Status) : string.Empty;
+
+    /// <summary>
+    /// Сервер окончательно отказал в снятии.
+    /// </summary>
+    public bool HasPendingFailure =>
+        PendingOperation is { Status: OutboxOperationStatus.Failed };
+
+    /// <summary>
+    /// Причина отказа для человека; пусто, пока отказ не окончательный.
+    /// </summary>
+    public string PendingFailureText => PendingOperation is
+        { Status: OutboxOperationStatus.Failed } operation
+        ? OutboxText.DescribeFailure(operation)
+        : string.Empty;
+
+    /// <summary>
+    /// Показывать «Повторить» и «Удалить»: только у окончательного отказа.
+    /// </summary>
+    public bool ShowPendingActions => HasPendingFailure;
+
+    /// <summary>
+    /// Просит очередь повторить неуспешное снятие.
+    /// </summary>
+    [RelayCommand(CanExecute = nameof(CanRetryPending))]
+    private async Task RetryPendingAsync()
+    {
+        if (_outbox is null || PendingOperation is not { } operation)
+        {
+            return;
+        }
+
+        await _outbox.RetryAsync(operation.Id);
+    }
+
+    /// <summary>
+    /// Убирает неотправленное снятие: строка остаётся подтверждённым избранным.
+    /// </summary>
+    [RelayCommand(CanExecute = nameof(CanDeletePending))]
+    private async Task DeletePendingAsync()
+    {
+        if (_outbox is null || PendingOperation is not { } operation)
+        {
+            return;
+        }
+
+        await _outbox.DeleteAsync(operation.Id);
+    }
+
+    /// <summary>
+    /// «Повторить» доступно только у окончательного отказа.
+    /// </summary>
+    private bool CanRetryPending() => ShowPendingActions;
+
+    /// <summary>
+    /// «Удалить» доступно только у окончательного отказа.
+    /// </summary>
+    private bool CanDeletePending() => ShowPendingActions;
+
+    /// <summary>
+    /// Накладывает неподтверждённое снятие на строку.
+    /// </summary>
+    /// <param name="operation">Операция снятия из очереди.</param>
+    internal void ApplyPending(OutboxOperation operation)
+    {
+        ArgumentNullException.ThrowIfNull(operation);
+
+        PendingOperation = operation;
+    }
+
+    /// <summary>
+    /// Снимает пометку: строка снова показывает подтверждённое сервером состояние.
+    /// </summary>
+    internal void ClearPending() => PendingOperation = null;
 
     /// <summary>
     /// Собирает место приёма из проекции избранного.

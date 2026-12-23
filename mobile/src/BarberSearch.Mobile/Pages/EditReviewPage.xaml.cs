@@ -1,5 +1,6 @@
 using BarberSearch.Contracts.Reviews.UpdateReview;
 using BarberSearch.Mobile.Core.Auth;
+using BarberSearch.Mobile.Core.Offline;
 using BarberSearch.Mobile.Core.ViewModels;
 
 namespace BarberSearch.Mobile.Pages;
@@ -27,6 +28,7 @@ public partial class EditReviewPage : ContentPage, IQueryAttributable
 
     private readonly EditReviewViewModel _viewModel;
     private readonly TokenSession _session;
+    private readonly IOutboxEvents? _outboxEvents;
 
     private MyReviewListItem? _item;
     private MyReviewsViewModel? _owner;
@@ -38,7 +40,13 @@ public partial class EditReviewPage : ContentPage, IQueryAttributable
     /// </summary>
     /// <param name="viewModel">Состояние экрана.</param>
     /// <param name="session">Сессия, чьё завершение возвращает на вкладку «Профиль».</param>
-    public EditReviewPage(EditReviewViewModel viewModel, TokenSession session)
+    /// <param name="outboxEvents">
+    /// События очереди; <c>null</c> — экран без очереди.
+    /// </param>
+    public EditReviewPage(
+        EditReviewViewModel viewModel,
+        TokenSession session,
+        IOutboxEvents? outboxEvents = null)
     {
         ArgumentNullException.ThrowIfNull(viewModel);
         ArgumentNullException.ThrowIfNull(session);
@@ -47,6 +55,7 @@ public partial class EditReviewPage : ContentPage, IQueryAttributable
 
         _viewModel = viewModel;
         _session = session;
+        _outboxEvents = outboxEvents;
 
         BindingContext = viewModel;
     }
@@ -84,6 +93,7 @@ public partial class EditReviewPage : ContentPage, IQueryAttributable
 
         _viewModel.Initialize(item);
         _viewModel.Saved += OnSaved;
+        _viewModel.Queued += OnQueued;
     }
 
     /// <summary>
@@ -95,6 +105,9 @@ public partial class EditReviewPage : ContentPage, IQueryAttributable
 
         _session.SessionEnded -= OnSessionEnded;
         _session.SessionEnded += OnSessionEnded;
+
+        _outboxEvents?.Changed -= OnOutboxChanged;
+        _outboxEvents?.Changed += OnOutboxChanged;
     }
 
     /// <summary>
@@ -103,6 +116,7 @@ public partial class EditReviewPage : ContentPage, IQueryAttributable
     protected override void OnDisappearing()
     {
         _session.SessionEnded -= OnSessionEnded;
+        _outboxEvents?.Changed -= OnOutboxChanged;
 
         base.OnDisappearing();
     }
@@ -126,6 +140,15 @@ public partial class EditReviewPage : ContentPage, IQueryAttributable
     }
 
     /// <summary>
+    /// Закрывает экран после постановки правки в очередь.
+    /// </summary>
+    /// <remarks>
+    /// Ответа сервера ещё нет: список владельца пересчитает pending-состояние при возврате.
+    /// </remarks>
+    private void OnQueued(object? sender, EventArgs e) =>
+        Dispatcher.Dispatch(async () => await Shell.Current.GoToAsync(".."));
+
+    /// <summary>
     /// Закрывает экран без сохранения.
     /// </summary>
     private async void OnCancelClicked(object? sender, EventArgs e)
@@ -138,6 +161,12 @@ public partial class EditReviewPage : ContentPage, IQueryAttributable
     /// </summary>
     private void OnSessionEnded(object? sender, EventArgs e) =>
         Dispatcher.Dispatch(async () => await ReturnToProfileAsync());
+
+    /// <summary>
+    /// Передаёт изменение очереди ViewModel на UI-потоке.
+    /// </summary>
+    private void OnOutboxChanged(object? sender, OutboxChangedEventArgs e) =>
+        Dispatcher.Dispatch(() => _ = _viewModel.OnOutboxChangedAsync(e));
 
     /// <summary>
     /// Закрывает стек кабинета и открывает вкладку «Профиль».

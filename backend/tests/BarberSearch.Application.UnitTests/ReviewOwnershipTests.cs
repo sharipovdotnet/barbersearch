@@ -126,7 +126,7 @@ public class ReviewOwnershipTests
         var review = Assert.Single(reviews.Reviews);
         Assert.Equal(clientId, review.UserId);
         Assert.Equal(booking.BarberProfileId, review.BarberProfileId);
-        Assert.Equal(result.Value, review.Id);
+        Assert.Equal(result.Value.Value, review.Id);
     }
 
     [Fact]

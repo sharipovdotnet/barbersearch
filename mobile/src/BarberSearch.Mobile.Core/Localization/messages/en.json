@@ -1369,5 +1369,17 @@
   "Скрыть клиента и брони": "Hide client and bookings",
   "Email": "Email",
   "Закрыть обращение?": "Close the request?",
-  "Открыть обращение": "Open request"
+  "Открыть обращение": "Open request",
+  "Ожидает отправки": "Waiting to send",
+  "Отправляется…": "Sending…",
+  "Не отправлено": "Not sent",
+  "Не отправлено — повторить": "Not sent — retry",
+  "Изменение не отправлено. Повторите попытку.": "The change was not sent. Try again.",
+  "Запись уже нельзя отменить.": "This booking can no longer be cancelled.",
+  "Мастер больше недоступен.": "This barber is no longer available.",
+  "Свой профиль нельзя добавить в избранное.": "You cannot add your own profile to favourites.",
+  "У вас уже есть активное обращение.": "You already have an active request.",
+  "Есть неотправленные изменения ({0}). Если выйти из аккаунта, они будут потеряны.": "There are unsent changes ({0}). If you log out, they will be lost.",
+  "Удалить неотправленное изменение?": "Delete the unsent change?",
+  "Изменение не отправлено на сервер и будет потеряно.": "The change was not sent to the server and will be lost."
 }

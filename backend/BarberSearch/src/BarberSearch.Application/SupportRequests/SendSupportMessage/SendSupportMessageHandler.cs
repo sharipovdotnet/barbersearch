@@ -12,10 +12,12 @@ namespace BarberSearch.Application.SupportRequests.SendSupportMessage;
 /// </summary>
 /// <remarks>
 /// <para>
-/// Порядок проверок: владение, закрытость, идемпотентность. Чужое обращение —
-/// <c>404 support.request.notFound</c>; сообщение в закрытое (включая повтор) —
-/// <c>409 support.request.closed</c>. Повтор с тем же <c>clientMessageId</c> возвращает
-/// существующее сообщение с признаком <c>IsNew = false</c> и не отправляет повторный пинг.
+/// Порядок проверок: владение, идемпотентность, закрытость. Чужое обращение —
+/// <c>404 support.request.notFound</c>; повтор с тем же <c>clientMessageId</c> возвращает
+/// существующее сообщение с признаком <c>IsNew = false</c> и не отправляет повторный пинг —
+/// даже в закрытом обращении, иначе потерянный ответ после отправки и последующее закрытие
+/// давали бы ложный отказ. Новое сообщение в закрытое обращение — <c>409
+/// support.request.closed</c>.
 /// </para>
 /// <para>
 /// Гонка двух одинаковых запросов закрывается уникальным индексом
@@ -87,15 +89,15 @@ public sealed class SendSupportMessageHandler
                     return SupportRequestFailures.NotFound(command.RequestId);
                 }
 
-                if (request.Status == SupportRequestStatus.Closed)
-                {
-                    return SupportRequestFailures.Closed();
-                }
-
                 var existing = request.FindMessage(clientMessageId);
                 if (existing is not null)
                 {
                     return new SendOutcome(request, existing, IsNew: false);
+                }
+
+                if (request.Status == SupportRequestStatus.Closed)
+                {
+                    return SupportRequestFailures.Closed();
                 }
 
                 var added = request.AddCustomerMessage(

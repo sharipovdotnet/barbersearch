@@ -345,6 +345,21 @@ public static class MauiProgram
         builder.Services.AddSingleton<IOfflineReader, OfflineReader>();
         builder.Services.AddSingleton<ISessionDataCleaner, SessionCacheCleaner>();
 
+        // Офлайн-запись этапа 2: отдельный файл очереди в приватной папке, события для экранов,
+        // владелец из сессии, сервис очереди, движок отправки и координатор триггеров.
+        // Всё синглтоны: одна очередь, один воркер и одни события на приложение. Хранилище
+        // и движок экранам не видны — они работают с IOutbox и IOutboxEvents.
+        builder.Services.AddSingleton<OutboxEvents>();
+        builder.Services.AddSingleton<IOutboxEvents>(
+            static services => services.GetRequiredService<OutboxEvents>());
+        builder.Services.AddSingleton<IOutboxOwnerProvider, OutboxOwnerProvider>();
+        builder.Services.AddSingleton<IOutboxStore>(static _ => new SqliteOutboxStore(
+            Path.Combine(FileSystem.AppDataDirectory, "offline-outbox.db"),
+            TimeProvider.System));
+        builder.Services.AddSingleton<IOutbox, OutboxService>();
+        builder.Services.AddSingleton<IOutboxSync, OutboxSyncService>();
+        builder.Services.AddSingleton<OutboxSyncCoordinator>();
+
         // Цикл автоповтора чтения — свой у каждого transient-экрана: общий на приложение
         // повторял бы запрос одного экрана, пока другой уже ушёл. Регистрация явная, хотя
         // параметр конструктора необязательный: контейнер не должен полагаться на умолчание

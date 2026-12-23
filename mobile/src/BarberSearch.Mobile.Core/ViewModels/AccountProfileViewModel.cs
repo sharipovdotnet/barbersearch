@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Net;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using BarberSearch.Contracts.Users.Me;
 using BarberSearch.Mobile.Core.Api;
@@ -21,8 +22,16 @@ namespace BarberSearch.Mobile.Core.ViewModels;
 /// <para>
 /// С офлайн-ридером чтение идёт под общим ключом <c>user:me</c> со сроком личных данных:
 /// без сети форма заполняется последними сохранёнными значениями, а над содержимым появляется
-/// пометка. Сохранение и заявка на смену email остаются сетевыми: офлайн они показывают
-/// прежнюю ошибку связи и не меняют ни форму, ни кэш.
+/// пометка. Заявка на смену email остаётся сетевой: офлайн она показывает прежнюю ошибку связи
+/// и не меняет ни форму, ни кэш.
+/// </para>
+/// <para>
+/// С очередью исходящих изменений сохранение личных данных ставится в outbox и показывается
+/// как неподтверждённое: «Ожидает отправки» или «Отправляется…». «Изменения сохранены.»
+/// появляется только после события <see cref="OutboxChangeKind.Completed"/> и тихого
+/// перечитывания; отклонённая операция показывает прежние тексты полей, повтор и удаление, а
+/// удаление возвращает серверные значения профиля. Без очереди экран сохраняет напрямую, как
+/// раньше.
 /// </para>
 /// <para>
 /// Профиль читается при каждом появлении экрана: первый раз с индикатором, повторно — молча,
@@ -108,6 +117,16 @@ public sealed partial class AccountProfileViewModel : ObservableObject
     private readonly IOfflineReader? _offline;
 
     /// <summary>
+    /// Очередь исходящих изменений; <c>null</c> — экран сохраняет напрямую, как раньше.
+    /// </summary>
+    private readonly IOutbox? _outbox;
+
+    /// <summary>
+    /// Движок отправки очереди: экран просит его проверить очередь при появлении.
+    /// </summary>
+    private readonly IOutboxSync? _outboxSync;
+
+    /// <summary>
     /// Вид последнего сбоя чтения профиля: по нему цикл решает, повторять ли чтение.
     /// </summary>
     /// <remarks>
@@ -129,6 +148,26 @@ public sealed partial class AccountProfileViewModel : ObservableObject
 
     private MyProfileResponse? _profile;
 
+    /// <summary>
+    /// Последняя операция сохранения личных данных в очереди; <c>null</c>, когда её нет.
+    /// </summary>
+    private OutboxOperation? _pendingOperation;
+
+    /// <summary>
+    /// Идёт ручной повтор или удаление операции: повторное нажатие игнорируется.
+    /// </summary>
+    private bool _isOutboxActionRunning;
+
+    /// <summary>
+    /// Идёт тихое перечитывание профиля после события очереди.
+    /// </summary>
+    private bool _isOutboxRefreshRunning;
+
+    /// <summary>
+    /// Во время перечитывания пришло ещё одно событие: после текущего чтения нужен ещё проход.
+    /// </summary>
+    private bool _isOutboxRefreshPending;
+
     private string _baselineFirstName = string.Empty;
     private string _baselineLastName = string.Empty;
     private string _baselinePhone = string.Empty;
@@ -142,19 +181,28 @@ public sealed partial class AccountProfileViewModel : ObservableObject
     /// <param name="timeProvider">Часы: служебные моменты сравниваются с «текущим годом».</param>
     /// <param name="autoRetry">
     /// Цикл автоповтора чтения профиля; <c>null</c> — собственный цикл с обычным расписанием.
-    /// Параметр необязательный и стоит последним, чтобы существующие позиционные вызовы
-    /// (DI и тесты) не менялись.
+    /// Параметр необязательный: существующие позиционные вызовы (DI и тесты) не меняются.
     /// </param>
     /// <param name="offline">
-    /// Офлайн-чтение профиля; <c>null</c> — прежнее поведение без кэша. Параметр необязательный
-    /// и стоит последним, чтобы существующие вызовы (DI и тесты) не менялись.
+    /// Офлайн-чтение профиля; <c>null</c> — прежнее поведение без кэша. Параметр необязательный:
+    /// существующие вызовы (DI и тесты) не меняются.
+    /// </param>
+    /// <param name="outbox">
+    /// Очередь исходящих операций; <c>null</c> — прежний прямой <c>PUT</c>. Необязательный
+    /// параметр стоит после параметров этапа 1, чтобы старые тесты и вызовы не менялись.
+    /// </param>
+    /// <param name="outboxSync">
+    /// Движок отправки очереди; экран просит его проверить очередь при появлении. Необязательный
+    /// параметр стоит последним по той же причине.
     /// </param>
     public AccountProfileViewModel(
         IAccountApi accountApi,
         TokenSession session,
         TimeProvider timeProvider,
         AutoRetryLoop? autoRetry = null,
-        IOfflineReader? offline = null)
+        IOfflineReader? offline = null,
+        IOutbox? outbox = null,
+        IOutboxSync? outboxSync = null)
     {
         ArgumentNullException.ThrowIfNull(accountApi);
         ArgumentNullException.ThrowIfNull(session);
@@ -167,6 +215,8 @@ public sealed partial class AccountProfileViewModel : ObservableObject
         _autoRetry = autoRetry ?? new AutoRetryLoop();
         _autoRetry.StateChanged += OnAutoRetryStateChanged;
         _offline = offline;
+        _outbox = outbox;
+        _outboxSync = outboxSync;
     }
 
     /// <summary>
@@ -436,6 +486,23 @@ public sealed partial class AccountProfileViewModel : ObservableObject
     public bool HasOfflineNotice => _offlineSavedAt is not null;
 
     /// <summary>
+    /// В очереди есть неподтверждённое сохранение личных данных.
+    /// </summary>
+    public bool HasPendingOperation => _pendingOperation is not null;
+
+    /// <summary>
+    /// Статус неподтверждённого сохранения: «Ожидает отправки», «Отправляется…» или
+    /// «Не отправлено».
+    /// </summary>
+    public string PendingStatusText =>
+        _pendingOperation is { } operation ? OutboxText.Status(operation.Status) : string.Empty;
+
+    /// <summary>
+    /// Неподтверждённое сохранение окончательно отклонено сервером.
+    /// </summary>
+    public bool HasPendingFailure => _pendingOperation?.Status == OutboxOperationStatus.Failed;
+
+    /// <summary>
     /// Подпись статуса подтверждения email.
     /// </summary>
     public string EmailStatusText => IsEmailVerified
@@ -581,6 +648,12 @@ public sealed partial class AccountProfileViewModel : ObservableObject
 
             IsAuthenticated = true;
 
+            if (_outbox is not null)
+            {
+                // Появление экрана — ещё один повод проверить очередь; пауза повтора уважается.
+                _outboxSync?.RequestSync(OutboxSyncTrigger.ScreenTimer);
+            }
+
             await LoadProfileAsync(_profile is not null, cancellationToken);
         }
         catch (OperationCanceledException)
@@ -630,6 +703,49 @@ public sealed partial class AccountProfileViewModel : ObservableObject
     }
 
     /// <summary>
+    /// Применяет событие очереди к экрану: пересчитывает неподтверждённое сохранение и после
+    /// подтверждения тихо перечитывает профиль.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Событие приходит с потока, где изменилась очередь (часто фонового); переход на UI-поток —
+    /// обязанность страницы. Чужие виды операций и другие сущности пропускаются: экран отвечает
+    /// только за свой профиль.
+    /// </para>
+    /// <para>
+    /// После <see cref="OutboxChangeKind.Completed"/> успех показывается только по ответу
+    /// сервера: строка уже удалена из очереди, а профиль перечитывается. Если перечитывание не
+    /// удалось, подтверждённое событие не откатывается.
+    /// </para>
+    /// <para>
+    /// Тихое перечитывание одновременно одно: событие, пришедшее во время чтения, ставит ещё
+    /// один проход после него.
+    /// </para>
+    /// </remarks>
+    /// <param name="args">Событие очереди.</param>
+    /// <param name="cancellationToken">Токен отмены.</param>
+    public async Task OnOutboxChangedAsync(
+        OutboxChangedEventArgs args,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(args);
+
+        if (_outbox is null
+            || args.Operation.Kind != OutboxOperationKind.ProfileUpdate
+            || !string.Equals(args.Operation.EntityKey, OutboxEntityKeys.Profile, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        await RefreshPendingAsync(cancellationToken);
+
+        if (args.Kind == OutboxChangeKind.Completed)
+        {
+            await RefreshAfterOutboxAsync(cancellationToken);
+        }
+    }
+
+    /// <summary>
     /// Завершается, когда цикл автоповтора останавливается: тесты ждут его вместо пауз.
     /// </summary>
     internal Task AutoRetryCompletion => _autoRetry.Completion;
@@ -645,6 +761,19 @@ public sealed partial class AccountProfileViewModel : ObservableObject
     /// <param name="profile">Профиль, если он уже есть в памяти.</param>
     public void ApplyProfile(MyProfileResponse profile)
     {
+        ApplyProfile(profile, forceForm: false);
+    }
+
+    /// <summary>
+    /// Раскладывает экран по последнему ответу сервера.
+    /// </summary>
+    /// <param name="profile">Профиль, если он уже есть в памяти.</param>
+    /// <param name="forceForm">
+    /// Перезаписать форму серверными значениями даже при несохранённых правках. Нужно только
+    /// после удаления неотправленного сохранения: человек подтвердил потерю правок.
+    /// </param>
+    private void ApplyProfile(MyProfileResponse profile, bool forceForm)
+    {
         ArgumentNullException.ThrowIfNull(profile);
 
         _profile = profile;
@@ -659,7 +788,7 @@ public sealed partial class AccountProfileViewModel : ObservableObject
 
         // Несохранённые правки не затираются тихим обновлением: форма принадлежит человеку,
         // а не последнему ответу сервера.
-        if (!IsDirty)
+        if (forceForm || !IsDirty)
         {
             FirstName = profile.FirstName;
             LastName = profile.LastName;
@@ -719,6 +848,8 @@ public sealed partial class AccountProfileViewModel : ObservableObject
         CooldownRemaining = 0;
         ProfileError = null;
         SetOfflineSavedAt(null);
+        SetPendingOperation(null);
+        _isOutboxRefreshPending = false;
 
         OnPropertyChanged(nameof(IsDirty));
         OnPropertyChanged(nameof(CanSave));
@@ -814,6 +945,13 @@ public sealed partial class AccountProfileViewModel : ObservableObject
 
         try
         {
+            if (_outbox is not null)
+            {
+                await SaveToOutboxAsync(firstName, lastName, phoneNumber);
+
+                return;
+            }
+
             await _accountApi.UpdateProfileAsync(
                 _profile.Id,
                 firstName,
@@ -852,6 +990,63 @@ public sealed partial class AccountProfileViewModel : ObservableObject
     }
 
     /// <summary>
+    /// Ставит сохранение личных данных в очередь и сразу отражает его в форме.
+    /// </summary>
+    /// <remarks>
+    /// После успешной постановки форма и baseline равны новым значениям: человек видит то,
+    /// что будет отправлено, а подтверждением служит только событие <c>Completed</c>. Без
+    /// сессии экран переходит в состояние входа, сбой хранилища даёт прежний текст ошибки
+    /// сохранения, а форма и правки остаются на месте.
+    /// </remarks>
+    /// <param name="firstName">Обрезанное имя.</param>
+    /// <param name="lastName">Обрезанная фамилия.</param>
+    /// <param name="phoneNumber">Обрезанный телефон или пустая строка.</param>
+    private async Task SaveToOutboxAsync(string firstName, string lastName, string phoneNumber)
+    {
+        var result = await _outbox!.EnqueueAsync(
+            OutboxOperations.UpdateProfile(
+                firstName,
+                lastName,
+                phoneNumber.Length == 0 ? null : phoneNumber),
+            CancellationToken.None);
+
+        if (result.Outcome == OutboxOperationOutcome.NoSession)
+        {
+            ApplySignedOutState();
+
+            return;
+        }
+
+        if (result.Outcome != OutboxOperationOutcome.Enqueued)
+        {
+            FormError = SaveFailedText;
+
+            return;
+        }
+
+        FirstName = firstName;
+        LastName = lastName;
+        PhoneNumber = phoneNumber;
+        SetBaseline(firstName, lastName, phoneNumber);
+        ClearFormErrors();
+        Announcement = null;
+
+        if (result.Operation is not null)
+        {
+            SetPendingOperation(result.Operation);
+
+            if (result.Operation.Status == OutboxOperationStatus.Failed)
+            {
+                ApplyPendingFailure(result.Operation);
+            }
+        }
+        else
+        {
+            await RefreshPendingAsync(CancellationToken.None);
+        }
+    }
+
+    /// <summary>
     /// Возвращает поля к последнему сохранённому значению.
     /// </summary>
     [RelayCommand]
@@ -868,6 +1063,73 @@ public sealed partial class AccountProfileViewModel : ObservableObject
 
         ClearFormErrors();
         Announcement = null;
+    }
+
+    /// <summary>
+    /// Повторяет отклонённое сервером сохранение личных данных с тем же ключом.
+    /// </summary>
+    [RelayCommand]
+    private async Task RetryPendingAsync()
+    {
+        if (_outbox is null || _pendingOperation is null || _isOutboxActionRunning)
+        {
+            return;
+        }
+
+        _isOutboxActionRunning = true;
+
+        try
+        {
+            await _outbox.RetryAsync(_pendingOperation.Id, CancellationToken.None);
+
+            await RefreshPendingAsync(CancellationToken.None);
+        }
+        finally
+        {
+            _isOutboxActionRunning = false;
+        }
+    }
+
+    /// <summary>
+    /// Удаляет неотправленное сохранение и возвращает значения профиля с сервера.
+    /// </summary>
+    /// <remarks>
+    /// Подтверждение потери правок спрашивает страница: диалог — платформенный вызов, а Core
+    /// про MAUI не знает. После удаления форма сбрасывается к серверным значениям
+    /// принудительно, даже если человек успел что-то дописать: это и есть возврат к тому, что
+    /// реально сохранено на сервере.
+    /// </remarks>
+    [RelayCommand]
+    private async Task DeletePendingAsync()
+    {
+        if (_outbox is null || _pendingOperation is null || _isOutboxActionRunning)
+        {
+            return;
+        }
+
+        _isOutboxActionRunning = true;
+
+        try
+        {
+            var deleted = await _outbox.DeleteAsync(_pendingOperation.Id, CancellationToken.None);
+
+            if (!deleted)
+            {
+                return;
+            }
+
+            Announcement = null;
+
+            await RefreshPendingAsync(CancellationToken.None);
+            await LoadProfileAsync(
+                silent: true,
+                CancellationToken.None,
+                forceForm: true);
+        }
+        finally
+        {
+            _isOutboxActionRunning = false;
+        }
     }
 
     /// <summary>
@@ -1004,8 +1266,14 @@ public sealed partial class AccountProfileViewModel : ObservableObject
     /// </remarks>
     /// <param name="silent">Не показывать индикатор первой загрузки: данные уже на экране.</param>
     /// <param name="cancellationToken">Токен отмены.</param>
+    /// <param name="forceForm">
+    /// Перезаписать форму серверными значениями даже при несохранённых правках.
+    /// </param>
     /// <returns>Вид сбоя: по нему цикл решает, нужна ли ещё одна попытка.</returns>
-    private async Task<ApiFailureKind> LoadProfileAsync(bool silent, CancellationToken cancellationToken)
+    private async Task<ApiFailureKind> LoadProfileAsync(
+        bool silent,
+        CancellationToken cancellationToken,
+        bool forceForm = false)
     {
         if (!silent)
         {
@@ -1021,7 +1289,14 @@ public sealed partial class AccountProfileViewModel : ObservableObject
             ProfileError = null;
             _profileFailureKind = ApiFailureKind.None;
             SetOfflineSavedAt(offlineSavedAt);
-            ApplyProfile(profile);
+            ApplyProfile(profile, forceForm);
+
+            if (_outbox is not null)
+            {
+                // Профиль с сервера мог не знать о неотправленной правке: показываем её поверх
+                // сохранённых значений, но только если человек не пишет своё в форме.
+                await RefreshPendingAsync(cancellationToken);
+            }
         }
         catch (BarberSearchApiException exception) when (exception.StatusCode == HttpStatusCode.Unauthorized)
         {
@@ -1201,6 +1476,205 @@ public sealed partial class AccountProfileViewModel : ObservableObject
         {
             FormError = Describe(exception, SaveFailedText);
         }
+    }
+
+    /// <summary>
+    /// Пересчитывает неподтверждённое сохранение по очереди и накладывает его на форму.
+    /// </summary>
+    /// <remarks>
+    /// Показывается последняя строка профиля в очереди: при слиянии и повторной правке она и
+    /// есть желаемое состояние пользователя. Значения из payload применяются только к форме
+    /// без собственных правок; ошибки сервера раскладываются по полям существующими текстами.
+    /// </remarks>
+    /// <param name="cancellationToken">Токен отмены.</param>
+    private async Task RefreshPendingAsync(CancellationToken cancellationToken)
+    {
+        if (_outbox is null)
+        {
+            return;
+        }
+
+        var operations = await _outbox.GetOperationsAsync(
+            OutboxOperationKind.ProfileUpdate,
+            OutboxEntityKeys.Profile,
+            cancellationToken);
+
+        var operation = operations.Count == 0 ? null : operations[^1];
+
+        if (operation is not null && ReadPendingPayload(operation) is { } payload && !IsDirty)
+        {
+            ApplyPendingForm(payload);
+        }
+
+        SetPendingOperation(operation);
+
+        if (operation is { Status: OutboxOperationStatus.Failed })
+        {
+            ApplyPendingFailure(operation);
+        }
+        else
+        {
+            ClearOperationFailure();
+        }
+    }
+
+    /// <summary>
+    /// Тихо перечитывает профиль после подтверждения очереди, не более одного раза одновременно.
+    /// </summary>
+    /// <remarks>
+    /// Событие, пришедшее во время чтения, ставит ещё один проход после него. «Изменения
+    /// сохранены.» показывается только когда чтение удалось и в очереди не появилось новой
+    /// неподтверждённой правки; сбой чтения подтверждённый успех не откатывает.
+    /// </remarks>
+    /// <param name="cancellationToken">Токен отмены.</param>
+    private async Task RefreshAfterOutboxAsync(CancellationToken cancellationToken)
+    {
+        if (_isOutboxRefreshRunning)
+        {
+            _isOutboxRefreshPending = true;
+
+            return;
+        }
+
+        _isOutboxRefreshRunning = true;
+
+        try
+        {
+            do
+            {
+                _isOutboxRefreshPending = false;
+
+                var kind = await LoadProfileAsync(silent: true, cancellationToken);
+
+                if (kind == ApiFailureKind.None && !IsDirty && _pendingOperation is null)
+                {
+                    Announcement = SavedText;
+                }
+            }
+            while (_isOutboxRefreshPending);
+        }
+        finally
+        {
+            _isOutboxRefreshRunning = false;
+        }
+    }
+
+    /// <summary>
+    /// Накладывает значения неотправленного сохранения на форму и обновляет её baseline.
+    /// </summary>
+    /// <param name="payload">Тело операции сохранения профиля.</param>
+    private void ApplyPendingForm(ProfileUpdatePayload payload)
+    {
+        FirstName = payload.FirstName;
+        LastName = payload.LastName;
+        PhoneNumber = payload.PhoneNumber ?? string.Empty;
+
+        SetBaseline(FirstName, LastName, PhoneNumber);
+    }
+
+    /// <summary>
+    /// Разбирает payload операции сохранения профиля.
+    /// </summary>
+    /// <param name="operation">Операция очереди.</param>
+    /// <returns>Тело либо <c>null</c>, если формат не поддержан.</returns>
+    private static ProfileUpdatePayload? ReadPendingPayload(OutboxOperation operation)
+    {
+        try
+        {
+            return JsonSerializer.Deserialize<ProfileUpdatePayload>(
+                operation.PayloadJson,
+                ApiJson.Options);
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Запоминает показанную операцию очереди и уведомляет привязки о смене состояния.
+    /// </summary>
+    /// <param name="operation">Операция либо <c>null</c>, когда очереди по профилю нет.</param>
+    private void SetPendingOperation(OutboxOperation? operation)
+    {
+        _pendingOperation = operation;
+
+        OnPropertyChanged(nameof(HasPendingOperation));
+        OnPropertyChanged(nameof(PendingStatusText));
+        OnPropertyChanged(nameof(HasPendingFailure));
+    }
+
+    /// <summary>
+    /// Раскладывает окончательный отказ сохранения по полям существующими текстами.
+    /// </summary>
+    /// <remarks>
+    /// Сервер может вернуть ошибки нескольких полей сразу; общий текст остаётся только для
+    /// отказа, который не относится к известному полю. Английский <c>detail</c> не используется.
+    /// </remarks>
+    /// <param name="operation">Отклонённая операция очереди.</param>
+    private void ApplyPendingFailure(OutboxOperation operation)
+    {
+        Announcement = null;
+        ClearOperationFailure();
+
+        var hasFieldError = false;
+
+        if (HasOperationCode(operation, UpdateFirstNameCode))
+        {
+            FirstNameError = NameRequiredText;
+            hasFieldError = true;
+        }
+
+        if (HasOperationCode(operation, UpdateLastNameCode))
+        {
+            LastNameError = LastNameRequiredText;
+            hasFieldError = true;
+        }
+
+        if (HasOperationCode(operation, UpdatePhoneCode))
+        {
+            PhoneNumberError = PhoneInvalidText;
+            hasFieldError = true;
+        }
+
+        if (!hasFieldError)
+        {
+            FormError = DescribeOperationFailure(operation);
+        }
+    }
+
+    /// <summary>
+    /// Переводит окончательный отказ очереди в текст по статусу, сохраняя прежние тексты экрана.
+    /// </summary>
+    /// <param name="operation">Отклонённая операция очереди.</param>
+    /// <returns>Текст для человека.</returns>
+    private static string DescribeOperationFailure(OutboxOperation operation) =>
+        operation.LastHttpStatus switch
+        {
+            (int)HttpStatusCode.TooManyRequests => TooManyRequestsText,
+            (int)HttpStatusCode.Unauthorized => SessionExpiredText,
+            _ => OutboxText.DescribeFailure(operation),
+        };
+
+    /// <summary>
+    /// Проверяет наличие публичного кода ошибки у операции очереди.
+    /// </summary>
+    /// <param name="operation">Операция очереди.</param>
+    /// <param name="code">Публичный код.</param>
+    /// <returns><c>true</c>, если код есть в первом коде или списке кодов.</returns>
+    private static bool HasOperationCode(OutboxOperation operation, string code) =>
+        string.Equals(operation.LastErrorCode, code, StringComparison.Ordinal)
+        || operation.LastErrorCodes.Contains(code, StringComparer.Ordinal);
+
+    /// <summary>
+    /// Снимает ошибки формы, оставшиеся от отклонённой операции очереди.
+    /// </summary>
+    private void ClearOperationFailure()
+    {
+        FirstNameError = null;
+        LastNameError = null;
+        PhoneNumberError = null;
+        FormError = null;
     }
 
     /// <summary>

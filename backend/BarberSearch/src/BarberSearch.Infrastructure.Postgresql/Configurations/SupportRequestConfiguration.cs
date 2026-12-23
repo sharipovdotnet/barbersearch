@@ -1,3 +1,4 @@
+using BarberSearch.Domain;
 using BarberSearch.Domain.SupportRequests;
 using BarberSearch.Domain.Users;
 using Microsoft.EntityFrameworkCore;
@@ -42,6 +43,10 @@ public class SupportRequestConfiguration : IEntityTypeConfiguration<SupportReque
                 "ck_support_requests_closed_at",
                 FormattableString.Invariant(
                     $"((status = {CheckConstraintSql.EnumLiteral(SupportRequestStatus.Closed)} AND closed_at IS NOT NULL) OR (status <> {CheckConstraintSql.EnumLiteral(SupportRequestStatus.Closed)} AND closed_at IS NULL))"));
+            table.HasCheckConstraint(
+                "ck_support_requests_idempotency_key",
+                FormattableString.Invariant(
+                    $"idempotency_key IS NULL OR char_length(idempotency_key) BETWEEN 1 AND {Constants.MAX_IDEMPOTENCY_KEY_LENGTH}"));
         });
 
         builder.HasKey(x => x.Id).HasName("pk_support_requests");
@@ -60,6 +65,9 @@ public class SupportRequestConfiguration : IEntityTypeConfiguration<SupportReque
         builder.Property(x => x.ClosedAt).HasColumnName("closed_at");
         builder.Property(x => x.CustomerLastReadAt).HasColumnName("customer_last_read_at");
         builder.Property(x => x.OperatorLastReadAt).HasColumnName("operator_last_read_at");
+        builder.Property(x => x.IdempotencyKey)
+            .HasColumnName("idempotency_key")
+            .HasMaxLength(Constants.MAX_IDEMPOTENCY_KEY_LENGTH);
 
         // Владелец удаляется — его обращения и сообщения уходят каскадом.
         builder.HasOne<User>()
@@ -74,6 +82,13 @@ public class SupportRequestConfiguration : IEntityTypeConfiguration<SupportReque
             .IsUnique()
             .HasFilter($"status <> {CheckConstraintSql.EnumLiteral(SupportRequestStatus.Closed)}")
             .HasDatabaseName("ux_support_requests_active_user");
+
+        // Ключ идемпотентности уникален в пределах владельца; обращения без ключа в индекс
+        // не попадают — старые строки и запросы без поля не конфликтуют между собой.
+        builder.HasIndex(x => new { x.UserId, x.IdempotencyKey })
+            .IsUnique()
+            .HasFilter("idempotency_key IS NOT NULL")
+            .HasDatabaseName("ux_support_requests_user_id_idempotency_key");
 
         // Очереди по статусу: equality на status, затем точный keyset-порядок
         // (last_message_at, id). Один btree читается вперёд для awaiting (ASC) и назад для

@@ -90,11 +90,12 @@ public class SupportRequestAdminHandlerTests
     }
 
     [Fact]
-    public async Task SendAdminMessage_ToClosedRequest_ReturnsClosedEvenForReplay()
+    public async Task SendAdminMessage_ToClosedRequest_ReplayReturnsExistingAndNewMessageIsClosed()
     {
         var (customer, admin) = SeedUsers();
         var request = SeedRequest(customer.Id);
         Assert.True(request.AddOperatorMessage(admin.Id, "Ответ", "op-1", Now).IsSuccess);
+        var firstMessage = request.Messages.Single(message => message.ClientMessageId == "op-1");
         Assert.True(request.Close(Now.AddMinutes(1)).IsSuccess);
         var handler = CreateSendHandler(admin.Id);
 
@@ -111,8 +112,10 @@ public class SupportRequestAdminHandlerTests
 
         Assert.True(newMessage.IsFailure);
         Assert.Equal(ApiErrorCodes.Support.Closed, newMessage.Error.Errors[0].Code);
-        Assert.True(replay.IsFailure);
-        Assert.Equal(ApiErrorCodes.Support.Closed, replay.Error.Errors[0].Code);
+        Assert.True(replay.IsSuccess);
+        Assert.False(replay.Value.IsNew);
+        Assert.Equal(firstMessage.Id, replay.Value.Message.Id);
+        Assert.Equal("Ответ", replay.Value.Message.Body);
         Assert.Equal(0, _repository.UpdateCallCount);
     }
 

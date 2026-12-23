@@ -117,6 +117,12 @@ public class SupportCleanupServiceTests
             CancellationToken cancellationToken = default)
             => throw new NotSupportedException();
 
+        public Task<Result<SupportRequest, Failure>> GetByIdempotencyKeyAsync(
+            Guid userId,
+            string idempotencyKey,
+            CancellationToken cancellationToken = default)
+            => throw new NotSupportedException();
+
         public Task<Result<SupportRequest?, Failure>> GetActiveByUserAsync(
             Guid userId,
             CancellationToken cancellationToken = default)
