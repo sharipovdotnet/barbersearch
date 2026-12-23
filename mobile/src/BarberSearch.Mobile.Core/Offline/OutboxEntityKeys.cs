@@ -35,4 +35,14 @@ public static class OutboxEntityKeys
 
     /// <summary>Ключ собственного профиля пользователя.</summary>
     public const string Profile = "profile:self";
+
+    /// <summary>Ключ новой офлайн-заявки на запись.</summary>
+    /// <param name="requestId">Клиентский идентификатор заявки.</param>
+    /// <returns>Ключ вида <c>booking-draft:{id}</c>.</returns>
+    /// <remarks>
+    /// У каждой новой заявки свой ключ: иначе две разные попытки записаться слились бы в одну
+    /// сущность FIFO и блокировали бы друг друга. Подтверждённая запись дальше живёт под
+    /// ключом <see cref="Booking"/>.
+    /// </remarks>
+    public static string BookingDraft(Guid requestId) => $"booking-draft:{requestId:N}";
 }

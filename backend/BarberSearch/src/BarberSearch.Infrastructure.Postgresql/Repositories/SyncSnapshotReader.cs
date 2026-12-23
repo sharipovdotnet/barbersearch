@@ -93,7 +93,8 @@ public sealed class SyncSnapshotReader : ISyncSnapshotReader
             booking.CancellationReason,
             booking.CreatedAt,
             hasReview,
-            phone);
+            phone,
+            booking.UpdatedAt);
 
         return new SyncSnapshotResponse<BookingResponse>(
             SyncResources.Bookings,

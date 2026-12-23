@@ -21,6 +21,9 @@ public sealed class OutboxServiceTests
     private static readonly Guid BookingId = Guid.Parse("9f000000-0000-4000-8000-0000000000d1");
     private static readonly Guid SupportRequestId = Guid.Parse("9f000000-0000-4000-8000-0000000000e1");
     private static readonly DateTimeOffset Now = new(2026, 12, 1, 10, 0, 0, TimeSpan.Zero);
+    private static readonly LocalDatabaseKey TestKey = new(
+        "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+        Convert.FromBase64String("AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="));
 
     [Fact]
     public async Task EnqueueAsync_NewOperation_GeneratesKeyAndRequestsSync()
@@ -97,7 +100,7 @@ public sealed class OutboxServiceTests
             await File.WriteAllTextAsync(blocker, "not a directory");
 
             var store = new SqliteOutboxStore(
-                Path.Combine(blocker, "offline-outbox.db"),
+                new SqliteConnectionFactory(blocker, TestKey, new FixedTimeProvider(Now)),
                 new FixedTimeProvider(Now));
             var events = new OutboxEvents();
             var changes = new List<OutboxChangedEventArgs>();
@@ -501,6 +504,37 @@ public sealed class OutboxServiceTests
     }
 
     [Fact]
+    public async Task ClearCurrentOwnerAsync_OwnerReceipts_RemovesReceipts()
+    {
+        var harness = new Harness();
+        var bookingId = Guid.Parse("9e900000-0000-4000-8000-0000000000d1");
+        var request = OutboxOperations.CreateBooking(
+            BarberId,
+            Guid.NewGuid(),
+            null,
+            Guid.NewGuid(),
+            new DateOnly(2026, 12, 20),
+            Now,
+            null,
+            2400m) with { IdempotencyKey = "booking-key" };
+        var enqueued = (await harness.Service.EnqueueAsync(request)).Operation!;
+        await harness.Store.ClaimAsync(OwnerId, enqueued.Id, Now);
+        await harness.Store.CompleteWithReceiptAsync(
+            OwnerId,
+            enqueued.Id,
+            OutboxOperationKind.CreateBooking,
+            enqueued.EntityKey,
+            bookingId,
+            Now);
+
+        Assert.Single(await harness.Store.GetReceiptsAsync(OwnerId));
+
+        await harness.Service.ClearCurrentOwnerAsync();
+
+        Assert.Empty(await harness.Store.GetReceiptsAsync(OwnerId));
+    }
+
+    [Fact]
     public async Task ReadsAndMutations_UnavailableStore_ReturnEmptyAndZero()
     {
         var directory = Path.Combine(
@@ -515,7 +549,7 @@ public sealed class OutboxServiceTests
 
             var service = new OutboxService(
                 new SqliteOutboxStore(
-                    Path.Combine(blocker, "offline-outbox.db"),
+                    new SqliteConnectionFactory(blocker, TestKey, new FixedTimeProvider(Now)),
                     new FixedTimeProvider(Now)),
                 new FixedOwnerProvider(OwnerId),
                 new OutboxEvents(),

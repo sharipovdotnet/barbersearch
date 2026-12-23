@@ -31,7 +31,7 @@ public sealed class SqliteOutboxStore : IOutboxStore, IDisposable
     /// <summary>
     /// Версия схемы, которую понимает этот код.
     /// </summary>
-    private const int SupportedSchemaVersion = 2;
+    private const int SupportedSchemaVersion = 3;
 
     /// <summary>
     /// Имя ключа версии схемы в <c>outbox_meta</c>.
@@ -93,11 +93,43 @@ public sealed class SqliteOutboxStore : IOutboxStore, IDisposable
         """;
 
     /// <summary>
+    /// Таблица квитанций версии 3: одна строка на подтверждённую бронь.
+    /// </summary>
+    /// <remarks>
+    /// <c>id</c> — идентификатор операции outbox, а не отдельный ключ: повторная квитанция по
+    /// той же операции невозможна. <c>seq</c> задаёт порядок показа, <c>seen_at</c> — момент
+    /// просмотра для очистки прочитанных квитанций.
+    /// </remarks>
+    private const string ReceiptTableDefinitionSql = """
+        (
+            seq          INTEGER PRIMARY KEY AUTOINCREMENT,
+            id           TEXT NOT NULL UNIQUE,
+            owner_id     TEXT NOT NULL,
+            kind         TEXT NOT NULL,
+            entity_key   TEXT NOT NULL,
+            booking_id   TEXT NULL,
+            completed_at TEXT NOT NULL,
+            seen_at      TEXT NULL
+        )
+        """;
+
+    /// <summary>
+    /// Создаёт таблицу квитанций и индекс владельца; используется и свежей схемой, и миграцией.
+    /// </summary>
+    private const string CreateReceiptSchemaSql =
+        "CREATE TABLE IF NOT EXISTS outbox_receipt " + ReceiptTableDefinitionSql + ";\n"
+        + """
+        CREATE INDEX IF NOT EXISTS ix_outbox_receipt_owner_seen
+            ON outbox_receipt(owner_id, seen_at, seq);
+        """;
+
+    /// <summary>
     /// Схема свежего файла: таблица версии 2, индексы и метаданные.
     /// </summary>
     private const string CreateSchemaSql =
         "CREATE TABLE IF NOT EXISTS outbox_operation " + TableDefinitionSql + ";\n"
         + CreateIndexesSql + "\n"
+        + CreateReceiptSchemaSql + "\n"
         + """
         CREATE TABLE IF NOT EXISTS outbox_meta (
             key        TEXT NOT NULL PRIMARY KEY,
@@ -140,32 +172,30 @@ public sealed class SqliteOutboxStore : IOutboxStore, IDisposable
     /// </summary>
     private const string KnownKindsSql =
         "'FavoriteSet', 'BookingCancel', 'ReviewCreate', 'ReviewUpdate', 'ReviewDelete', "
-        + "'SupportMessageSend', 'SupportRequestCreate', 'ProfileUpdate'";
+        + "'SupportMessageSend', 'SupportRequestCreate', 'ProfileUpdate', "
+        + "'CreateBooking', 'RescheduleBooking'";
 
-    private readonly string _databasePath;
-    private readonly string _connectionString;
+    private readonly ISqliteConnectionFactory _connectionFactory;
     private readonly TimeProvider _timeProvider;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private bool _initialized;
     private bool _schemaSupported;
 
     /// <summary>
-    /// Создаёт хранилище на файле.
+    /// Создаёт хранилище поверх фабрики зашифрованных соединений.
     /// </summary>
-    /// <param name="databasePath">Полный путь к файлу базы.</param>
+    /// <param name="connectionFactory">
+    /// Фабрика, которая применяет ключ и отдаёт соединение с базой очереди.
+    /// </param>
     /// <param name="timeProvider">Часы для служебных меток.</param>
-    public SqliteOutboxStore(string databasePath, TimeProvider timeProvider)
+    public SqliteOutboxStore(
+        ISqliteConnectionFactory connectionFactory,
+        TimeProvider timeProvider)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(databasePath);
+        ArgumentNullException.ThrowIfNull(connectionFactory);
         ArgumentNullException.ThrowIfNull(timeProvider);
 
-        _databasePath = databasePath;
-        _connectionString = new SqliteConnectionStringBuilder
-        {
-            DataSource = databasePath,
-            Mode = SqliteOpenMode.ReadWriteCreate,
-            Cache = SqliteCacheMode.Private,
-        }.ToString();
+        _connectionFactory = connectionFactory;
         _timeProvider = timeProvider;
     }
 
@@ -583,6 +613,14 @@ public sealed class SqliteOutboxStore : IOutboxStore, IDisposable
                         cancellationToken)
                     .ConfigureAwait(false);
 
+                await ExecuteAsync(
+                        connection,
+                        transaction,
+                        "DELETE FROM outbox_receipt WHERE owner_id = $owner;",
+                        bind,
+                        cancellationToken)
+                    .ConfigureAwait(false);
+
                 transaction.Commit();
 
                 return removed;
@@ -753,6 +791,65 @@ public sealed class SqliteOutboxStore : IOutboxStore, IDisposable
     }
 
     /// <inheritdoc />
+    public async Task<int> DeleteExpiredReceiptsAsync(
+        Guid ownerId,
+        DateTimeOffset seenCutoff,
+        DateTimeOffset anyCutoff,
+        CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        try
+        {
+            await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+
+            try
+            {
+                await using var connection = await OpenInitializedAsync(cancellationToken)
+                    .ConfigureAwait(false);
+
+                EnsureSupported();
+
+                return await ExecuteAsync(
+                        connection,
+                        transaction: null,
+                        """
+                        DELETE FROM outbox_receipt
+                        WHERE owner_id = $owner
+                          AND ((seen_at IS NOT NULL AND seen_at < $seen)
+                               OR completed_at < $any);
+                        """,
+                        command =>
+                        {
+                            command.Parameters.AddWithValue("$owner", Owner(ownerId));
+                            command.Parameters.AddWithValue("$seen", Moment(seenCutoff));
+                            command.Parameters.AddWithValue("$any", Moment(anyCutoff));
+                        },
+                        cancellationToken)
+                    .ConfigureAwait(false);
+            }
+            finally
+            {
+                _gate.Release();
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (OutboxStorageException)
+        {
+            _initialized = false;
+            throw;
+        }
+        catch (Exception exception)
+        {
+            _initialized = false;
+            throw new OutboxStorageException("Хранилище outbox недоступно.", exception);
+        }
+    }
+
+    /// <inheritdoc />
     public Task<OutboxOperation?> ClaimAsync(
         Guid ownerId,
         Guid operationId,
@@ -822,6 +919,279 @@ public sealed class SqliteOutboxStore : IOutboxStore, IDisposable
                 transaction.Commit();
 
                 return snapshot;
+            }
+            finally
+            {
+                _gate.Release();
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (OutboxStorageException)
+        {
+            _initialized = false;
+            throw;
+        }
+        catch (Exception exception)
+        {
+            _initialized = false;
+            throw new OutboxStorageException("Хранилище outbox недоступно.", exception);
+        }
+    }
+
+    /// <inheritdoc />
+    public async Task<OutboxOperation?> CompleteWithReceiptAsync(
+        Guid ownerId,
+        Guid operationId,
+        OutboxOperationKind kind,
+        string entityKey,
+        Guid? bookingId,
+        DateTimeOffset completedAt,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(entityKey);
+        cancellationToken.ThrowIfCancellationRequested();
+
+        try
+        {
+            await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+
+            try
+            {
+                await using var connection = await OpenInitializedAsync(cancellationToken)
+                    .ConfigureAwait(false);
+
+                EnsureSupported();
+
+                using var transaction = connection.BeginTransaction();
+
+                var snapshot = await SelectOneAsync(
+                        connection,
+                        transaction,
+                        "WHERE owner_id = $owner AND id = $id",
+                        BindId(ownerId, operationId),
+                        cancellationToken)
+                    .ConfigureAwait(false);
+
+                if (snapshot is null
+                    || snapshot.Status == OutboxOperationStatus.Conflict
+                    || snapshot.Kind != kind
+                    || snapshot.EntityKey != entityKey)
+                {
+                    transaction.Commit();
+                    return null;
+                }
+
+                await ExecuteAsync(
+                        connection,
+                        transaction,
+                        """
+                        INSERT INTO outbox_receipt (
+                            id, owner_id, kind, entity_key, booking_id, completed_at, seen_at)
+                        VALUES ($id, $owner, $kind, $entity, $booking, $completed, NULL);
+                        """,
+                        command =>
+                        {
+                            command.Parameters.AddWithValue("$id", Operation(operationId));
+                            command.Parameters.AddWithValue("$owner", Owner(ownerId));
+                            command.Parameters.AddWithValue("$kind", kind.ToString());
+                            command.Parameters.AddWithValue("$entity", entityKey);
+                            command.Parameters.AddWithValue(
+                                "$booking",
+                                bookingId.HasValue
+                                    ? bookingId.Value.ToString("D", CultureInfo.InvariantCulture)
+                                    : DBNull.Value);
+                            command.Parameters.AddWithValue("$completed", Moment(completedAt));
+                        },
+                        cancellationToken)
+                    .ConfigureAwait(false);
+
+                await ExecuteAsync(
+                        connection,
+                        transaction,
+                        "DELETE FROM outbox_operation WHERE owner_id = $owner AND id = $id;",
+                        BindId(ownerId, operationId),
+                        cancellationToken)
+                    .ConfigureAwait(false);
+
+                transaction.Commit();
+
+                return snapshot;
+            }
+            finally
+            {
+                _gate.Release();
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (OutboxStorageException)
+        {
+            _initialized = false;
+            throw;
+        }
+        catch (Exception exception)
+        {
+            _initialized = false;
+            throw new OutboxStorageException("Хранилище outbox недоступно.", exception);
+        }
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<OutboxReceipt>> GetReceiptsAsync(
+        Guid ownerId,
+        CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        try
+        {
+            await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+
+            try
+            {
+                await using var connection = await OpenInitializedAsync(cancellationToken)
+                    .ConfigureAwait(false);
+
+                if (!_schemaSupported)
+                {
+                    return [];
+                }
+
+                using var command = CreateCommand(
+                    connection,
+                    transaction: null,
+                    """
+                    SELECT id, kind, entity_key, booking_id, completed_at, seen_at
+                    FROM outbox_receipt
+                    WHERE owner_id = $owner
+                    ORDER BY seq;
+                    """,
+                    bind => bind.Parameters.AddWithValue("$owner", Owner(ownerId)));
+                using var reader = await command
+                    .ExecuteReaderAsync(cancellationToken)
+                    .ConfigureAwait(false);
+
+                var receipts = new List<OutboxReceipt>();
+
+                while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+                {
+                    var receipt = ReadReceipt(reader);
+
+                    if (receipt is not null)
+                    {
+                        receipts.Add(receipt);
+                    }
+                }
+
+                return receipts;
+            }
+            finally
+            {
+                _gate.Release();
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception)
+        {
+            _initialized = false;
+
+            return [];
+        }
+    }
+
+    /// <inheritdoc />
+    public async Task<bool> MarkReceiptSeenAsync(
+        Guid ownerId,
+        Guid operationId,
+        DateTimeOffset seenAt,
+        CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        try
+        {
+            await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+
+            try
+            {
+                await using var connection = await OpenInitializedAsync(cancellationToken)
+                    .ConfigureAwait(false);
+
+                EnsureSupported();
+
+                var rows = await ExecuteAsync(
+                        connection,
+                        transaction: null,
+                        """
+                        UPDATE outbox_receipt
+                        SET seen_at = $seen
+                        WHERE owner_id = $owner AND id = $id AND seen_at IS NULL;
+                        """,
+                        command =>
+                        {
+                            command.Parameters.AddWithValue("$owner", Owner(ownerId));
+                            command.Parameters.AddWithValue("$id", Operation(operationId));
+                            command.Parameters.AddWithValue("$seen", Moment(seenAt));
+                        },
+                        cancellationToken)
+                    .ConfigureAwait(false);
+
+                return rows > 0;
+            }
+            finally
+            {
+                _gate.Release();
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (OutboxStorageException)
+        {
+            _initialized = false;
+            throw;
+        }
+        catch (Exception exception)
+        {
+            _initialized = false;
+            throw new OutboxStorageException("Хранилище outbox недоступно.", exception);
+        }
+    }
+
+    /// <inheritdoc />
+    public async Task<int> ClearReceiptsAsync(
+        Guid ownerId,
+        CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        try
+        {
+            await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+
+            try
+            {
+                await using var connection = await OpenInitializedAsync(cancellationToken)
+                    .ConfigureAwait(false);
+
+                EnsureSupported();
+
+                return await ExecuteAsync(
+                        connection,
+                        transaction: null,
+                        "DELETE FROM outbox_receipt WHERE owner_id = $owner;",
+                        command => command.Parameters.AddWithValue("$owner", Owner(ownerId)),
+                        cancellationToken)
+                    .ConfigureAwait(false);
             }
             finally
             {
@@ -1584,26 +1954,13 @@ public sealed class SqliteOutboxStore : IOutboxStore, IDisposable
     /// </summary>
     private async Task<SqliteConnection> OpenInitializedAsync(CancellationToken cancellationToken)
     {
-        var directory = Path.GetDirectoryName(_databasePath);
-
-        if (!string.IsNullOrEmpty(directory))
-        {
-            Directory.CreateDirectory(directory);
-        }
-
-        var connection = new SqliteConnection(_connectionString);
+        var connection = await _connectionFactory
+            .OpenAsync(LocalDatabase.Outbox, cancellationToken)
+            .ConfigureAwait(false);
         var keep = false;
 
         try
         {
-            await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
-
-            using (var busy = connection.CreateCommand())
-            {
-                busy.CommandText = "PRAGMA busy_timeout = 5000;";
-                await busy.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
-            }
-
             if (!_initialized)
             {
                 await EnsureSchemaAsync(connection, cancellationToken).ConfigureAwait(false);
@@ -1662,8 +2019,14 @@ public sealed class SqliteOutboxStore : IOutboxStore, IDisposable
             // Прежние строки и их seq сохраняются; ошибка любой команды откатывает всё,
             // и файл остаётся версией 1, которую старая сборка ещё может прочитать.
             await MigrateV1ToV2Async(connection, cancellationToken).ConfigureAwait(false);
-            _schemaSupported = true;
-            return;
+            parsed = 2;
+        }
+
+        if (parsed == 2)
+        {
+            // Вторая миграция — отдельная транзакция: при её сбое файл остаётся версией 2,
+            // которую приложение этого этапа ещё умеет открыть и дочинить при следующем старте.
+            await MigrateV2ToV3Async(connection, cancellationToken).ConfigureAwait(false);
         }
 
         using (var schema = connection.CreateCommand())
@@ -1757,6 +2120,59 @@ public sealed class SqliteOutboxStore : IOutboxStore, IDisposable
                     WHERE NOT EXISTS (
                         SELECT 1 FROM sqlite_sequence WHERE name = 'outbox_operation');
                     """,
+                    static _ => { },
+                    cancellationToken)
+                .ConfigureAwait(false);
+
+            await ExecuteAsync(
+                    connection,
+                    transaction,
+                    """
+                    INSERT INTO outbox_meta (key, value, updated_at)
+                    VALUES ($key, $value, $now)
+                    ON CONFLICT(key) DO UPDATE SET
+                        value = excluded.value,
+                        updated_at = excluded.updated_at;
+                    """,
+                    command =>
+                    {
+                        command.Parameters.AddWithValue("$key", SchemaVersionMetaKey);
+                        command.Parameters.AddWithValue(
+                            "$value",
+                            "2");
+                        command.Parameters.AddWithValue("$now", Moment(_timeProvider.GetUtcNow()));
+                    },
+                    cancellationToken)
+                .ConfigureAwait(false);
+
+            transaction.Commit();
+        }
+        catch
+        {
+            transaction.Rollback();
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// Переводит схему 2 в схему 3 одной транзакцией: таблица квитанций, индекс и версия.
+    /// </summary>
+    /// <remarks>
+    /// Таблица операций и её индексы не меняются, поэтому <c>seq</c> и FIFO сохраняются сами
+    /// собой. При ошибке транзакция откатывается, и файл остаётся версией 2.
+    /// </remarks>
+    private async Task MigrateV2ToV3Async(
+        SqliteConnection connection,
+        CancellationToken cancellationToken)
+    {
+        using var transaction = connection.BeginTransaction();
+
+        try
+        {
+            await ExecuteAsync(
+                    connection,
+                    transaction,
+                    CreateReceiptSchemaSql,
                     static _ => { },
                     cancellationToken)
                 .ConfigureAwait(false);
@@ -1991,6 +2407,44 @@ public sealed class SqliteOutboxStore : IOutboxStore, IDisposable
             lastErrorCode,
             lastErrorCodes,
             conflict);
+    }
+
+    /// <summary>
+    /// Превращает прочитанную строку квитанции в снимок; битые идентификатор, вид или время
+    /// дают <c>null</c>, чтобы одна повреждённая строка не ломала список остальных.
+    /// </summary>
+    private static OutboxReceipt? ReadReceipt(SqliteDataReader reader)
+    {
+        if (!Guid.TryParse(reader.GetString(0), out var operationId)
+            || !Enum.TryParse<OutboxOperationKind>(reader.GetString(1), ignoreCase: false, out var kind)
+            || !Enum.IsDefined(kind)
+            || !TryParseMoment(reader.GetString(4), out var completedAt))
+        {
+            return null;
+        }
+
+        Guid? bookingId = null;
+
+        if (!reader.IsDBNull(3)
+            && Guid.TryParse(reader.GetString(3), out var parsedBookingId))
+        {
+            bookingId = parsedBookingId;
+        }
+
+        DateTimeOffset? seenAt = null;
+
+        if (!reader.IsDBNull(5) && TryParseMoment(reader.GetString(5), out var seen))
+        {
+            seenAt = seen;
+        }
+
+        return new OutboxReceipt(
+            operationId,
+            kind,
+            reader.GetString(2),
+            bookingId,
+            completedAt,
+            seenAt);
     }
 
     /// <summary>

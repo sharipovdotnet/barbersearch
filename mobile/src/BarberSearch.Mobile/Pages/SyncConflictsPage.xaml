@@ -45,6 +45,12 @@
                                     TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}"
                                     VerticalOptions="Center" />
                             </Grid>
+                            <Label
+                                FontSize="12"
+                                IsVisible="{Binding HasEntityText}"
+                                LineBreakMode="WordWrap"
+                                Text="{Binding EntityText}"
+                                TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
                             <controls:OutboxStatusView Text="{Binding StatusText}" />
                             <Label
                                 LineBreakMode="WordWrap"

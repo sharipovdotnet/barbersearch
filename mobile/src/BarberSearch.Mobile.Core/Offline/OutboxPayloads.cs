@@ -93,3 +93,62 @@ public sealed record ProfileUpdatePayload(
     string LastName,
     string? PhoneNumber,
     DateTimeOffset? ExpectedUpdatedAt = null);
+
+/// <summary>
+/// Тело офлайн-создания записи.
+/// </summary>
+/// <remarks>
+/// <para>
+/// <paramref name="RequestId"/> и <paramref name="EntityKey"/> строки задают отдельную
+/// сущность FIFO для каждой новой заявки: две разные заявки не должны сливаться. В серверный
+/// запрос уходят только поля, которые есть в <c>CreateBookingRequest</c>; <paramref name="SlotDate"/>,
+/// <paramref name="HairServiceId"/> и снимок названий нужны лишь локально — для инвалидации
+/// кэша слотов и pending-карточки. Названия необязательны: старый payload без них показывает
+/// разумную подпись, а не сырой идентификатор.
+/// </para>
+/// </remarks>
+/// <param name="RequestId">Клиентский идентификатор заявки для ключа сущности и инвалидации.</param>
+/// <param name="BarberProfileId">Идентификатор профиля мастера.</param>
+/// <param name="BarberServiceId">Идентификатор строки услуги мастера.</param>
+/// <param name="HairServiceId">Идентификатор услуги справочника либо <c>null</c>.</param>
+/// <param name="SalonId">Идентификатор салона.</param>
+/// <param name="SlotDate">Локальная дата слота в поясе салона.</param>
+/// <param name="StartAt">Начало выбранного слота (UTC-инстант).</param>
+/// <param name="CustomerNote">Нормализованная заметка клиента либо <c>null</c>.</param>
+/// <param name="ExpectedPrice">Цена услуги, которую видел клиент, либо <c>null</c>.</param>
+/// <param name="BarberName">Публичное имя мастера для pending-карточки либо <c>null</c>.</param>
+/// <param name="ServiceName">Название услуги для pending-карточки либо <c>null</c>.</param>
+/// <param name="SalonName">Название салона для pending-карточки либо <c>null</c>.</param>
+/// <param name="SalonTimeZoneId">Пояс салона для отображения либо <c>null</c>.</param>
+public sealed record CreateBookingPayload(
+    Guid RequestId,
+    Guid BarberProfileId,
+    Guid BarberServiceId,
+    Guid? HairServiceId,
+    Guid SalonId,
+    DateOnly SlotDate,
+    DateTimeOffset StartAt,
+    string? CustomerNote,
+    decimal? ExpectedPrice,
+    string? BarberName = null,
+    string? ServiceName = null,
+    string? SalonName = null,
+    string? SalonTimeZoneId = null);
+
+/// <summary>
+/// Тело офлайн-переноса записи.
+/// </summary>
+/// <remarks>
+/// Ключ идемпотентности в payload не дублируется: он живёт в строке outbox и уходит в
+/// серверный запрос оттуда. <paramref name="SlotDate"/> — локальная дата выбранного слота,
+/// нужная для инвалидации кэша слотов переноса.
+/// </remarks>
+/// <param name="BookingId">Идентификатор переносимой записи.</param>
+/// <param name="SlotDate">Локальная дата нового слота в поясе салона.</param>
+/// <param name="StartAt">Новое начало визита (UTC-инстант).</param>
+/// <param name="ExpectedUpdatedAt">Версия записи, которую видел клиент, либо <c>null</c>.</param>
+public sealed record RescheduleBookingPayload(
+    Guid BookingId,
+    DateOnly SlotDate,
+    DateTimeOffset StartAt,
+    DateTimeOffset? ExpectedUpdatedAt);

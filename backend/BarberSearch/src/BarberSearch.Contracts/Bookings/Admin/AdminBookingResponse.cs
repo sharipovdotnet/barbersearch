@@ -41,6 +41,10 @@ namespace BarberSearch.Contracts.Bookings.Admin;
 /// <param name="Barber">Барбер визита: профиль и отображаемое имя.</param>
 /// <param name="Service">Услуга визита.</param>
 /// <param name="Salon">Салон визита, включая часовой пояс для показа времени.</param>
+/// <param name="UpdatedAt">
+/// Версия брони — момент последнего изменения; аддитивное поле для клиентов, которым нужна
+/// <c>expectedUpdatedAt</c> переноса.
+/// </param>
 public record AdminBookingResponse(
     Guid Id,
     BookingStatus Status,
@@ -54,4 +58,5 @@ public record AdminBookingResponse(
     AdminBookingCustomerResponse Customer,
     AdminBookingBarberResponse Barber,
     AdminBookingServiceResponse Service,
-    AdminBookingSalonResponse Salon);
+    AdminBookingSalonResponse Salon,
+    DateTimeOffset UpdatedAt = default);

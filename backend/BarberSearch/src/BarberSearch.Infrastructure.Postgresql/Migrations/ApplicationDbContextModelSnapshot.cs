@@ -455,6 +455,11 @@ namespace BarberSearch.Infrastructure.Postgresql.Migrations
                         .HasColumnType("numeric(10,2)")
                         .HasColumnName("price");
 
+                    b.Property<string>("RescheduleIdempotencyKey")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("reschedule_idempotency_key");
+
                     b.Property<Guid>("SalonId")
                         .HasColumnType("uuid")
                         .HasColumnName("salon_id");
@@ -530,6 +535,8 @@ namespace BarberSearch.Infrastructure.Postgresql.Migrations
                             t.HasCheckConstraint("ck_bookings_period", "end_at > start_at");
 
                             t.HasCheckConstraint("ck_bookings_price", "price >= 0");
+
+                            t.HasCheckConstraint("ck_bookings_reschedule_idempotency_key", "reschedule_idempotency_key IS NULL OR char_length(reschedule_idempotency_key) BETWEEN 1 AND 128");
 
                             t.HasCheckConstraint("ck_bookings_status", "status IN ('Pending', 'Confirmed', 'Cancelled', 'Completed', 'NoShow')");
                         });

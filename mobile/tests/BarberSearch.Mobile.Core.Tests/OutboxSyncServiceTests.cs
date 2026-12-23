@@ -1327,13 +1327,27 @@ internal sealed class OutboxFakeBookingsApi : IBookingsApi
 {
     public List<(Guid BookingId, string? IdempotencyKey)> CancelCalls { get; } = [];
 
+    public List<CreateBookingRequest> CreateCalls { get; } = [];
+
+    public List<OutboxRescheduleCall> RescheduleCalls { get; } = [];
+
     public Func<Guid, string?, CancellationToken, Task> Cancel { get; set; } =
         (_, _, _) => Task.CompletedTask;
 
+    public Func<CreateBookingRequest, CancellationToken, Task<Guid>> Create { get; set; } =
+        (_, _) => throw new NotSupportedException("Очередь не создаёт брони.");
+
+    public Func<OutboxRescheduleCall, CancellationToken, Task> Reschedule { get; set; } =
+        (_, _) => throw new NotSupportedException("Очередь не переносит записи.");
+
     public Task<Guid> CreateBookingAsync(
         CreateBookingRequest request,
-        CancellationToken cancellationToken = default) =>
-        throw new NotSupportedException("Очередь не создаёт брони.");
+        CancellationToken cancellationToken = default)
+    {
+        CreateCalls.Add(request);
+
+        return Create(request, cancellationToken);
+    }
 
     public Task<PagedResponse<BookingResponse>> GetBookingsAsync(
         BookingScope scope,
@@ -1362,9 +1376,23 @@ internal sealed class OutboxFakeBookingsApi : IBookingsApi
     public Task RescheduleBookingAsync(
         Guid bookingId,
         DateTimeOffset startAt,
-        CancellationToken cancellationToken = default) =>
-        throw new NotSupportedException("Очередь не переносит записи.");
+        CancellationToken cancellationToken = default,
+        string? idempotencyKey = null,
+        DateTimeOffset? expectedUpdatedAt = null)
+    {
+        var call = new OutboxRescheduleCall(bookingId, startAt, idempotencyKey, expectedUpdatedAt);
+
+        RescheduleCalls.Add(call);
+
+        return Reschedule(call, cancellationToken);
+    }
 }
+
+internal sealed record OutboxRescheduleCall(
+    Guid BookingId,
+    DateTimeOffset StartAt,
+    string? IdempotencyKey,
+    DateTimeOffset? ExpectedUpdatedAt);
 
 internal sealed class OutboxFakeReviewsApi : IReviewsApi
 {

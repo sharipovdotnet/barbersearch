@@ -102,7 +102,9 @@
                     Text="{Binding EmptyDayText}"
                     TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
 
-                <controls:SlotGrid BindableLayout.ItemsSource="{Binding Slots}">
+                <controls:SlotGrid
+                    BindableLayout.ItemsSource="{Binding Slots}"
+                    IsEnabled="{Binding CanSelectSlots}">
                     <BindableLayout.ItemTemplate>
                         <DataTemplate x:DataType="vm:BarberSlotOption">
                             <Button
@@ -132,6 +134,27 @@
                     </BindableLayout.ItemTemplate>
                 </controls:SlotGrid>
             </VerticalStackLayout>
+
+            <!--
+                Сетка из кэша: свежий кэш предупреждает о возможной занятости, устаревший —
+                просит сеть. Выбрать слот в обоих случаях можно: сервер проверит его при отправке.
+            -->
+            <Label
+                FontSize="12"
+                IsVisible="{Binding HasSlotsNotice}"
+                LineBreakMode="WordWrap"
+                Text="{Binding SlotsNotice}"
+                TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
+
+            <!--
+                По брони уже есть неразрешённый перенос: второй не отправляется, а подсвеченное
+                время не показывается подтверждённым. Решение принимают «Записи» и экран конфликта.
+            -->
+            <Label
+                IsVisible="{Binding HasPendingReschedule}"
+                LineBreakMode="WordWrap"
+                Text="{Binding PendingRescheduleText}"
+                TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
 
             <Label
                 IsVisible="{Binding HasError}"

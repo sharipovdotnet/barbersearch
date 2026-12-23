@@ -54,6 +54,7 @@ public partial class SyncConflictPage : ContentPage, IQueryAttributable
 
         _viewModel.EditRequested += OnEditRequested;
         _viewModel.CloseRequested += OnCloseRequested;
+        _viewModel.BookingConflictRequested += OnBookingConflictRequested;
     }
 
     /// <summary>
@@ -148,6 +149,12 @@ public partial class SyncConflictPage : ContentPage, IQueryAttributable
         _viewModel.EditCommand.Execute(null);
 
     /// <summary>
+    /// Открывает экран решения конфликта брони этапа 4.
+    /// </summary>
+    private void OnOpenBookingConflictClicked(object? sender, EventArgs e) =>
+        _viewModel.OpenBookingConflictCommand.Execute(null);
+
+    /// <summary>
     /// Удаляет отзыв поверх серверной версии после подтверждения.
     /// </summary>
     private async void OnDeleteAnywayClicked(object? sender, EventArgs e)
@@ -183,6 +190,12 @@ public partial class SyncConflictPage : ContentPage, IQueryAttributable
         Dispatcher.Dispatch(async () => await CloseAsync());
 
     /// <summary>
+    /// Переходит на экран решения брони по запросу ViewModel'и.
+    /// </summary>
+    private void OnBookingConflictRequested(object? sender, SyncConflictResolveRequest request) =>
+        Dispatcher.Dispatch(async () => await OpenBookingConflictAsync(request));
+
+    /// <summary>
     /// Открывает штатную форму для операции по запросу ViewModel'и.
     /// </summary>
     private void OnEditRequested(object? sender, SyncConflictEditRequest request) =>
@@ -203,6 +216,29 @@ public partial class SyncConflictPage : ContentPage, IQueryAttributable
         try
         {
             await Shell.Current.GoToAsync("..");
+        }
+        finally
+        {
+            _isNavigating = false;
+        }
+    }
+
+    /// <summary>
+    /// Переходит на отдельный экран решения конфликта брони.
+    /// </summary>
+    /// <param name="request">Адрес экрана и идентификатор операции.</param>
+    private async Task OpenBookingConflictAsync(SyncConflictResolveRequest request)
+    {
+        if (_isNavigating)
+        {
+            return;
+        }
+
+        _isNavigating = true;
+
+        try
+        {
+            await Shell.Current.GoToAsync(request.Location);
         }
         finally
         {

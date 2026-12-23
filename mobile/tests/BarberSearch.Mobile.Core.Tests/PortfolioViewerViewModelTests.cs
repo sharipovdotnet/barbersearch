@@ -32,6 +32,11 @@ public sealed class PortfolioViewerViewModelTests
         Assert.Equal("2 из 3", viewModel.CounterText);
         Assert.Equal("Вторая", viewModel.CaptionText);
         Assert.True(viewModel.HasCaption);
+        // Просмотр открывает исходник текущего кадра, а миниатюру держит запасным адресом:
+        // при недоступном исходнике CachedImage покажет её вместо пустого кадра.
+        var current = viewModel.Photos[viewModel.Position];
+        Assert.StartsWith("http://localhost:5243/api/media/portfolio/", current.ImageUrl);
+        Assert.Equal(current.ImageUrl + "?size=md", current.TileImageUrl);
     }
 
     [Fact]

@@ -173,6 +173,76 @@ public class StartupSettingsTests
         }
     }
 
+    [Fact]
+    public void Load_WithEmptySyncSection_UsesDefaultTombstoneRetention()
+    {
+        var keysPath = CreateKeysPath();
+
+        try
+        {
+            var builder = CreateBuilder(Environments.Development, [], keysPath);
+
+            var settings = StartupSettings.Load(builder.Configuration, builder.Environment);
+
+            Assert.Equal(1, settings.Sync.CurrentEpoch);
+            Assert.Equal(90, settings.Sync.TombstoneRetentionDays);
+        }
+        finally
+        {
+            DeleteKeysPath(keysPath);
+        }
+    }
+
+    [Fact]
+    public void Load_WithSyncSection_ReadsTombstoneRetention()
+    {
+        var keysPath = CreateKeysPath();
+
+        try
+        {
+            var builder = CreateBuilder(Environments.Development, new Dictionary<string, string?>
+            {
+                ["Sync:CurrentEpoch"] = "3",
+                ["Sync:TombstoneRetentionDays"] = "30"
+            }, keysPath);
+
+            var settings = StartupSettings.Load(builder.Configuration, builder.Environment);
+
+            Assert.Equal(3, settings.Sync.CurrentEpoch);
+            Assert.Equal(30, settings.Sync.TombstoneRetentionDays);
+        }
+        finally
+        {
+            DeleteKeysPath(keysPath);
+        }
+    }
+
+    [Theory]
+    [InlineData("0")]
+    [InlineData("-1")]
+    [InlineData("many")]
+    public void Load_WithInvalidTombstoneRetention_Throws(string value)
+    {
+        var keysPath = CreateKeysPath();
+
+        try
+        {
+            var builder = CreateBuilder(Environments.Development, new Dictionary<string, string?>
+            {
+                ["Sync:TombstoneRetentionDays"] = value
+            }, keysPath);
+
+            var exception = Assert.Throws<InvalidOperationException>(
+                () => StartupSettings.Load(builder.Configuration, builder.Environment));
+
+            Assert.Contains("Sync:TombstoneRetentionDays", exception.Message, StringComparison.Ordinal);
+        }
+        finally
+        {
+            DeleteKeysPath(keysPath);
+        }
+    }
+
     [Theory]
     [InlineData("EmailOutbox:BatchSize", "0")]
     [InlineData("EmailOutbox:BatchSize", "1001")]
@@ -266,4 +336,3 @@ public class StartupSettingsTests
         }
     }
 }
-

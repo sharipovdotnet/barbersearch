@@ -35,6 +35,25 @@ public static class OutboxText
     };
 
     /// <summary>
+    /// Человеческое состояние операции с учётом вида: бронь до подтверждения ещё не
+    /// подтверждена, поэтому для неё показывается ожидание, а не обычное «Ожидает отправки».
+    /// </summary>
+    /// <param name="operation">Операция outbox.</param>
+    /// <returns>Строка состояния для человека на текущем языке интерфейса.</returns>
+    public static string Status(OutboxOperation operation)
+    {
+        ArgumentNullException.ThrowIfNull(operation);
+
+        if (operation.Kind is OutboxOperationKind.CreateBooking or OutboxOperationKind.RescheduleBooking
+            && operation.Status is OutboxOperationStatus.Pending or OutboxOperationStatus.InFlight)
+        {
+            return Loc.T("Ожидает подтверждения");
+        }
+
+        return Status(operation.Status);
+    }
+
+    /// <summary>
     /// Объяснение конфликта с сервером для экрана сравнения и списка конфликтов.
     /// </summary>
     /// <remarks>
@@ -66,6 +85,21 @@ public static class OutboxText
                     "Профиль изменился на сервере, пока приложение было без сети.",
                 "booking.cancel.invalidStatus" or "booking.update.concurrencyConflict" =>
                     "Запись изменилась на сервере, пока приложение было без сети.",
+                "booking.add.overlap"
+                    or "booking.reschedule.overlap"
+                    or "booking.reschedule.slot"
+                    or "booking.update.overlap" =>
+                    "Слот уже занят. Выберите другое время.",
+                "booking.create.startAt.notASlot" or "booking.create.startAt.outsideSchedule" =>
+                    "Это время больше не доступно. Выберите другое.",
+                "booking.create.startAt.inPast" or "booking.reschedule.startAt.inPast" =>
+                    "Это время уже прошло. Выберите другое.",
+                "booking.create.startAt.tooFar" or "booking.reschedule.startAt.tooFar" =>
+                    "Слишком далеко в будущем.",
+                "booking.create.priceChanged" =>
+                    "Цена изменилась. Проверьте новую цену.",
+                "booking.reschedule.status" =>
+                    "Запись больше нельзя перенести.",
                 _ => "Есть изменения, которые требуют решения.",
             });
         }
@@ -127,6 +161,34 @@ public static class OutboxText
             case "booking.cancel.invalidStatus":
                 text = "Запись уже нельзя отменить.";
                 return true;
+            case "booking.create.priceChanged":
+                text = "Цена изменилась. Проверьте новую цену.";
+                return true;
+            case "booking.create.idempotencyKeyConflict":
+            case "booking.create.idempotencyKey":
+            case "booking.create.idempotencyKey.tooLong":
+                text = "Не удалось создать запись.";
+                return true;
+            case "booking.reschedule.idempotencyConflict":
+            case "booking.reschedule.idempotencyKey":
+                text = "Не удалось перенести запись.";
+                return true;
+            case "booking.reschedule.startAt.inPast":
+            case "booking.create.startAt.inPast":
+                text = "Это время уже прошло. Выберите другое.";
+                return true;
+            case "booking.reschedule.startAt.tooFar":
+            case "booking.create.startAt.tooFar":
+                text = "Слишком далеко в будущем.";
+                return true;
+            case "barberProfile.service.notFound":
+            case "barberProfile.findSalon.notFound":
+            case "barberProfile.slots.notFound":
+                text = "Эта услуга или салон больше недоступны.";
+                return true;
+            case "barberProfile.notFound":
+                text = "Мастер не найден";
+                return true;
             case "booking.notFound":
                 text = "Запись не найдена.";
                 return true;
@@ -186,6 +248,8 @@ public static class OutboxText
         OutboxOperationKind.SupportMessageSend => "Не удалось отправить сообщение.",
         OutboxOperationKind.SupportRequestCreate => "Не удалось отправить обращение.",
         OutboxOperationKind.ProfileUpdate => "Не удалось сохранить профиль.",
+        OutboxOperationKind.CreateBooking => "Не удалось создать запись.",
+        OutboxOperationKind.RescheduleBooking => "Не удалось перенести запись.",
         _ => "Изменение не отправлено. Повторите попытку.",
     };
 }

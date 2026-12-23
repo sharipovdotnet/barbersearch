@@ -474,6 +474,45 @@
                 </Border>
 
                 <!--
+                    Строка «Офлайн-режим» — вход в диагностику локальных данных. Видна только
+                    после входа. При недоступных локальных данных строка объясняет, что офлайн-
+                    режим отключён, и остаётся входом на экран восстановления. Новых цветов,
+                    шрифтов и иконок нет: тот же Border-строка, что у конфликтов и кабинета.
+                -->
+                <Border
+                    Padding="12"
+                    IsVisible="{Binding IsOfflineModeAvailable}"
+                    MinimumHeightRequest="56"
+                    SemanticProperties.Description="{loc:Translate Key='Офлайн-режим'}"
+                    StrokeShape="RoundRectangle 10">
+                    <Border.GestureRecognizers>
+                        <TapGestureRecognizer Command="{Binding OpenOfflineStatusCommand}" />
+                    </Border.GestureRecognizers>
+                    <VerticalStackLayout Spacing="4">
+                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                            <Label
+                                FontFamily="GeistMedium"
+                                FontSize="16"
+                                LineBreakMode="TailTruncation"
+                                Text="{loc:Translate Key='Офлайн-режим'}"
+                                VerticalTextAlignment="Center" />
+                            <Label
+                                Grid.Column="1"
+                                FontSize="20"
+                                Text="›"
+                                TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}"
+                                VerticalTextAlignment="Center" />
+                        </Grid>
+                        <Label
+                            FontSize="14"
+                            IsVisible="{Binding IsLocalDataUnavailable}"
+                            LineBreakMode="WordWrap"
+                            Text="{Binding LocalDataWarningText}"
+                            TextColor="{AppThemeBinding Light={StaticResource Warning}, Dark={StaticResource WarningDark}}" />
+                    </VerticalStackLayout>
+                </Border>
+
+                <!--
                     «Кабинет мастера» — карточка-строка над заявкой и видна только роли
                     Barber. Это единственный вход в кабинет: отдельной вкладки нет, потому
                     что роль редкая. Строка остаётся и мастеру без профиля — кабинет сам

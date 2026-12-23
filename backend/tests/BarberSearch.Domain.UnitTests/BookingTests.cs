@@ -747,6 +747,97 @@ public class BookingTests
         Assert.Equal(Start.AddMinutes(45), booking.EndAt);
     }
 
+    [Fact]
+    public void Reschedule_WithIdempotencyKey_StoresTrimmedKey()
+    {
+        var booking = CreateValidBooking();
+        var newStart = Start.AddDays(2);
+
+        var result = booking.Reschedule(newStart, newStart.AddMinutes(45), "  move-key  ");
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal("move-key", booking.RescheduleIdempotencyKey);
+    }
+
+    [Fact]
+    public void Reschedule_WithNullKey_ClearsStoredKey()
+    {
+        var booking = CreateValidBooking();
+        var firstStart = Start.AddDays(2);
+        var secondStart = Start.AddDays(3);
+        Assert.True(booking.Reschedule(firstStart, firstStart.AddMinutes(45), "move-key").IsSuccess);
+        Assert.Equal("move-key", booking.RescheduleIdempotencyKey);
+
+        var result = booking.Reschedule(secondStart, secondStart.AddMinutes(45), null);
+
+        Assert.True(result.IsSuccess);
+        Assert.Null(booking.RescheduleIdempotencyKey);
+    }
+
+    [Fact]
+    public void Reschedule_WithEmptyKey_StoresNull()
+    {
+        var booking = CreateValidBooking();
+        var newStart = Start.AddDays(2);
+
+        var result = booking.Reschedule(newStart, newStart.AddMinutes(45), "   ");
+
+        Assert.True(result.IsSuccess);
+        Assert.Null(booking.RescheduleIdempotencyKey);
+    }
+
+    [Fact]
+    public void Reschedule_ToTheSameTime_LeavesKeyAndUpdatedAtUnchanged()
+    {
+        var booking = CreateValidBooking();
+        var movedStart = Start.AddDays(2);
+        Assert.True(booking.Reschedule(movedStart, movedStart.AddMinutes(45), "move-key").IsSuccess);
+        var updatedAt = booking.UpdatedAt;
+
+        var result = booking.Reschedule(booking.StartAt, booking.EndAt, "another-key");
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal("move-key", booking.RescheduleIdempotencyKey);
+        Assert.Equal(updatedAt, booking.UpdatedAt);
+    }
+
+    [Fact]
+    public void Reschedule_WithTooLongKey_ReturnsValidationAndKeepsState()
+    {
+        var booking = CreateValidBooking();
+        var originalStart = booking.StartAt;
+        var originalEnd = booking.EndAt;
+        var newStart = Start.AddDays(2);
+
+        var result = booking.Reschedule(
+            newStart,
+            newStart.AddMinutes(45),
+            new string('k', Constants.MAX_IDEMPOTENCY_KEY_LENGTH + 1));
+
+        Assert.True(result.IsFailure);
+        Assert.Equal("booking.reschedule.idempotencyKey", result.Error.Errors[0].Code);
+        Assert.Equal(ErrorType.VALIDATION, result.Error.Errors[0].Type);
+        Assert.Equal(originalStart, booking.StartAt);
+        Assert.Equal(originalEnd, booking.EndAt);
+        Assert.Null(booking.RescheduleIdempotencyKey);
+    }
+
+    [Fact]
+    public void Reschedule_FromTerminalStatus_DoesNotChangeStoredKey()
+    {
+        var booking = CreateValidBooking();
+        var movedStart = Start.AddDays(2);
+        Assert.True(booking.Reschedule(movedStart, movedStart.AddMinutes(45), "move-key").IsSuccess);
+        Assert.True(booking.Cancel().IsSuccess);
+        var newStart = Start.AddDays(4);
+
+        var result = booking.Reschedule(newStart, newStart.AddMinutes(45), "other-key");
+
+        Assert.True(result.IsFailure);
+        Assert.Equal("booking.reschedule.status", result.Error.Errors[0].Code);
+        Assert.Equal("move-key", booking.RescheduleIdempotencyKey);
+    }
+
     [Theory]
     [InlineData(BookingStatus.Pending)]
     [InlineData(BookingStatus.Confirmed)]

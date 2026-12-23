@@ -29,6 +29,11 @@ namespace BarberSearch.Application.Bookings.CreateBooking;
 /// поля отклоняет: клиент там всегда берётся из токена. Заполненные одновременно
 /// <see cref="CustomerId"/> и гостевые поля — <c>400 booking.create.customerAmbiguous</c>.
 /// </para>
+/// <para>
+/// <see cref="CreateBookingRequest.ExpectedPrice"/> — ожидаемая клиентом цена из кэша:
+/// обработчик сверяет её с текущей ценой активной услуги до проверки слота. Поле необязательное,
+/// поэтому веб и старые сборки сохраняют прежнее поведение.
+/// </para>
 /// </remarks>
 public record CreateBookingCommand(
     CreateBookingRequest Request,

@@ -1,4 +1,5 @@
 using System.Globalization;
+using BarberSearch.Mobile.Core.Offline;
 using Microsoft.Data.Sqlite;
 
 namespace BarberSearch.Mobile.Core.Sync;
@@ -85,30 +86,27 @@ public sealed class SqliteSyncStore : ISyncStore, IDisposable
         );
         """;
 
-    private readonly string _databasePath;
-    private readonly string _connectionString;
+    private readonly ISqliteConnectionFactory _connectionFactory;
     private readonly TimeProvider _timeProvider;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private bool _initialized;
     private bool _schemaSupported;
 
     /// <summary>
-    /// Создаёт хранилище на файле.
+    /// Создаёт хранилище поверх фабрики зашифрованных соединений.
     /// </summary>
-    /// <param name="databasePath">Полный путь к файлу базы.</param>
+    /// <param name="connectionFactory">
+    /// Фабрика, которая применяет ключ и отдаёт соединение с базой синхронизации.
+    /// </param>
     /// <param name="timeProvider">Часы для служебных меток.</param>
-    public SqliteSyncStore(string databasePath, TimeProvider timeProvider)
+    public SqliteSyncStore(
+        ISqliteConnectionFactory connectionFactory,
+        TimeProvider timeProvider)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(databasePath);
+        ArgumentNullException.ThrowIfNull(connectionFactory);
         ArgumentNullException.ThrowIfNull(timeProvider);
 
-        _databasePath = databasePath;
-        _connectionString = new SqliteConnectionStringBuilder
-        {
-            DataSource = databasePath,
-            Mode = SqliteOpenMode.ReadWriteCreate,
-            Cache = SqliteCacheMode.Private,
-        }.ToString();
+        _connectionFactory = connectionFactory;
         _timeProvider = timeProvider;
     }
 
@@ -662,26 +660,13 @@ public sealed class SqliteSyncStore : ISyncStore, IDisposable
     /// </summary>
     private async Task<SqliteConnection> OpenInitializedAsync(CancellationToken cancellationToken)
     {
-        var directory = Path.GetDirectoryName(_databasePath);
-
-        if (!string.IsNullOrEmpty(directory))
-        {
-            Directory.CreateDirectory(directory);
-        }
-
-        var connection = new SqliteConnection(_connectionString);
+        var connection = await _connectionFactory
+            .OpenAsync(LocalDatabase.Sync, cancellationToken)
+            .ConfigureAwait(false);
         var keep = false;
 
         try
         {
-            await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
-
-            using (var busy = connection.CreateCommand())
-            {
-                busy.CommandText = "PRAGMA busy_timeout = 5000;";
-                await busy.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
-            }
-
             if (!_initialized)
             {
                 await EnsureSchemaAsync(connection, cancellationToken).ConfigureAwait(false);

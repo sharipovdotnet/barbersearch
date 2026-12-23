@@ -44,7 +44,8 @@ public sealed class BookingsApiTests
             SalonId,
             StartAt,
             "0123456789abcdef0123456789abcdef",
-            CustomerNote: null);
+            CustomerNote: null,
+            ExpectedPrice: 2400m);
 
         var id = await api.CreateBookingAsync(request);
 
@@ -60,6 +61,7 @@ public sealed class BookingsApiTests
         Assert.Equal(SalonId.ToString("D"), root.GetProperty("salonId").GetString());
         Assert.Equal("0123456789abcdef0123456789abcdef", root.GetProperty("idempotencyKey").GetString());
         Assert.Equal(JsonValueKind.Null, root.GetProperty("customerNote").ValueKind);
+        Assert.Equal(2400m, root.GetProperty("expectedPrice").GetDecimal());
 
         // Пустая заметка уходит как null, а не пустой строкой.
         var parsed = JsonSerializer.Deserialize<CreateBookingRequest>(handler.LastBody!, ApiJson.Options);
@@ -69,6 +71,7 @@ public sealed class BookingsApiTests
         Assert.Equal(StartAt.UtcDateTime, parsed.StartAt.UtcDateTime);
         Assert.Equal(StartAt.Offset, parsed.StartAt.Offset);
         Assert.Null(parsed.CustomerNote);
+        Assert.Equal(2400m, parsed.ExpectedPrice);
     }
 
     [Fact]
@@ -492,6 +495,8 @@ public sealed class BookingsApiTests
         Assert.Equal(slot.StartAt, parsed.StartAt);
         Assert.Equal(slot.StartAt.Offset, parsed.StartAt.Offset);
         Assert.Equal(slot.StartAt.UtcDateTime, parsed.StartAt.UtcDateTime);
+        Assert.Null(parsed.IdempotencyKey);
+        Assert.Null(parsed.ExpectedUpdatedAt);
     }
 
     [Fact]

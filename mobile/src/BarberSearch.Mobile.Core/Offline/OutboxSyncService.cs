@@ -1,4 +1,5 @@
 using System.Text.Json;
+using BarberSearch.Contracts.Bookings.CreateBooking;
 using BarberSearch.Contracts.Bookings.GetBookings;
 using BarberSearch.Contracts.Reviews.GetMyReviews;
 using BarberSearch.Contracts.SupportRequests.CreateSupportRequest;
@@ -68,6 +69,7 @@ public sealed class OutboxSyncService : IOutboxSync, IDisposable
     private readonly IAccountApi _account;
     private readonly OutboxEvents _events;
     private readonly TimeProvider _timeProvider;
+    private readonly IOfflineDiagnostics? _diagnostics;
     private readonly SemaphoreSlim _runGate = new(1, 1);
 
     private int _rerunRequested;
@@ -87,6 +89,7 @@ public sealed class OutboxSyncService : IOutboxSync, IDisposable
     /// <param name="account">Клиент аккаунта: preflight и сохранение профиля.</param>
     /// <param name="events">Источник событий очереди.</param>
     /// <param name="timeProvider">Часы для пауз и меток.</param>
+    /// <param name="diagnostics">Обезличенный приёмник; может отсутствовать.</param>
     public OutboxSyncService(
         IOutboxStore store,
         IOutboxOwnerProvider ownerProvider,
@@ -98,7 +101,8 @@ public sealed class OutboxSyncService : IOutboxSync, IDisposable
         ISupportApi support,
         IAccountApi account,
         OutboxEvents events,
-        TimeProvider timeProvider)
+        TimeProvider timeProvider,
+        IOfflineDiagnostics? diagnostics = null)
     {
         ArgumentNullException.ThrowIfNull(store);
         ArgumentNullException.ThrowIfNull(ownerProvider);
@@ -123,6 +127,7 @@ public sealed class OutboxSyncService : IOutboxSync, IDisposable
         _account = account;
         _events = events;
         _timeProvider = timeProvider;
+        _diagnostics = diagnostics;
     }
 
     /// <inheritdoc />
@@ -203,9 +208,38 @@ public sealed class OutboxSyncService : IOutboxSync, IDisposable
     }
 
     /// <summary>
-    /// Один прогон: выбирает головы сущностей и отправляет их по очереди.
+    /// Выполняет один прогон и записывает его обезличенный итог.
     /// </summary>
     private async Task<OutboxSyncResult> RunOnceAsync(
+        OutboxSyncTrigger trigger,
+        CancellationToken cancellationToken)
+    {
+        var started = _timeProvider.GetTimestamp();
+
+        try
+        {
+            var result = await RunOnceCoreAsync(trigger, cancellationToken).ConfigureAwait(false);
+
+            RecordRun(result, started);
+
+            return result;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            Record(new OfflineDiagnostic(
+                OfflineDiagnosticArea.Outbox,
+                "Outbox.Run",
+                Outcome: "canceled",
+                DurationMs: ElapsedMs(started)));
+
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// Один прогон: выбирает головы сущностей и отправляет их по очереди.
+    /// </summary>
+    private async Task<OutboxSyncResult> RunOnceCoreAsync(
         OutboxSyncTrigger trigger,
         CancellationToken cancellationToken)
     {
@@ -347,9 +381,23 @@ public sealed class OutboxSyncService : IOutboxSync, IDisposable
 
                 if (execution.Outcome == ExecutionOutcome.Success)
                 {
-                    var snapshot = await _store
-                        .CompleteAsync(ownerId.Value, claimed.Id, cancellationToken)
-                        .ConfigureAwait(false);
+                    // Бронь подтверждена: квитанция и удаление строки коммитятся одной
+                    // транзакцией. Событие Completed поднимается только после неё, иначе
+                    // человек увидел бы подтверждение без сохранённого результата.
+                    var snapshot = execution.StoreReceipt
+                        ? await _store
+                            .CompleteWithReceiptAsync(
+                                ownerId.Value,
+                                claimed.Id,
+                                claimed.Kind,
+                                claimed.EntityKey,
+                                execution.CreatedBookingId,
+                                _timeProvider.GetUtcNow(),
+                                cancellationToken)
+                            .ConfigureAwait(false)
+                        : await _store
+                            .CompleteAsync(ownerId.Value, claimed.Id, cancellationToken)
+                            .ConfigureAwait(false);
 
                     rows.RemoveAll(row => row.Id == claimed.Id);
 
@@ -357,6 +405,10 @@ public sealed class OutboxSyncService : IOutboxSync, IDisposable
                     {
                         _events.Notify(OutboxChangeKind.Completed, snapshot);
                         completed++;
+
+                        RecordOperation(claimed.Kind, execution, "success");
+                        RecordBooking(claimed.Kind, "Booking.Sent", "Sent", execution);
+                        RecordBooking(claimed.Kind, "Booking.Confirmed", "Confirmed", execution);
                     }
 
                     active = null;
@@ -388,6 +440,8 @@ public sealed class OutboxSyncService : IOutboxSync, IDisposable
                         _events.Notify(OutboxChangeKind.Failed, rejected);
                         failed++;
                     }
+
+                    RecordOperation(claimed.Kind, execution, "error");
 
                     active = null;
                     skippedEntities.Add(claimed.EntityKey);
@@ -426,6 +480,8 @@ public sealed class OutboxSyncService : IOutboxSync, IDisposable
                             failed++;
                         }
 
+                        RecordOperation(claimed.Kind, execution, "error");
+
                         active = null;
                         skippedEntities.Add(claimed.EntityKey);
                         continue;
@@ -453,6 +509,9 @@ public sealed class OutboxSyncService : IOutboxSync, IDisposable
                         _events.Notify(OutboxChangeKind.Conflict, conflicted);
                         conflicts++;
                     }
+
+                    RecordOperation(claimed.Kind, execution, "conflict");
+                    RecordBooking(claimed.Kind, "Booking.Conflict", "Conflict", execution);
 
                     active = null;
                     skippedEntities.Add(claimed.EntityKey);
@@ -483,6 +542,8 @@ public sealed class OutboxSyncService : IOutboxSync, IDisposable
                     Replace(rows, retry);
                 }
 
+                RecordOperation(claimed.Kind, execution, "retry");
+
                 active = null;
                 skippedEntities.Add(claimed.EntityKey);
             }
@@ -507,6 +568,102 @@ public sealed class OutboxSyncService : IOutboxSync, IDisposable
             : await SafeCountAsync(ownerId.Value).ConfigureAwait(false);
 
         return new OutboxSyncResult(offline, paused, completed, failed, pending, conflicts);
+    }
+
+    /// <summary>
+    /// Записывает обезличенный итог прогона: исход, число обработанных операций и длительность.
+    /// </summary>
+    /// <param name="result">Итог прогона.</param>
+    /// <param name="started">Точка начала прогона.</param>
+    private void RecordRun(OutboxSyncResult result, long started)
+    {
+        var processed = result.CompletedCount + result.FailedCount + result.ConflictCount;
+        var outcome = result.Offline
+            ? "offline"
+            : result.PausedForSession
+                ? "paused"
+                : result.FailedCount > 0
+                    && result.CompletedCount == 0
+                    && result.ConflictCount == 0
+                    ? "failed"
+                    : processed == 0
+                        ? "idle"
+                        : "completed";
+
+        Record(new OfflineDiagnostic(
+            OfflineDiagnosticArea.Outbox,
+            "Outbox.Run",
+            Outcome: outcome,
+            Count: processed,
+            DurationMs: ElapsedMs(started)));
+    }
+
+    /// <summary>
+    /// Записывает обезличенный исход одной операции очереди.
+    /// </summary>
+    /// <param name="kind">Вид операции.</param>
+    /// <param name="execution">Итог попытки с HTTP-статусом и публичным кодом.</param>
+    /// <param name="outcome">Короткий исход: success, error, retry или conflict.</param>
+    private void RecordOperation(OutboxOperationKind kind, ExecutionResult execution, string outcome) =>
+        Record(new OfflineDiagnostic(
+            OfflineDiagnosticArea.Outbox,
+            "Outbox.Operation",
+            Outcome: outcome,
+            OperationKind: kind,
+            HttpStatus: execution.HttpStatus,
+            ErrorCode: execution.ErrorCode));
+
+    /// <summary>
+    /// Записывает событие брони только для её видов; остальные операции очереди его не создают.
+    /// </summary>
+    /// <param name="kind">Вид операции.</param>
+    /// <param name="eventName">Имя события брони.</param>
+    /// <param name="outcome">Короткий исход.</param>
+    /// <param name="execution">Итог попытки с HTTP-статусом и публичным кодом.</param>
+    private void RecordBooking(
+        OutboxOperationKind kind,
+        string eventName,
+        string outcome,
+        ExecutionResult execution)
+    {
+        if (kind is not (OutboxOperationKind.CreateBooking or OutboxOperationKind.RescheduleBooking))
+        {
+            return;
+        }
+
+        Record(new OfflineDiagnostic(
+            OfflineDiagnosticArea.Booking,
+            eventName,
+            Outcome: outcome,
+            OperationKind: kind,
+            HttpStatus: execution.HttpStatus,
+            ErrorCode: execution.ErrorCode));
+    }
+
+    /// <summary>
+    /// Прошедшее время в миллисекундах по часам движка.
+    /// </summary>
+    private long ElapsedMs(long started) =>
+        (long)_timeProvider.GetElapsedTime(started).TotalMilliseconds;
+
+    /// <summary>
+    /// Записывает обезличенное событие, не позволяя журналу сломать синхронизацию.
+    /// </summary>
+    private void Record(OfflineDiagnostic diagnostic)
+    {
+        if (_diagnostics is null)
+        {
+            return;
+        }
+
+        try
+        {
+            _diagnostics.Record(diagnostic);
+        }
+        catch (Exception)
+        {
+            // Диагностика — не часть синхронизации; её сбой не должен менять итог.
+        }
     }
 
     /// <summary>
@@ -601,6 +758,16 @@ public sealed class OutboxSyncService : IOutboxSync, IDisposable
                 OutboxOperationKind.ProfileUpdate => await RunProfileUpdateAsync(
                         ownerId,
                         Deserialize<ProfileUpdatePayload>(operation.PayloadJson),
+                        cancellationToken)
+                    .ConfigureAwait(false),
+                OutboxOperationKind.CreateBooking => await RunCreateBookingAsync(
+                        Deserialize<CreateBookingPayload>(operation.PayloadJson),
+                        operation.IdempotencyKey,
+                        cancellationToken)
+                    .ConfigureAwait(false),
+                OutboxOperationKind.RescheduleBooking => await RunRescheduleBookingAsync(
+                        Deserialize<RescheduleBookingPayload>(operation.PayloadJson),
+                        operation.IdempotencyKey,
                         cancellationToken)
                     .ConfigureAwait(false),
                 _ => ExecutionResult.Terminal(
@@ -1018,6 +1185,115 @@ public sealed class OutboxSyncService : IOutboxSync, IDisposable
     }
 
     /// <summary>
+    /// Создание брони: ключ строки уходит в <c>idempotencyKey</c>, цена — в <c>expectedPrice</c>.
+    /// </summary>
+    /// <remarks>
+    /// Клиентские поля payload (<c>RequestId</c>, дата слота, названия) в серверный запрос не
+    /// попадают: они нужны только очереди, инвалидации кэша и pending-карточке. Заметка
+    /// нормализуется здесь, чтобы старый payload с пробелами не отправлял пустую строку.
+    /// </remarks>
+    private async Task<ExecutionResult> RunCreateBookingAsync(
+        CreateBookingPayload payload,
+        string idempotencyKey,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            // Серверный идентификатор брони нужен квитанции: по нему «Записи» поймут, какая
+            // именно запись подтверждена, и не покажут строку второй раз.
+            var bookingId = await _bookings
+                .CreateBookingAsync(
+                    new CreateBookingRequest(
+                        payload.BarberProfileId,
+                        payload.BarberServiceId,
+                        payload.SalonId,
+                        payload.StartAt,
+                        idempotencyKey,
+                        NormalizeCustomerNote(payload.CustomerNote),
+                        payload.ExpectedPrice),
+                    cancellationToken)
+                .ConfigureAwait(false);
+
+            return ExecutionResult.Success(bookingId, storeReceipt: true);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            return ExecutionResult.Canceled();
+        }
+        catch (OperationCanceledException)
+        {
+            return ExecutionResult.Retryable(null, "transport", ["transport"]);
+        }
+        catch (HttpRequestException)
+        {
+            return ExecutionResult.Retryable(null, "transport", ["transport"]);
+        }
+        catch (BarberSearchApiException exception)
+        {
+            return MapApiException(
+                OutboxOperationKind.CreateBooking,
+                false,
+                exception,
+                createBooking: payload);
+        }
+        catch (Exception)
+        {
+            return ExecutionResult.Terminal(null, null, []);
+        }
+    }
+
+    /// <summary>
+    /// Перенос брони: ключ строки и ожидаемая версия уходят в тело запроса.
+    /// </summary>
+    /// <remarks>
+    /// Идентификатор переносимой брони уже есть в payload, поэтому квитанция не ждёт ответа
+    /// сервера: успех <c>200</c>/<c>204</c> подтверждает именно её.
+    /// </remarks>
+    private async Task<ExecutionResult> RunRescheduleBookingAsync(
+        RescheduleBookingPayload payload,
+        string idempotencyKey,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            await _bookings
+                .RescheduleBookingAsync(
+                    payload.BookingId,
+                    payload.StartAt,
+                    cancellationToken,
+                    idempotencyKey,
+                    payload.ExpectedUpdatedAt)
+                .ConfigureAwait(false);
+
+            return ExecutionResult.Success(payload.BookingId, storeReceipt: true);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            return ExecutionResult.Canceled();
+        }
+        catch (OperationCanceledException)
+        {
+            return ExecutionResult.Retryable(null, "transport", ["transport"]);
+        }
+        catch (HttpRequestException)
+        {
+            return ExecutionResult.Retryable(null, "transport", ["transport"]);
+        }
+        catch (BarberSearchApiException exception)
+        {
+            return MapApiException(
+                OutboxOperationKind.RescheduleBooking,
+                false,
+                exception,
+                rescheduleBooking: payload);
+        }
+        catch (Exception)
+        {
+            return ExecutionResult.Terminal(null, null, []);
+        }
+    }
+
+    /// <summary>
     /// Сопоставляет ответ API с видом операции: успех, повтор, отказ или 401.
     /// </summary>
     private ExecutionResult MapApiException(
@@ -1025,7 +1301,9 @@ public sealed class OutboxSyncService : IOutboxSync, IDisposable
         bool isFavorite,
         BarberSearchApiException exception,
         ReviewUpdatePayload? reviewUpdate = null,
-        ProfileUpdatePayload? profileUpdate = null)
+        ProfileUpdatePayload? profileUpdate = null,
+        CreateBookingPayload? createBooking = null,
+        RescheduleBookingPayload? rescheduleBooking = null)
     {
         var status = (int)exception.StatusCode;
         var codes = exception.ErrorCodes.ToArray();
@@ -1241,6 +1519,101 @@ public sealed class OutboxSyncService : IOutboxSync, IDisposable
                 }
 
                 break;
+
+            case OutboxOperationKind.CreateBooking:
+                if (createBooking is not null)
+                {
+                    if (IsCreateIdempotencyCode(codes))
+                    {
+                        return ExecutionResult.Terminal(status, firstCode, codes);
+                    }
+
+                    if (status == 409
+                        && (HasCode(codes, "booking.add.lockTimeout")
+                            || HasCode(codes, "booking.add.deadlock")))
+                    {
+                        return ExecutionResult.Retryable(status, firstCode, codes);
+                    }
+
+                    if (IsCreateConflict(status, codes))
+                    {
+                        // У создания ещё нет серверной брони, поэтому current не приходит:
+                        // снимок конфликта собираем из клиентской заявки. Идентификатор
+                        // сущности — RequestId, а не будущий id брони.
+                        var conflict = new OutboxConflict(
+                            firstCode ?? string.Empty,
+                            "bookings",
+                            createBooking.RequestId,
+                            CurrentUpdatedAt: null,
+                            CurrentDeleted: false,
+                            CurrentJson: null);
+
+                        return ExecutionResult.Conflict(
+                            status,
+                            firstCode,
+                            codes,
+                            SerializeConflict(conflict));
+                    }
+                }
+
+                break;
+
+            case OutboxOperationKind.RescheduleBooking:
+                if (rescheduleBooking is not null)
+                {
+                    if (IsRescheduleIdempotencyCode(codes))
+                    {
+                        return ExecutionResult.Terminal(status, firstCode, codes);
+                    }
+
+                    if (status == 409 && HasCode(codes, "booking.reschedule.lockTimeout"))
+                    {
+                        return ExecutionResult.Retryable(status, firstCode, codes);
+                    }
+
+                    if (IsRescheduleConflict(status, codes))
+                    {
+                        if (status == 400)
+                        {
+                            // Время слота уже в прошлом или за горизонтом: сервер не
+                            // прикладывает current, но человеку всё равно нужно выбрать
+                            // другое время. Снимок собираем из payload переноса.
+                            var timeConflict = new OutboxConflict(
+                                firstCode ?? string.Empty,
+                                "bookings",
+                                rescheduleBooking.BookingId,
+                                CurrentUpdatedAt: null,
+                                CurrentDeleted: false,
+                                CurrentJson: null);
+
+                            return ExecutionResult.Conflict(
+                                status,
+                                firstCode,
+                                codes,
+                                SerializeConflict(timeConflict));
+                        }
+
+                        if (TryParseConflict(
+                                exception,
+                                OutboxOperationKind.RescheduleBooking,
+                                out var bookingConflict))
+                        {
+                            // Снимок переноса относится к этой брони; поле current
+                            // обязательно для ручного решения, а его отсутствие —
+                            // признак старого сервера, и тогда это окончательный отказ.
+                            return ExecutionResult.Conflict(
+                                status,
+                                firstCode,
+                                codes,
+                                SerializeConflict(
+                                    bookingConflict with { EntityId = rescheduleBooking.BookingId }));
+                        }
+
+                        return ExecutionResult.Terminal(status, firstCode, codes);
+                    }
+                }
+
+                break;
         }
 
         var failure = ApiFailureClassifier.Classify(exception, CancellationToken.None);
@@ -1386,7 +1759,9 @@ public sealed class OutboxSyncService : IOutboxSync, IDisposable
     /// </summary>
     private static string ResourceFor(OutboxOperationKind kind) => kind switch
     {
-        OutboxOperationKind.BookingCancel => "bookings",
+        OutboxOperationKind.BookingCancel
+            or OutboxOperationKind.CreateBooking
+            or OutboxOperationKind.RescheduleBooking => "bookings",
         OutboxOperationKind.ReviewUpdate or OutboxOperationKind.ReviewDelete => "reviews",
         OutboxOperationKind.ProfileUpdate => "profile",
         OutboxOperationKind.FavoriteSet => "favorites",
@@ -1510,6 +1885,63 @@ public sealed class OutboxSyncService : IOutboxSync, IDisposable
     /// </summary>
     private static bool HasCode(string[] codes, string expected) =>
         codes.Contains(expected, StringComparer.Ordinal);
+
+    /// <summary>
+    /// Проверяет, что в ответе есть код, начинающийся с заданного префикса.
+    /// </summary>
+    private static bool HasCodePrefix(string[] codes, string prefix) =>
+        codes.Any(code => code.StartsWith(prefix, StringComparison.Ordinal));
+
+    /// <summary>
+    /// Коды создания, которые означают окончательный отказ, а не выбор другого времени.
+    /// </summary>
+    private static bool IsCreateIdempotencyCode(string[] codes) =>
+        HasCodePrefix(codes, "booking.create.idempotencyKey");
+
+    /// <summary>
+    /// Коды переноса, которые означают окончательный отказ, а не ручной конфликт.
+    /// </summary>
+    private static bool IsRescheduleIdempotencyCode(string[] codes) =>
+        HasCode(codes, "booking.reschedule.idempotencyConflict")
+        || HasCodePrefix(codes, "booking.reschedule.idempotencyKey");
+
+    /// <summary>
+    /// Конфликт создания, который человек решает другим временем или новой ценой.
+    /// </summary>
+    private static bool IsCreateConflict(int status, string[] codes) =>
+        (status == 409
+            && (HasCode(codes, "booking.add.overlap")
+                || HasCode(codes, "booking.create.startAt.notASlot")
+                || HasCode(codes, "booking.create.startAt.outsideSchedule")
+                || HasCode(codes, "booking.create.priceChanged")))
+        || (status == 400
+            && (HasCode(codes, "booking.create.startAt.inPast")
+                || HasCode(codes, "booking.create.startAt.tooFar")));
+
+    /// <summary>
+    /// Конфликт переноса, который человек решает другим временем, версией или серверным
+    /// состоянием.
+    /// </summary>
+    private static bool IsRescheduleConflict(int status, string[] codes) =>
+        (status == 409
+            && (HasCode(codes, "booking.reschedule.overlap")
+                || HasCode(codes, "booking.reschedule.slot")
+                || HasCode(codes, "booking.reschedule.status")
+                || HasCode(codes, "booking.update.overlap")
+                || HasCode(codes, "booking.update.concurrencyConflict")))
+        || (status == 400
+            && (HasCode(codes, "booking.reschedule.startAt.inPast")
+                || HasCode(codes, "booking.reschedule.startAt.tooFar")));
+
+    /// <summary>
+    /// Комментарий для сервера: обрезан по краям, пустой — <c>null</c>.
+    /// </summary>
+    private static string? NormalizeCustomerNote(string? note)
+    {
+        var trimmed = note?.Trim();
+
+        return string.IsNullOrEmpty(trimmed) ? null : trimmed;
+    }
 
     /// <summary>
     /// Разбирает payload операции; пустой или чужой JSON — ошибка формата.
@@ -1648,11 +2080,24 @@ public sealed class OutboxSyncService : IOutboxSync, IDisposable
         int? HttpStatus,
         string? ErrorCode,
         IReadOnlyList<string> ErrorCodes,
-        string? ConflictJson = null)
+        string? ConflictJson = null,
+        Guid? CreatedBookingId = null,
+        bool StoreReceipt = false)
     {
-        /// <summary>Успех.</summary>
-        public static ExecutionResult Success() =>
-            new(ExecutionOutcome.Success, null, null, []);
+        /// <summary>
+        /// Успех; для брони дополнительно задаётся идентификатор подтверждённой записи и
+        /// признак записи локальной квитанции.
+        /// </summary>
+        public static ExecutionResult Success(
+            Guid? createdBookingId = null,
+            bool storeReceipt = false) =>
+            new(
+                ExecutionOutcome.Success,
+                null,
+                null,
+                [],
+                CreatedBookingId: createdBookingId,
+                StoreReceipt: storeReceipt);
 
         /// <summary>Повторяемый сбой.</summary>
         public static ExecutionResult Retryable(

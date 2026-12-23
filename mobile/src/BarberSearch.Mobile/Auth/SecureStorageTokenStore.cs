@@ -41,7 +41,7 @@ public sealed class SecureStorageTokenStore : ITokenStore
         catch (Exception)
         {
             // Значение повреждено или ключ шифрования потерян: сессии нет, мусор убираем.
-            RemoveEverything();
+            RemoveOwnKey();
 
             return null;
         }
@@ -58,7 +58,7 @@ public sealed class SecureStorageTokenStore : ITokenStore
         catch (JsonException)
         {
             // Запись сделана другой версией приложения и не разбирается — тот же ответ.
-            RemoveEverything();
+            RemoveOwnKey();
 
             return null;
         }
@@ -90,7 +90,7 @@ public sealed class SecureStorageTokenStore : ITokenStore
     {
         cancellationToken.ThrowIfCancellationRequested();
 
-        RemoveEverything();
+        RemoveOwnKey();
 
         return Task.CompletedTask;
     }
@@ -99,10 +99,11 @@ public sealed class SecureStorageTokenStore : ITokenStore
     /// Удаляет только пару, не трогая остальное содержимое хранилища.
     /// </summary>
     /// <remarks>
-    /// Нужно первому запечатыванию: <c>auth.tokens</c> надо убрать с диска, а только что
-    /// созданные защищённые записи ключа данных и сам блоб живут в том же <c>SecureStorage</c>,
-    /// и <see cref="ClearAsync"/> с его <c>RemoveAll</c> стёр бы их вместе с парой. Обычная
-    /// очистка остаётся тотальной: там как раз и нужно убрать всё.
+    /// Нужно первому запечатыванию и всем очисткам этого класса: <c>auth.tokens</c> — его
+    /// единственная запись. Защищённые записи быстрого входа, ключ устройства входа по коду и
+    /// ключ локальных баз живут в том же <c>SecureStorage</c> и принадлежат другим хранилищам.
+    /// Поэтому <c>RemoveAll</c> здесь недопустим: он стёр бы чужой ключ, включая
+    /// <c>offline.dataKey.v1</c>, который не удаляется ни выходом, ни <c>401</c>.
     /// </remarks>
     /// <param name="cancellationToken">Токен отмены.</param>
     public static Task RemovePairAsync(CancellationToken cancellationToken = default)
@@ -111,7 +112,7 @@ public sealed class SecureStorageTokenStore : ITokenStore
 
         try
         {
-            SecureStorage.Default.Remove(StorageKey);
+            RemoveOwnKey();
         }
         catch (Exception)
         {
@@ -122,17 +123,19 @@ public sealed class SecureStorageTokenStore : ITokenStore
     }
 
     /// <summary>
-    /// Стирает всё содержимое защищённого хранилища.
+    /// Удаляет запись пары, не трогая остальное содержимое защищённого хранилища.
     /// </summary>
     /// <remarks>
-    /// <c>RemoveAll</c>, а не <c>Remove(StorageKey)</c>: повреждённую запись платформа может
-    /// не отдать и не удалить по ключу, а другого содержимого у приложения там нет.
+    /// Повреждённую запись платформа может не отдать при чтении, но удаление по ключу не
+    /// затрагивает ключ локальных баз и записи других хранилищ. Полная очистка
+    /// (<c>RemoveAll</c>) в production-коде не используется: она разрушила бы ключ шифрования
+    /// баз, который переживает выход и <c>401</c>.
     /// </remarks>
-    private static void RemoveEverything()
+    private static void RemoveOwnKey()
     {
         try
         {
-            SecureStorage.Default.RemoveAll();
+            SecureStorage.Default.Remove(StorageKey);
         }
         catch (Exception)
         {

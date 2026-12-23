@@ -376,6 +376,12 @@ public sealed class OfflineReaderTests
 
         public Task ClearUserDataAsync(CancellationToken cancellationToken = default) =>
             Task.CompletedTask;
+
+        public Task<int> RemoveOlderThanAsync(
+            string? keyPrefix,
+            TimeSpan maxAge,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult(0);
     }
 
     /// <summary>
@@ -394,5 +400,11 @@ public sealed class OfflineReaderTests
 
         public Task ClearUserDataAsync(CancellationToken cancellationToken = default) =>
             Task.CompletedTask;
+
+        public Task<int> RemoveOlderThanAsync(
+            string? keyPrefix,
+            TimeSpan maxAge,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult(0);
     }
 }

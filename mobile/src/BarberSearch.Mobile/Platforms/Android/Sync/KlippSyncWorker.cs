@@ -24,7 +24,10 @@ namespace BarberSearch.Mobile.Sync;
 /// собственный backoff движков). WorkManager получает только грубый итог: <c>Retry</c> лишь
 /// для <see cref="BackgroundSyncOutcome.Failed"/> и
 /// <see cref="BackgroundSyncOutcome.TimedOut"/>, чтобы не крутить тесный повтор при
-/// <c>Deferred</c>, <c>NoSession</c>, <c>Offline</c>, <c>PausedForSession</c> и <c>Busy</c>.
+/// <c>Deferred</c>, <c>NoSession</c>, <c>Offline</c>, <c>PausedForSession</c>, <c>Busy</c> и
+/// <c>StorageUnavailable</c>. Недоступный ключ или хранилище локальных баз — не сбой, который
+/// лечится тесным повтором: базы не открывались, HTTP не выполнялся, следующий запуск снова
+/// проверит ключ, а пользовательский сброс или восстановление ключа придут из переднего плана.
 /// </para>
 /// </remarks>
 public sealed class KlippSyncWorker : Worker
@@ -82,7 +85,8 @@ public sealed class KlippSyncWorker : Worker
     /// </summary>
     /// <returns>
     /// <c>Success</c> для всех итогов, кроме <see cref="BackgroundSyncOutcome.Failed"/> и
-    /// <see cref="BackgroundSyncOutcome.TimedOut"/>, и <c>Retry</c> для них и для
+    /// <see cref="BackgroundSyncOutcome.TimedOut"/>; <see cref="BackgroundSyncOutcome.StorageUnavailable"/>
+    /// тоже успех без <c>Retry</c>. <c>Retry</c> возвращается для этих двух сбоев и для
     /// необработанного исключения. Выходные данные не записываются.
     /// </returns>
     public override Result DoWork()
@@ -149,7 +153,7 @@ public sealed class KlippSyncWorker : Worker
                 return Result.InvokeSuccess();
             }
 
-            var retry = outcome is BackgroundSyncOutcome.Failed or BackgroundSyncOutcome.TimedOut;
+            var retry = ShouldRetry(outcome);
             Record(diagnostics, retry ? "retry" : "success");
 
             return retry ? Result.InvokeRetry() : Result.InvokeSuccess();
@@ -177,6 +181,23 @@ public sealed class KlippSyncWorker : Worker
             }
         }
     }
+
+    /// <summary>
+    /// Определяет, запрашивать ли у WorkManager повтор после итога раннера.
+    /// </summary>
+    /// <remarks>
+    /// Повтор нужен только при явном сбое или исчерпанном бюджете. Все остальные итоги, включая
+    /// <see cref="BackgroundSyncOutcome.StorageUnavailable"/>, считаются успехом: локальные данные
+    /// недоступны до следующего запуска, и тесный повтор не может это исправить.
+    /// </remarks>
+    /// <param name="outcome">Итог фонового прогона.</param>
+    /// <returns><c>true</c>, если WorkManager должен повторить работу.</returns>
+    private static bool ShouldRetry(BackgroundSyncOutcome outcome) => outcome switch
+    {
+        BackgroundSyncOutcome.Failed or BackgroundSyncOutcome.TimedOut => true,
+        BackgroundSyncOutcome.StorageUnavailable => false,
+        _ => false,
+    };
 
     /// <summary>
     /// Пишет в журнал только итог работы, без пользовательских данных.

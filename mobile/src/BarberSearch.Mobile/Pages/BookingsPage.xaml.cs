@@ -89,6 +89,7 @@ public partial class BookingsPage : ContentPage
         _viewModel.SignInRequested += OnSignInRequested;
         _viewModel.SearchRequested += OnSearchRequested;
         _viewModel.ResolveConflictRequested += OnResolveConflictRequested;
+        _viewModel.BookingConflictRequested += OnBookingConflictRequested;
     }
 
     /// <summary>
@@ -216,9 +217,30 @@ public partial class BookingsPage : ContentPage
     /// Открывает экран сравнения для конфликтной операции очереди.
     /// </summary>
     /// <remarks>
-    /// Маршрут знает только страница: Core передаёт идентификатор операции событием.
+    /// Маршрут знает только страница: Core передаёт идентификатор операции событием. Это
+    /// относится к конфликтам отмены и отзыва; конфликты брони ведёт отдельный обработчик.
     /// </remarks>
-    private async void OnResolveConflictRequested(object? sender, Guid operationId)
+    private async void OnResolveConflictRequested(object? sender, Guid operationId) =>
+        await NavigateToConflictAsync(SyncRoutes.ConflictLocation(operationId));
+
+    /// <summary>
+    /// Открывает выбор времени и цены для конфликта создания или переноса брони.
+    /// </summary>
+    /// <param name="sender">Источник события.</param>
+    /// <param name="operationId">Идентификатор конфликтной операции.</param>
+    private async void OnBookingConflictRequested(object? sender, Guid operationId) =>
+        await NavigateToConflictAsync(string.Concat(
+            OfflineRoutes.BookingConflict,
+            "?",
+            OfflineRoutes.BookingConflictQuery,
+            "=",
+            operationId.ToString("D")));
+
+    /// <summary>
+    /// Переходит к экрану решения конфликта, не запуская второй переход поверх первого.
+    /// </summary>
+    /// <param name="route">Маршрут Shell с идентификатором операции.</param>
+    private async Task NavigateToConflictAsync(string route)
     {
         if (_isNavigating)
         {
@@ -229,7 +251,7 @@ public partial class BookingsPage : ContentPage
 
         try
         {
-            await Shell.Current.GoToAsync(SyncRoutes.ConflictLocation(operationId));
+            await Shell.Current.GoToAsync(route);
         }
         finally
         {

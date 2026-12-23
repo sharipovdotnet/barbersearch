@@ -15,19 +15,23 @@ public sealed class GetSyncFavoritesHandler
     private readonly ISyncRepository _repository;
     private readonly ICurrentUser _currentUser;
     private readonly SyncOptions _options;
+    private readonly TimeProvider _timeProvider;
 
     public GetSyncFavoritesHandler(
         ISyncRepository repository,
         ICurrentUser currentUser,
-        SyncOptions options)
+        SyncOptions options,
+        TimeProvider timeProvider)
     {
         ArgumentNullException.ThrowIfNull(repository);
         ArgumentNullException.ThrowIfNull(currentUser);
         ArgumentNullException.ThrowIfNull(options);
+        ArgumentNullException.ThrowIfNull(timeProvider);
 
         _repository = repository;
         _currentUser = currentUser;
         _options = options;
+        _timeProvider = timeProvider;
     }
 
     /// <summary>
@@ -42,6 +46,7 @@ public sealed class GetSyncFavoritesHandler
         return SyncQueryRunner.RunAsync(
             _currentUser,
             _options,
+            _timeProvider,
             SyncResources.Favorites,
             query.Cursor,
             query.Limit,

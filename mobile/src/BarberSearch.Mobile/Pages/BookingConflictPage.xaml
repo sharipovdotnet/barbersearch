@@ -1,0 +1,295 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage
+    x:Class="BarberSearch.Mobile.Pages.BookingConflictPage"
+    xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+    xmlns:controls="clr-namespace:BarberSearch.Mobile.Controls"
+    xmlns:loc="clr-namespace:BarberSearch.Mobile.Localization"
+    xmlns:vm="clr-namespace:BarberSearch.Mobile.Core.ViewModels;assembly=BarberSearch.Mobile.Core"
+    x:DataType="vm:BookingConflictViewModel"
+    Shell.TabBarIsVisible="False"
+    Title="{loc:Translate Key='Нужно решить'}">
+
+    <ScrollView>
+        <VerticalStackLayout Padding="16" Spacing="16">
+
+            <!-- Чтение операции. -->
+            <ActivityIndicator
+                HorizontalOptions="Center"
+                IsRunning="{Binding ShowLoading}"
+                IsVisible="{Binding ShowLoading}" />
+
+            <!-- Конфликта больше нет: операция удалена, решена или не найдена. -->
+            <VerticalStackLayout
+                IsVisible="{Binding ShowMissing}"
+                Spacing="12"
+                VerticalOptions="Center">
+                <Label
+                    FontFamily="GeistSemiBold"
+                    FontSize="16"
+                    HorizontalTextAlignment="Center"
+                    LineBreakMode="WordWrap"
+                    Text="{Binding MissingText}" />
+                <Button
+                    Clicked="OnCloseClicked"
+                    HorizontalOptions="Center"
+                    Text="{loc:Translate Key='Закрыть'}" />
+            </VerticalStackLayout>
+
+            <!-- Причина и действия решения. -->
+            <VerticalStackLayout
+                IsVisible="{Binding ShowConflict}"
+                Spacing="16">
+
+                <VerticalStackLayout Spacing="4">
+                    <Label
+                        FontFamily="GeistSemiBold"
+                        FontSize="20"
+                        LineBreakMode="WordWrap"
+                        Text="{loc:Translate Key='Нужно решить'}" />
+                    <Label
+                        LineBreakMode="WordWrap"
+                        Text="{Binding Description}"
+                        TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
+                </VerticalStackLayout>
+
+                <!-- Вариант создания записи: исходный запрос и предварительная цена. -->
+                <Border
+                    IsVisible="{Binding IsCreate}"
+                    Padding="12"
+                    Stroke="{AppThemeBinding Light={StaticResource Border}, Dark={StaticResource BorderDark}}"
+                    StrokeShape="RoundRectangle 10">
+                    <VerticalStackLayout Spacing="4">
+                        <Label
+                            FontFamily="GeistSemiBold"
+                            FontSize="16"
+                            Text="{loc:Translate Key='Ваш вариант'}" />
+                        <Label
+                            LineBreakMode="TailTruncation"
+                            Text="{Binding BarberName}" />
+                        <Label LineBreakMode="WordWrap" Text="{Binding MomentText}" />
+                        <Label LineBreakMode="WordWrap" Text="{Binding ServiceName}" />
+                        <Label
+                            LineBreakMode="WordWrap"
+                            Text="{Binding SalonName}"
+                            TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
+                        <Label LineBreakMode="WordWrap" Text="{Binding PriceText}" />
+                        <Grid
+                            ColumnDefinitions="Auto,*"
+                            ColumnSpacing="8"
+                            IsVisible="{Binding ShowNewPrice}">
+                            <Label
+                                FontSize="12"
+                                Text="{loc:Translate Key='Цена'}"
+                                TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
+                            <Label
+                                Grid.Column="1"
+                                FontFamily="GeistSemiBold"
+                                LineBreakMode="WordWrap"
+                                Text="{Binding NewPriceText}" />
+                        </Grid>
+                    </VerticalStackLayout>
+                </Border>
+
+                <!-- Серверный снимок переноса: только из current, без выдуманного состояния. -->
+                <Border
+                    IsVisible="{Binding IsReschedule}"
+                    Padding="12"
+                    Stroke="{AppThemeBinding Light={StaticResource Border}, Dark={StaticResource BorderDark}}"
+                    StrokeShape="RoundRectangle 10">
+                    <VerticalStackLayout Spacing="8">
+                        <Label
+                            FontFamily="GeistSemiBold"
+                            FontSize="16"
+                            Text="{loc:Translate Key='На сервере'}" />
+                        <Label
+                            IsVisible="{Binding ShowServerUnknown}"
+                            LineBreakMode="WordWrap"
+                            Text="{Binding ServerUnknownText}"
+                            TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
+                        <VerticalStackLayout
+                            IsVisible="{Binding HasServerSnapshot}"
+                            Spacing="6">
+                            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
+                                <Label
+                                    FontSize="12"
+                                    Text="{loc:Translate Key='Запись'}"
+                                    TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}"
+                                    VerticalOptions="Start" />
+                                <Label
+                                    Grid.Column="1"
+                                    LineBreakMode="WordWrap"
+                                    Text="{Binding ServerStatusText}" />
+                            </Grid>
+                            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
+                                <Label
+                                    FontSize="12"
+                                    Text="{loc:Translate Key='Дата'}"
+                                    TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}"
+                                    VerticalOptions="Start" />
+                                <Label
+                                    Grid.Column="1"
+                                    LineBreakMode="WordWrap"
+                                    Text="{Binding ServerMomentText}" />
+                            </Grid>
+                            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
+                                <Label
+                                    FontSize="12"
+                                    Text="{loc:Translate Key='Цена'}"
+                                    TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}"
+                                    VerticalOptions="Start" />
+                                <Label
+                                    Grid.Column="1"
+                                    LineBreakMode="WordWrap"
+                                    Text="{Binding ServerPriceText}" />
+                            </Grid>
+                        </VerticalStackLayout>
+                    </VerticalStackLayout>
+                </Border>
+
+                <!-- Вариант переноса: новое время из payload. -->
+                <Border
+                    IsVisible="{Binding IsReschedule}"
+                    Padding="12"
+                    Stroke="{AppThemeBinding Light={StaticResource Border}, Dark={StaticResource BorderDark}}"
+                    StrokeShape="RoundRectangle 10">
+                    <VerticalStackLayout Spacing="4">
+                        <Label
+                            FontFamily="GeistSemiBold"
+                            FontSize="16"
+                            Text="{loc:Translate Key='Ваш вариант'}" />
+                        <Label LineBreakMode="WordWrap" Text="{Binding YourMomentText}" />
+                    </VerticalStackLayout>
+                </Border>
+
+                <!-- Терминальный отказ: повторить или выбрать время уже нельзя. -->
+                <Label
+                    IsVisible="{Binding ShowTerminal}"
+                    LineBreakMode="WordWrap"
+                    Text="{Binding TerminalText}"
+                    TextColor="{AppThemeBinding Light={StaticResource Destructive}, Dark={StaticResource DestructiveDark}}" />
+
+                <!-- Нет сети: конфликт остаётся, альтернативы не предлагаются. -->
+                <Label
+                    IsVisible="{Binding ShowNetworkRequired}"
+                    LineBreakMode="WordWrap"
+                    Text="{loc:Translate Key='Нужна сеть, чтобы выбрать другое время.'}"
+                    TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
+
+                <!-- Альтернативы: только онлайн, дата меняется. -->
+                <VerticalStackLayout
+                    IsVisible="{Binding AreAlternativesVisible}"
+                    Spacing="8">
+                    <Label
+                        FontFamily="GeistSemiBold"
+                        FontSize="16"
+                        Text="{loc:Translate Key='Свободное время'}" />
+                    <DatePicker
+                        Date="{Binding SelectedDate, Mode=TwoWay}"
+                        Format="ddd, d MMMM yyyy"
+                        MaximumDate="{Binding MaximumDate}"
+                        MinimumDate="{Binding MinimumDate}" />
+
+                    <ActivityIndicator
+                        HorizontalOptions="Start"
+                        IsRunning="{Binding IsLoadingSlots}"
+                        IsVisible="{Binding IsLoadingSlots}" />
+
+                    <VerticalStackLayout
+                        IsVisible="{Binding HasSlotsError}"
+                        Spacing="8">
+                        <Label
+                            LineBreakMode="WordWrap"
+                            Text="{Binding SlotsError}"
+                            TextColor="{AppThemeBinding Light={StaticResource Destructive}, Dark={StaticResource DestructiveDark}}" />
+                        <Button
+                            Command="{Binding RetrySlotsCommand}"
+                            HorizontalOptions="Start"
+                            Text="{loc:Translate Key='Повторить'}" />
+                    </VerticalStackLayout>
+
+                    <Label
+                        IsVisible="{Binding ShowEmptyDay}"
+                        LineBreakMode="WordWrap"
+                        Text="{Binding EmptyDayText}"
+                        TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
+
+                    <controls:SlotGrid BindableLayout.ItemsSource="{Binding Slots}">
+                        <BindableLayout.ItemTemplate>
+                            <DataTemplate x:DataType="vm:BarberSlotOption">
+                                <Button
+                                    Padding="12,8"
+                                    BackgroundColor="{AppThemeBinding Light={StaticResource Secondary}, Dark={StaticResource SecondaryDark}}"
+                                    Command="{Binding SelectCommand}"
+                                    CommandParameter="{Binding .}"
+                                    CornerRadius="8"
+                                    FontSize="14"
+                                    Text="{Binding TimeText}"
+                                    TextColor="{AppThemeBinding Light={StaticResource SecondaryForeground}, Dark={StaticResource SecondaryForegroundDark}}">
+                                    <Button.Triggers>
+                                        <DataTrigger
+                                            Binding="{Binding IsSelected}"
+                                            TargetType="Button"
+                                            Value="True">
+                                            <Setter
+                                                Property="BackgroundColor"
+                                                Value="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource PrimaryDark}}" />
+                                            <Setter
+                                                Property="TextColor"
+                                                Value="{AppThemeBinding Light={StaticResource PrimaryForeground}, Dark={StaticResource PrimaryForegroundDark}}" />
+                                        </DataTrigger>
+                                    </Button.Triggers>
+                                </Button>
+                            </DataTemplate>
+                        </BindableLayout.ItemTemplate>
+                    </controls:SlotGrid>
+                </VerticalStackLayout>
+
+                <!-- Ошибка последнего действия. -->
+                <Label
+                    IsVisible="{Binding HasError}"
+                    LineBreakMode="WordWrap"
+                    Text="{Binding ErrorMessage}"
+                    TextColor="{AppThemeBinding Light={StaticResource Destructive}, Dark={StaticResource DestructiveDark}}" />
+
+                <FlexLayout
+                    AlignItems="Center"
+                    Direction="Row"
+                    Wrap="Wrap">
+                    <Button
+                        Margin="0,0,8,8"
+                        BackgroundColor="{AppThemeBinding Light={StaticResource Secondary}, Dark={StaticResource SecondaryDark}}"
+                        Command="{Binding ChooseAnotherTimeCommand}"
+                        IsEnabled="{Binding CanChooseAnotherTime}"
+                        IsVisible="{Binding ShowChooseAnotherTimeAction}"
+                        Text="{loc:Translate Key='Выбрать другое время'}"
+                        TextColor="{AppThemeBinding Light={StaticResource SecondaryForeground}, Dark={StaticResource SecondaryForegroundDark}}" />
+                    <Button
+                        Margin="0,0,8,8"
+                        Command="{Binding SubmitChangeCommand}"
+                        IsVisible="{Binding CanSubmitChange}"
+                        Text="{Binding SubmitText}" />
+                    <Button
+                        Margin="0,0,8,8"
+                        BackgroundColor="{AppThemeBinding Light={StaticResource Secondary}, Dark={StaticResource SecondaryDark}}"
+                        Clicked="OnRetryMineClicked"
+                        IsEnabled="{Binding CanRetryMine}"
+                        IsVisible="{Binding CanRetryMine}"
+                        Text="{loc:Translate Key='Повторить моё'}"
+                        TextColor="{AppThemeBinding Light={StaticResource SecondaryForeground}, Dark={StaticResource SecondaryForegroundDark}}" />
+                    <Button
+                        Margin="0,0,8,8"
+                        BackgroundColor="{AppThemeBinding Light={StaticResource Secondary}, Dark={StaticResource SecondaryDark}}"
+                        Clicked="OnKeepServerClicked"
+                        IsEnabled="{Binding CanKeepServer}"
+                        IsVisible="{Binding CanKeepServer}"
+                        Text="{Binding KeepServerText}"
+                        TextColor="{AppThemeBinding Light={StaticResource Destructive}, Dark={StaticResource DestructiveDark}}" />
+                </FlexLayout>
+
+            </VerticalStackLayout>
+
+        </VerticalStackLayout>
+    </ScrollView>
+
+</ContentPage>

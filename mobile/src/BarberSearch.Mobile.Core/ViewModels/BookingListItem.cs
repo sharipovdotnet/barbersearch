@@ -4,6 +4,7 @@ using BarberSearch.Contracts.BarberProfiles.GetBarberSlots;
 using BarberSearch.Contracts.Bookings.GetBookings;
 using BarberSearch.Domain.Bookings;
 using BarberSearch.Mobile.Core.Formatting;
+using BarberSearch.Mobile.Core.Localization;
 using BarberSearch.Mobile.Core.Offline;
 using CommunityToolkit.Mvvm.ComponentModel;
 
@@ -29,6 +30,12 @@ public sealed partial class BookingListItem : ObservableObject
 {
     private readonly BookingResponse _booking;
 
+    /// <summary>
+    /// Строка построена из заявки на создание, а не из серверной брони: у неё ещё нет
+    /// подтверждённого времени окончания, адреса и цены, а настоящая бронь придёт позже.
+    /// </summary>
+    private readonly bool _isSynthetic;
+
     private DateTimeOffset _startAt;
     private DateTimeOffset _endAt;
     private DateTimeOffset _now;
@@ -43,6 +50,12 @@ public sealed partial class BookingListItem : ObservableObject
     /// <see cref="CanReview"/>/<see cref="ShowReviewSent"/>, кроме запрета повторного действия.
     /// </remarks>
     private OutboxOperation? _pendingOperation;
+
+    /// <summary>
+    /// По брони есть операция переноса в любом неразрешённом состоянии, даже если её
+    /// опережает другая операция той же сущности в очереди.
+    /// </summary>
+    private bool _hasPendingReschedule;
 
     /// <summary>
     /// Создаёт строку из ответа API.
@@ -72,6 +85,69 @@ public sealed partial class BookingListItem : ObservableObject
     }
 
     /// <summary>
+    /// Создаёт синтетическую карточку оживающей заявки на создание брони.
+    /// </summary>
+    /// <remarks>
+    /// Это ещё не серверная запись: карточка строится из локального payload и показывает
+    /// снимок услуги, салона и мастера, сохранённый при постановке в очередь. Время
+    /// окончания и длительность неизвестны, а подтверждённые данные появятся только после
+    /// ответа сервера (из обычного чтения или delta). Поэтому строка ничего не меняет в
+    /// кэше и не предлагает отмену, перенос или отзыв.
+    /// </remarks>
+    /// <param name="payload">Payload заявки на создание брони.</param>
+    /// <param name="operation">Операция очереди, породившая карточку.</param>
+    /// <param name="now">Текущий момент для отсчёта и правил действий.</param>
+    internal BookingListItem(
+        CreateBookingPayload payload,
+        OutboxOperation operation,
+        DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(payload);
+        ArgumentNullException.ThrowIfNull(operation);
+
+        _isSynthetic = true;
+        _booking = new BookingResponse(
+            payload.RequestId,
+            UserId: null,
+            payload.BarberProfileId,
+            payload.BarberServiceId,
+            payload.SalonId,
+            payload.StartAt,
+            payload.StartAt,
+            payload.ExpectedPrice ?? 0m,
+            BookingStatus.Pending,
+            operation.IdempotencyKey,
+            payload.CustomerNote,
+            BarberNote: null,
+            CancellationReason: null,
+            operation.CreatedAt,
+            HasReview: false,
+            BarberPhoneNumber: null,
+            UpdatedAt: default);
+
+        _startAt = payload.StartAt;
+        _endAt = payload.StartAt;
+        _now = now;
+        _timeZone = SalonClock.TryResolve(payload.SalonTimeZoneId);
+
+        BarberName = BookingOutboxText.BarberName(payload);
+        ServiceName = BookingOutboxText.ServiceName(payload);
+        SalonName = BookingOutboxText.SalonName(payload);
+        CustomerNoteText = BookingText.CustomerNote(payload.CustomerNote);
+        PriceText = payload.ExpectedPrice is { } expectedPrice
+            ? BarberText.Price(expectedPrice)
+            : string.Empty;
+        ProvisionalPriceText = payload.ExpectedPrice is { } knownPrice
+            ? Loc.T("Предварительная цена: {0}", BarberText.Price(knownPrice))
+            : Loc.T("Цена уточняется после подтверждения.");
+        DurationText = string.Empty;
+        StatusText = BookingOutboxText.Status(operation);
+
+        ApplyPendingOperation(operation);
+        RecomputeTimes(now);
+    }
+
+    /// <summary>
     /// Исходный ответ API; время в нём остаётся моментом создания, а не переноса.
     /// </summary>
     public BookingResponse Booking => _booking;
@@ -80,6 +156,22 @@ public sealed partial class BookingListItem : ObservableObject
     /// Идентификатор брони.
     /// </summary>
     public Guid Id => _booking.Id;
+
+    /// <summary>
+    /// Версия брони с сервера для <c>expectedUpdatedAt</c> переноса; <c>null</c> для старого
+    /// снимка без поля и для синтетической заявки, у которой серверной брони ещё нет.
+    /// </summary>
+    /// <remarks>
+    /// <c>default</c> у <see cref="BookingResponse.UpdatedAt"/> означает отсутствие версии, а
+    /// не реальный момент <c>0001-01-01</c>: наружу отдаётся <c>null</c>, чтобы экран переноса
+    /// не отправил на сервер ложную ожидаемую версию.
+    /// </remarks>
+    public DateTimeOffset? UpdatedAt => _booking.UpdatedAt == default ? null : _booking.UpdatedAt;
+
+    /// <summary>
+    /// Строка — синтетическая карточка заявки на создание, а не серверная бронь.
+    /// </summary>
+    public bool IsSynthetic => _isSynthetic;
 
     /// <summary>
     /// Статус записи.
@@ -100,6 +192,16 @@ public sealed partial class BookingListItem : ObservableObject
     /// Цена визита; перенос её не меняет.
     /// </summary>
     public decimal Price => _booking.Price;
+
+    /// <summary>
+    /// Цена ожидающей заявки предварительная: сервер проверит её при фактической отправке.
+    /// </summary>
+    public bool IsPriceProvisional => _isSynthetic;
+
+    /// <summary>
+    /// Подпись предварительной цены; <c>null</c>, когда цена подтверждена сервером.
+    /// </summary>
+    public string? ProvisionalPriceText { get; }
 
     /// <summary>
     /// Профиль мастера — по нему догружаются имя, услуга, салон и пояс.
@@ -202,7 +304,13 @@ public sealed partial class BookingListItem : ObservableObject
     /// Длительность визита: из услуги, иначе из границ брони.
     /// </summary>
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasDurationText))]
     private string _durationText = string.Empty;
+
+    /// <summary>
+    /// Длительность известна: у синтетической заявки её ещё нет.
+    /// </summary>
+    public bool HasDurationText => !string.IsNullOrEmpty(DurationText);
 
     /// <summary>
     /// Русская подпись статуса.
@@ -288,20 +396,47 @@ public sealed partial class BookingListItem : ObservableObject
     /// <summary>
     /// Вид статуса для оформления бейджа: <c>pending</c>, <c>confirmed</c> и т. д.
     /// </summary>
-    public string StatusKind => Status switch
+    /// <remarks>
+    /// У синтетической заявки серверного статуса нет, поэтому бейдж показывает состояние
+    /// операции: ожидание — предупреждением, отказ — приглушённо, конфликт — тревожно.
+    /// Остальные значения оставлены прежними, чтобы не менять вид серверных строк.
+    /// </remarks>
+    public string StatusKind
     {
-        BookingStatus.Pending => "pending",
-        BookingStatus.Confirmed => "confirmed",
-        BookingStatus.Cancelled => "cancelled",
-        BookingStatus.Completed => "completed",
-        BookingStatus.NoShow => "noshow",
-        _ => "cancelled",
-    };
+        get
+        {
+            if (_isSynthetic && _pendingOperation is { } operation)
+            {
+                return operation.Status switch
+                {
+                    OutboxOperationStatus.Pending or OutboxOperationStatus.InFlight => "pending",
+                    OutboxOperationStatus.Failed => "cancelled",
+                    OutboxOperationStatus.Conflict => "noshow",
+                    _ => "pending",
+                };
+            }
+
+            return Status switch
+            {
+                BookingStatus.Pending => "pending",
+                BookingStatus.Confirmed => "confirmed",
+                BookingStatus.Cancelled => "cancelled",
+                BookingStatus.Completed => "completed",
+                BookingStatus.NoShow => "noshow",
+                _ => "cancelled",
+            };
+        }
+    }
 
     /// <summary>
     /// Отмена доступна у заявки и подтверждённого визита — ровно как в домене.
     /// </summary>
-    public bool CanCancel => Status is BookingStatus.Pending or BookingStatus.Confirmed;
+    /// <remarks>
+    /// Синтетическая заявка на создание ещё не серверная бронь: отменять в ней нечего, её
+    /// можно только повторить или удалить в очереди.
+    /// </remarks>
+    public bool CanCancel =>
+        !_isSynthetic && Status is BookingStatus.Pending or BookingStatus.Confirmed;
 
     /// <summary>
     /// Отзыв доступен только по завершённому визиту без отзыва и без операции очереди по брони.
@@ -311,7 +446,7 @@ public sealed partial class BookingListItem : ObservableObject
     /// не предлагается: второй отзыв на ту же бронь сервер всё равно отклонит.
     /// </remarks>
     public bool CanReview =>
-        Status == BookingStatus.Completed && !HasReview && !HasPendingOperation;
+        !_isSynthetic && Status == BookingStatus.Completed && !HasReview && !HasPendingOperation;
 
     /// <summary>
     /// По брони есть операция очереди в любом состоянии, включая отклонённую.
@@ -319,11 +454,75 @@ public sealed partial class BookingListItem : ObservableObject
     public bool HasPendingOperation => _pendingOperation is not null;
 
     /// <summary>
+    /// По карточке есть операция создания брони в любом неразрешённом состоянии.
+    /// </summary>
+    public bool HasPendingCreate =>
+        _pendingOperation is { Kind: OutboxOperationKind.CreateBooking };
+
+    /// <summary>
+    /// По серверной брони есть операция переноса в любом неразрешённом состоянии.
+    /// </summary>
+    /// <remarks>
+    /// Пока она есть, второй перенос и отмена этой записи не предлагаются: человек сначала
+    /// должен подтвердить, повторить, удалить или решить операцию. Новое время при этом
+    /// остаётся только ожидаемым и не применяется к подтверждённым границам визита. Флаг
+    /// учитывает и перенос, стоящий в очереди за отменой той же брони.
+    /// </remarks>
+    public bool HasPendingReschedule => _hasPendingReschedule;
+
+    /// <summary>
+    /// Операция брони ждёт ответа сервера: заявка на создание или перенос ещё не подтверждены.
+    /// </summary>
+    public bool IsAwaitingConfirmation =>
+        _pendingOperation is
+        {
+            Kind: OutboxOperationKind.CreateBooking or OutboxOperationKind.RescheduleBooking,
+            Status: OutboxOperationStatus.Pending or OutboxOperationStatus.InFlight,
+        };
+
+    /// <summary>
+    /// Показывать отдельную строку статуса очереди: у синтетической заявки состояние уже
+    /// стоит в бейдже, и вторая такая же строка была бы дублем.
+    /// </summary>
+    public bool ShowPendingStatus => HasPendingOperation && !_isSynthetic;
+
+    /// <summary>
+    /// Новое время ожидающего переноса; <c>null</c>, пока переноса нет, он подтверждён или
+    /// удалён. Подтверждённые <see cref="StartAt"/>/<see cref="EndAt"/> при этом не меняются.
+    /// </summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasExpectedReschedule))]
+    [NotifyPropertyChangedFor(nameof(ExpectedRescheduleText))]
+    private DateTimeOffset? _expectedRescheduleStartAt;
+
+    /// <summary>
+    /// Новое время ожидающего переноса известно и показывается как ожидаемое.
+    /// </summary>
+    public bool HasExpectedReschedule => ExpectedRescheduleStartAt is not null;
+
+    /// <summary>
+    /// Подпись ожидаемого времени переноса: «Перенос ожидает подтверждения — сб, 15 ноября
+    /// в 18:30».
+    /// </summary>
+    /// <remarks>
+    /// Для подписи используется уже существующая строка статуса переноса: новый ключ
+    /// локализации не вводится, а человек видит и причину, и ожидаемый момент. Само
+    /// подтверждённое время визита остаётся старым до ответа сервера.
+    /// </remarks>
+    public string? ExpectedRescheduleText => ExpectedRescheduleStartAt is { } expected
+        ? string.Concat(
+            Loc.T("Перенос ожидает подтверждения"),
+            " — ",
+            BookingText.Moment(expected, _timeZone))
+        : null;
+
+    /// <summary>
     /// Подпись состояния операции очереди: «Ожидает отправки», «Отправляется…», «Не отправлено»
-    /// или «Нужно решить».
+    /// или «Нужно решить». Для брони ожидание читается как «Ожидает подтверждения» и
+    /// «Перенос ожидает подтверждения».
     /// </summary>
     public string PendingStatusText =>
-        _pendingOperation is { } operation ? OutboxText.Status(operation.Status) : string.Empty;
+        _pendingOperation is { } operation ? BookingOutboxText.Status(operation) : string.Empty;
 
     /// <summary>
     /// Причина отклонения операции очереди для человека; <c>null</c>, пока операции нет или она
@@ -439,6 +638,13 @@ public sealed partial class BookingListItem : ObservableObject
     /// <param name="profile">Карточка мастера либо <c>null</c>.</param>
     public void ApplyProfile(BarberProfileResponse? profile)
     {
+        if (_isSynthetic)
+        {
+            // Синтетическая заявка уже несёт снимок названий из payload: карточка не должна
+            // подменить его заглушками, пока серверная бронь ещё не пришла.
+            return;
+        }
+
         var service = profile?.Services.FirstOrDefault(candidate =>
             candidate.BarberServiceId == _booking.BarberServiceId && candidate.IsActive);
 
@@ -499,16 +705,46 @@ public sealed partial class BookingListItem : ObservableObject
     /// меняются лишь по данным сервера; запрет повторного отзыва даёт <see cref="CanReview"/>.
     /// </remarks>
     /// <param name="operation">Операция очереди либо <c>null</c>, когда её больше нет.</param>
-    public void ApplyPendingOperation(OutboxOperation? operation)
+    /// <param name="hasPendingReschedule">
+    /// Есть ли по брони перенос в любом неразрешённом состоянии; учитывает и строку, стоящую
+    /// в очереди за другой операцией той же сущности. По умолчанию флаг выводится из
+    /// <paramref name="operation"/>: так прежние вызовы остаются совместимыми.
+    /// </param>
+    /// <param name="expectedRescheduleStartAt">
+    /// Ожидаемое время переноса из строки <c>RescheduleBooking</c>, даже если она стоит в
+    /// очереди за другой операцией. <c>null</c> — вывести из <paramref name="operation"/>,
+    /// если он сам является переносом.
+    /// </param>
+    public void ApplyPendingOperation(
+        OutboxOperation? operation,
+        bool hasPendingReschedule = false,
+        DateTimeOffset? expectedRescheduleStartAt = null)
     {
-        if (_pendingOperation == operation)
+        var reschedule = hasPendingReschedule
+            || operation is { Kind: OutboxOperationKind.RescheduleBooking };
+        var expectedStartAt = !reschedule
+            ? (DateTimeOffset?)null
+            : expectedRescheduleStartAt
+                ?? (operation is { Kind: OutboxOperationKind.RescheduleBooking }
+                    && BookingSlotOverlay.TryReadRescheduleBooking(operation, out var payload)
+                        ? payload.StartAt
+                        : (DateTimeOffset?)null);
+
+        if (_pendingOperation == operation
+            && _hasPendingReschedule == reschedule
+            && ExpectedRescheduleStartAt == expectedStartAt)
         {
             return;
         }
 
         _pendingOperation = operation;
+        _hasPendingReschedule = reschedule;
 
         OnPropertyChanged(nameof(HasPendingOperation));
+        OnPropertyChanged(nameof(HasPendingCreate));
+        OnPropertyChanged(nameof(HasPendingReschedule));
+        OnPropertyChanged(nameof(IsAwaitingConfirmation));
+        OnPropertyChanged(nameof(ShowPendingStatus));
         OnPropertyChanged(nameof(PendingStatusText));
         OnPropertyChanged(nameof(PendingFailureText));
         OnPropertyChanged(nameof(HasPendingFailure));
@@ -516,7 +752,19 @@ public sealed partial class BookingListItem : ObservableObject
         OnPropertyChanged(nameof(HasPendingConflict));
         OnPropertyChanged(nameof(PendingOperationId));
         OnPropertyChanged(nameof(PendingOperationKind));
+        OnPropertyChanged(nameof(StatusKind));
         OnPropertyChanged(nameof(CanReview));
+
+        ExpectedRescheduleStartAt = expectedStartAt;
+
+        if (_isSynthetic && operation is not null)
+        {
+            StatusText = BookingOutboxText.Status(operation);
+        }
+
+        // Ожидающий перенос запрещает следующий перенос; подтверждённые границы визита
+        // при этом не меняются. Тот же пересчёт нужен и после снятия операции.
+        CanReschedule = !_isSynthetic && CanCancel && !HasPendingReschedule && _startAt > _now;
     }
 
     /// <summary>
@@ -535,7 +783,11 @@ public sealed partial class BookingListItem : ObservableObject
         DateText = BookingText.ShortDate(StartDate);
         MomentText = BookingText.Moment(_startAt, _timeZone);
         CountdownText = BookingText.Countdown(_startAt, now);
-        CanReschedule = CanCancel && _startAt > now;
+        CanReschedule = !_isSynthetic && CanCancel && !HasPendingReschedule && _startAt > now;
+
+        // Ожидаемый момент зависит от пояса салона: после загрузки карточки мастера он
+        // пересчитывается вместе с остальными подписями строки.
+        OnPropertyChanged(nameof(ExpectedRescheduleText));
     }
 
     /// <summary>

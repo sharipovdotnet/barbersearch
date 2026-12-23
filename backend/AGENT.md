@@ -4,8 +4,8 @@
 > Code state: **15 projects**. The slice history (R-01…R-54 and later stages) lives in the
 > commit and PR history. §9.13 lists the open minor issues only; the closed history is in
 > `CODE-REVIEW.md`.
-> Tests: **882 domain + 1497 application + 682 infrastructure** unit tests, all green locally
-> (2026-12-23); the whole integration project **484 tests** is green on a local PostgreSQL 16
+> Tests: **888 domain + 1520 application + 689 infrastructure** unit tests, all green locally
+> (2026-12-23); the whole integration project **501 tests** is green on a local PostgreSQL 18
 > via `BARBERSEARCH_TEST_POSTGRES` (the VSTest testhost cannot open its parent process handle
 > in this sandbox, so `dotnet test` runs with `-p:BaseOutputPath=<temp>`, §5.2).
 > `dotnet ef migrations has-pending-model-changes` reports no pending changes.
@@ -52,10 +52,10 @@ the repo; Application, Infrastructure and Web exist — current state in §8.
 | **Git repository root** | `D:\Projects\barbersearch` — **one level ABOVE the workspace** |
 | Remote | `https://github.com/sharipovdotnet/barbersearch.git` |
 | Default branch | `main` — the only trunk; every branch is cut from the freshly fetched `origin/main`, and no "working branch" is pinned here (§13) |
-| Domain tests | `tests\BarberSearch.Domain.UnitTests` (in the `.sln`; 625 xunit tests) |
-| Application tests | `tests\BarberSearch.Application.UnitTests` (in the `.sln`; 1044 xunit tests, fakes instead of a database) |
-| Infrastructure tests | `tests\BarberSearch.Infrastructure.UnitTests` (in the `.sln`; 414 xunit tests, no database) |
-| Integration tests | `tests\BarberSearch.IntegrationTests` (in the `.sln`; 341 xunit tests, real PostgreSQL via Testcontainers `postgres:18` or `BARBERSEARCH_TEST_POSTGRES`) |
+| Domain tests | `tests\BarberSearch.Domain.UnitTests` (in the `.sln`; 888 xunit tests) |
+| Application tests | `tests\BarberSearch.Application.UnitTests` (in the `.sln`; 1520 xunit tests, fakes instead of a database) |
+| Infrastructure tests | `tests\BarberSearch.Infrastructure.UnitTests` (in the `.sln`; 689 xunit tests, no database) |
+| Integration tests | `tests\BarberSearch.IntegrationTests` (in the `.sln`; 501 xunit tests, real PostgreSQL via Testcontainers `postgres:18` or `BARBERSEARCH_TEST_POSTGRES`) |
 | Domain glossary | `GLOSSARY.md` at the **git root** (`D:\Projects\barbersearch\GLOSSARY.md`) |
 
 > ⚠️ `AGENT.md` lives in the workspace, but `.git` is in the parent folder. Run git commands
@@ -592,9 +592,9 @@ dotnet exec XunitRunner.dll <absolute path to BarberSearch.Application.UnitTests
 dotnet exec XunitRunner.dll <absolute path to BarberSearch.Infrastructure.UnitTests.dll>
 ```
 
-Актуальный baseline на 2026-12-23 (срез «User sync»): domain **882**,
+Более ранний baseline на 2026-12-23 (срез «User sync»): domain **882**,
 application **1497**, infrastructure **682**, integration **484** — всего **3545**, все зелёные
-на локальной PostgreSQL.
+на локальной PostgreSQL. Текущий снимок (этап 4) — в шапке файла.
 История прогонов по срезам и
 негативные проверки живут в описании PR: отдельного `HANDOFF.md` в репозитории нет.
 
@@ -781,6 +781,18 @@ parent id themselves — so "attach someone else's child" is not expressible:
 | `PushNotification` | `Create`: непустые `UserId`/`BookingId`, не `default` `StartAt`; снимки после `Trim()` — салон/услуга ≤200, мастер ≤120, IANA-пояс ≤100, имя клиента ≤200 (`Constants.MAX_NOTIFICATION_CUSTOMER_NAME_LENGTH`; пустое — `null`) (`pushNotification.create.*`); новое напоминание всегда `Pending`; `MarkSent`/`MarkSkipped`/`MarkFailed` — только из `Pending`, иначе `409`; `MarkFailed` увеличивает `DeliveryAttempts`, на пределе (по умолчанию 5, жёсткий максимум `Constants.MAX_NOTIFICATION_DELIVERY_ATTEMPTS`) ставит `Failed`, иначе — `NextAttemptAt` аргументом; `LastError` — код первой ошибки (≤500), не текст сервиса и не ПДн (§20) |
 | `SupportRequest` | одно активное (не `Closed`) обращение на пользователя — частичный уникальный индекс и предпроверка; `Topic` после создания не меняется; `ClosedAt != null` ⟺ `Status == Closed`; `Create` → `AwaitingSupport` с первым сообщением клиента, `CustomerLastReadAt = now`, `OperatorLastReadAt = null`; сообщение клиента → `AwaitingSupport`, `LastMessageAt`/`CustomerLastReadAt = now`, маркер оператора не меняется; сообщение оператора → `AwaitingCustomer`, `LastMessageAt`/`OperatorLastReadAt = now`, маркер клиента не меняется; новое сообщение в `Closed` запрещено обеим сторонам (`support.request.closed`), а повтор с существующим `clientMessageId` проверяется раньше закрытости и возвращает существующее сообщение даже в `Closed`; `Create` принимает необязательный `IdempotencyKey` (после `Trim()`, пустой → `null`, ≤ 128, `support.request.idempotencyKey`) — повтор создания с тем же ключом и телом возвращает то же обращение, включая закрытое; `Close`/`Reopen` — только из противоположного состояния (`support.request.invalidStatus`), `Reopen` восстанавливает `AwaitingCustomer`, если последнее сообщение оператора, иначе `AwaitingSupport`; `MarkReadByCustomer`/`MarkReadByOperator` двигают только свой маркер, статус не меняют и разрешены в закрытом обращении; `clientMessageId` после `Trim()` 1..64 и уникален в пределах обращения — повтор возвращает существующее сообщение без изменения маркеров/статуса/времён (доменная проверка + уникальный индекс), включая `Closed`; тело после `Trim()` 1..2000; автор клиентского сообщения — владелец, операторского — администратор; `HasUnreadForCustomer`/`HasUnreadForOperator` выводятся из отправителя и маркеров; ошибки — `support.topic.invalid`, `support.message.empty`, `support.message.tooLong`, `support.message.clientMessageId.invalid`, `support.request.idempotencyKey`, `support.request.userId` |
 | `SupportMessage` | неизменяемый ребёнок: создаётся только `SupportRequest`, публичного конструктора нет; `Body` 1..2000 и `ClientMessageId` 1..64 продублированы check-ограничениями; автор — `UserId` владельца у клиентского сообщения и администратор у операторского, `AuthorUserId` становится `null` только после удаления администратора (`ON DELETE SET NULL`); собственного `updated_at` и `xmin` нет; в `audit_log` не входит (§22) |
+
+**Ключ идемпотентности переноса (этап 4 офлайна).** `Booking.RescheduleIdempotencyKey` —
+nullable-колонка `reschedule_idempotency_key varchar(128)` с check
+`ck_bookings_reschedule_idempotency_key` (`IS NULL OR char_length(...) BETWEEN 1 AND 128`),
+без индекса: ключ сравнивается у уже загруженной брони. `Booking.NormalizeRescheduleIdempotencyKey`
+срезает пробелы и пустой ключ превращает в `null`; слишком длинный ключ —
+`400 booking.reschedule.idempotencyKey` (проверяет и Application, и домен).
+`Booking.Reschedule(startAt, endAt, idempotencyKey = null)` сохраняет нормализованный ключ
+включая `null` на каждом успешном переносе; отказ, терминальный статус и перенос на то же
+время ключ и `UpdatedAt` не меняют. Повтор с тем же ключом и тем же временем — успех без
+записи и уведомлений даже для отменённой/завершённой брони; тот же ключ с другим временем —
+`409 booking.reschedule.idempotencyConflict` (§23.8).
 
 **Портфолио: внешняя ссылка и загруженный файл (2026-11-11, issue-84).** У фотографии два
 доменных пути создания, и они не взаимозаменяемы. `AddPhoto` по-прежнему принимает только
@@ -2391,7 +2403,11 @@ therefore share the same key, and two barbers' guest bookings with the same key 
    `(barber profile, key)` (`GetByGuestIdempotencyKeyAsync`); a hit returns its id without
    touching the service or inserting. The registered path keeps the cross-barber conflict
    (`409 booking.create.idempotencyKeyConflict`) when the same client's key already belongs to
-   another barber.
+   another barber. After acquiring the advisory lock inside `IUnitOfWork` the same lookup is
+   repeated **before** the service/price/window/slot checks, with the same scope and ownership
+   rules: a concurrent same-key request that missed the pre-transaction lookup while the winner
+   was uncommitted now sees the committed row and returns its id instead of a slot/price/window
+   conflict.
 2. A miss proceeds to insert. If the insert loses a race, the same handler re-reads by key **in
    the same scope**: `23505` and `23P01` both enter this branch, so a duplicate-key loser gets
    the winner's id (idempotent `201`) instead of an error.
@@ -2428,6 +2444,17 @@ and `IsActive`; otherwise `404` (`barberProfile.service.notFound` /
 (`booking.create.salonNotAssigned`); both checks run before the insert in the same transaction.
 Since 2026-11-28 `EndAt` is **derived from `BarberService.DurationMinutes`** and the request
 carries only `StartAt` — see «Slot packing» below.
+
+**Expected price (stage 4 offline).** `CreateBookingRequest` gained a trailing optional
+`decimal? ExpectedPrice = null` (`expectedPrice` in JSON). After the active service is loaded and
+the existing `IsActive` check passes — and before the time-window, salon and slot/overlap
+checks — the handler compares it exactly (no rounding) with `BarberService.Price`: a mismatch is
+`409 booking.create.priceChanged` with no insert, no push and no email. `null` keeps the previous
+behaviour for the web and old app builds. The idempotency-key lookup still runs before the price
+check, and the inPast/tooFar window checks now also run after the service/price checks inside the
+locked transaction, so a stale expected price wins over an out-of-window time while a replay
+still wins before both. The
+manual barber path (`ConfirmImmediately`) accepts the field but clients do not send it.
 
 **Slot packing and server-derived `EndAt` (2026-11-28).** `CreateBookingRequest` and
 `CreateBarberBookingRequest` no longer carry `endAt`: the end is `BarberService.DurationMinutes`
@@ -6305,6 +6332,11 @@ Delta-эндпоинты `api/v1/sync/{resource}`, необязательное 
 отзыва и профиля, необязательный query-параметр `expectedUpdatedAt` у `DELETE api/v1/reviews/{id}`,
 расширение `current` у `409` и новые коды `review.delete.concurrencyConflict`/`sync.*` — тоже
 аддитивные: старый клиент не передаёт новое поле и читает прежние ответы. `v2` не вводится (§23).
+Необязательные `expectedPrice` у создания брони, `idempotencyKey`/`expectedUpdatedAt` у
+переноса, последнее необязательное `updatedAt` у `BookingResponse`, расширение `current` у
+`409` переноса и новые коды `booking.create.priceChanged`/`booking.reschedule.idempotencyKey`/
+`booking.reschedule.idempotencyConflict` этапа 4 — тоже аддитивные: без новых полей старые
+клиенты видят прежние ответы, `v2` не вводится, `frontend/` не меняется (§23.8).
 
 Порядок для v2: добавить `ApiVersions.V2` в `ApiVersions.cs`; объявить
 `[ApiVersion(ApiVersions.V2)]` на новых действиях, а изменённое поведение продублировать — у v2
@@ -6899,3 +6931,84 @@ field, concurrent write, repeated delete/page, support versions with the full fe
 | Application | `Sync/` — `SyncOptions`, `SyncResources`, `SyncCursor`, `SyncCursorCodec`, `SyncChange`, `SyncPage`, `SyncPageBuilder`, `SyncPaging`, `SyncQuerySupport`, `SyncQueryRunner`, `ISyncRepository`, `ISyncTombstones`, `ISyncSnapshotReader`, `GetSync*/`; `Reviews/UpdateReview`, `Reviews/DeleteReview`, `Users/UpdateUserProfile`, `Users/AddUserFavorite`, `Users/RemoveUserFavorite` |
 | Infrastructure | `Sync/SyncTombstone.cs`, `Configurations/SyncTombstoneConfiguration.cs`, `ApplicationDbContext.SyncTombstones`, `Repositories/SyncRepository.cs`, `SyncTombstoneStore.cs`, `SyncSnapshotReader.cs`, `UserRepository.BuildSyncFavoritesQuery`, `ReviewRepository.BuildSyncReviewsQuery`, migration `20261223061624_AddUserSync` |
 | Web | `Controllers/SyncController.cs`; `Common/FailureProblemDetails.cs` (`CURRENT_EXTENSION`, `CreateConflictWithCurrent`); `Common/ApiController.cs` (`IsSnapshotConflict`, `ReadSnapshotAsync`); `ReviewsController`, `UsersController`, `BookingsController`; `Deployment/StartupSettings.cs` (`Sync`), `Program.cs` |
+
+### 23.8 Offline booking contracts, expected version and tombstone retention (stage 4)
+
+**Scope.** This is an additive extension of the v1 API for the mobile offline queue. No
+`v2` is introduced and `frontend/` is unchanged: every new field is optional and every old
+request keeps its previous response.
+
+**Create booking — `expectedPrice`.** `CreateBookingRequest` carries a trailing optional
+`decimal? ExpectedPrice = null` (`expectedPrice` in JSON). After the active `BarberService` is
+loaded and the existing `IsActive` check passes, and before the slot/overlap checks, the handler
+compares it exactly (no rounding) with the current `BarberService.Price`. A mismatch returns
+`409 booking.create.priceChanged` with no insert, no push and no email; `null` keeps the old
+behaviour for the web and old mobile builds. The idempotency-key lookup and the existing
+`booking.create.idempotencyKey*` handling stay before the price check, so a replay after a price
+change returns the existing booking. The manual barber path (`ConfirmImmediately`) accepts the
+field but clients do not send it. The new code lives in `ApiErrorCodes.Booking.CreatePriceChanged`.
+
+**Reschedule — idempotency key and expected version.** `RescheduleBookingRequest` gains trailing
+optional `string? IdempotencyKey = null` and `DateTimeOffset? ExpectedUpdatedAt = null`
+(`idempotencyKey`, `expectedUpdatedAt`). `Booking.RescheduleIdempotencyKey` is a nullable
+`reschedule_idempotency_key varchar(128)` with check `ck_bookings_reschedule_idempotency_key`
+(`IS NULL OR char_length(...) BETWEEN 1 AND 128`) and no index; migration
+`AddBookingRescheduleIdempotency` adds the column and check and drops them on rollback. The key
+is trimmed, an empty key becomes `null`, and an over-long key is
+`400 booking.reschedule.idempotencyKey`; the normalised key is stored on every successful
+`Booking.Reschedule(startAt, endAt, idempotencyKey)` including `null` for the web/old clients,
+while a failure, terminal status or same-time no-op leaves the key and `UpdatedAt` unchanged
+(`Booking.Reschedule` now treats same-time as a real no-op without `MarkUpdated`).
+
+`RescheduleBookingHandler` checks, inside the same advisory lock/transaction that performs the
+write: (a) a non-empty key equal to the stored key — the same `StartAt` is a success without
+write, push, email or `UpdatedAt` change even if the booking is already cancelled/completed or
+the time has passed; a different `StartAt` is `409 booking.reschedule.idempotencyConflict`;
+(b) without a matching key, the same `StartAt` keeps the old domain no-op (terminal bookings are
+still refused); (c) the ordinary status/time/window/salon/time-zone/overlap/grid checks;
+(d) a non-null `ExpectedUpdatedAt` that differs from `booking.UpdatedAt` (compared by absolute
+instant and after the ordinary checks) is `409 booking.update.concurrencyConflict` without a
+write; (e) the save stores the new key. `ApiErrorCodes.Booking` gained
+`RescheduleIdempotencyKey`, `RescheduleIdempotencyConflict` and `UpdateOverlap` (the existing
+`booking.update.overlap` string).
+
+`BookingsController.Reschedule` attaches the `current` extension
+(`SyncSnapshotResponse<BookingResponse>`) for `409` with `booking.reschedule.status`,
+`booking.reschedule.overlap`, `booking.reschedule.slot`, `booking.update.overlap`,
+`booking.update.concurrencyConflict` or `booking.reschedule.idempotencyConflict`, through the
+existing `ISyncSnapshotReader`/`FailureProblemDetails.CreateConflictWithCurrent`. A failed
+snapshot read never turns the `409` into `500`; a `404` and `CreateBooking` never read a snapshot;
+barber/admin calls may omit `current` when ownership rules hide the booking.
+
+**`BookingResponse.UpdatedAt`.** The response gained a trailing
+`DateTimeOffset UpdatedAt = default` (`updatedAt`), filled from `booking.UpdatedAt` in the user
+list (`BookingRepository.GetPageAsync`), the sync delta (`SyncRepository.GetBookingsAsync`), the
+`current` snapshot (`SyncSnapshotReader`), the test fake and every other mapping. Old positional
+constructors still compile; `SyncChangeResponse<T>.UpdatedAt` remains the separate delta-envelope
+field.
+
+**Admin response version.** `AdminBookingResponse` (admin bookings list and detail) also gained
+the same trailing `DateTimeOffset UpdatedAt = default` (`updatedAt`), filled from the booking row
+in `BookingRepository.ToAdminResponse`. It is an additive version field, not a replacement for
+`SyncSnapshotResponse<T>.UpdatedAt`; the web and older clients ignore it.
+
+**Tombstone retention and stale cursors.** Configuration `Sync:TombstoneRetentionDays`
+(default `90`, validated positive in `StartupSettings`) is a singleton in `SyncOptions`
+(`TombstoneRetentionDays`). `SyncTombstoneCleanupService` (`Web/Sync`) runs at startup and on a
+`PeriodicTimer` (hourly), uses the application `TimeProvider`, deletes only tombstones with
+`deleted_at < now - retention` through `ISyncTombstones.DeleteOlderThanAsync`, and logs only the
+deleted count; `DbException`/`TimeoutException` are logged and do not crash the host. The
+`SyncQueryRunner` rejects a cursor whose `t` is older than the same window with
+`409 sync.cursor.reset` before reading any rows; a null/empty cursor remains a full sync that
+returns live rows only, and a fresh cursor reads the normal incremental page. No schema migration
+is needed for retention.
+
+**Tests.** Domain: `BookingTests` (key normalize/store/clear, same-time no-op, over-long key,
+terminal failure). Application: `BookingCreateTests` (expected price match/mismatch/null, price
+changed on a busy slot, replay before price), `BookingRescheduleTests` (idempotent repeat after
+success/cancel/completion, key conflict, stale/matching/absent version, offset comparison,
+same-time no-op with stale version, key save/clear, blank/over-long key, concurrent repository
+conflict), `SyncHandlerTests` (stale/fresh cursor). Infrastructure:
+`OutboxIdempotencyModelTests` (reschedule key model/check and migration rollback),
+`StartupSettingsTests` (retention defaults and validation). Integration:
+`BookingCreatePriceTests`, `BookingRescheduleIdempotencyTests`, `SyncRetentionTests`.

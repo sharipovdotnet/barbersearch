@@ -733,7 +733,9 @@ public sealed class BookingsOfflineTests
         public Task RescheduleBookingAsync(
             Guid bookingId,
             DateTimeOffset startAt,
-            CancellationToken cancellationToken = default) =>
+            CancellationToken cancellationToken = default,
+            string? idempotencyKey = null,
+            DateTimeOffset? expectedUpdatedAt = null) =>
             throw new NotSupportedException("Экран записей не переносит брони в этом тесте.");
     }
 

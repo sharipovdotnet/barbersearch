@@ -61,4 +61,24 @@ public interface ILocalCache
     /// </remarks>
     /// <param name="cancellationToken">Токен отмены.</param>
     Task ClearUserDataAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Удаляет записи старше заданного возраста.
+    /// </summary>
+    /// <remarks>
+    /// Очистка нужна слотам (старше 24 часов) и общему кэшу (старше максимального TTL).
+    /// Публичные и пользовательские записи удаляются одинаково: фильтр задаёт только префикс
+    /// ключа. Сбой хранилища даёт ноль удалённых записей и не ломает вызывающий код.
+    /// </remarks>
+    /// <param name="keyPrefix">
+    /// Префикс ключей (например, <c>public:slots:</c>) или <c>null</c> — все записи.
+    /// </param>
+    /// <param name="maxAge">Максимальный возраст записи; более старые удаляются.</param>
+    /// <param name="cancellationToken">Токен отмены.</param>
+    /// <returns>Число удалённых записей.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">Возраст отрицательный.</exception>
+    Task<int> RemoveOlderThanAsync(
+        string? keyPrefix,
+        TimeSpan maxAge,
+        CancellationToken cancellationToken = default);
 }

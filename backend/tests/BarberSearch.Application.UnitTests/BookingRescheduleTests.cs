@@ -3,6 +3,7 @@ using BarberSearch.Application.Bookings.BookingChangeEmail;
 using BarberSearch.Application.Bookings.RescheduleBooking;
 using BarberSearch.Application.Push.BookingStatus;
 using BarberSearch.Application.UnitTests.Fakes;
+using BarberSearch.Domain;
 using BarberSearch.Domain.Bookings;
 using BarberSearch.Domain.Salons;
 using BarberSearch.Domain.Users;
@@ -99,6 +100,289 @@ public class BookingRescheduleTests
         Assert.True(result.IsSuccess);
         Assert.Equal(FreeSlot, booking.StartAt);
         Assert.Empty(outbox.Rows);
+    }
+
+    [Theory]
+    [InlineData(BookingStatus.Cancelled)]
+    [InlineData(BookingStatus.Completed)]
+    public async Task Handle_RepeatedKeyAndStartOnTerminalBooking_ReturnsSuccessWithoutWriteOrNotifications(
+        BookingStatus terminalStatus)
+    {
+        var salon = CreateSalon();
+        var booking = CreateBooking(salon.Id);
+        var bookings = AddBooking(booking);
+        var push = new FakeBookingStatusPushNotifier();
+        var email = new FakeBookingChangeEmailNotifier();
+        var handler = CreateHandler(
+            bookings,
+            salon,
+            pushNotifier: push,
+            emailNotifier: email);
+        var first = await handler.Handle(
+            new RescheduleBookingCommand(booking.Id, FreeSlot, "move-key"),
+            CancellationToken.None);
+        Assert.True(first.IsSuccess);
+        Assert.Equal(1, bookings.UpdateCalls);
+        Assert.Equal(1, push.Calls);
+        Assert.Equal(1, email.RescheduledCalls);
+
+        if (terminalStatus == BookingStatus.Cancelled)
+        {
+            Assert.True(booking.Cancel().IsSuccess);
+        }
+        else
+        {
+            Assert.True(booking.Confirm().IsSuccess);
+            Assert.True(booking.Complete().IsSuccess);
+        }
+
+        var updatedAtBeforeRepeat = booking.UpdatedAt;
+
+        var repeated = await handler.Handle(
+            new RescheduleBookingCommand(booking.Id, FreeSlot, "move-key"),
+            CancellationToken.None);
+
+        Assert.True(repeated.IsSuccess);
+        Assert.Equal(FreeSlot, booking.StartAt);
+        Assert.Equal(1, bookings.UpdateCalls);
+        Assert.Equal(1, push.Calls);
+        Assert.Equal(1, email.RescheduledCalls);
+        Assert.Equal(updatedAtBeforeRepeat, booking.UpdatedAt);
+    }
+
+    [Fact]
+    public async Task Handle_SameKeyDifferentStart_ReturnsIdempotencyConflictWithoutWrite()
+    {
+        var salon = CreateSalon();
+        var booking = CreateBooking(salon.Id);
+        var bookings = AddBooking(booking);
+        var push = new FakeBookingStatusPushNotifier();
+        var email = new FakeBookingChangeEmailNotifier();
+        var handler = CreateHandler(
+            bookings,
+            salon,
+            pushNotifier: push,
+            emailNotifier: email);
+        Assert.True((await handler.Handle(
+            new RescheduleBookingCommand(booking.Id, FreeSlot, "move-key"),
+            CancellationToken.None)).IsSuccess);
+
+        var result = await handler.Handle(
+            new RescheduleBookingCommand(booking.Id, FreeSlot.AddMinutes(30), "move-key"),
+            CancellationToken.None);
+
+        Assert.True(result.IsFailure);
+        Assert.Equal(ErrorType.CONFLICT, result.Error.Errors[0].Type);
+        Assert.Equal("booking.reschedule.idempotencyConflict", result.Error.Errors[0].Code);
+        Assert.Equal(FreeSlot, booking.StartAt);
+        Assert.Equal(1, bookings.UpdateCalls);
+        Assert.Equal(1, push.Calls);
+        Assert.Equal(1, email.RescheduledCalls);
+    }
+
+    [Fact]
+    public async Task Handle_StaleExpectedUpdatedAt_ReturnsConcurrencyConflictWithoutWrite()
+    {
+        var salon = CreateSalon();
+        var booking = CreateBooking(salon.Id);
+        var bookings = AddBooking(booking);
+        var push = new FakeBookingStatusPushNotifier();
+        var email = new FakeBookingChangeEmailNotifier();
+        var handler = CreateHandler(
+            bookings,
+            salon,
+            pushNotifier: push,
+            emailNotifier: email);
+
+        var result = await handler.Handle(
+            new RescheduleBookingCommand(
+                booking.Id,
+                FreeSlot,
+                IdempotencyKey: null,
+                ExpectedUpdatedAt: booking.UpdatedAt.AddMinutes(-1)),
+            CancellationToken.None);
+
+        Assert.True(result.IsFailure);
+        Assert.Equal(ErrorType.CONFLICT, result.Error.Errors[0].Type);
+        Assert.Equal("booking.update.concurrencyConflict", result.Error.Errors[0].Code);
+        Assert.Equal(BookingStart, booking.StartAt);
+        Assert.Equal(0, bookings.UpdateCalls);
+        Assert.Equal(0, push.Calls);
+        Assert.Equal(0, email.RescheduledCalls);
+    }
+
+    [Fact]
+    public async Task Handle_MatchingExpectedUpdatedAt_AllowsReschedule()
+    {
+        var salon = CreateSalon();
+        var booking = CreateBooking(salon.Id);
+        var bookings = AddBooking(booking);
+        var handler = CreateHandler(bookings, salon);
+
+        var result = await handler.Handle(
+            new RescheduleBookingCommand(
+                booking.Id,
+                FreeSlot,
+                IdempotencyKey: null,
+                ExpectedUpdatedAt: booking.UpdatedAt),
+            CancellationToken.None);
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal(FreeSlot, booking.StartAt);
+        Assert.Equal(1, bookings.UpdateCalls);
+    }
+
+    [Fact]
+    public async Task Handle_ExpectedUpdatedAtWithDifferentOffset_ComparesByInstant()
+    {
+        var salon = CreateSalon();
+        var booking = CreateBooking(salon.Id);
+        var bookings = AddBooking(booking);
+        var handler = CreateHandler(bookings, salon);
+
+        var result = await handler.Handle(
+            new RescheduleBookingCommand(
+                booking.Id,
+                FreeSlot,
+                IdempotencyKey: null,
+                ExpectedUpdatedAt: booking.UpdatedAt.ToOffset(TimeSpan.FromHours(3))),
+            CancellationToken.None);
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal(FreeSlot, booking.StartAt);
+    }
+
+    [Fact]
+    public async Task Handle_NullExpectedUpdatedAt_AllowsReschedule()
+    {
+        var salon = CreateSalon();
+        var booking = CreateBooking(salon.Id);
+        var bookings = AddBooking(booking);
+        var handler = CreateHandler(bookings, salon);
+
+        var result = await handler.Handle(
+            new RescheduleBookingCommand(
+                booking.Id,
+                FreeSlot,
+                IdempotencyKey: null,
+                ExpectedUpdatedAt: null),
+            CancellationToken.None);
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal(FreeSlot, booking.StartAt);
+    }
+
+    [Fact]
+    public async Task Handle_SameStartWithStaleVersion_IsStillNoOp()
+    {
+        var salon = CreateSalon();
+        var booking = CreateBooking(salon.Id);
+        var bookings = AddBooking(booking);
+        var push = new FakeBookingStatusPushNotifier();
+        var handler = CreateHandler(bookings, salon, pushNotifier: push);
+
+        var result = await handler.Handle(
+            new RescheduleBookingCommand(
+                booking.Id,
+                BookingStart,
+                IdempotencyKey: null,
+                ExpectedUpdatedAt: booking.UpdatedAt.AddMinutes(-1)),
+            CancellationToken.None);
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal(BookingStart, booking.StartAt);
+        Assert.Equal(0, bookings.UpdateCalls);
+        Assert.Equal(0, push.Calls);
+    }
+
+    [Fact]
+    public async Task Handle_KeyTooLong_ReturnsValidationWithoutWrite()
+    {
+        var salon = CreateSalon();
+        var booking = CreateBooking(salon.Id);
+        var bookings = AddBooking(booking);
+        var handler = CreateHandler(bookings, salon);
+
+        var result = await handler.Handle(
+            new RescheduleBookingCommand(
+                booking.Id,
+                FreeSlot,
+                new string('k', Constants.MAX_IDEMPOTENCY_KEY_LENGTH + 1)),
+            CancellationToken.None);
+
+        Assert.True(result.IsFailure);
+        Assert.Equal(ErrorType.VALIDATION, result.Error.Errors[0].Type);
+        Assert.Equal("booking.reschedule.idempotencyKey", result.Error.Errors[0].Code);
+        Assert.Equal(0, bookings.UpdateCalls);
+    }
+
+    [Fact]
+    public async Task Handle_KeyIsSavedAndClearedBySuccessfulReschedule()
+    {
+        var salon = CreateSalon();
+        var booking = CreateBooking(salon.Id);
+        var bookings = AddBooking(booking);
+        var handler = CreateHandler(bookings, salon);
+
+        var first = await handler.Handle(
+            new RescheduleBookingCommand(booking.Id, FreeSlot, "  move-key  "),
+            CancellationToken.None);
+
+        Assert.True(first.IsSuccess);
+        Assert.Equal("move-key", booking.RescheduleIdempotencyKey);
+
+        var second = await handler.Handle(
+            new RescheduleBookingCommand(booking.Id, FreeSlot.AddMinutes(30)),
+            CancellationToken.None);
+
+        Assert.True(second.IsSuccess);
+        Assert.Null(booking.RescheduleIdempotencyKey);
+    }
+
+    [Fact]
+    public async Task Handle_BlankKey_IsTreatedAsNoKey()
+    {
+        var salon = CreateSalon();
+        var booking = CreateBooking(salon.Id);
+        var bookings = AddBooking(booking);
+        var handler = CreateHandler(bookings, salon);
+
+        var result = await handler.Handle(
+            new RescheduleBookingCommand(booking.Id, FreeSlot, "   "),
+            CancellationToken.None);
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal(FreeSlot, booking.StartAt);
+        Assert.Null(booking.RescheduleIdempotencyKey);
+    }
+
+    [Fact]
+    public async Task Handle_WhenBookingWasModifiedConcurrently_ReturnsConcurrencyConflict()
+    {
+        var salon = CreateSalon();
+        var booking = CreateBooking(salon.Id);
+        var bookings = AddBooking(booking);
+        bookings.OnUpdate = _ => UnitResult.Failure<Failure>(new Failure(Error.Conflict(
+            "booking.update.concurrencyConflict",
+            "The booking was modified by another request.")));
+        var push = new FakeBookingStatusPushNotifier();
+        var email = new FakeBookingChangeEmailNotifier();
+        var handler = CreateHandler(
+            bookings,
+            salon,
+            pushNotifier: push,
+            emailNotifier: email);
+
+        var result = await handler.Handle(
+            new RescheduleBookingCommand(booking.Id, FreeSlot, "race-key"),
+            CancellationToken.None);
+
+        Assert.True(result.IsFailure);
+        Assert.Equal(ErrorType.CONFLICT, result.Error.Errors[0].Type);
+        Assert.Equal("booking.update.concurrencyConflict", result.Error.Errors[0].Code);
+        Assert.Equal(1, bookings.UpdateCalls);
+        Assert.Equal(0, push.Calls);
+        Assert.Equal(0, email.RescheduledCalls);
     }
 
     [Fact]

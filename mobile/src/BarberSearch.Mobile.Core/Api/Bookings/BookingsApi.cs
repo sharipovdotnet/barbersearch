@@ -165,17 +165,23 @@ public sealed class BookingsApi : IBookingsApi
     }
 
     /// <inheritdoc />
+    [SuppressMessage(
+        "Design",
+        "CA1068",
+        Justification = "Ключ идемпотентности и ожидаемая версия идут после токена отмены, чтобы сохранить прежние позиционные вызовы; именованные аргументы outbox.")]
     public async Task RescheduleBookingAsync(
         Guid bookingId,
         DateTimeOffset startAt,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        string? idempotencyKey = null,
+        DateTimeOffset? expectedUpdatedAt = null)
     {
         using var httpRequest = new HttpRequestMessage(
             HttpMethod.Post,
             BuildBookingPath(bookingId, "reschedule"))
         {
             Content = JsonContent.Create(
-                new RescheduleBookingRequest(startAt),
+                new RescheduleBookingRequest(startAt, idempotencyKey, expectedUpdatedAt),
                 options: ApiJson.Options),
         };
 

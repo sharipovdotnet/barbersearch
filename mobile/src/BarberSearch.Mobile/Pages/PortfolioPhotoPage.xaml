@@ -3,6 +3,7 @@
     x:Class="BarberSearch.Mobile.Pages.PortfolioPhotoPage"
     xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
     xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+    xmlns:controls="clr-namespace:BarberSearch.Mobile.Controls"
     xmlns:loc="clr-namespace:BarberSearch.Mobile.Localization"
     xmlns:vm="clr-namespace:BarberSearch.Mobile.Core.ViewModels;assembly=BarberSearch.Mobile.Core"
     x:DataType="vm:PortfolioViewerViewModel"
@@ -19,9 +20,16 @@
             Position="{Binding Position, Mode=TwoWay}">
             <CarouselView.ItemTemplate>
                 <DataTemplate x:DataType="vm:BarberPhotoOption">
-                    <Image
+                    <!--
+                        Полный кадр идёт через медиа-кэш: сначала исходник, при неудаче —
+                        миниатюра. Если оба адреса пусты или файлов нет офлайн, контрол
+                        оставляет пустой кадр, а не чужой/предыдущий: CarouselView
+                        переиспользует шаблон, и CachedImage отменяет прежнюю загрузку.
+                    -->
+                    <controls:CachedImage
                         Aspect="AspectFit"
-                        Source="{Binding ImageUrl}" />
+                        FallbackSourceUrl="{Binding TileImageUrl}"
+                        SourceUrl="{Binding ImageUrl}" />
                 </DataTemplate>
             </CarouselView.ItemTemplate>
         </CarouselView>

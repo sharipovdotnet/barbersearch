@@ -66,6 +66,34 @@ public sealed class OutboxSessionTests
     }
 
     [Fact]
+    public async Task SessionEnded_ReceiptsRemain_AndExplicitOwnerClearRemovesThem()
+    {
+        var harness = new OutboxSyncHarness(OwnerId, Start);
+        var cache = new InMemoryLocalCache(harness.Clock);
+        using var session = new TokenSession(
+            new FakeTokenStore(),
+            new SessionCacheCleaner(cache));
+
+        await session.AdoptAsync(new StoredTokens(Jwt(OwnerId), "refresh"));
+        await CreateReceiptAsync(harness, "key-1", Start);
+
+        await session.ClearAsync();
+
+        Assert.Single(await harness.Store.GetReceiptsAsync(OwnerId));
+
+        var service = new OutboxService(
+            harness.Store,
+            new OutboxFixedOwnerProvider(OwnerId),
+            harness.Events,
+            new SessionFakeSync(),
+            harness.Clock);
+
+        await service.ClearCurrentOwnerAsync();
+
+        Assert.Empty(await harness.Store.GetReceiptsAsync(OwnerId));
+    }
+
+    [Fact]
     public async Task ClearCurrentOwnerAsync_ExplicitLogout_RemovesOnlyCurrentOwner()
     {
         var harness = new OutboxSyncHarness(OwnerId, Start);
@@ -200,6 +228,259 @@ public sealed class OutboxSessionTests
         Assert.Equal(1, await harness.Store.CountUnsentAsync(OwnerId));
     }
 
+    [Fact]
+    public async Task Coordinator_StartAsync_CleansExpiredReceiptsAndStaleSlots()
+    {
+        var harness = new OutboxSyncHarness(OwnerId, Start);
+        var cache = new InMemoryLocalCache(harness.Clock);
+        var staleKey = CacheKeys.Public(
+            CacheKeys.BarberSlots(
+                BarberId,
+                Guid.Parse("9eb00000-0000-4000-8000-0000000000c1"),
+                null,
+                new DateOnly(2026, 12, 20)));
+        var oldKey = CacheKeys.Public("old");
+        var freshKey = CacheKeys.Public("fresh");
+
+        harness.Clock.Now = Start.AddHours(-25);
+        await cache.WriteAsync(staleKey, "stale");
+        harness.Clock.Now = Start.AddDays(-31);
+        await cache.WriteAsync(oldKey, "old");
+        harness.Clock.Now = Start;
+        await cache.WriteAsync(freshKey, "fresh");
+
+        await CreateReceiptAsync(harness, "key-seen", Start.AddHours(-1));
+        var seen = await harness.Store.GetReceiptsAsync(OwnerId);
+
+        await harness.Store.MarkReceiptSeenAsync(
+            OwnerId,
+            Assert.Single(seen).OperationId,
+            Start.AddDays(-8));
+        await CreateReceiptAsync(harness, "key-any", Start.AddDays(-31));
+        await CreateReceiptAsync(harness, "key-fresh", Start.AddHours(-1));
+
+        var sync = new SessionFakeSync();
+        var outbox = new OutboxService(
+            harness.Store,
+            new OutboxFixedOwnerProvider(OwnerId),
+            harness.Events,
+            sync,
+            harness.Clock);
+        using var coordinator = new OutboxSyncCoordinator(
+            outbox,
+            sync,
+            harness.Store,
+            harness.Connectivity,
+            harness.Session,
+            harness.Clock,
+            cache,
+            ownerProvider: new OutboxFixedOwnerProvider(OwnerId));
+
+        await coordinator.StartAsync();
+
+        Assert.Null(await cache.ReadAsync<string>(staleKey));
+        Assert.Null(await cache.ReadAsync<string>(oldKey));
+        Assert.NotNull(await cache.ReadAsync<string>(freshKey));
+        Assert.Single(await harness.Store.GetReceiptsAsync(OwnerId));
+    }
+
+    [Fact]
+    public async Task Coordinator_StartAsync_CleansOnlyCurrentOwnerReceipts()
+    {
+        var harness = new OutboxSyncHarness(OwnerId, Start);
+        await CreateReceiptAsync(harness, OwnerId, "key-owner", Start.AddDays(-31));
+        await CreateReceiptAsync(harness, OtherOwnerId, "key-other", Start.AddDays(-31));
+        var sync = new SessionFakeSync();
+        var outbox = new OutboxService(
+            harness.Store,
+            new OutboxFixedOwnerProvider(OwnerId),
+            harness.Events,
+            sync,
+            harness.Clock);
+        using var coordinator = new OutboxSyncCoordinator(
+            outbox,
+            sync,
+            harness.Store,
+            harness.Connectivity,
+            harness.Session,
+            harness.Clock,
+            ownerProvider: new OutboxFixedOwnerProvider(OwnerId));
+
+        await coordinator.StartAsync();
+
+        Assert.Empty(await harness.Store.GetReceiptsAsync(OwnerId));
+        Assert.Single(await harness.Store.GetReceiptsAsync(OtherOwnerId));
+    }
+
+    [Fact]
+    public async Task Coordinator_StartAsync_WithoutOwner_LeavesReceipts()
+    {
+        var harness = new OutboxSyncHarness(OwnerId, Start);
+        await CreateReceiptAsync(harness, OwnerId, "key-owner", Start.AddDays(-31));
+        var sync = new SessionFakeSync();
+        var outbox = new OutboxService(
+            harness.Store,
+            new OutboxFixedOwnerProvider(OwnerId),
+            harness.Events,
+            sync,
+            harness.Clock);
+        using var coordinator = new OutboxSyncCoordinator(
+            outbox,
+            sync,
+            harness.Store,
+            harness.Connectivity,
+            harness.Session,
+            harness.Clock);
+
+        await coordinator.StartAsync();
+
+        Assert.Single(await harness.Store.GetReceiptsAsync(OwnerId));
+    }
+
+    [Fact]
+    public async Task Coordinator_MaintenanceTick_NotDue_DoesNotClean()
+    {
+        var harness = new OutboxSyncHarness(OwnerId, Start);
+        var cache = new InMemoryLocalCache(harness.Clock);
+        var sync = new SessionFakeSync();
+        var outbox = new OutboxService(
+            harness.Store,
+            new OutboxFixedOwnerProvider(OwnerId),
+            harness.Events,
+            sync,
+            harness.Clock);
+        using var coordinator = new OutboxSyncCoordinator(
+            outbox,
+            sync,
+            harness.Store,
+            harness.Connectivity,
+            harness.Session,
+            harness.Clock,
+            cache,
+            ownerProvider: new OutboxFixedOwnerProvider(OwnerId));
+
+        await coordinator.StartAsync();
+        await CreateReceiptAsync(harness, OwnerId, "key-owner", Start.AddDays(-31));
+
+        Assert.Equal(0, await coordinator.RunMaintenanceTickAsync());
+        Assert.Single(await harness.Store.GetReceiptsAsync(OwnerId));
+    }
+
+    [Fact]
+    public async Task Coordinator_MaintenanceTick_AfterDay_CleansReceiptsAndSlots()
+    {
+        var harness = new OutboxSyncHarness(OwnerId, Start);
+        var cache = new InMemoryLocalCache(harness.Clock);
+        var sync = new SessionFakeSync();
+        var outbox = new OutboxService(
+            harness.Store,
+            new OutboxFixedOwnerProvider(OwnerId),
+            harness.Events,
+            sync,
+            harness.Clock);
+        using var coordinator = new OutboxSyncCoordinator(
+            outbox,
+            sync,
+            harness.Store,
+            harness.Connectivity,
+            harness.Session,
+            harness.Clock,
+            cache,
+            ownerProvider: new OutboxFixedOwnerProvider(OwnerId));
+
+        await coordinator.StartAsync();
+        var oldReceipt = await CreateReceiptAsync(
+            harness,
+            OwnerId,
+            "key-old",
+            Start.AddDays(-31));
+        var freshReceipt = await CreateReceiptAsync(
+            harness,
+            OwnerId,
+            "key-fresh",
+            Start.AddHours(23));
+        var otherOldReceipt = await CreateReceiptAsync(
+            harness,
+            OtherOwnerId,
+            "key-other-old",
+            Start.AddDays(-31));
+        var oldFailed = await harness.Store.EnqueueAsync(
+            OwnerId,
+            OutboxOperations.SetFavorite(BarberId, true) with { IdempotencyKey = "failed-key" },
+            Start.AddDays(-31));
+        await harness.Store.ClaimAsync(OwnerId, oldFailed.Id, Start.AddDays(-31));
+        await harness.Store.MarkAsync(
+            OwnerId,
+            oldFailed.Id,
+            OutboxOperationStatus.Failed,
+            httpStatus: 400,
+            errorCode: "some.code",
+            errorCodes: ["some.code"],
+            nextAttemptAt: null,
+            now: Start.AddDays(-31));
+        var staleKey = CacheKeys.Public(
+            CacheKeys.BarberSlots(
+                BarberId,
+                Guid.Parse("9eb00000-0000-4000-8000-0000000000c1"),
+                null,
+                new DateOnly(2026, 12, 20)));
+        var oldGenericKey = CacheKeys.Public("old");
+
+        harness.Clock.Now = Start.AddDays(-31);
+        await cache.WriteAsync(oldGenericKey, "old");
+        harness.Clock.Now = Start.AddHours(-1);
+        await cache.WriteAsync(staleKey, "stale");
+        harness.Clock.Now = Start.AddDays(1);
+
+        await coordinator.RunTimerTickAsync();
+
+        var remaining = Assert.Single(await harness.Store.GetReceiptsAsync(OwnerId));
+
+        Assert.Equal(freshReceipt, remaining.OperationId);
+        Assert.NotEqual(oldReceipt, remaining.OperationId);
+        Assert.Null(await cache.ReadAsync<string>(staleKey));
+        Assert.Null(await cache.ReadAsync<string>(oldGenericKey));
+        Assert.Null(await harness.Store.GetOperationAsync(OwnerId, oldFailed.Id));
+        Assert.Equal(
+            otherOldReceipt,
+            Assert.Single(await harness.Store.GetReceiptsAsync(OtherOwnerId)).OperationId);
+    }
+
+    [Fact]
+    public async Task Coordinator_MaintenanceTick_WhileRunning_SkipsSecondRun()
+    {
+        var harness = new OutboxSyncHarness(OwnerId, Start);
+        var cache = new BlockingLocalCache();
+        var sync = new SessionFakeSync();
+        var outbox = new OutboxService(
+            harness.Store,
+            new OutboxFixedOwnerProvider(OwnerId),
+            harness.Events,
+            sync,
+            harness.Clock);
+        using var coordinator = new OutboxSyncCoordinator(
+            outbox,
+            sync,
+            harness.Store,
+            harness.Connectivity,
+            harness.Session,
+            harness.Clock,
+            cache,
+            ownerProvider: new OutboxFixedOwnerProvider(OwnerId));
+
+        await coordinator.StartAsync();
+        harness.Clock.Now = Start.AddDays(1);
+        cache.BlockNextRemoval();
+
+        var first = coordinator.RunMaintenanceTickAsync();
+
+        Assert.True(cache.Entered.Task.IsCompleted);
+        Assert.Equal(0, await coordinator.RunMaintenanceTickAsync());
+
+        cache.Release();
+        Assert.Equal(0, await first);
+    }
+
     private static OutboxOwnerProvider CreateProvider(
         OutboxSyncHarness harness,
         InMemoryLocalCache cache) =>
@@ -221,6 +502,40 @@ public sealed class OutboxSessionTests
         await harness.Session.AdoptAsync(new StoredTokens(Jwt(ownerId), "refresh"));
     }
 
+    private static Task<Guid> CreateReceiptAsync(
+        OutboxSyncHarness harness,
+        string key,
+        DateTimeOffset completedAt) =>
+        CreateReceiptAsync(harness, OwnerId, key, completedAt);
+
+    private static async Task<Guid> CreateReceiptAsync(
+        OutboxSyncHarness harness,
+        Guid ownerId,
+        string key,
+        DateTimeOffset completedAt)
+    {
+        var request = OutboxOperations.CreateBooking(
+            BarberId,
+            Guid.NewGuid(),
+            null,
+            Guid.NewGuid(),
+            new DateOnly(2026, 12, 20),
+            Start,
+            null,
+            2400m) with { IdempotencyKey = key };
+        var enqueued = await harness.Store.EnqueueAsync(ownerId, request, completedAt);
+        await harness.Store.ClaimAsync(ownerId, enqueued.Id, completedAt);
+        await harness.Store.CompleteWithReceiptAsync(
+            ownerId,
+            enqueued.Id,
+            OutboxOperationKind.CreateBooking,
+            enqueued.EntityKey,
+            Guid.NewGuid(),
+            completedAt);
+
+        return enqueued.Id;
+    }
+
     private static string Jwt(Guid id)
     {
         var json = JsonSerializer.Serialize(
@@ -231,6 +546,56 @@ public sealed class OutboxSessionTests
             .Replace('/', '_');
 
         return "eyJhbGciOiJIUzI1NiJ9." + encoded + ".signature";
+    }
+
+    /// <summary>
+    /// Кэш, который умеет задержать первую очистку: так видно, что второй тик не запускает
+    /// параллельный проход, а ждёт следующего расписания.
+    /// </summary>
+    private sealed class BlockingLocalCache : ILocalCache
+    {
+        private readonly TaskCompletionSource _release =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private bool _block;
+
+        public TaskCompletionSource Entered { get; } =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public void BlockNextRemoval() => _block = true;
+
+        public void Release() => _release.TrySetResult();
+
+        public async Task<int> RemoveOlderThanAsync(
+            string? keyPrefix,
+            TimeSpan maxAge,
+            CancellationToken cancellationToken = default)
+        {
+            if (_block)
+            {
+                _block = false;
+                Entered.TrySetResult();
+                await _release.Task.ConfigureAwait(false);
+            }
+
+            return 0;
+        }
+
+        public Task<CacheEntry<T>?> ReadAsync<T>(
+            string key,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult<CacheEntry<T>?>(null);
+
+        public Task WriteAsync<T>(
+            string key,
+            T value,
+            CancellationToken cancellationToken = default) =>
+            Task.CompletedTask;
+
+        public Task RemoveAsync(string key, CancellationToken cancellationToken = default) =>
+            Task.CompletedTask;
+
+        public Task ClearUserDataAsync(CancellationToken cancellationToken = default) =>
+            Task.CompletedTask;
     }
 
     private sealed class SessionFakeSync : IOutboxSync

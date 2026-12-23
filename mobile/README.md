@@ -561,6 +561,12 @@ zone and the «сегодня»/«завтра» word. A typical reminder:
 Мастер Иван · Стрижка · сегодня в 14:30
 ```
 
+Stage 4 adds no push, system notification or local notification for a booking confirmed by the
+offline outbox: the background worker writes a local receipt, and «Записи» show it the next time
+the person opens the app. The nine events, the channel and the toggle above are unchanged; the
+outbox's create, cancel and reschedule requests still reach the server through the same
+`IBookingsApi` client and carry `X-Client-Surface: app` (see below).
+
 The body says `завтра` when the visit is on the salon's next local date; an unknown IANA zone falls
 back to UTC, and missing snapshots simply drop out of the body (an empty salon gives the fallback
 title «Через час — визит к мастеру»). A customer message carries no customer name, phone or note —
@@ -748,8 +754,8 @@ and keyboard shortcuts are deliberately dropped — on a phone the gesture is th
 The interface is Russian and English, like the web. The approach is gettext: the key is the Russian
 source string, and `src/BarberSearch.Mobile.Core/Localization/messages/en.json` holds the English
 translation. Code calls `Loc.T("…")`; XAML uses `{loc:Translate Key='…'}`. A missing translation
-falls back to the Russian source instead of a key. The catalog holds **938 keys**, the cabinet
-strings included.
+falls back to the Russian source instead of a key. The catalog holds **1423 keys**, the cabinet
+and offline strings included.
 
 The language is chosen by the compact RU/EN pair at the top of the «Профиль» tab (the web's header
 switcher has no direct phone equivalent), defaults to Russian and is stored in `Preferences` under
@@ -787,11 +793,12 @@ stored codes, the System default and the write/read round-trip.
 Stage 1 makes reading screens show the last successful response when the device is offline or the
 server is unreachable. Online behavior is unchanged.
 
-- **Storage.** `Microsoft.Data.Sqlite` (the only new package) lives in
+- **Storage.** At stage 1 the only new package was `Microsoft.Data.Sqlite`, in
   `BarberSearch.Mobile.Core`; the database is `offline-cache.db` in the app's private data
   directory (`FileSystem.AppDataDirectory`). One table
   `cache_entry(key, payload, saved_at)` stores JSON (`ApiJson.Options`) and UTC timestamps.
-  `InMemoryLocalCache` is the test double.
+  `InMemoryLocalCache` is the test double. Stage 4 replaces that package with
+  `Microsoft.Data.Sqlite.Core` plus SQLCipher and encrypts the file — see below.
 - **Read policy.** `IOfflineReader.ReadAsync(key, fetch, maxAge)` is network-first: online it calls
   the API, writes a successful response and returns fresh data; when the request fails retryably
   (transport, 5xx, 408/429, timeout with a live caller token) or `IConnectivity.IsOnline` is
@@ -823,12 +830,14 @@ server is unreachable. Online behavior is unchanged.
   keys stay, and a cleanup failure never prevents `SessionEnded`. A session-less cold start runs
   the same cleanup in the background. The user cache survives process restarts and token rotation.
 - **Not in stage 1.** At this stage writes (POST/PUT/DELETE/PATCH) stay online-only and are not
-  queued or applied optimistically. Slots, city suggestions, images/media, tokens, the push
-  token, PIN/biometrics and theme/language are not cached. There is no background sync, outbox,
-  database encryption, image cache or realtime; cached screens refresh through their existing
-  triggers (screen appearance, pull-to-refresh, the 30 s bookings/cabinet timers, the 7 s support
-  timer, search and retry). Stage 2 later added the outbox and stage 3 the OS background sync,
-  delta and conflict handling; database encryption, media and realtime remain stage 4.
+  queued or applied optimistically. At that stage slots, city suggestions, images/media, tokens,
+  the push token, PIN/biometrics and theme/language were not cached. There is no background sync,
+  outbox, database encryption, image cache or realtime; cached screens refresh through their
+  existing triggers (screen appearance, pull-to-refresh, the 30 s bookings/cabinet timers, the 7 s
+  support timer, search and retry). Stage 2 later added the outbox, stage 3 the OS background
+  sync, delta and conflict handling, and stage 4 the slot cache, the public image cache, offline
+  booking creation/rescheduling and database encryption; realtime, silent push and local-first
+  screen reads remain out.
 - **How to verify.** `dotnet test tests/BarberSearch.Mobile.Core.Tests` covers the foundation
   (`OfflineReaderTests`, `SqliteLocalCacheTests`, `SessionCacheCleanerTests`,
   `TokenSessionCacheCleanupTests`, `OfflineTextTests`, `CacheKeysTests`) and the per-screen
@@ -848,14 +857,17 @@ never writes optimistic data into `ILocalCache` and the cache keeps only confirm
   (`ApiJson.Options`), `payload_version`, idempotency key, status (`Pending`/`InFlight`/`Failed`),
   attempts, timestamps and last error; `outbox_meta` with `schema_version` and the last resolved
   `owner_id`. Indexes: unique `(owner_id, idempotency_key)`, `(owner_id, entity_key, seq)` and
-  `(owner_id, status, seq)`. Same `Microsoft.Data.Sqlite` package, no ORM, no encryption. An
-  unknown schema version fails closed (no sends, no automatic deletion).
+  `(owner_id, status, seq)`. Same `Microsoft.Data.Sqlite` package, no ORM and no encryption at
+  stage 2; stage 4 migrates this database to SQLCipher and adds the receipt table (schema 3) —
+  see below. An unknown schema version fails closed (no sends, no automatic deletion).
 - **Operations.** `FavoriteSet`, `BookingCancel`, `ReviewCreate`, `ReviewUpdate`, `ReviewDelete`,
   `SupportMessageSend`, `SupportRequestCreate` and `ProfileUpdate`. Every one of them goes
   through `IOutbox.EnqueueAsync` in production even when the network is available; a sync run is
   requested immediately. `IOutbox` is optional in ViewModel constructors so the old direct-API
-  path remains for tests and screens without DI. Booking creation/rescheduling, barber cabinet,
-  admin, avatar/media, auth, push registration and support `MarkReadAsync` stay online-only.
+  path remains for tests and screens without DI. At stage 2 booking creation/rescheduling, barber
+  cabinet, admin, avatar/media, auth, push registration and support `MarkReadAsync` stayed
+  online-only; stage 4 adds booking creation and reschedule as outbox kinds, while the rest of
+  that list stays online.
 - **Idempotency keys.** One key per row, `Guid.NewGuid().ToString("N")`, created at enqueue and
   never changed by retries, recovery or manual retry. Server-checked keys are request fields:
   `POST reviews` and `POST support/requests` carry `idempotencyKey` (a replay with the same body
@@ -896,9 +908,9 @@ never writes optimistic data into `ILocalCache` and the cache keeps only confirm
 - **Not in stage 2.** OS background sync (WorkManager/BGTaskScheduler), delta/`updatedAt`/
   tombstones, realtime, database or payload encryption, media in the outbox, booking creation or
   rescheduling, barber/admin operations, and the write operations listed as online-only above.
-  Stage 3 adds the OS background sync, delta, tombstones and conflict handling; realtime,
-  database or payload encryption, media in the outbox and booking creation/rescheduling remain
-  out (stage 4).
+  Stage 3 adds the OS background sync, delta, tombstones and conflict handling; stage 4 adds
+  booking creation/rescheduling and encrypts the databases. Realtime, a separate
+  payload-encryption layer, media in the outbox and silent push remain out.
 - **How to verify.** `dotnet test tests/BarberSearch.Mobile.Core.Tests` covers the outbox store,
   service, sync engine, owner/session and text (`SqliteOutboxStoreTests`, `OutboxServiceTests`,
   `OutboxSyncServiceTests`, `OutboxOwnerProviderTests`, `OutboxSessionTests`, `OutboxTextTests`)
@@ -948,11 +960,12 @@ sends first and delta second, and the delta engine never writes the stage 1 snap
   `deleted_at`, `is_deleted`, JSON payload in `ApiJson.Options`, generation) and `sync_meta`
   (`schema_version = 1`); an unknown schema fails closed. The owner is in every row and cursor,
   one owner's data is invisible to another, and a page and its cursor are one transaction. The
-  `offline-outbox.db` moves to schema version 2: `outbox_operation` gains `conflict_json` and the
-  status `Conflict`, the v1 → v2 migration copies every row and `seq` in one transaction, and an
-  unknown version still fails closed. The v2 database is unreadable by a stage 2 build, so
-  rolling the app back requires clearing it or reinstalling. Neither database is encrypted
-  (encryption moved to stage 4).
+  `offline-outbox.db` moves to schema version 2 at stage 3: `outbox_operation` gains
+  `conflict_json` and the status `Conflict`, the v1 → v2 migration copies every row and `seq` in
+  one transaction, and an unknown version still fails closed. The v2 database is unreadable by a
+  stage 2 build, so rolling the app back requires clearing it or reinstalling. At stage 3 neither
+  database was encrypted; stage 4 moves the outbox to schema 3 (receipts) and encrypts all three
+  with SQLCipher — see below.
 - **Delta and the cache.** Delta does not write `ILocalCache`, the outbox or the screens.
   An `ISyncEvents.Changed` event is a logical invalidation: an active screen re-reads the first
   page or the current state through its normal path, and its own network response refreshes the
@@ -975,9 +988,9 @@ sends first and delta second, and the delta engine never writes the stage 1 snap
   person is not promised a night-time or instant background sync — opening the app catches up.
   Periodic work is ensured at sign-in and cancelled on sign-out. The worker never opens Shell,
   pages or dialogs, never asks for permissions and shows no UI; it calls outbox and then delta
-  with the same single-flight Core services as the foreground and logs only operation ids,
-  kinds, statuses, HTTP and error codes and counts — never payloads, texts, names, phones,
-  emails, tokens or idempotency keys.
+  with the same single-flight Core services as the foreground and logs only event, resource,
+  kind, outcome, HTTP and error codes and counts — never payloads, texts, names, phones, emails,
+  tokens, idempotency keys, URLs or operation ids.
 - **No foreground service, sync notification or push wake-up.** A conflict found in the background is
   stored silently and appears the next time the person opens the app. There is no foreground
   service, no persistent notification, no local notification for conflicts and no FCM/APNs
@@ -1021,11 +1034,11 @@ sends first and delta second, and the delta engine never writes the stage 1 snap
   borders, labels, fonts and button styles; no new design token, icon, animation or local
   notification is introduced.
 - **Not in stage 3.** Offline booking creation/rescheduling (the slot cache and “slot is taken”
-  choice are a stage 4 slice), database/outbox/sync/payload encryption (moved to stage 4), media
-  and the image cache, realtime/WebSocket/SSE, silent push/APNs and push as a sync trigger,
-  delta for the cabinet/admin/notifications/counters/public catalogues, and a local-first read
-  from the canonical layer (screens still re-read the network). The eight outbox operation kinds
-  are unchanged.
+  choice), database encryption and the image cache were still out; stage 4 adds all three (see
+  below). Realtime/WebSocket/SSE, silent push/APNs and push as a sync trigger, delta for the
+  cabinet/admin/notifications/counters/public catalogues, and a local-first read from the
+  canonical layer (screens still re-read the network) remain out. Stage 3 left the eight outbox
+  operation kinds unchanged; stage 4 appends `CreateBooking` and `RescheduleBooking`.
 - **How to verify.** `dotnet test tests/BarberSearch.Mobile.Core.Tests` covers the store, delta
   engine and API, triggers, background runner, outbox schema 2/conflict/resolver and the
   screens' sync events (`SqliteSyncStoreTests`, `DeltaSyncServiceTests`, `SyncApiTests`,
@@ -1049,6 +1062,250 @@ sends first and delta second, and the delta engine never writes the stage 1 snap
   then check `409 current`, «Нужно решить», the three choices and the hub counter; with quick
   sign-in enabled, kill the process and let the background job run — it must finish `NoSession`
   without a dialog.
+
+## Offline booking, media and encryption (stage 4)
+
+Stage 4 closes the offline user scenario: a booking can be created and rescheduled without a
+connection, public avatars and portfolio images stay viewable offline, and the three local
+databases are encrypted. It also adds local-only diagnostics, retention cleanup and a local-data
+reset path. Stages 1–3 keep their behaviour; the outbox gains two booking kinds and a receipt
+table, while the delta layer gains no new resources.
+
+### Booking and reschedule
+
+- **Outbox-first, even online.** `CreateBooking` and `RescheduleBooking` are outbox kinds 9 and 10.
+  Every production call goes through `IOutbox.EnqueueAsync` and requests a run immediately; the
+  direct API call remains only where `IOutbox` is not supplied (compatibility tests and DI-less
+  screens), never as a second production path. The row's key is sent as `idempotencyKey` and does
+  not change across retries.
+- **Nothing is confirmed before the server answers.** A new booking shows «Ожидает подтверждения»
+  and a reschedule shows «Перенос ожидает подтверждения». A pending creation is a synthetic row
+  in «Предстоящие» with the cached price marked as preliminary, and it stays out of history and
+  confirmed counters; after `Completed` the server booking replaces it. A reschedule keeps the old
+  confirmed time on the existing card until `Completed`, when «Записи» apply the new time after
+  their normal re-read.
+- **The server is the final authority for price and version.** Creation sends the `expectedPrice`
+  the customer saw (when the service price was known); the server compares it with the current
+  service price at send time, and a difference is `409 booking.create.priceChanged` instead of a
+  silent price change. Reschedule sends the row's key and, when the snapshot carries it,
+  `expectedUpdatedAt` from the new `BookingResponse.UpdatedAt` field; an old snapshot sends
+  `null`. A repeat of the same reschedule key and time is a success (even after the booking became
+  terminal), the same key with a different time is `409 booking.reschedule.idempotencyConflict`,
+  and a different expected version is `409 booking.update.concurrencyConflict` (the server side is
+  in `../backend/AGENT.md` §23.8).
+- **Conflicts are decided by the person.** Slot, price, time and terminal-status conflicts move the
+  operation to `Conflict`, which is not retried automatically and blocks later operations of the
+  same entity in FIFO order. `booking-conflict?id=<operationId>` shows the customer's variant, the
+  server snapshot when the server sent `current`, and — online only — a fresh slot grid or the new
+  public price. Choosing another slot or price resolves the same row through
+  `IOutboxConflictResolver` and keeps its idempotency key; «Оставить серверное» deletes the
+  operation. A reschedule `409` without `current` stays `Failed` (old server); creation never has
+  `current`. Terminal idempotency-key conflicts, `404` and other non-retryable `4xx` stay
+  `Failed`; `429`, `5xx`, transport and lock timeouts stay retryable `Pending`.
+- **Slot cache.** Creation slots live in the public cache namespace (they survive sign-out);
+  reschedule slots live in the user namespace (cleared with the user cache on sign-out and
+  `401`). A cached day is fresh for 10 minutes and usable stale for up to 24 hours with a visible
+  warning; older entries are deleted. The cache reports `Fresh` (online), `CachedFresh` (up to
+  10 minutes), `CachedStale` (up to 24 hours) or `Unavailable` (nothing usable or a storage
+  failure). Past dates and slots starting within the next five minutes or earlier are filtered out
+  before display. The server checks slot, price and version again at send time. A singleton
+  invalidator subscribed to `IOutboxEvents` deletes the exact day key on enqueue and on each
+  terminal outcome (`Completed`, `Conflict`, `Failed`, `Deleted`), but not on `Retrying`; screens
+  do not duplicate this. An unresolved creation hides its slot from the grid, and any unresolved
+  reschedule blocks another reschedule of the same booking.
+- **Receipts, no system notification.** Completing a booking removes the outbox row and writes
+  `outbox_receipt` in one transaction. «Записи» show «Запись подтверждена.» / «Время записи
+  перенесено.» from the first unseen receipt and mark it seen after showing it. Receipts are
+  owner-scoped, survive `401` and are removed on explicit logout. There is no system notification,
+  local notification or new push event/channel for the mobile booking result; the existing push
+  events are unchanged. The background worker never opens UI; a booking it confirms leaves a
+  receipt for the next opening of «Записи».
+- **Background worker.** Android WorkManager and iOS `BGTaskScheduler` keep driving the same
+  single-flight outbox and delta services. A missing or unusable local key yields
+  `StorageUnavailable`, which the platform workers treat as success without a tight retry: no
+  request, no UI, no reset and no biometric/PIN prompt. The quick-sign-in limit still stands:
+  after process death the worker cannot read a sealed pair, returns `NoSession` and makes no
+  request. No background credential exists.
+
+### Public image cache
+
+- **What is cached.** Only public images the client screens already show: the barber's avatar and
+  portfolio tiles/viewer, through the existing `sm/md/lg` URLs. Admin/cabinet images stay
+  authorized byte reads through the media API and are not cached; user-picked files before upload,
+  push icons, email/external images and interface icons are out of scope.
+- **Limits and layout.** 64 MB total, at most 500 entries, at most 8 MB per file, 30-day TTL from
+  the stored time, and LRU eviction by last use when either bound is exceeded. Files live in
+  `FileSystem.CacheDirectory/media-cache`, named `sha256(url).{ext}`; `index.json` stores only the
+  URL hash, file name, size and two timestamps, never the URL. A missing or corrupt index discards
+  orphaned files and starts clean.
+- **Fetch and privacy.** A separate `HttpClient` has no auth handler, no Authorization header, no
+  cookies, no `X-Client-Surface` and no retry. It sends only `GET`, accepts `200` with
+  `Content-Type: image/*`, checks the JPEG/PNG/WebP/GIF signature and an 8 MB stream cap, and does
+  not cache `no-store`, `401`/`403`/`404`/`429`/`5xx` or non-image responses. Offline it does not
+  touch the network; concurrent requests for one URL share one fetch. The files are **not
+  encrypted** — these are public images in the app's private cache directory, excluded from
+  backups and cleared on explicit logout and local-data reset (not on `401`). There is no
+  root/jailbreak protection. Diagnostics carry only the outcome, size and duration, never URL,
+  file name or content.
+- **Prefetch and controls.** After a card loads, `BarberCardViewModel` prefetches only the avatar
+  and at most four portfolio thumbnails (no full-size originals, no admin images, no
+  background/offline prefetch, at most two at a time). `CachedImage` renders the card hero,
+  portfolio tiles and full-screen viewer (the thumbnail is `FallbackSourceUrl`); it shows cache
+  files through `ImageSource.FromFile`, never `UriImageSource` on the cached path, cancels a
+  previous load when a recycled template changes its URL, and falls back to the secondary address
+  and then the text placeholder. On MAUI 10.0.110 `Image` has no public `IsLoadingFailed`, so the
+  control's reflective failure hook is inert there: a file that passes the cache's
+  type/signature/size checks but fails to decode has no platform failure callback and can leave
+  an empty frame instead of the fallback. The cache's validation and the address/text fallbacks
+  are the real protection; the platform failure event should not be described as working.
+
+### SQLCipher and local data
+
+- **Packages and provider.** `BarberSearch.Mobile.Core` uses `Microsoft.Data.Sqlite.Core` 10.0.16
+  and `SQLitePCLRaw.bundle_e_sqlcipher` 2.1.11 (pinned exactly). `SQLitePCL.Batteries_V2.Init()`
+  runs once before the first connection, and the connection factory requires a non-empty
+  `PRAGMA cipher_version` before opening any database. The key is applied with `PRAGMA key` before
+  any other SQL. The three files (`offline-cache.db`, `offline-outbox.db`, `offline-sync.db`) are
+  opened only through the factory and encrypted whole.
+- **The key.** 32 random bytes from `RandomNumberGenerator`, stored base64 in `SecureStorage` under
+  `offline.dataKey.v1` and passed to SQLCipher as a raw hex key. It is not a password, not derived
+  from a device id, and has no KDF per connection; one key serves the installation, there is no
+  rotation, and it is not part of `ISessionDataCleaner`: sign-out and `401` keep it.
+  `SecureStorageTokenStore` now removes only its own token key and no longer calls `RemoveAll`;
+  the local-data reset is the only path that removes this key.
+- **Migration.** Before any store opens, each file is classified by its first bytes. An
+  unencrypted database is checkpointed, exported through `sqlcipher_export` to `*.migrating`,
+  verified with `integrity_check`, its old sidecars removed, and atomically renamed over the
+  original; the original remains until the export is verified. The key is created before that
+  migration and only when no encrypted database already exists; if an encrypted database exists
+  without a key, no new key is generated (`KeyMissing`). WAL/SHM are handled; a failed migration
+  leaves the original and retries later. Unknown or corrupt encrypted files are not silently
+  recreated.
+- **Fail-closed and reset.** The factory exposes `Migrating`, `Ready`, `KeyMissing`, `KeyInvalid`,
+  `StorageUnavailable` and `ResetPending`; only `Ready` opens stores. In any other state the app
+  stays online, no plaintext fallback is created, and no key is regenerated over existing data.
+  The «Офлайн-режим» row in «Профиль» (visible after sign-in) opens `offline-status`, which shows
+  the state, queue counters, media-cache size, process counters and the last safe public error
+  code. When the state is `KeyMissing`, `KeyInvalid` or `StorageUnavailable`, the screen offers a
+  reset: it only sets a flag and clears the media cache immediately; at the next start, before
+  stores open, the three databases, their sidecars and temporary files and the key are deleted and
+  the flag is cleared. The account stays signed in; if any file cannot be deleted, the flag stays
+  for the next start.
+- **Outbox schema and session boundary.** The outbox moves to schema version 3 with
+  `outbox_receipt` (owner, kind, entity key, optional server booking id, completed/seen times);
+  migration from v2 is transactional and keeps rows and `seq`, and an unknown version still fails
+  closed. `401`/session end keeps the outbox, conflicts, receipts, sync data and media cache, and
+  pauses sending; the existing `ISessionDataCleaner` still clears the `user:` cache (including
+  reschedule slots) when the session ends. Explicit logout clears the current owner's outbox
+  (with receipts), sync data, `user:` cache (including reschedule slots) and the media cache, and
+  cancels scheduled background work; it does not delete the encryption key, so the same user can
+  read the encrypted data again. The public slot cache survives. Another account cannot see or
+  send the previous owner's operations. A pre-stage-4 build cannot open the encrypted files;
+  rolling back requires clearing local data or reinstalling.
+
+### Local diagnostics and retention
+
+- **Diagnostics are local only.** `IOfflineDiagnostics` and the existing `ISyncDiagnostics` share
+  one adapter over `ILoggerFactory`, and `OfflineMetrics` holds in-memory process counters (outbox
+  enqueues/success/errors/conflicts, booking queued/sent/conflicts/confirmed, delta runs/errors,
+  media hits/misses/evictions, slot freshness, migration/reset/maintenance/background counts and
+  last durations). The allowed fields are area/event, operation kind, outcome, count, duration,
+  size, HTTP status and a public error code. Payloads, names, phones, emails, texts, tokens,
+  idempotency keys, URLs, owner, and user/entity/operation ids are never logged; the optional
+  operation id on a sync event is not written out. Nothing is sent to the server, written to disk,
+  or turned into analytics, remote config, A/B tests or crash reports.
+- **Retention.** Client: `Failed` outbox rows 30 days, `Conflict` never, seen receipts 7 days and
+  any receipt 30 days, cache entries 30 days, slot entries 24 hours. The coordinator runs this
+  cleanup at start. Client `sync_entity` tombstones are not purged by age, because the canonical
+  layer keeps them for future local-first reads. Server-side tombstones live 90 days and a cursor
+  older than that gets `409 sync.cursor.reset` so the client does a full sync and cannot miss a
+  deletion (`../backend/AGENT.md` §23.8); the client already resets on that code.
+
+### Platforms, backup and background
+
+- **Android.** `allowBackup` stays `true`, but `backup_rules.xml` (Android 11 and below) and
+  `data_extraction_rules.xml` (Android 12+, cloud backup and device transfer) exclude the three
+  database files with their sidecars and the temporary `.migrating` files, the encrypted
+  `SecureStorage` preferences file, and `cache/media-cache`. The SQLCipher key is in Android
+  Keystore and is not backed up. A copy restored without that key cannot be opened; the app fails
+  closed and offers the reset path rather than opening an empty store.
+- **iOS.** Each database and its sidecars get
+  `NSFileProtection.CompleteUntilFirstUserAuthentication` (available to the background worker
+  after the first unlock, not before), and the database files plus the private `media-cache`
+  directory are excluded from iCloud backup. The `SecureStorage` Keychain entry uses the MAUI
+  after-first-unlock accessibility. The iOS target needs macOS with Xcode; it cannot be built on
+  Windows, and no macOS or device verification was run for this stage in this workspace.
+- **Background differences.** Android uses WorkManager (periodic minimum 15 minutes, network
+  constraint, one-time work; expedited only on API 31+ so no foreground service is raised). iOS
+  uses `BGTaskScheduler` refresh and processing tasks; Apple controls whether and when they run,
+  and the idle refresh is not scheduled closer than 15 minutes. Both workers show no UI, ask for no
+  permission and use no biometric/PIN; both treat `StorageUnavailable` as success without a tight
+  retry. Background frequency is not made more aggressive, and no new alarm, foreground service,
+  polling loop or push wake-up is added.
+
+### Build, test and verification
+
+The build and test commands are unchanged: `dotnet test tests/BarberSearch.Mobile.Core.Tests` and
+`dotnet build src/BarberSearch.Mobile/BarberSearch.Mobile.csproj -f net10.0-android`. The iOS
+target still requires macOS. Automated on Windows are the Core xunit tests and the Android build;
+Android runtime database opening with the native SQLCipher library, Android backup/transfer, iOS
+file protection, iCloud exclusion and iOS `BGTaskScheduler` behavior are platform checks, not
+covered by this workspace.
+
+The SQLCipher coverage is real in the test runtime: `SqlCipherAvailabilityTests` requires a
+non-empty `PRAGMA cipher_version`, and `EncryptedStoreTests` opens, writes and reads encrypted
+databases. `LocalDataMigrationTests`, `LocalDataKeyProviderTests`, `LocalDatabaseResetTests`,
+`LocalDataInitializerTests` and `LocalDataProtectionTests` cover migration, key resolution,
+deferred reset and the platform hook. The stage-4 surface also includes `SlotCacheTests`,
+`SlotCacheInvalidatorTests`, `BookingSlotOverlayTests`, `MediaCacheTests`,
+`OfflineDiagnosticsTests`, `OfflineMetricsTests`, `BookingConflictResolverTests`,
+`BookingConflictViewModelTests`, `BookingOutboxTextTests`, `OutboxSyncBookingTests`,
+`SqliteOutboxStoreV3Tests`, `BookingsStage4OfflineTests`, `RescheduleStage4OutboxTests` and
+`BarberStage4BookingTests`, plus the per-screen stage-4 outbox tests. No fixed test total is
+quoted here: the counts in earlier revisions were slice snapshots and are not maintained.
+
+**Android rebuild caveat.** The package set changed from `Microsoft.Data.Sqlite` to
+`Microsoft.Data.Sqlite.Core` plus the SQLCipher bundle. As with any Android package change, an
+old `obj`/`bin` can keep stale resource ids: if the app starts and dies with
+`This component requires that you specify a valid TextAppearance attribute`, delete
+`src/BarberSearch.Mobile/obj` and `bin` and rebuild (see «Build and run»).
+
+How to verify on a device/emulator:
+
+1. **Encrypted databases.** Sign in, browse, queue an operation offline and let delta run, then
+   inspect the app's `files/` directory from a debuggable build. `offline-cache.db`,
+   `offline-outbox.db` and `offline-sync.db` (and their sidecars) must not start with the 16-byte
+   SQLite header `SQLite format 3\0`; they should open only with SQLCipher and the key in
+   `SecureStorage`. This runtime check is needed because the xunit tests use the Windows SQLCipher
+   runtime.
+2. **Backup and restore.** Check the compiled manifest and both rule files, then on an Android 11-
+   or 12+ test device run a backup/restore or device transfer; the three databases with sidecars,
+   the `SecureStorage` preferences file and `cache/media-cache` must be absent. A restore without
+   the Keystore key must fail closed (`KeyMissing`/`KeyInvalid`) and show the reset path, not open
+   a plaintext or empty store.
+3. **Session and `401`.** Queue an operation offline, force a `401` (for example change the
+   password from another device), and check that the queue, conflicts, sync data, receipts and
+   media remain while sending is paused; sign in as the same user and let it drain. Explicit
+   logout must remove that owner's outbox, receipts, sync, `user:` cache and media while leaving
+   the encryption key, and another account must see none of it. A reset requested on
+   `offline-status` must remove databases and key at the next start while keeping the sign-in and
+   clearing the media cache immediately.
+4. **Background.** With quick sign-in enabled, kill the process and let the scheduled job run; it
+   must finish `NoSession` with no UI. With a missing/unusable local key it must finish
+   `StorageUnavailable` without retry, UI or reset. The runner outcomes are unit-tested; the OS
+   scheduling itself is platform-specific.
+
+### What remains after stage 4
+
+- Background credential and synchronization after process death when quick sign-in is enabled.
+- Realtime/WebSocket/SSE, silent push/APNs and push-triggered wake-up.
+- Delta for the cabinet/admin/public data/counters and local-first screen reads.
+- Server analytics/telemetry, remote config, A/B testing and crash reporting.
+- Root/jailbreak attestation, key rotation and encryption of media on disk.
+- Further background-frequency and iOS-scheduling tuning based on real metrics.
+
+The app does not promise realtime, silent push, a background credential, key rotation or media
+encryption; those remain out of stage 4.
 
 ## Build and run
 
@@ -1133,15 +1390,14 @@ give `Disabled`), the registrar lifecycle (session started/ended and generations
 sign-out-before-logout ordering, failed-unregister retry, transient failure, one `POST` per token,
 marker clearing), the push API client (both calls are `204` without a body, `ProblemDetails` on
 errors), payload parsing and the «Записи» route, and the «Профиль» switch with its
-denied/unavailable texts and the no-hint rule for a transient failure — 47 new cases, **624 tests**
-in total. The booking-creation event adds two payload-routing cases (a `booking.created` tap opens
-«Записи», with or without `bookingId`), and the barber confirmation, cancellation and reschedule
-events add three more, which brings the suite to **842 tests**. The cabinet slice adds the gate
-and the four section ViewModels, the seven child screens' ViewModels and the five cabinet API
-clients; it brings the suite to **1402 tests**. Later slices bring it to **1688 tests**. The
+denied/unavailable texts and the no-hint rule for a transient failure — 47 new cases. The
+booking-creation event adds two payload-routing cases (a `booking.created` tap opens «Записи»,
+with or without `bookingId`), and the barber confirmation, cancellation and reschedule events add
+three more. The cabinet slice adds the gate and the four section ViewModels, the seven child
+screens' ViewModels and the five cabinet API clients. The
 specialization-grouping slice adds the catalogue order over the API one, the preserved API order
 inside a category, omitted empty categories, the six Russian and English category titles, and the
-specialization field's text and `null` reset (9 cases), bringing the suite to **1697 tests**. The
+specialization field's text and `null` reset (9 cases). The
 price-list slice adds the catalogue category order over the API one, the unknown category last, the
 specialization grouping and the Russian collation, the name and `barberServiceId` tie-breakers, the
 non-mutating sort, the card's sorted price list with the slot picker kept in API order, and the
@@ -1150,7 +1406,7 @@ specialization-grouping slice moves the specialization from a per-row pill to a 
 both screens and marks each service name with «• »: it adds the two pure builders' cases — headings
 in first-appearance order, rows kept in source order, interleaved services collected under one
 heading, the blank-specialization tail, the cabinet's hidden services in API order — and the two
-ViewModels' rebuilt groups (12 cases), bringing the suite to **1719 tests**. The page layer, the two
+ViewModels' rebuilt groups (12 cases). The page layer, the two
 page timers and the platform intents are not covered —
 `AGENT.md` §5 says where the risk sits. The Android build
 stays at 0 warnings; the iOS C# compile is clean after an iOS
@@ -1159,12 +1415,14 @@ stays at 0 warnings; the iOS C# compile is clean after an iOS
 `IPushPermission.cs` entry. No real FCM delivery was exercised: there is no Firebase project, so the
 transport is covered by stubs and the backend integration tests use a capturing sender. The
 barber-statistics slice adds the client, the formatters, the ViewModel and the route (69 cases),
-bringing the suite to **2571 tests**; its recorded Android build
+and its recorded Android build
 (`dotnet build src/BarberSearch.Mobile/BarberSearch.Mobile.csproj -f net10.0-android`) is green
 with 0 warnings. The endpoint slice adds five invariants of the production address (`https`,
-trailing slash, default port, route join, the Policy link on the same host), bringing the suite to
-**2576 tests**; both Android builds — the default one and `-p:LocalBackend=true` — are green with
-0 warnings.
+trailing slash, default port, route join, the Policy link on the same host); both Android builds —
+the default one and `-p:LocalBackend=true` — are green with 0 warnings. The offline slices,
+including stage 4, add the tests listed in the stage sections above (store, sync, conflicts,
+SQLCipher, media cache, diagnostics and the per-screen booking/slot tests). No fixed test total is
+quoted here: the totals in earlier revisions were slice snapshots and are not maintained.
 
 ## iOS
 

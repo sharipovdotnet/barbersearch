@@ -1,4 +1,5 @@
 using System.Globalization;
+using BarberSearch.Mobile.Core.Offline;
 using BarberSearch.Mobile.Core.Sync;
 using Microsoft.Data.Sqlite;
 
@@ -24,6 +25,9 @@ public sealed class SqliteSyncStoreTests : IDisposable
     private static readonly Guid GoodId = Guid.Parse("a1b00000-0000-4000-8000-0000000000c1");
     private static readonly Guid BadId = Guid.Parse("a1b00000-0000-4000-8000-0000000000c2");
     private static readonly DateTimeOffset Now = new(2026, 12, 1, 10, 0, 0, TimeSpan.Zero);
+    private static readonly LocalDatabaseKey TestKey = new(
+        "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+        Convert.FromBase64String("AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="));
 
     private readonly string _directory =
         Path.Combine(Path.GetTempPath(), "klipp-sync-store-" + Guid.NewGuid().ToString("N"));
@@ -808,7 +812,7 @@ public sealed class SqliteSyncStoreTests : IDisposable
         await File.WriteAllTextAsync(blocker, "not a directory");
 
         using var store = new SqliteSyncStore(
-            Path.Combine(blocker, "offline-sync.db"),
+            new SqliteConnectionFactory(blocker, TestKey, new FixedTimeProvider(Now)),
             new FixedTimeProvider(Now));
 
         Assert.Equal(
@@ -958,13 +962,42 @@ public sealed class SqliteSyncStoreTests : IDisposable
         return generation;
     }
 
-    private SqliteSyncStore CreateStore(TimeProvider? timeProvider = null) =>
-        new(_databasePath, timeProvider ?? new FixedTimeProvider(Now));
+    private SqliteSyncStore CreateStore(TimeProvider? timeProvider = null)
+    {
+        var clock = timeProvider ?? new FixedTimeProvider(Now);
+
+        return new SqliteSyncStore(
+            new SqliteConnectionFactory(_directory, TestKey, clock),
+            clock);
+    }
+
+    private async Task<SqliteConnection> OpenDirectAsync()
+    {
+        SqlCipherInitializer.EnsureInitialized();
+
+        var connection = new SqliteConnection(DirectConnectionString());
+
+        try
+        {
+            await connection.OpenAsync();
+
+            using var command = connection.CreateCommand();
+            command.CommandText = $"PRAGMA key = \"x'{TestKey.RawKeyHex}'\";";
+            await command.ExecuteNonQueryAsync();
+
+            return connection;
+        }
+        catch
+        {
+            await connection.DisposeAsync();
+
+            throw;
+        }
+    }
 
     private async Task ExecuteAsync(string sql)
     {
-        await using var connection = new SqliteConnection(DirectConnectionString());
-        await connection.OpenAsync();
+        await using var connection = await OpenDirectAsync();
         using var command = connection.CreateCommand();
         command.CommandText = sql;
         await command.ExecuteNonQueryAsync();
@@ -972,8 +1005,7 @@ public sealed class SqliteSyncStoreTests : IDisposable
 
     private async Task<string?> ScalarAsync(string sql)
     {
-        await using var connection = new SqliteConnection(DirectConnectionString());
-        await connection.OpenAsync();
+        await using var connection = await OpenDirectAsync();
         using var command = connection.CreateCommand();
         command.CommandText = sql;
 
@@ -984,8 +1016,7 @@ public sealed class SqliteSyncStoreTests : IDisposable
 
     private async Task<List<string>> TableNamesAsync()
     {
-        await using var connection = new SqliteConnection(DirectConnectionString());
-        await connection.OpenAsync();
+        await using var connection = await OpenDirectAsync();
         using var command = connection.CreateCommand();
         command.CommandText =
             "SELECT name FROM sqlite_master "
@@ -1003,8 +1034,7 @@ public sealed class SqliteSyncStoreTests : IDisposable
 
     private async Task<List<string>> ColumnNamesAsync(string table)
     {
-        await using var connection = new SqliteConnection(DirectConnectionString());
-        await connection.OpenAsync();
+        await using var connection = await OpenDirectAsync();
         using var command = connection.CreateCommand();
         command.CommandText = $"SELECT name FROM pragma_table_info('{table}') ORDER BY cid;";
         using var reader = await command.ExecuteReaderAsync();
@@ -1020,8 +1050,7 @@ public sealed class SqliteSyncStoreTests : IDisposable
 
     private async Task<long> CountEntitiesAsync(Guid ownerId, SyncResource? resource = null)
     {
-        await using var connection = new SqliteConnection(DirectConnectionString());
-        await connection.OpenAsync();
+        await using var connection = await OpenDirectAsync();
         using var command = connection.CreateCommand();
         command.CommandText = resource is null
             ? "SELECT COUNT(*) FROM sync_entity WHERE owner_id = $owner;"
@@ -1040,8 +1069,7 @@ public sealed class SqliteSyncStoreTests : IDisposable
 
     private async Task<StateRow?> ReadStateRowAsync(Guid ownerId, SyncResource resource)
     {
-        await using var connection = new SqliteConnection(DirectConnectionString());
-        await connection.OpenAsync();
+        await using var connection = await OpenDirectAsync();
         using var command = connection.CreateCommand();
         command.CommandText =
             "SELECT cursor, generation, full_generation, full_cursor, updated_at "
@@ -1065,8 +1093,7 @@ public sealed class SqliteSyncStoreTests : IDisposable
 
     private async Task<EntityRow?> ReadEntityRowAsync(Guid ownerId, SyncResource resource, Guid entityId)
     {
-        await using var connection = new SqliteConnection(DirectConnectionString());
-        await connection.OpenAsync();
+        await using var connection = await OpenDirectAsync();
         using var command = connection.CreateCommand();
         command.CommandText =
             "SELECT owner_id, resource, entity_id, updated_at, deleted_at, is_deleted, "

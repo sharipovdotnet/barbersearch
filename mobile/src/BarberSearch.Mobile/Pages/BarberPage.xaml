@@ -38,19 +38,16 @@
                             StrokeShape="RoundRectangle 32"
                             StrokeThickness="0"
                             VerticalOptions="Start">
-                            <Grid>
-                                <Image
-                                    Aspect="AspectFill"
-                                    IsVisible="{Binding HasAvatar}"
-                                    Source="{Binding AvatarImageUrl}" />
-                                <Label
-                                    FontFamily="GeistSemiBold"
-                                    FontSize="22"
-                                    HorizontalOptions="Center"
-                                    IsVisible="{Binding ShowInitials}"
-                                    Text="{Binding Initials}"
-                                    VerticalOptions="Center" />
-                            </Grid>
+                            <!--
+                                Аватар идёт из медиа-кэша; при отсутствии картинки контрол сам
+                                показывает инициалы существующим шрифтом, как прежняя заглушка.
+                            -->
+                            <controls:CachedImage
+                                Aspect="AspectFill"
+                                FallbackFontFamily="GeistSemiBold"
+                                FallbackFontSize="22"
+                                FallbackText="{Binding Initials}"
+                                SourceUrl="{Binding AvatarImageUrl}" />
                         </Border>
 
                         <VerticalStackLayout Grid.Column="1" Spacing="4">
@@ -200,7 +197,11 @@
                                         <Border.GestureRecognizers>
                                             <TapGestureRecognizer CommandParameter="{Binding .}" Tapped="OnPhotoTapped" />
                                         </Border.GestureRecognizers>
-                                        <Image Aspect="AspectFill" Source="{Binding TileImageUrl}" />
+                                        <!--
+                                            Плитка показывает миниатюру из медиа-кэша: офлайн-просмотр
+                                            идёт через него, исходник загружается только в просмотре.
+                                        -->
+                                        <controls:CachedImage Aspect="AspectFill" SourceUrl="{Binding TileImageUrl}" />
                                     </Border>
                                 </DataTemplate>
                             </BindableLayout.ItemTemplate>
@@ -504,6 +505,36 @@
                             </controls:SlotGrid>
 
                             <!--
+                                Свежесть сетки из кэша: предупреждение стоит под слотами и не
+                                заменяет общую пометку этапа 1 о сохранённых данных карточки.
+                            -->
+                            <Border
+                                Padding="12"
+                                BackgroundColor="{AppThemeBinding Light={StaticResource Muted}, Dark={StaticResource MutedDark}}"
+                                IsVisible="{Binding HasSlotsCacheNotice}"
+                                Stroke="Transparent"
+                                StrokeShape="RoundRectangle 10">
+                                <Label
+                                    LineBreakMode="WordWrap"
+                                    Text="{Binding SlotsCacheNoticeText}" />
+                            </Border>
+
+                            <!--
+                                Часть слотов скрыта неразрешённой заявкой на запись: повторно
+                                предложить их нельзя до подтверждения или решения.
+                            -->
+                            <Border
+                                Padding="12"
+                                BackgroundColor="{AppThemeBinding Light={StaticResource Muted}, Dark={StaticResource MutedDark}}"
+                                IsVisible="{Binding HasPendingSlotOverlay}"
+                                Stroke="Transparent"
+                                StrokeShape="RoundRectangle 10">
+                                <Label
+                                    LineBreakMode="WordWrap"
+                                    Text="{Binding PendingSlotOverlayText}" />
+                            </Border>
+
+                            <!--
                                 Смена услуги: явно выбранное время не попало в новую сетку.
                                 Это отдельное состояние, а не ошибка отправки: сетка
                                 загрузилась, просто прежний старт не подходит новой
@@ -551,7 +582,14 @@
                                             LineBreakMode="WordWrap"
                                             Text="{Binding SummaryServiceText}"
                                             TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
-                                        <Label Text="{Binding SummaryPriceText}" />
+                                        <Label IsVisible="{Binding IsPriceFinal}" Text="{Binding SummaryPriceText}" />
+                                        <Label IsVisible="{Binding IsPriceProvisional}" Text="{Binding ProvisionalPriceText}" />
+                                        <Label
+                                            FontSize="12"
+                                            IsVisible="{Binding IsPriceProvisional}"
+                                            LineBreakMode="WordWrap"
+                                            Text="{loc:Translate Key='Цена уточняется после подтверждения.'}"
+                                            TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
                                     </VerticalStackLayout>
 
                                     <Label
@@ -559,6 +597,44 @@
                                         LineBreakMode="WordWrap"
                                         Text="{Binding BookingErrorText}"
                                         TextColor="{AppThemeBinding Light={StaticResource Destructive}, Dark={StaticResource DestructiveDark}}" />
+
+                                    <!--
+                                        Офлайн-заявка ещё не подтверждена сервером: статус,
+                                        причина конфликта/отказа и действия по ней. Подтверждённой
+                                        запись становится только после события Completed.
+                                    -->
+                                    <Border
+                                        Padding="12"
+                                        BackgroundColor="{AppThemeBinding Light={StaticResource Muted}, Dark={StaticResource MutedDark}}"
+                                        IsVisible="{Binding HasActiveBookingOperation}"
+                                        Stroke="Transparent"
+                                        StrokeShape="RoundRectangle 10">
+                                        <VerticalStackLayout Spacing="8">
+                                            <Label
+                                                FontFamily="GeistMedium"
+                                                Text="{Binding PendingBookingStatusText}" />
+                                            <HorizontalStackLayout IsVisible="{Binding IsBookingFailed}" Spacing="8">
+                                                <Button
+                                                    Command="{Binding RetryBookingOperationCommand}"
+                                                    MinimumHeightRequest="44"
+                                                    Text="{loc:Translate Key='Повторить'}" />
+                                                <Button
+                                                    Command="{Binding DeleteBookingOperationCommand}"
+                                                    MinimumHeightRequest="44"
+                                                    Text="{loc:Translate Key='Удалить'}" />
+                                                <Button
+                                                    Clicked="OnBookingsClicked"
+                                                    MinimumHeightRequest="44"
+                                                    Text="{loc:Translate Key='Записи'}" />
+                                            </HorizontalStackLayout>
+                                            <Button
+                                                Clicked="OnConflictClicked"
+                                                HorizontalOptions="Start"
+                                                IsVisible="{Binding IsBookingConflict}"
+                                                MinimumHeightRequest="44"
+                                                Text="{loc:Translate Key='Решить'}" />
+                                        </VerticalStackLayout>
+                                    </Border>
 
                                     <VerticalStackLayout IsVisible="{Binding IsSignInVisible}" Spacing="8">
                                         <Label
@@ -600,7 +676,7 @@
                                             Text="{Binding SubmitButtonText}" />
                                     </VerticalStackLayout>
 
-                                    <VerticalStackLayout IsVisible="{Binding IsSuccessVisible}" Spacing="8">
+                                    <VerticalStackLayout IsVisible="{Binding IsBooked}" Spacing="8">
                                         <HorizontalStackLayout Spacing="8">
                                             <Label FontFamily="GeistMedium" Text="{loc:Translate Key='Заявка отправлена'}" />
                                             <Label
@@ -611,6 +687,18 @@
                                             LineBreakMode="WordWrap"
                                             Text="{loc:Translate Key='Мастер подтвердит запись.'}"
                                             TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
+                                        <Button
+                                            Command="{Binding BookAgainCommand}"
+                                            IsVisible="{Binding IsBookAgainVisible}"
+                                            Text="{loc:Translate Key='Записаться ещё раз'}" />
+                                    </VerticalStackLayout>
+
+                                    <!--
+                                        Сервер подтвердил заявку из очереди: это не прежнее
+                                        «Ждёт подтверждения», а уже подтверждённая запись.
+                                    -->
+                                    <VerticalStackLayout IsVisible="{Binding IsOutboxConfirmed}" Spacing="8">
+                                        <Label FontFamily="GeistMedium" Text="{loc:Translate Key='Запись подтверждена.'}" />
                                         <Button
                                             Command="{Binding BookAgainCommand}"
                                             IsVisible="{Binding IsBookAgainVisible}"

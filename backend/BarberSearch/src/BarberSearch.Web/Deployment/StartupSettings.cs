@@ -55,6 +55,7 @@ public sealed record StartupSettings
     private const string SUPPORT_RETENTION_DAYS_KEY = "Support:RetentionDays";
     private const string SUPPORT_CLEANUP_INTERVAL_MINUTES_KEY = "Support:CleanupIntervalMinutes";
     private const string SYNC_CURRENT_EPOCH_KEY = "Sync:CurrentEpoch";
+    private const string SYNC_TOMBSTONE_RETENTION_DAYS_KEY = "Sync:TombstoneRetentionDays";
     private const string PIN_PEPPER_KEY = "App:PinPepper";
 
     /// <summary>
@@ -147,12 +148,14 @@ public sealed record StartupSettings
     public required SupportOptions Support { get; init; }
 
     /// <summary>
-    /// Настройки delta-синхронизации: эпоха <c>Sync:CurrentEpoch</c>, по умолчанию <c>1</c>.
+    /// Настройки delta-синхронизации: эпоха <c>Sync:CurrentEpoch</c> (по умолчанию <c>1</c>)
+    /// и окно хранения tombstone <c>Sync:TombstoneRetentionDays</c> (по умолчанию <c>90</c>).
     /// </summary>
     /// <remarks>
     /// Смена эпохи — серверный сброс для всех клиентов: старые курсоры получают
     /// <c>409 sync.cursor.reset</c>, и клиент начинает полную синхронизацию нового поколения.
-    /// Значение вне диапазона (меньше 1 или не число) роняет старт.
+    /// Окно ретенции tombstone должно быть положительным: старше него tombstone удаляются,
+    /// а курсор получает тот же сброс. Значение вне диапазона (меньше 1 или не число) роняет старт.
     /// </remarks>
     public required SyncOptions Sync { get; init; }
 
@@ -279,7 +282,13 @@ public sealed record StartupSettings
                     SYNC_CURRENT_EPOCH_KEY,
                     SyncOptions.DEFAULT_CURRENT_EPOCH,
                     min: 1,
-                    max: int.MaxValue)
+                    max: int.MaxValue),
+                TombstoneRetentionDays = ReadInt(
+                    configuration,
+                    SYNC_TOMBSTONE_RETENTION_DAYS_KEY,
+                    SyncOptions.DEFAULT_TOMBSTONE_RETENTION_DAYS,
+                    min: 1,
+                    max: 36500)
             },
             PinPepper = ReadPinPepper(configuration)
         };

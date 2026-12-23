@@ -33,4 +33,10 @@ public enum OutboxOperationKind
 
     /// <summary>Сохранить имя, фамилию и телефон профиля.</summary>
     ProfileUpdate = 8,
+
+    /// <summary>Создать запись клиента после подтверждения сервером.</summary>
+    CreateBooking = 9,
+
+    /// <summary>Перенести запись клиента после подтверждения сервером.</summary>
+    RescheduleBooking = 10,
 }

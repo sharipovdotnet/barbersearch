@@ -647,7 +647,9 @@ public sealed class BarberCardOfflineTests
         public Task RescheduleBookingAsync(
             Guid bookingId,
             DateTimeOffset startAt,
-            CancellationToken cancellationToken = default) =>
+            CancellationToken cancellationToken = default,
+            string? idempotencyKey = null,
+            DateTimeOffset? expectedUpdatedAt = null) =>
             throw new NotSupportedException("Карточка не переносит записи.");
     }
 

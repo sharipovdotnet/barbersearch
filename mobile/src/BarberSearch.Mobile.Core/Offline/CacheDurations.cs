@@ -30,4 +30,22 @@ public static class CacheDurations
     /// Личные данные текущего пользователя: месяц.
     /// </summary>
     public static readonly TimeSpan UserData = TimeSpan.FromDays(30);
+
+    /// <summary>
+    /// Слоты создания и переноса, которым можно верить без пометки: 10 минут.
+    /// </summary>
+    /// <remarks>
+    /// Слоты меняются быстро: чужую запись могли поставить сразу после чтения. Свежий кэш
+    /// всё равно проверяется сервером при отправке брони.
+    /// </remarks>
+    public static readonly TimeSpan SlotsFresh = TimeSpan.FromMinutes(10);
+
+    /// <summary>
+    /// Жёсткий предел возраста слотов: 24 часа.
+    /// </summary>
+    /// <remarks>
+    /// После суток слоты не предлагаются даже с предупреждением: вероятность устаревания
+    /// слишком велика, а сервер всё равно проверяет время заново.
+    /// </remarks>
+    public static readonly TimeSpan SlotsMaxAge = TimeSpan.FromHours(24);
 }

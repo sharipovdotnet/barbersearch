@@ -95,6 +95,47 @@ public sealed class InMemoryLocalCache : ILocalCache
         return Task.CompletedTask;
     }
 
+    /// <inheritdoc />
+    public Task<int> RemoveOlderThanAsync(
+        string? keyPrefix,
+        TimeSpan maxAge,
+        CancellationToken cancellationToken = default)
+    {
+        if (maxAge < TimeSpan.Zero)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(maxAge),
+                maxAge,
+                "Возраст удаляемых записей не может быть отрицательным.");
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var cutoff = _timeProvider.GetUtcNow() - maxAge;
+        var removed = 0;
+
+        foreach (var pair in _entries)
+        {
+            if (pair.Value.SavedAt >= cutoff)
+            {
+                continue;
+            }
+
+            if (keyPrefix is not null
+                && !pair.Key.StartsWith(keyPrefix, StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            if (_entries.TryRemove(pair.Key, out _))
+            {
+                removed++;
+            }
+        }
+
+        return Task.FromResult(removed);
+    }
+
     /// <summary>
     /// Запись в памяти: сериализованное значение и момент сохранения.
     /// </summary>

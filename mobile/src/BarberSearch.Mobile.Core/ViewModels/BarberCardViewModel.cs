@@ -70,8 +70,10 @@ namespace BarberSearch.Mobile.Core.ViewModels;
 /// <para>
 /// Профиль, первая страница отзывов и состояние избранного читаются через локальный кэш: при
 /// сетевом сбое показывается последняя сохранённая копия, а над карточкой появляется пометка
-/// с самой ранней датой сохранения из показанных частей. Слоты и бронь кэшу не принадлежат —
-/// они всегда идут в сеть, и их отказ не стирает показанные профиль и отзывы.
+/// с самой ранней датой сохранения из показанных частей. Слоты читаются коротким кэшем с
+/// явной свежестью; при сбое их чтения показанные профиль и отзывы остаются на месте. Новая
+/// бронь при наличии очереди ставится в неё и не показывается подтверждённой до ответа
+/// сервера.
 /// </para>
 /// </remarks>
 public sealed partial class BarberCardViewModel : ObservableObject
@@ -125,6 +127,9 @@ public sealed partial class BarberCardViewModel : ObservableObject
     private readonly TokenSession _session;
     private readonly TimeProvider _timeProvider;
     private readonly IOfflineReader? _offline;
+    private readonly IOutbox? _outbox;
+    private readonly ISlotCache? _slotCache;
+    private readonly IMediaCache? _mediaCache;
 
     private Guid _barberProfileId;
     private Guid? _loadedProfileId;
@@ -148,6 +153,61 @@ public sealed partial class BarberCardViewModel : ObservableObject
     private string? _idempotencyKey;
     private BookingFailureKind _failureKind;
     private bool _sessionExpired;
+
+    /// <summary>
+    /// Заявка на запись, состояние которой сейчас показано в панели: ожидание, отказ или
+    /// конфликт. <c>null</c> — незавершённой заявки, привязанной к выбранному слоту, нет.
+    /// </summary>
+    private OutboxOperation? _activeBookingOperation;
+
+    /// <summary>
+    /// Сервер подтвердил заявку: панель показывает подтверждение, а не ожидание.
+    /// </summary>
+    private bool _isOutboxConfirmed;
+
+    /// <summary>
+    /// Идентификатор уже показанной подтверждённой операции: повторное событие не должно
+    /// второй раз поднимать подтверждение.
+    /// </summary>
+    private Guid? _confirmedOperationId;
+
+    /// <summary>
+    /// Идёт постановка заявки в очередь: события, пришедшие во время неё, запоминаются, чтобы
+    /// результат постановки не затёр уже пришедшее подтверждение или конфликт.
+    /// </summary>
+    private bool _isBookingEnqueueInProgress;
+
+    /// <summary>
+    /// Исходы создания брони, пришедшие событиями, пока постановка ещё не вернулась.
+    /// </summary>
+    private readonly Dictionary<Guid, OutboxChangeKind> _terminalCreateOperations = [];
+
+    /// <summary>
+    /// В текущей сетке есть слоты, скрытые неразрешёнными заявками на запись.
+    /// </summary>
+    private bool _hasPendingSlotOverlay;
+
+    /// <summary>
+    /// Сетка слотов недоступна: ни сети, ни подходящего кэша.
+    /// </summary>
+    private bool _slotsCacheUnavailable;
+
+    /// <summary>
+    /// Свежесть последней показанной сетки слотов: от неё зависят предупреждение и признак
+    /// предварительной цены.
+    /// </summary>
+    private SlotCacheFreshness _slotsFreshness = SlotCacheFreshness.Fresh;
+
+    /// <summary>
+    /// Последний ответ сетки без наложения очереди: из него пересобирается сетка при
+    /// изменении неразрешённых заявок без нового сетевого чтения.
+    /// </summary>
+    private BarberSlotsResponse? _lastSlotsResponse;
+
+    /// <summary>
+    /// Идущая предзагрузка медиа; тесты ждут её вместо пауз.
+    /// </summary>
+    private Task? _prefetchTask;
 
     /// <summary>
     /// Контекст записи из поиска, ещё не применённый к форме; <c>null</c> — переноса нет.
@@ -226,10 +286,19 @@ public sealed partial class BarberCardViewModel : ObservableObject
     /// Необязательный параметр, чтобы существующие позиционные вызовы не менялись.
     /// </param>
     /// <param name="outbox">
-    /// Очередь исходящих операций; <c>null</c> — избранное по-прежнему пишется прямо в API.
+    /// Очередь исходящих операций; <c>null</c> — избранное и бронь по-прежнему пишутся прямо
+    /// в API для совместимости старых тестов и экранов.
     /// </param>
     /// <param name="outboxSync">
     /// Движок очереди: передаётся переключателю избранного для вежливого запроса синхронизации.
+    /// </param>
+    /// <param name="slotCache">
+    /// Короткий кэш слотов с явной свежестью; <c>null</c> — прежнее чтение через
+    /// <see cref="IBarberSearchApi"/> для совместимости старых тестов и экранов.
+    /// </param>
+    /// <param name="mediaCache">
+    /// Файловый кэш публичных изображений для предзагрузки аватара и миниатюр; <c>null</c> —
+    /// предзагрузка не выполняется.
     /// </param>
     public BarberCardViewModel(
         IBarberSearchApi api,
@@ -243,7 +312,9 @@ public sealed partial class BarberCardViewModel : ObservableObject
         AutoRetryLoop? reviewsAutoRetry = null,
         IOfflineReader? offline = null,
         IOutbox? outbox = null,
-        IOutboxSync? outboxSync = null)
+        IOutboxSync? outboxSync = null,
+        ISlotCache? slotCache = null,
+        IMediaCache? mediaCache = null)
     {
         ArgumentNullException.ThrowIfNull(api);
         ArgumentNullException.ThrowIfNull(apiOptions);
@@ -259,6 +330,9 @@ public sealed partial class BarberCardViewModel : ObservableObject
         _session = session;
         _timeProvider = timeProvider;
         _offline = offline;
+        _outbox = outbox;
+        _slotCache = slotCache;
+        _mediaCache = mediaCache;
 
         _autoRetry = autoRetry ?? new AutoRetryLoop();
         _autoRetry.StateChanged += OnAutoRetryStateChanged;
@@ -723,6 +797,98 @@ public sealed partial class BarberCardViewModel : ObservableObject
     public bool ShowSlotsHint => _hasSlotsResponse && !CanSelectSlots;
 
     /// <summary>
+    /// Сетка слотов пришла из кэша (свежего или устаревшего) либо сейчас недоступна: цена
+    /// выбранного слота предварительная.
+    /// </summary>
+    public bool IsPriceProvisional => _snapshot is not null
+        && !_isOutboxConfirmed
+        && (_activeBookingOperation is not null || _slotsFreshness != SlotCacheFreshness.Fresh);
+
+    /// <summary>
+    /// Цена выбранного слота до подтверждения: «Предварительная цена: 2 400 ₽».
+    /// </summary>
+    public string ProvisionalPriceText => _snapshot is null
+        ? string.Empty
+        : Loc.T("Предварительная цена: {0}", BarberText.Price(_snapshot.Price));
+
+    /// <summary>
+    /// Цена выбранного слота показывается как окончательная: сетка свежая, подтверждения
+    /// не ждём.
+    /// </summary>
+    public bool IsPriceFinal => _snapshot is not null && !IsPriceProvisional;
+
+    /// <summary>
+    /// Сетка слотов пришла из локального кэша: под сеткой показывается предупреждение.
+    /// </summary>
+    public bool HasSlotsCacheNotice => _slotsFreshness is SlotCacheFreshness.CachedFresh
+        or SlotCacheFreshness.CachedStale;
+
+    /// <summary>
+    /// Предупреждение под сеткой слотов о свежести кэша.
+    /// </summary>
+    public string SlotsCacheNoticeText => _slotsFreshness switch
+    {
+        SlotCacheFreshness.CachedFresh => Loc.T("Свободное время из кэша — оно может быть уже занято."),
+        SlotCacheFreshness.CachedStale => Loc.T("Свободное время устарело. Подключитесь к сети."),
+        _ => string.Empty,
+    };
+
+    /// <summary>
+    /// Сетка слотов недоступна: ни сети, ни подходящего кэша.
+    /// </summary>
+    public bool IsSlotsUnavailable => _slotsCacheUnavailable;
+
+    /// <summary>
+    /// Часть слотов скрыта ожидающей заявкой на запись: повторно предложить их нельзя.
+    /// </summary>
+    public bool HasPendingSlotOverlay => _hasPendingSlotOverlay;
+
+    /// <summary>
+    /// Подсказка под сеткой о скрытых ожидающей заявкой слотах: «Запись ожидает подтверждения».
+    /// </summary>
+    public string PendingSlotOverlayText { get; } = Loc.T("Запись ожидает подтверждения");
+
+    /// <summary>
+    /// У карточки есть неразрешённая заявка на запись: ожидание, отказ или конфликт.
+    /// </summary>
+    public bool HasActiveBookingOperation => _activeBookingOperation is not null;
+
+    /// <summary>
+    /// Заявка на запись ждёт ответа сервера: подтверждение ещё не получено.
+    /// </summary>
+    public bool IsAwaitingConfirmation => _activeBookingOperation?.Status is
+        OutboxOperationStatus.Pending or OutboxOperationStatus.InFlight;
+
+    /// <summary>
+    /// Заявка на запись требует решения: сервер вернул конфликт слота или цены.
+    /// </summary>
+    public bool IsBookingConflict => _activeBookingOperation?.Status == OutboxOperationStatus.Conflict;
+
+    /// <summary>
+    /// Заявка на запись отклонена или не отправлена: доступны повтор и удаление.
+    /// </summary>
+    public bool IsBookingFailed => _activeBookingOperation?.Status == OutboxOperationStatus.Failed;
+
+    /// <summary>
+    /// Состояние заявки на запись для панели: «Ожидает подтверждения», «Нужно решить» или
+    /// «Не отправлено».
+    /// </summary>
+    public string PendingBookingStatusText => _activeBookingOperation is { } operation
+        ? BookingOutboxText.Status(operation)
+        : string.Empty;
+
+    /// <summary>
+    /// Идентификатор конфликтной заявки для перехода на экран решения; <c>null</c>, если
+    /// конфликта нет.
+    /// </summary>
+    public Guid? ConflictOperationId => IsBookingConflict ? _activeBookingOperation?.Id : null;
+
+    /// <summary>
+    /// Сервер подтвердил заявку: панель показывает «Запись подтверждена.».
+    /// </summary>
+    public bool IsOutboxConfirmed => _isOutboxConfirmed;
+
+    /// <summary>
     /// Можно ли выбирать слот: услуга выбрана и сервер вернул её <c>barberServiceId</c>.
     /// </summary>
     /// <remarks>
@@ -767,9 +933,14 @@ public sealed partial class BarberCardViewModel : ObservableObject
     public string SelectedDateText => SalonClock.FormatDate(SelectedDateOnly);
 
     /// <summary>
-    /// Видна ли панель записи: есть снимок слота, ошибка отправки или подтверждение.
+    /// Видна ли панель записи: есть снимок слота, неразрешённая заявка, ошибка отправки или
+    /// подтверждение.
     /// </summary>
-    public bool IsBookingPanelVisible => _snapshot is not null || IsBooked || BookingErrorText is not null;
+    public bool IsBookingPanelVisible => _snapshot is not null
+        || IsBooked
+        || _isOutboxConfirmed
+        || HasActiveBookingOperation
+        || BookingErrorText is not null;
 
     /// <summary>
     /// Видна ли сводка выбранного слота.
@@ -800,7 +971,11 @@ public sealed partial class BarberCardViewModel : ObservableObject
     /// <summary>
     /// Видна ли просьба войти вместо формы записи.
     /// </summary>
-    public bool IsSignInVisible => _snapshot is not null && !IsAuthenticated && !IsBooked;
+    public bool IsSignInVisible => _snapshot is not null
+        && !IsAuthenticated
+        && !IsBooked
+        && !_isOutboxConfirmed
+        && !HasActiveBookingOperation;
 
     /// <summary>
     /// Текст просьбы войти: обычный или «сессия истекла» после <c>401</c>.
@@ -810,7 +985,11 @@ public sealed partial class BarberCardViewModel : ObservableObject
     /// <summary>
     /// Видна ли форма записи: сводка уже есть, вход выполнен.
     /// </summary>
-    public bool IsBookFormVisible => _snapshot is not null && IsAuthenticated && !IsBooked;
+    public bool IsBookFormVisible => _snapshot is not null
+        && IsAuthenticated
+        && !IsBooked
+        && !_isOutboxConfirmed
+        && !HasActiveBookingOperation;
 
     /// <summary>
     /// Видна ли ошибка отправки брони.
@@ -845,7 +1024,10 @@ public sealed partial class BarberCardViewModel : ObservableObject
     /// <summary>
     /// Видна ли второстепенная кнопка («Выбрать другое время» / «Обновить свободное время»).
     /// </summary>
-    public bool IsBookingActionsVisible => IsBookingPanelVisible && !IsBooked && !IsBooking;
+    public bool IsBookingActionsVisible => IsBookingPanelVisible
+        && !IsBooked
+        && !_isOutboxConfirmed
+        && !IsBooking;
 
     /// <summary>
     /// Надпись на второстепенной кнопке.
@@ -856,12 +1038,12 @@ public sealed partial class BarberCardViewModel : ObservableObject
     /// <summary>
     /// Видно ли подтверждение созданной брони.
     /// </summary>
-    public bool IsSuccessVisible => IsBooked;
+    public bool IsSuccessVisible => IsBooked || _isOutboxConfirmed;
 
     /// <summary>
     /// Можно ли начать новую запись после подтверждения.
     /// </summary>
-    public bool IsBookAgainVisible => IsBooked && !IsBooking;
+    public bool IsBookAgainVisible => IsSuccessVisible && !IsBooking;
 
     /// <summary>
     /// Сколько символов комментария ещё помещается.
@@ -963,6 +1145,14 @@ public sealed partial class BarberCardViewModel : ObservableObject
                 await Favorite.ReconcileAsync(cancellationToken);
             }
 
+            if (_outbox is not null && _profile is not null)
+            {
+                // Страница не была подписана на очередь, пока её не было на экране: заявка
+                // на запись могла завершиться, отказать или сменить конфликт. Сверяем её
+                // состояние и сетку, чтобы вернувшийся экран не показывал устаревшее ожидание.
+                await ReconcileBookingOutboxAsync(cancellationToken);
+            }
+
             SyncOfflineNotice();
 
             return;
@@ -975,42 +1165,139 @@ public sealed partial class BarberCardViewModel : ObservableObject
     /// Применяет изменение очереди к показанному состоянию карточки.
     /// </summary>
     /// <remarks>
-    /// Карточка только делегирует: у избранного своё состояние и своё тихое перечитывание.
-    /// Страница зовёт метод из обработчика <c>IOutboxEvents.Changed</c> на UI-потоке.
+    /// <para>
+    /// Избранное пересчитывается своей секцией. Заявка на создание записи меняет панель
+    /// брони и сетку слотов: пока она не подтверждена, слот скрыт наложением, а подтверждение
+    /// или удаление перечитывают сетку, чтобы подтверждённый слот пришёл занятым, а
+    /// удалённый — свободным.
+    /// </para>
+    /// <para>
+    /// Страница зовёт метод из обработчика <c>IOutboxEvents.Changed</c> на UI-потоке: Core
+    /// про диспетчер MAUI не знает, а обновление привязанных свойств должно идти в UI-потоке.
+    /// </para>
     /// </remarks>
     /// <param name="args">Изменение очереди.</param>
     /// <param name="cancellationToken">Токен отмены.</param>
-    public Task OnOutboxChangedAsync(
+    public async Task OnOutboxChangedAsync(
         OutboxChangedEventArgs args,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(args);
 
-        return Favorite.OnOutboxChangedAsync(args, cancellationToken);
+        await Favorite.OnOutboxChangedAsync(args, cancellationToken);
+
+        if (_outbox is null
+            || args.Operation.Kind != OutboxOperationKind.CreateBooking)
+        {
+            return;
+        }
+
+        if (!BookingSlotOverlay.TryReadCreateBooking(args.Operation, out var payload)
+            || payload.BarberProfileId != _barberProfileId)
+        {
+            return;
+        }
+
+        if ((args.Kind is OutboxChangeKind.Completed or OutboxChangeKind.Deleted)
+            && _isBookingEnqueueInProgress)
+        {
+            // Событие могло прийти раньше, чем вернулась постановка: итог нельзя затереть
+            // снимком «ожидает отправки».
+            _terminalCreateOperations[args.Operation.Id] = args.Kind;
+        }
+
+        var response = _lastSlotsResponse;
+        var affectsGrid = response is not null
+            && payload.SalonId == response.SalonId
+            && payload.HairServiceId == response.HairServiceId
+            && payload.SlotDate == response.Date;
+        var isCurrent = IsPayloadForCurrentSnapshot(payload);
+        var isTracked = _activeBookingOperation?.Id == args.Operation.Id;
+
+        switch (args.Kind)
+        {
+            case OutboxChangeKind.Completed:
+                if (isCurrent
+                    && (isTracked || _isBookingEnqueueInProgress)
+                    && !_isOutboxConfirmed)
+                {
+                    ApplyOutboxConfirmed(args.Operation);
+                }
+                else if (isTracked && !_isOutboxConfirmed)
+                {
+                    // Заявка завершилась, но локальный выбор уже другой: подтверждение
+                    // относится к прежнему слоту и не должно подменять новую сводку.
+                    ClearBookingOperationState();
+                }
+
+                if (_profile is not null && (affectsGrid || isTracked))
+                {
+                    await LoadSlotsAsync(cancellationToken);
+                }
+
+                break;
+
+            case OutboxChangeKind.Deleted:
+                if (isTracked)
+                {
+                    ClearBookingOperationState();
+                }
+
+                if (_profile is not null && (affectsGrid || isTracked))
+                {
+                    await LoadSlotsAsync(cancellationToken);
+                }
+
+                break;
+
+            case OutboxChangeKind.Enqueued:
+            case OutboxChangeKind.Retrying:
+            case OutboxChangeKind.Failed:
+            case OutboxChangeKind.Conflict:
+                if ((isTracked || (_isBookingEnqueueInProgress && isCurrent))
+                    && !_isOutboxConfirmed)
+                {
+                    ApplyBookingOperation(args.Operation);
+                }
+
+                if (_profile is not null && (affectsGrid || isTracked))
+                {
+                    await RefreshSlotOverlayAsync(cancellationToken);
+                }
+
+                break;
+        }
     }
 
     /// <summary>
     /// Применяет событие delta-синхронизации к карточке мастера.
     /// </summary>
     /// <remarks>
-    /// Избранное — единственный синхронизируемый ресурс карточки: профиль, отзывы и слоты
-    /// остаются онлайн- или TTL-чтениями. Событие <c>favorites</c> тихо перечитывает признак
-    /// «в избранном» штатным путём переключателя, не сбрасывая неподтверждённую операцию;
-    /// другие ресурсы карточку не интересуют. Страница зовёт метод на UI-потоке из
-    /// обработчика <see cref="ISyncEvents.Changed"/>.
+    /// Событие <c>favorites</c> тихо перечитывает признак «в избранном» штатным путём
+    /// переключателя, не сбрасывая неподтверждённую операцию. Событие <c>bookings</c> сверяет
+    /// неразрешённую заявку на запись и перечитывает сетку, если слот мог освободиться или
+    /// подтвердиться. Профиль, отзывы и слоты при этом остаются онлайн- или TTL-чтениями.
+    /// Страница зовёт метод на UI-потоке из обработчика <see cref="ISyncEvents.Changed"/>.
     /// </remarks>
     /// <param name="resource">Ресурс, изменения которого применил delta-движок.</param>
     /// <param name="cancellationToken">Токен отмены.</param>
-    public Task OnSyncAppliedAsync(
+    public async Task OnSyncAppliedAsync(
         SyncResource resource,
         CancellationToken cancellationToken = default)
     {
-        if (resource != SyncResource.Favorites)
+        if (resource == SyncResource.Favorites)
         {
-            return Task.CompletedTask;
+            await Favorite.OnSyncAppliedAsync(resource, cancellationToken);
+
+            return;
         }
 
-        return Favorite.OnSyncAppliedAsync(resource, cancellationToken);
+        if (resource == SyncResource.Bookings && _outbox is not null && _profile is not null)
+        {
+            // Delta броней — сигнал, что сетку слотов карточки пора перечитать: на сервере
+            // могли появиться или освободиться слоты, даже если событие очереди не пришло.
+            await ReconcileBookingOutboxAsync(cancellationToken, reloadGrid: true);
+        }
     }
 
     /// <summary>
@@ -1066,6 +1353,11 @@ public sealed partial class BarberCardViewModel : ObservableObject
     /// Цикл автоповтора: тестам нужен счётчик попыток, приложению — нет.
     /// </summary>
     internal AutoRetryLoop AutoRetry => _autoRetry;
+
+    /// <summary>
+    /// Идущая предзагрузка медиа текущего мастера: тесты ждут её вместо пауз.
+    /// </summary>
+    internal Task PrefetchCompletion => _prefetchTask ?? Task.CompletedTask;
 
     /// <summary>
     /// Меняет услугу и перезапрашивает сетку: у услуги своя длительность и шаг.
@@ -1309,10 +1601,19 @@ public sealed partial class BarberCardViewModel : ObservableObject
             SelectedService.Price,
             slot.TimeText);
         ServiceChangeNotice = null;
-        _idempotencyKey = NewKey();
+        _idempotencyKey = _outbox is null ? NewKey() : null;
+        _isOutboxConfirmed = false;
+        _confirmedOperationId = null;
         _failureKind = BookingFailureKind.None;
         _sessionExpired = false;
-        BookingErrorText = null;
+
+        // Неразрешённая заявка на запись переживает смену выбора: иначе она выпадала бы из
+        // защиты от второй брони, оставаясь в очереди. Её причина отказа/конфликта сохраняется.
+        if (_activeBookingOperation is null)
+        {
+            BookingErrorText = null;
+        }
+
         IsBooked = false;
         CustomerNote = string.Empty;
 
@@ -1329,17 +1630,33 @@ public sealed partial class BarberCardViewModel : ObservableObject
     /// состояние с текстом «Сессия истекла — войдите снова.».
     /// Комментарий длиннее предела тоже не отправляется: его ошибка стоит у поля, а не
     /// в <see cref="BookingErrorText"/> — это ошибка ввода, а не ответа сервера.
+    /// При наличии очереди заявка всегда ставится в неё: прямой путь к API остаётся только
+    /// для совместимости, когда <see cref="IOutbox"/> не передан.
+    /// Незавершённая заявка на этого мастера, день и услугу блокирует новую, даже если
+    /// локальный выбор слота успели сменить или сбросить.
     /// </remarks>
     /// <param name="cancellationToken">Токен отмены.</param>
     [RelayCommand]
     private async Task BookAsync(CancellationToken cancellationToken)
     {
-        if (IsBooking || _snapshot is null || !IsAuthenticated || IsNoteTooLong)
+        if (IsBooking
+            || _snapshot is null
+            || !IsAuthenticated
+            || IsNoteTooLong
+            || HasActiveBookingOperation
+            || _isOutboxConfirmed)
         {
             return;
         }
 
         var snapshot = _snapshot;
+
+        if (_outbox is not null)
+        {
+            await BookViaOutboxAsync(snapshot, cancellationToken);
+
+            return;
+        }
 
         if (_failureKind == BookingFailureKind.KeyConflict)
         {
@@ -1400,11 +1717,192 @@ public sealed partial class BarberCardViewModel : ObservableObject
     }
 
     /// <summary>
+    /// Ставит создание записи в очередь и показывает ожидание до ответа сервера.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Ключ идемпотентности создаёт сама очередь; поле <see cref="_idempotencyKey"/> прямого
+    /// пути здесь не участвует. Ожидаемая цена — цена выбранной услуги на момент выбора;
+    /// сервер сверит её при фактической отправке и вернёт конфликт, если прайс изменился.
+    /// </para>
+    /// <para>
+    /// Пока заявка не подтверждена, экран не считает запись созданной. Подтверждение приходит
+    /// только событием <see cref="OutboxChangeKind.Completed"/>; сбой классифицирует движок
+    /// очереди, поэтому <see cref="ApplyBookingFailureAsync"/> здесь не вызывается.
+    /// </para>
+    /// </remarks>
+    /// <param name="snapshot">Неизменяемый снимок выбранного слота.</param>
+    /// <param name="cancellationToken">Токен отмены.</param>
+    private async Task BookViaOutboxAsync(
+        BookingSnapshot snapshot,
+        CancellationToken cancellationToken)
+    {
+        IsBooking = true;
+        _isBookingEnqueueInProgress = true;
+        _terminalCreateOperations.Clear();
+        BookingErrorText = null;
+        _failureKind = BookingFailureKind.None;
+        _sessionExpired = false;
+        RaiseBookingChanged();
+
+        try
+        {
+            // Незавершённая заявка на этого мастера, тот же день и услугу уже есть в очереди
+            // (в том числе на соседний слот): вторую не создаём. Пока первая не завершена,
+            // экран блокирует новую запись, даже если локальный выбор успели сменить.
+            var operations = await ReadOutboxOperationsAsync(cancellationToken);
+
+            if (!ReferenceEquals(_snapshot, snapshot))
+            {
+                // Пока читали очередь, выбор сменился: бронь по старому снимку не ставим.
+                return;
+            }
+
+            if (operations.FirstOrDefault(operation =>
+                    operation.Kind == OutboxOperationKind.CreateBooking
+                    && BookingSlotOverlay.TryReadCreateBooking(operation, out var existing)
+                    && IsPayloadForSameBarberDayService(existing, snapshot)) is { } duplicate)
+            {
+                ApplyBookingOperation(duplicate);
+                await RefreshSlotOverlayAsync(cancellationToken);
+
+                return;
+            }
+
+            if (_activeBookingOperation is not null)
+            {
+                // Пока читали очередь, пришло событие о существующей заявке: вторую не ставим.
+                return;
+            }
+
+            var request = OutboxOperations.CreateBooking(
+                _barberProfileId,
+                snapshot.BarberServiceId,
+                SelectedService?.HairServiceId,
+                snapshot.SalonId,
+                snapshot.Date,
+                snapshot.StartAt,
+                NormalizedNote(),
+                SelectedService?.Price ?? snapshot.Price,
+                _profile?.DisplayName,
+                snapshot.ServiceName,
+                SelectedSalon?.Name,
+                snapshot.TimeZoneId);
+
+            var result = await _outbox!.EnqueueAsync(request, cancellationToken);
+
+            if (result.Outcome == OutboxOperationOutcome.Enqueued && result.Operation is { } operation)
+            {
+                if (_isOutboxConfirmed && _confirmedOperationId == operation.Id)
+                {
+                    // Событие подтверждения успело прийти раньше постановки: ничего не затираем.
+                    return;
+                }
+
+                if (_activeBookingOperation?.Id == operation.Id
+                    && _activeBookingOperation.Status is OutboxOperationStatus.Failed
+                        or OutboxOperationStatus.Conflict)
+                {
+                    // Событие уже показало отказ или конфликт; снимок постановки их не заменяет.
+                    return;
+                }
+
+                if (_terminalCreateOperations.TryGetValue(operation.Id, out var terminal))
+                {
+                    if (terminal == OutboxChangeKind.Completed)
+                    {
+                        if (IsOperationForCurrentSnapshot(operation) && !_isOutboxConfirmed)
+                        {
+                            ApplyOutboxConfirmed(operation);
+                        }
+                        else if (_activeBookingOperation?.Id == operation.Id
+                            && !_isOutboxConfirmed)
+                        {
+                            ClearBookingOperationState();
+                        }
+
+                        await LoadSlotsAsync(cancellationToken);
+
+                        return;
+                    }
+
+                    if (terminal == OutboxChangeKind.Deleted)
+                    {
+                        if (_activeBookingOperation?.Id == operation.Id)
+                        {
+                            ClearBookingOperationState();
+                        }
+
+                        await LoadSlotsAsync(cancellationToken);
+
+                        return;
+                    }
+                }
+
+                switch (operation.Status)
+                {
+                    case OutboxOperationStatus.Failed:
+                    case OutboxOperationStatus.Conflict:
+                    case OutboxOperationStatus.Pending:
+                    case OutboxOperationStatus.InFlight:
+                        // Заявка поставлена этим экраном: она активна до терминального исхода,
+                        // даже если локальный выбор успели сменить во время постановки.
+                        ApplyBookingOperation(operation);
+                        await RefreshSlotOverlayAsync(cancellationToken);
+                        break;
+                }
+            }
+            else if (result.Outcome == OutboxOperationOutcome.NoSession)
+            {
+                IsAuthenticated = _session.IsAuthenticated;
+
+                if (!IsAuthenticated)
+                {
+                    _sessionExpired = true;
+                    RaiseBookingChanged();
+                }
+                else
+                {
+                    ApplyFailure(BookingFailedValue, BookingFailureKind.Retry);
+                }
+            }
+            else
+            {
+                // Хранилище недоступно: заявка не поставлена, форма остаётся для повтора.
+                ApplyFailure(BookingFailedValue, BookingFailureKind.Retry);
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            // Экран закрыли — постановка уже никому не нужна.
+        }
+        catch (OperationCanceledException)
+        {
+            ApplyFailure(NetworkValue, BookingFailureKind.Retry);
+        }
+        catch (Exception)
+        {
+            // Ошибки движка приходят событиями очереди; здесь только сбой самой постановки.
+            ApplyFailure(BookingFailedValue, BookingFailureKind.Retry);
+        }
+        finally
+        {
+            _isBookingEnqueueInProgress = false;
+            _terminalCreateOperations.Clear();
+            IsBooking = false;
+            RaiseBookingChanged();
+        }
+    }
+
+    /// <summary>
     /// Закрывает панель записи и обновляет свободное время.
     /// </summary>
     /// <remarks>
     /// Тот же путь у «Выбрать другое время» и «Обновить свободное время»: после ошибки,
-    /// которая лечится только новым временем, снимок и ключ уже сброшены.
+    /// которая лечится только новым временем, снимок и ключ уже сброшены. Ожидающая заявка
+    /// очереди не удаляется: перечитывается только локальный выбор и сетка, а слот остаётся
+    /// скрытым до решения сервера. Сама заявка остаётся активной и не даёт поставить вторую
+    /// до подтверждения, удаления или разрешения конфликта/отказа.
     /// </remarks>
     /// <param name="cancellationToken">Токен отмены.</param>
     [RelayCommand]
@@ -1424,6 +1922,105 @@ public sealed partial class BarberCardViewModel : ObservableObject
     /// </remarks>
     [RelayCommand]
     private void BookAgain() => ResetBookingState();
+
+    /// <summary>
+    /// Повторяет отклонённую заявку на запись с тем же ключом и телом.
+    /// </summary>
+    /// <remarks>
+    /// Решение о повторе принимает человек; движок очереди сам переводит строку в
+    /// <c>Pending</c> и просит синхронизацию. Классификацию ошибок экран не повторяет.
+    /// </remarks>
+    /// <param name="cancellationToken">Токен отмены.</param>
+    [RelayCommand]
+    private async Task RetryBookingOperationAsync(CancellationToken cancellationToken)
+    {
+        if (_outbox is null || _activeBookingOperation is not { } active)
+        {
+            return;
+        }
+
+        try
+        {
+            await _outbox.RetryAsync(active.Id, cancellationToken);
+            await RefreshActiveBookingOperationAsync(cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            // Экран закрыли — состояние уже некому показывать.
+        }
+        catch (Exception)
+        {
+            await RefreshActiveBookingOperationAsync(cancellationToken);
+        }
+    }
+
+    /// <summary>
+    /// Удаляет отклонённую заявку на запись из очереди и освобождает слот.
+    /// </summary>
+    /// <remarks>
+    /// Операция не подтверждена сервером, поэтому её удаление ничего не отменяет на сервере:
+    /// сетка перечитывается, и слот снова становится доступным для выбора.
+    /// </remarks>
+    /// <param name="cancellationToken">Токен отмены.</param>
+    [RelayCommand]
+    private async Task DeleteBookingOperationAsync(CancellationToken cancellationToken)
+    {
+        if (_outbox is null || _activeBookingOperation is not { } active)
+        {
+            return;
+        }
+
+        try
+        {
+            if (!await _outbox.DeleteAsync(active.Id, cancellationToken))
+            {
+                // Операция уже в полёте или исчезла: не выдаём удаление за успех.
+                await RefreshActiveBookingOperationAsync(cancellationToken);
+
+                return;
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            return;
+        }
+        catch (Exception)
+        {
+            await RefreshActiveBookingOperationAsync(cancellationToken);
+
+            return;
+        }
+
+        ClearBookingOperationState();
+        await LoadSlotsAsync(cancellationToken);
+    }
+
+    /// <summary>
+    /// Перечитывает состояние текущей заявки из очереди и пересобирает её наложение на сетку.
+    /// </summary>
+    /// <param name="cancellationToken">Токен отмены.</param>
+    private async Task RefreshActiveBookingOperationAsync(CancellationToken cancellationToken)
+    {
+        if (_outbox is null || _activeBookingOperation is not { } active)
+        {
+            return;
+        }
+
+        var operations = await ReadOutboxOperationsAsync(cancellationToken);
+        var current = operations.FirstOrDefault(operation => operation.Id == active.Id);
+
+        if (current is null)
+        {
+            // Строки нет: её успели подтвердить или удалить. Сетка важнее панели.
+            ClearBookingOperationState();
+            await LoadSlotsAsync(cancellationToken);
+
+            return;
+        }
+
+        ApplyBookingOperation(current);
+        await RefreshSlotOverlayAsync(cancellationToken);
+    }
 
     /// <summary>
     /// Выбирает слот, если услуга уже выбрана.
@@ -1495,8 +2092,18 @@ public sealed partial class BarberCardViewModel : ObservableObject
         CancellationToken cancellationToken,
         bool silent = false)
     {
+        var barberChanged = _barberProfileId != barberProfileId;
+
         _barberProfileId = barberProfileId;
         _loadedProfileId = barberProfileId;
+
+        if (barberChanged)
+        {
+            // Другой мастер — чужая очередь и чужая сетка: прежняя незавершённая заявка
+            // не должна оставаться в панели и накладываться на новый профиль.
+            ClearBookingOutboxStateForNewProfile();
+        }
+
         _profile = null;
         _profileSavedAt = null;
         SyncOfflineNotice();
@@ -1532,6 +2139,8 @@ public sealed partial class BarberCardViewModel : ObservableObject
 
             // Карточка уже видна: индикатор относится к профилю, а не к сетке слотов.
             IsLoading = false;
+
+            StartMediaPrefetch(cancellationToken);
 
             // Избранное читается параллельно слотам и отзывам: ошибка этой секции не влияет
             // ни на карточку, ни на запись, а ответ нужен только для вида кнопки в шапке.
@@ -1835,8 +2444,12 @@ public sealed partial class BarberCardViewModel : ObservableObject
         {
             _hasSlotsResponse = false;
             _slotsBarberServiceId = null;
+            _lastSlotsResponse = null;
+            _hasPendingSlotOverlay = false;
             Slots.Clear();
             EmptySlotsText = null;
+            _slotsCacheUnavailable = false;
+            _slotsFreshness = SlotCacheFreshness.Fresh;
             NotifySlotsState();
 
             return ApiFailureKind.None;
@@ -1870,21 +2483,83 @@ public sealed partial class BarberCardViewModel : ObservableObject
 
         try
         {
-            var response = await _api.GetSlotsAsync(
-                _barberProfileId,
-                SelectedDateOnly,
-                SelectedService?.HairServiceId,
-                SelectedSalon.SalonId,
-                cts.Token);
-
-            if (generation != _slotsGeneration)
+            if (_slotCache is not null)
             {
-                return ApiFailureKind.None;
-            }
+                var result = await _slotCache.GetBarberSlotsAsync(
+                    _barberProfileId,
+                    SelectedDateOnly,
+                    SelectedService?.HairServiceId,
+                    SelectedSalon.SalonId,
+                    cts.Token);
 
-            ApplySlots(response, prefillTime);
-            SlotsErrorText = null;
-            _lastFailureKind = ApiFailureKind.None;
+                if (generation != _slotsGeneration)
+                {
+                    return ApiFailureKind.None;
+                }
+
+                if (result.Response is null || result.Freshness == SlotCacheFreshness.Unavailable)
+                {
+                    // Ни сети, ни подходящего кэша: сетку не показываем и записаться по ней
+                    // нельзя. Это то же состояние недоступности, что и прежний сетевой сбой,
+                    // поэтому его лечит автоповтор, когда связь вернётся.
+                    _slotsFreshness = SlotCacheFreshness.Unavailable;
+                    _slotsCacheUnavailable = true;
+                    _lastSlotsResponse = null;
+                    _hasPendingSlotOverlay = false;
+                    Slots.Clear();
+                    EmptySlotsText = null;
+                    SlotsErrorText = NetworkValue;
+                    _lastFailureKind = ApiFailureKind.Transport;
+                    DropSnapshotIfNoBookingOperation();
+                    kind = ApiFailureKind.Transport;
+                    NotifySlotsState();
+                    RaiseBookingChanged();
+                }
+                else
+                {
+                    _slotsFreshness = result.Freshness;
+                    _slotsCacheUnavailable = false;
+
+                    var operations = await ReadOutboxOperationsAsync(cts.Token);
+
+                    if (generation != _slotsGeneration)
+                    {
+                        return ApiFailureKind.None;
+                    }
+
+                    ApplySlots(result.Response, prefillTime, operations);
+                    SlotsErrorText = null;
+                    _lastFailureKind = ApiFailureKind.None;
+                }
+            }
+            else
+            {
+                var response = await _api.GetSlotsAsync(
+                    _barberProfileId,
+                    SelectedDateOnly,
+                    SelectedService?.HairServiceId,
+                    SelectedSalon.SalonId,
+                    cts.Token);
+
+                if (generation != _slotsGeneration)
+                {
+                    return ApiFailureKind.None;
+                }
+
+                _slotsFreshness = SlotCacheFreshness.Fresh;
+                _slotsCacheUnavailable = false;
+
+                var operations = await ReadOutboxOperationsAsync(cts.Token);
+
+                if (generation != _slotsGeneration)
+                {
+                    return ApiFailureKind.None;
+                }
+
+                ApplySlots(response, prefillTime, operations);
+                SlotsErrorText = null;
+                _lastFailureKind = ApiFailureKind.None;
+            }
         }
         catch (Exception exception)
         {
@@ -1899,12 +2574,32 @@ public sealed partial class BarberCardViewModel : ObservableObject
             if (kind != ApiFailureKind.None)
             {
                 Slots.Clear();
+                _lastSlotsResponse = null;
+                _hasPendingSlotOverlay = false;
                 SlotsErrorText = kind == ApiFailureKind.Transport
                     ? NetworkValue
                     : exception is BarberSearchApiException apiException
                         ? DescribeReadFailure(apiException, SlotsLoadFailedValue)
                         : SlotsLoadFailedValue;
                 _lastFailureKind = kind;
+
+                if (_slotCache is not null)
+                {
+                    _slotsFreshness = SlotCacheFreshness.Unavailable;
+                    _slotsCacheUnavailable = true;
+                    EmptySlotsText = null;
+                    DropSnapshotIfNoBookingOperation();
+                }
+                else
+                {
+                    // Прежний прямой путь сохраняет и текст, и возможность повторить выбор:
+                    // свежесть без кэша не делает цену предварительной.
+                    _slotsFreshness = SlotCacheFreshness.Fresh;
+                    _slotsCacheUnavailable = false;
+                }
+
+                NotifySlotsState();
+                RaiseBookingChanged();
             }
         }
         finally
@@ -1924,6 +2619,382 @@ public sealed partial class BarberCardViewModel : ObservableObject
         }
 
         return kind;
+    }
+
+    /// <summary>
+    /// Читает операции очереди текущего владельца; сбой чтения не роняет экран.
+    /// </summary>
+    /// <param name="cancellationToken">Токен отмены.</param>
+    /// <returns>Операции очереди либо пустой список.</returns>
+    private async Task<IReadOnlyList<OutboxOperation>> ReadOutboxOperationsAsync(
+        CancellationToken cancellationToken)
+    {
+        if (_outbox is null)
+        {
+            return [];
+        }
+
+        try
+        {
+            return await _outbox.GetOperationsAsync(cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception)
+        {
+            return [];
+        }
+    }
+
+    /// <summary>
+    /// Сверяет показанную заявку на запись и сетку с очередью после возврата на экран.
+    /// </summary>
+    /// <remarks>
+    /// Пока страница скрыта, подписки на события очереди нет: заявка могла подтвердиться,
+    /// отказать или сменить конфликт. Подтверждение не придумывается — если строки больше нет,
+    /// карточка только перечитывает сетку, а результат показывают «Записи».
+    /// </remarks>
+    /// <param name="cancellationToken">Токен отмены.</param>
+    /// <param name="reloadGrid">
+    /// Перечитать сетку даже без пропавшей заявки: так делает событие delta броней, которое
+    /// могло прийти после фонового подтверждения.
+    /// </param>
+    private async Task ReconcileBookingOutboxAsync(
+        CancellationToken cancellationToken,
+        bool reloadGrid = false)
+    {
+        if (_outbox is null || _profile is null)
+        {
+            return;
+        }
+
+        var operations = await ReadOutboxOperationsAsync(cancellationToken);
+        var needsReload = false;
+
+        if (_activeBookingOperation is { } active)
+        {
+            var current = operations.FirstOrDefault(operation => operation.Id == active.Id);
+
+            if (current is null)
+            {
+                ClearBookingOperationState();
+                needsReload = true;
+            }
+            else if (current.Kind == OutboxOperationKind.CreateBooking)
+            {
+                ApplyBookingOperation(current);
+            }
+            else
+            {
+                ClearBookingOperationState();
+            }
+        }
+
+        var response = _lastSlotsResponse;
+        var hasMatchingPending = response is not null && operations.Any(operation =>
+            operation.Kind == OutboxOperationKind.CreateBooking
+            && BookingSlotOverlay.TryReadCreateBooking(operation, out var payload)
+            && payload.BarberProfileId == response.BarberProfileId
+            && payload.SalonId == response.SalonId
+            && payload.HairServiceId == response.HairServiceId
+            && payload.SlotDate == response.Date);
+
+        if (reloadGrid && response is not null)
+        {
+            needsReload = true;
+        }
+
+        if (needsReload)
+        {
+            await LoadSlotsAsync(cancellationToken);
+
+            return;
+        }
+
+        if (hasMatchingPending)
+        {
+            await RefreshSlotOverlayAsync(cancellationToken);
+
+            return;
+        }
+
+        if (_hasPendingSlotOverlay)
+        {
+            // Раньше слот был скрыт заявкой, которой теперь нет: сетка могла измениться.
+            await LoadSlotsAsync(cancellationToken);
+        }
+    }
+
+    /// <summary>
+    /// Пересобирает сетку из последнего ответа с текущим наложением очереди, без сети.
+    /// </summary>
+    /// <remarks>
+    /// Нужна для изменений, которые не требуют нового чтения: постановка, отказ и конфликт
+    /// меняют только то, какие слоты скрыты. Подтверждение и удаление перечитывают сетку
+    /// отдельно, потому что сервер мог изменить сами слоты.
+    /// </remarks>
+    /// <param name="cancellationToken">Токен отмены.</param>
+    private async Task RefreshSlotOverlayAsync(CancellationToken cancellationToken)
+    {
+        var response = _lastSlotsResponse;
+
+        if (_outbox is null || response is null || _slotsCts is not null)
+        {
+            return;
+        }
+
+        var generation = _slotsGeneration;
+        var operations = await ReadOutboxOperationsAsync(cancellationToken);
+
+        if (generation != _slotsGeneration
+            || _slotsCts is not null
+            || !ReferenceEquals(_lastSlotsResponse, response))
+        {
+            return;
+        }
+
+        var visibleSlots = BookingSlotOverlay.ExcludePendingCreateSlots(
+            response.Slots,
+            operations,
+            response.BarberProfileId,
+            response.SalonId,
+            response.HairServiceId,
+            response.Date);
+
+        var selectedStart = _selectedSlot?.StartAt;
+        var timeZone = SalonClock.TryResolve(response.TimeZoneId);
+
+        Slots.Clear();
+
+        foreach (var slot in visibleSlots)
+        {
+            Slots.Add(new BarberSlotOption(
+                slot.StartAt,
+                slot.EndAt,
+                SalonClock.FormatTimeRange(slot.StartAt, slot.EndAt, timeZone))
+            {
+                SelectCommand = SelectSlotCommand,
+            });
+        }
+
+        _hasPendingSlotOverlay = visibleSlots.Count < response.Slots.Count;
+        _selectedSlot = selectedStart is { } start
+            ? Slots.FirstOrDefault(option => option.StartAt == start)
+            : null;
+
+        if (_selectedSlot is not null)
+        {
+            _selectedSlot.IsSelected = true;
+        }
+
+        NotifySlotsState();
+    }
+
+    /// <summary>
+    /// Показывает неразрешённую заявку на запись в панели.
+    /// </summary>
+    /// <param name="operation">Операция очереди.</param>
+    private void ApplyBookingOperation(OutboxOperation operation)
+    {
+        if (operation.Kind != OutboxOperationKind.CreateBooking)
+        {
+            return;
+        }
+
+        _activeBookingOperation = operation;
+        _isOutboxConfirmed = false;
+        _confirmedOperationId = null;
+        _failureKind = BookingFailureKind.None;
+        _sessionExpired = false;
+        BookingErrorText = operation.Status switch
+        {
+            OutboxOperationStatus.Failed => BookingOutboxText.DescribeFailure(operation),
+            OutboxOperationStatus.Conflict => BookingOutboxText.DescribeConflict(operation),
+            _ => null,
+        };
+
+        RaiseBookingChanged();
+    }
+
+    /// <summary>
+    /// Показывает подтверждение заявки после серверного <c>Completed</c>.
+    /// </summary>
+    /// <param name="operation">Снимок подтверждённой операции.</param>
+    private void ApplyOutboxConfirmed(OutboxOperation operation)
+    {
+        _activeBookingOperation = null;
+        _isOutboxConfirmed = true;
+        _confirmedOperationId = operation.Id;
+        _failureKind = BookingFailureKind.None;
+        _sessionExpired = false;
+        BookingErrorText = null;
+        CustomerNote = string.Empty;
+        IsBooked = false;
+        _selectedSlot?.IsSelected = false;
+        _selectedSlot = null;
+
+        RaiseBookingChanged();
+    }
+
+    /// <summary>
+    /// Снимает с панели привязку к заявке, не удаляя саму операцию из очереди.
+    /// </summary>
+    private void ClearBookingOperationState()
+    {
+        _activeBookingOperation = null;
+        _isOutboxConfirmed = false;
+        _confirmedOperationId = null;
+        _failureKind = BookingFailureKind.None;
+        BookingErrorText = null;
+
+        RaiseBookingChanged();
+    }
+
+    /// <summary>
+    /// Сбрасывает состояние прежнего мастера при переходе к другому профилю.
+    /// </summary>
+    private void ClearBookingOutboxStateForNewProfile()
+    {
+        _activeBookingOperation = null;
+        _isOutboxConfirmed = false;
+        _confirmedOperationId = null;
+        _hasPendingSlotOverlay = false;
+        _lastSlotsResponse = null;
+        _slotsCacheUnavailable = false;
+        _slotsFreshness = SlotCacheFreshness.Fresh;
+        _prefetchTask = null;
+        _terminalCreateOperations.Clear();
+
+        NotifySlotsState();
+        RaiseBookingChanged();
+    }
+
+    /// <summary>
+    /// Забывает выбранный слот, если за ним не стоит неразрешённая заявка.
+    /// </summary>
+    /// <remarks>
+    /// Недоступная сетка не должна оставлять возможность записаться по устаревшему снимку;
+    /// ожидающую заявку это не касается — её панель остаётся до решения сервера.
+    /// </remarks>
+    private void DropSnapshotIfNoBookingOperation()
+    {
+        if (_activeBookingOperation is null && !_isOutboxConfirmed)
+        {
+            DropSnapshot();
+        }
+    }
+
+    /// <summary>
+    /// Относится ли payload к выбранному сейчас слоту.
+    /// </summary>
+    /// <param name="payload">Payload создания записи.</param>
+    /// <returns><c>true</c>, если все поля совпадают со снимком.</returns>
+    private bool IsPayloadForCurrentSnapshot(CreateBookingPayload payload) =>
+        _snapshot is { } snapshot && IsPayloadForSnapshot(payload, snapshot);
+
+    /// <summary>
+    /// Относится ли операция очереди к выбранному сейчас слоту.
+    /// </summary>
+    /// <param name="operation">Операция очереди.</param>
+    /// <returns><c>true</c>, если payload разобран и совпадает со снимком.</returns>
+    private bool IsOperationForCurrentSnapshot(OutboxOperation operation) =>
+        BookingSlotOverlay.TryReadCreateBooking(operation, out var payload)
+        && IsPayloadForCurrentSnapshot(payload);
+
+    /// <summary>
+    /// Относится ли payload к заданному снимку.
+    /// </summary>
+    /// <param name="payload">Payload создания записи.</param>
+    /// <param name="snapshot">Снимок выбранного слота.</param>
+    /// <returns><c>true</c>, если мастер, салон, услуга, день и начало совпадают.</returns>
+    private bool IsPayloadForSnapshot(CreateBookingPayload payload, BookingSnapshot snapshot) =>
+        payload.BarberProfileId == _barberProfileId
+        && payload.SalonId == snapshot.SalonId
+        && payload.BarberServiceId == snapshot.BarberServiceId
+        && payload.SlotDate == snapshot.Date
+        && payload.StartAt == snapshot.StartAt;
+
+    /// <summary>
+    /// Относится ли payload к тому же мастеру, дню и услуге, что и снимок, независимо от слота.
+    /// </summary>
+    /// <param name="payload">Payload создания записи.</param>
+    /// <param name="snapshot">Снимок выбранного слота.</param>
+    /// <returns>
+    /// <c>true</c>, если мастер, услуга справочника и день совпадают: по такому признаку
+    /// вторая заявка блокируется целиком, даже если её слот уже другой.
+    /// </returns>
+    private bool IsPayloadForSameBarberDayService(
+        CreateBookingPayload payload,
+        BookingSnapshot snapshot) =>
+        payload.BarberProfileId == _barberProfileId
+        && payload.HairServiceId == SelectedService?.HairServiceId
+        && payload.SlotDate == snapshot.Date;
+
+    /// <summary>
+    /// Запускает предзагрузку аватара и первых четырёх миниатюр портфолио.
+    /// </summary>
+    /// <remarks>
+    /// Предзагружаются только публичные изображения клиентского экрана. Исходники портфолио
+    /// не запрашиваются, а профиль, прочитанный из локального кэша, означает отсутствие сети —
+    /// тогда предзагрузка не запускается. Ошибка задачи не влияет на карточку.
+    /// </remarks>
+    /// <param name="cancellationToken">Токен отмены.</param>
+    private void StartMediaPrefetch(CancellationToken cancellationToken)
+    {
+        if (_mediaCache is null || _profileSavedAt is not null)
+        {
+            return;
+        }
+
+        var urls = new List<string>();
+
+        if (AvatarImageUrl is { Length: > 0 } avatar)
+        {
+            urls.Add(avatar);
+        }
+
+        foreach (var photo in Photos.Take(4))
+        {
+            if (!string.IsNullOrWhiteSpace(photo.TileImageUrl))
+            {
+                urls.Add(photo.TileImageUrl);
+            }
+        }
+
+        if (urls.Count == 0)
+        {
+            return;
+        }
+
+        _prefetchTask = PrefetchMediaAsync(urls, cancellationToken);
+    }
+
+    /// <summary>
+    /// Выполняет предзагрузку, проглатывая её сбои.
+    /// </summary>
+    /// <param name="urls">Публичные адреса изображений.</param>
+    /// <param name="cancellationToken">Токен отмены.</param>
+    private async Task PrefetchMediaAsync(
+        IReadOnlyList<string> urls,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            if (_mediaCache is { } cache)
+            {
+                await cache.PrefetchAsync(urls, cancellationToken);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // Уход с карточки отменяет предзагрузку: показывать уже нечего.
+        }
+        catch (Exception)
+        {
+            // Предзагрузка — подсказка: её сбой не должен влиять на карточку.
+        }
     }
 
     /// <summary>
@@ -2071,18 +3142,33 @@ public sealed partial class BarberCardViewModel : ObservableObject
     /// <param name="prefillTime">
     /// Время из поиска для автовыбора; <c>null</c> — сетка ничего не выбирает сама.
     /// </param>
-    private void ApplySlots(BarberSlotsResponse response, TimeOnly? prefillTime)
+    /// <param name="operations">
+    /// Операции очереди текущего владельца: слоты неразрешённых заявок на запись в сетку не
+    /// попадают. Строки <see cref="BarberSlotOption"/> не меняются — фильтруется построение.
+    /// </param>
+    private void ApplySlots(
+        BarberSlotsResponse response,
+        TimeOnly? prefillTime,
+        IReadOnlyList<OutboxOperation> operations)
     {
         _slotsDate = response.Date;
         _slotsTimeZoneId = response.TimeZoneId;
         _slotsSalonId = response.SalonId;
         _slotsBarberServiceId = response.BarberServiceId;
+        _lastSlotsResponse = response;
 
         var timeZone = SalonClock.TryResolve(response.TimeZoneId);
+        var visibleSlots = BookingSlotOverlay.ExcludePendingCreateSlots(
+            response.Slots,
+            operations,
+            response.BarberProfileId,
+            response.SalonId,
+            response.HairServiceId,
+            response.Date);
 
         Slots.Clear();
 
-        foreach (var slot in response.Slots)
+        foreach (var slot in visibleSlots)
         {
             Slots.Add(new BarberSlotOption(
                 slot.StartAt,
@@ -2093,6 +3179,7 @@ public sealed partial class BarberCardViewModel : ObservableObject
             });
         }
 
+        _hasPendingSlotOverlay = visibleSlots.Count < response.Slots.Count;
         _hasSlotsResponse = true;
         EmptySlotsText = !response.IsWorkingDay
             ? NotWorkingDayValue
@@ -2229,6 +3316,14 @@ public sealed partial class BarberCardViewModel : ObservableObject
     {
         OnPropertyChanged(nameof(CanSelectSlots));
         OnPropertyChanged(nameof(ShowSlotsHint));
+        OnPropertyChanged(nameof(HasSlotsCacheNotice));
+        OnPropertyChanged(nameof(SlotsCacheNoticeText));
+        OnPropertyChanged(nameof(IsSlotsUnavailable));
+        OnPropertyChanged(nameof(HasPendingSlotOverlay));
+        OnPropertyChanged(nameof(PendingSlotOverlayText));
+        OnPropertyChanged(nameof(IsPriceProvisional));
+        OnPropertyChanged(nameof(ProvisionalPriceText));
+        OnPropertyChanged(nameof(IsPriceFinal));
         SelectSlotCommand.NotifyCanExecuteChanged();
     }
 
@@ -2376,14 +3471,29 @@ public sealed partial class BarberCardViewModel : ObservableObject
     }
 
     /// <summary>
-    /// Приводит панель записи в исходное состояние.
+    /// Сбрасывает локальный выбор и подтверждение, не трогая незавершённую заявку очереди.
     /// </summary>
+    /// <remarks>
+    /// Незавершённая заявка на запись переживает сброс выбора: иначе она выпадала бы из
+    /// защиты от второй брони, хотя строка всё ещё лежит в очереди. Удаляет или повторяет
+    /// заявку только явное действие над ней.
+    /// </remarks>
     private void ResetBookingState()
     {
         DropSnapshot();
+        _isOutboxConfirmed = false;
+        _confirmedOperationId = null;
         _failureKind = BookingFailureKind.None;
         _sessionExpired = false;
-        BookingErrorText = null;
+
+        // «Выбрать другое время» и смена выбора сбрасывают только локальный снимок. Заявка,
+        // которая ещё лежит в очереди, остаётся активной и не даёт поставить вторую; её
+        // причина отказа или конфликта не теряется до решения.
+        if (_activeBookingOperation is null)
+        {
+            BookingErrorText = null;
+        }
+
         IsBooked = false;
 
         RaiseBookingChanged();
@@ -2460,8 +3570,9 @@ public sealed partial class BarberCardViewModel : ObservableObject
     /// Сообщает об изменении панели записи.
     /// </summary>
     /// <remarks>
-    /// Панель зависит от снимка, ключа, признака входа и вида ошибки — это обычные поля,
-    /// а не наблюдаемые свойства, поэтому уведомления рассылаются одним списком.
+    /// Панель зависит от снимка, ключа, признака входа, вида ошибки и состояния заявки
+    /// очереди — это обычные поля, а не наблюдаемые свойства, поэтому уведомления
+    /// рассылаются одним списком.
     /// </remarks>
     private void RaiseBookingChanged()
     {
@@ -2481,6 +3592,16 @@ public sealed partial class BarberCardViewModel : ObservableObject
         OnPropertyChanged(nameof(SecondaryButtonText));
         OnPropertyChanged(nameof(IsSuccessVisible));
         OnPropertyChanged(nameof(IsBookAgainVisible));
+        OnPropertyChanged(nameof(IsPriceProvisional));
+        OnPropertyChanged(nameof(ProvisionalPriceText));
+        OnPropertyChanged(nameof(IsPriceFinal));
+        OnPropertyChanged(nameof(HasActiveBookingOperation));
+        OnPropertyChanged(nameof(IsAwaitingConfirmation));
+        OnPropertyChanged(nameof(IsBookingConflict));
+        OnPropertyChanged(nameof(IsBookingFailed));
+        OnPropertyChanged(nameof(PendingBookingStatusText));
+        OnPropertyChanged(nameof(ConflictOperationId));
+        OnPropertyChanged(nameof(IsOutboxConfirmed));
     }
 
     /// <summary>

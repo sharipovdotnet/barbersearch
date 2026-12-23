@@ -6,14 +6,40 @@
 	Смысл тот же, что в backup_rules.xml: зашифрованные shared preferences .NET MAUI SecureStorage
 	нельзя переносить без ключа из Android KeyStore — на новом устройстве значение не расшифровать.
 	Исключение действует и для облачной копии, и для прямого переноса между устройствами.
+
+	Локальные базы этапа 4 (files/ приложения, домен file) исключаются вместе с sidecar-файлами
+	и временными *.migrating: ключ SQLCipher из SecureStorage/Keystore на новое устройство не
+	переносится, поэтому перенесённая база не откроется и только испортит локальное состояние.
+	Медиа-кэш из FileSystem.CacheDirectory (cache/media-cache) в перенос не входит по умолчанию;
+	исключение закрепляет это явно.
 -->
 <data-extraction-rules>
 	<cloud-backup>
 		<include domain="sharedpref" path="." />
 		<exclude domain="sharedpref" path="ru.klipp.mobile.microsoft.maui.essentials.preferences.xml" />
+		<exclude domain="file" path="offline-cache.db" />
+		<exclude domain="file" path="offline-cache.db-*" />
+		<exclude domain="file" path="offline-cache.db.migrating*" />
+		<exclude domain="file" path="offline-outbox.db" />
+		<exclude domain="file" path="offline-outbox.db-*" />
+		<exclude domain="file" path="offline-outbox.db.migrating*" />
+		<exclude domain="file" path="offline-sync.db" />
+		<exclude domain="file" path="offline-sync.db-*" />
+		<exclude domain="file" path="offline-sync.db.migrating*" />
+		<exclude domain="root" path="cache/media-cache" />
 	</cloud-backup>
 	<device-transfer>
 		<include domain="sharedpref" path="." />
 		<exclude domain="sharedpref" path="ru.klipp.mobile.microsoft.maui.essentials.preferences.xml" />
+		<exclude domain="file" path="offline-cache.db" />
+		<exclude domain="file" path="offline-cache.db-*" />
+		<exclude domain="file" path="offline-cache.db.migrating*" />
+		<exclude domain="file" path="offline-outbox.db" />
+		<exclude domain="file" path="offline-outbox.db-*" />
+		<exclude domain="file" path="offline-outbox.db.migrating*" />
+		<exclude domain="file" path="offline-sync.db" />
+		<exclude domain="file" path="offline-sync.db-*" />
+		<exclude domain="file" path="offline-sync.db.migrating*" />
+		<exclude domain="root" path="cache/media-cache" />
 	</device-transfer>
 </data-extraction-rules>

@@ -1,3 +1,4 @@
+using BarberSearch.Mobile.Core.Navigation;
 using BarberSearch.Mobile.Core.Offline;
 using BarberSearch.Mobile.Core.Search;
 using BarberSearch.Mobile.Core.Sync;
@@ -321,5 +322,40 @@ public partial class BarberPage : ContentPage, IQueryAttributable
     private async void OnSignInClicked(object? sender, EventArgs e)
     {
         await Shell.Current.GoToAsync("//profile");
+    }
+
+    /// <summary>
+    /// Открывает список записей: там видны и подтверждённые, и незавершённые заявки.
+    /// </summary>
+    /// <remarks>
+    /// Нужен для отклонённой заявки, которую нельзя показать подтверждённой на карточке:
+    /// исход и действия по операции живут в разделе «Записи».
+    /// </remarks>
+    private async void OnBookingsClicked(object? sender, EventArgs e)
+    {
+        await Shell.Current.GoToAsync("//bookings");
+    }
+
+    /// <summary>
+    /// Открывает экран решения конфликта для текущей конфликтной операции.
+    /// </summary>
+    /// <remarks>
+    /// Маршрут и имя query-параметра берутся из <see cref="OfflineRoutes"/>: экран
+    /// регистрируется координатором, а строки маршрута не дублируются на странице.
+    /// </remarks>
+    private async void OnConflictClicked(object? sender, EventArgs e)
+    {
+        if (_viewModel.ConflictOperationId is not { } operationId)
+        {
+            return;
+        }
+
+        await Shell.Current.GoToAsync(
+            string.Concat(
+                OfflineRoutes.BookingConflict,
+                "?",
+                OfflineRoutes.BookingConflictQuery,
+                "=",
+                operationId.ToString("D")));
     }
 }

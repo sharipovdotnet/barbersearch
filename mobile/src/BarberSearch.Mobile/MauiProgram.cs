@@ -40,7 +40,6 @@ using BarberSearch.Mobile.Pages;
 using BarberSearch.Mobile.Push;
 using BarberSearch.Mobile.Services;
 using BarberSearch.Mobile.State;
-using BarberSearch.Mobile.Sync;
 using BarberSearch.Mobile.Theming;
 using BarberSearch.Mobile.Views.Barber;
 using BarberBookingsSectionView = BarberSearch.Mobile.Views.Barber.BarberBookingsView;
@@ -337,17 +336,77 @@ public static partial class MauiProgram
 
         builder.Services.AddSingleton(TimeProvider.System);
 
+        // Локальная диагностика этапа 4: один адаптер обслуживает офлайн-события,
+        // синхронизацию и локальные данные, обновляет счётчики в памяти и пишет только
+        // разрешённые поля. Ничего не отправляется наружу и не сохраняется на диск.
+        builder.Services.AddSingleton<OfflineMetrics>();
+        builder.Services.AddSingleton<MauiOfflineDiagnostics>();
+        builder.Services.AddSingleton<IOfflineDiagnostics>(
+            static services => services.GetRequiredService<MauiOfflineDiagnostics>());
+        builder.Services.AddSingleton<ILocalDataLog>(
+            static services => services.GetRequiredService<MauiOfflineDiagnostics>());
+        builder.Services.AddSingleton<ISyncDiagnostics>(
+            static services => services.GetRequiredService<MauiOfflineDiagnostics>());
+
+        // Локальные данные этапа 4: один ключ на установку в SecureStorage, фабрика, которая
+        // до первого открытия проверяет и мигрирует три базы через SQLCipher, отложенный сброс
+        // и фоновая инициализация. Ключ не входит в ISessionDataCleaner и переживает выход и
+        // 401: его удаляет только подтверждённый сброс на следующем старте.
+        builder.Services.AddSingleton(static _ => new LocalDataPaths(FileSystem.AppDataDirectory));
+        builder.Services.AddSingleton<ILocalDataKeyStore, SecureStorageLocalDataKeyStore>();
+        builder.Services.AddSingleton<LocalDatabaseKeyProvider>();
+        builder.Services.AddSingleton<ILocalDataResetStore, PreferencesLocalDataResetStore>();
+        builder.Services.AddSingleton<LocalDataResetService>();
+        builder.Services.AddSingleton<ILocalDataFileProtection, NullLocalDataFileProtection>();
+        RegisterPlatformLocalDataProtection(builder);
+        builder.Services.AddSingleton(static services => new SqliteConnectionFactory(
+            services.GetRequiredService<LocalDataPaths>(),
+            services.GetRequiredService<LocalDatabaseKeyProvider>(),
+            services.GetRequiredService<TimeProvider>(),
+            services.GetRequiredService<LocalDataResetService>(),
+            services.GetRequiredService<ILocalDataFileProtection>(),
+            services.GetRequiredService<ILocalDataLog>(),
+            services.GetRequiredService<IOfflineDiagnostics>()));
+        builder.Services.AddSingleton<ISqliteConnectionFactory>(
+            static services => services.GetRequiredService<SqliteConnectionFactory>());
+        builder.Services.AddSingleton<ILocalDataInitializer, LocalDataInitializer>();
+
+        // Медиа-кэш этапа 4: отдельный клиент без Bearer, cookies и X-Client-Surface.
+        // Именованный клиент не проходит через AuthenticatedHttpHandler; корень — приватная
+        // кэш-папка приложения, очищаемая при явном выходе и сбросе локальных данных.
+        builder.Services.AddHttpClient("media-cache", static client =>
+            {
+                client.Timeout = TimeSpan.FromSeconds(30);
+            })
+            .ConfigurePrimaryHttpMessageHandler(static () => new HttpClientHandler
+            {
+                UseCookies = false,
+            });
+        builder.Services.AddSingleton<IMediaCache>(static services => new FileMediaCache(
+            services.GetRequiredService<TimeProvider>(),
+            Path.Combine(FileSystem.CacheDirectory, "media-cache"),
+            services.GetRequiredService<IHttpClientFactory>().CreateClient("media-cache"),
+            services.GetRequiredService<CoreConnectivity>(),
+            services.GetRequiredService<IOfflineDiagnostics>()));
+
         // Офлайн-чтение этапа 1: SQLite-кэш в приватной папке приложения, подсказка о сети,
         // ридер с откатом на сохранённое и очистка пользовательского пространства при выходе.
         // Всё синглтоны: путь к файлу, состояние базы и состояние сети одни на приложение и должны
         // переживать создание экранов. ViewModel'и не перерегистрируются — ридер подставится им
-        // последним необязательным параметром конструктора.
+        // последним необязательным параметром конструктора. Хранилище получает соединение
+        // только через фабрику: путь и ключ ему неизвестны.
         builder.Services.AddSingleton<CoreConnectivity, MauiConnectivity>();
-        builder.Services.AddSingleton<ILocalCache>(static _ => new SqliteLocalCache(
-            Path.Combine(FileSystem.AppDataDirectory, "offline-cache.db"),
-            TimeProvider.System));
+        builder.Services.AddSingleton<ILocalCache>(static services => new SqliteLocalCache(
+            services.GetRequiredService<ISqliteConnectionFactory>(),
+            services.GetRequiredService<TimeProvider>()));
         builder.Services.AddSingleton<IOfflineReader, OfflineReader>();
         builder.Services.AddSingleton<ISessionDataCleaner, SessionCacheCleaner>();
+
+        // Слоты этапа 4: короткий кэш с явной свежестью и инвалидатор, подписанный на
+        // события очереди. Инвалидатор создаётся на старте приложения (App.CreateWindow),
+        // чтобы его подписка пережила смену экранов; экраны о ней не заботятся.
+        builder.Services.AddSingleton<ISlotCache, SlotCache>();
+        builder.Services.AddSingleton<BookingSlotCacheInvalidator>();
 
         // Офлайн-запись этапа 2: отдельный файл очереди в приватной папке, события для экранов,
         // владелец из сессии, сервис очереди, движок отправки и координатор триггеров.
@@ -357,9 +416,10 @@ public static partial class MauiProgram
         builder.Services.AddSingleton<IOutboxEvents>(
             static services => services.GetRequiredService<OutboxEvents>());
         builder.Services.AddSingleton<IOutboxOwnerProvider, OutboxOwnerProvider>();
-        builder.Services.AddSingleton<IOutboxStore>(static _ => new SqliteOutboxStore(
-            Path.Combine(FileSystem.AppDataDirectory, "offline-outbox.db"),
-            TimeProvider.System));
+        builder.Services.AddSingleton<IOutboxStore>(static services => new SqliteOutboxStore(
+            services.GetRequiredService<ISqliteConnectionFactory>(),
+            services.GetRequiredService<TimeProvider>()));
+        builder.Services.AddSingleton<IOutboxReceipts, OutboxReceipts>();
         builder.Services.AddSingleton<IOutbox, OutboxService>();
         builder.Services.AddSingleton<IOutboxSync, OutboxSyncService>();
         builder.Services.AddSingleton<OutboxSyncCoordinator>();
@@ -369,9 +429,9 @@ public static partial class MauiProgram
         // выходе, журнал без PII и фоновый раннер. Всё синглтоны: канонический слой, движок,
         // координатор и события одни на приложение, чтобы фон и передний план не запускали
         // дублирующие прогоны и не спорили за один и тот же файл.
-        builder.Services.AddSingleton<ISyncStore>(static _ => new SqliteSyncStore(
-            Path.Combine(FileSystem.AppDataDirectory, "offline-sync.db"),
-            TimeProvider.System));
+        builder.Services.AddSingleton<ISyncStore>(static services => new SqliteSyncStore(
+            services.GetRequiredService<ISqliteConnectionFactory>(),
+            services.GetRequiredService<TimeProvider>()));
         builder.Services.AddHttpClient<ISyncApi, SyncApi>(ConfigureHttpClient)
             .AddHttpMessageHandler<AuthenticatedHttpHandler>();
         builder.Services.AddSingleton<SyncEvents>();
@@ -380,7 +440,6 @@ public static partial class MauiProgram
         builder.Services.AddSingleton<IDeltaSync, DeltaSyncService>();
         builder.Services.AddSingleton<DeltaSyncCoordinator>();
         builder.Services.AddSingleton<ISyncSessionCleaner, SyncSessionCleaner>();
-        builder.Services.AddSingleton<ISyncDiagnostics, MauiSyncDiagnostics>();
         builder.Services.AddSingleton<IOutboxConflictResolver, OutboxConflictResolver>();
 
         // Раннер создаётся фабрикой: необязательные параметры конструктора (журнал и бюджет)
@@ -393,7 +452,9 @@ public static partial class MauiProgram
             services.GetRequiredService<IDeltaSync>(),
             services.GetRequiredService<IOutboxOwnerProvider>(),
             services.GetRequiredService<TimeProvider>(),
-            services.GetRequiredService<ISyncDiagnostics>()));
+            services.GetRequiredService<ISyncDiagnostics>(),
+            localData: services.GetRequiredService<ILocalDataInitializer>(),
+            offlineDiagnostics: services.GetRequiredService<IOfflineDiagnostics>()));
 
         // Пока платформенного блока нет, фоновая работа — заглушка. Android/iOS реализуют
         // partial-метод и заменяют планировщик своим через RemoveAll + AddSingleton.
@@ -463,6 +524,8 @@ public static partial class MauiProgram
         // и по событиям очереди, а сравнение заново читает операцию с её снимком.
         builder.Services.AddTransient<SyncConflictsViewModel>();
         builder.Services.AddTransient<SyncConflictViewModel>();
+        builder.Services.AddTransient<BookingConflictViewModel>();
+        builder.Services.AddTransient<OfflineStatusViewModel>();
 
         // Избранное открывается из «Профиля» и живёт один визит: список перечитывается
         // свайпом, а состояние прошлого пользователя хранить нечего.
@@ -549,6 +612,8 @@ public static partial class MauiProgram
         builder.Services.AddTransient<EditReviewPage>();
         builder.Services.AddTransient<SyncConflictsPage>();
         builder.Services.AddTransient<SyncConflictPage>();
+        builder.Services.AddTransient<BookingConflictPage>();
+        builder.Services.AddTransient<OfflineStatusPage>();
         builder.Services.AddTransient<FavoritesPage>();
         builder.Services.AddTransient<RegisterPage>();
         builder.Services.AddTransient<ForgotPasswordPage>();
@@ -626,4 +691,16 @@ public static partial class MauiProgram
     /// <see cref="NullBackgroundSyncScheduler"/>.
     /// </remarks>
     static partial void RegisterPlatformBackgroundSync(MauiAppBuilder builder);
+
+    /// <summary>
+    /// Подключает платформенную защиту файлов локальных баз.
+    /// </summary>
+    /// <param name="builder">Построитель приложения, чей контейнер дополняется регистрацией.</param>
+    /// <remarks>
+    /// Объявлен partial-методом, чтобы iOS (file protection и исключение из iCloud backup)
+    /// заменял заглушку в отдельном файле и не правил общий <c>MauiProgram</c>. Пока реализации
+    /// нет, вызов компилируется и ничего не делает: остаётся
+    /// <see cref="NullLocalDataFileProtection"/>.
+    /// </remarks>
+    static partial void RegisterPlatformLocalDataProtection(MauiAppBuilder builder);
 }

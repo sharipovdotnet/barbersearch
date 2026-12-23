@@ -88,8 +88,12 @@ public interface IOutboxStore
         CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Удаляет все операции владельца любого статуса и возвращает их снимки.
+    /// Удаляет все операции и квитанции владельца любого статуса и возвращает снимки операций.
     /// </summary>
+    /// <remarks>
+    /// Операции и квитанции удаляются одной транзакцией: явный выход не должен оставить
+    /// подтверждённую бронь без очереди или наоборот. Квитанции другого владельца не трогаются.
+    /// </remarks>
     /// <param name="ownerId">Владелец.</param>
     /// <param name="cancellationToken">Токен отмены.</param>
     /// <returns>Удалённые операции в порядке <c>seq</c>.</returns>
@@ -124,6 +128,26 @@ public interface IOutboxStore
         CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Удаляет просроченные квитанции одного владельца.
+    /// </summary>
+    /// <remarks>
+    /// Прочитанные квитанции живут меньше любых: после показа результат уже не нужен.
+    /// Непрочитанная квитанция хранится дольше, чтобы человек не потерял уведомление о брони,
+    /// подтверждённой в фоне. Чужие квитанции не трогаются: на одном устройстве могут
+    /// сменяться аккаунты, и очистка текущего не должна стирать результат прошлого.
+    /// </remarks>
+    /// <param name="ownerId">Владелец, чьи квитанции очищаются.</param>
+    /// <param name="seenCutoff">Граница возраста для прочитанных квитанций.</param>
+    /// <param name="anyCutoff">Граница возраста для любых квитанций.</param>
+    /// <param name="cancellationToken">Токен отмены.</param>
+    /// <returns>Сколько квитанций удалено.</returns>
+    Task<int> DeleteExpiredReceiptsAsync(
+        Guid ownerId,
+        DateTimeOffset seenCutoff,
+        DateTimeOffset anyCutoff,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Захватывает ожидающую операцию: <c>InFlight</c>, <c>attempts + 1</c>, <c>locked_at</c>.
     /// </summary>
     /// <param name="ownerId">Владелец.</param>
@@ -147,6 +171,74 @@ public interface IOutboxStore
     Task<OutboxOperation?> CompleteAsync(
         Guid ownerId,
         Guid operationId,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Удаляет подтверждённую операцию и в той же транзакции пишет квитанцию о брони.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Строка должна существовать у владельца, не быть <c>Conflict</c> и совпадать по виду и
+    /// ключу сущности: иначе квитанция не пишется и строка не удаляется. Это защищает от
+    /// записи квитанции по чужой строке или по операции, которую человек ещё не решил.
+    /// </para>
+    /// <para>
+    /// При любой ошибке транзакция откатывается: строка остаётся в прежнем состоянии, а
+    /// квитанция не появляется. Атомарность важна, потому что повтор брони идемпотентен, а
+    /// потерянная квитанция — нет.
+    /// </para>
+    /// </remarks>
+    /// <param name="ownerId">Владелец.</param>
+    /// <param name="operationId">Идентификатор подтверждённой операции.</param>
+    /// <param name="kind">Ожидаемый вид операции.</param>
+    /// <param name="entityKey">Ожидаемый ключ сущности.</param>
+    /// <param name="bookingId">
+    /// Идентификатор подтверждённой брони: серверный для создания, из payload для переноса.
+    /// </param>
+    /// <param name="completedAt">Момент подтверждения.</param>
+    /// <param name="cancellationToken">Токен отмены.</param>
+    /// <returns>Снимок удалённой операции либо <c>null</c>, если строка не подходит.</returns>
+    Task<OutboxOperation?> CompleteWithReceiptAsync(
+        Guid ownerId,
+        Guid operationId,
+        OutboxOperationKind kind,
+        string entityKey,
+        Guid? bookingId,
+        DateTimeOffset completedAt,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Читает все квитанции владельца в порядке <c>seq</c>.
+    /// </summary>
+    /// <param name="ownerId">Владелец.</param>
+    /// <param name="cancellationToken">Токен отмены.</param>
+    /// <returns>Квитанции; пустой список при сбое чтения или неподдерживаемой схеме.</returns>
+    Task<IReadOnlyList<OutboxReceipt>> GetReceiptsAsync(
+        Guid ownerId,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Отмечает квитанцию владельца показанной.
+    /// </summary>
+    /// <param name="ownerId">Владелец.</param>
+    /// <param name="operationId">Идентификатор операции, которой принадлежит квитанция.</param>
+    /// <param name="seenAt">Момент показа.</param>
+    /// <param name="cancellationToken">Токен отмены.</param>
+    /// <returns><c>true</c>, если непрочитанная квитанция найдена и отмечена.</returns>
+    Task<bool> MarkReceiptSeenAsync(
+        Guid ownerId,
+        Guid operationId,
+        DateTimeOffset seenAt,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Удаляет все квитанции владельца.
+    /// </summary>
+    /// <param name="ownerId">Владелец.</param>
+    /// <param name="cancellationToken">Токен отмены.</param>
+    /// <returns>Сколько квитанций удалено.</returns>
+    Task<int> ClearReceiptsAsync(
+        Guid ownerId,
         CancellationToken cancellationToken = default);
 
     /// <summary>

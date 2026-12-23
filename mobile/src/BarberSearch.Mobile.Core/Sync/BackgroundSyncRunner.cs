@@ -52,6 +52,8 @@ public sealed class BackgroundSyncRunner : IBackgroundSyncRunner, IDisposable
     private readonly IOutboxOwnerProvider _ownerProvider;
     private readonly TimeProvider _timeProvider;
     private readonly ISyncDiagnostics? _diagnostics;
+    private readonly IOfflineDiagnostics? _offlineDiagnostics;
+    private readonly ILocalDataInitializer? _localData;
     private readonly TimeSpan _budget;
 
     /// <summary>
@@ -70,6 +72,11 @@ public sealed class BackgroundSyncRunner : IBackgroundSyncRunner, IDisposable
     /// <param name="timeProvider">Часы одноразового бюджета прогона.</param>
     /// <param name="diagnostics">Журнал без пользовательских данных; может отсутствовать.</param>
     /// <param name="budget">Бюджет прогона; <c>null</c> — четыре минуты.</param>
+    /// <param name="localData">
+    /// Проверка локальных баз перед обращением к движкам; <c>null</c> — без проверки
+    /// (совместимость тестов и сценариев без локального хранилища).
+    /// </param>
+    /// <param name="offlineDiagnostics">Обезличенный приёмник событий фона; может отсутствовать.</param>
     /// <exception cref="ArgumentOutOfRangeException">Бюджет не положительный.</exception>
     public BackgroundSyncRunner(
         TokenSession session,
@@ -79,7 +86,9 @@ public sealed class BackgroundSyncRunner : IBackgroundSyncRunner, IDisposable
         IOutboxOwnerProvider ownerProvider,
         TimeProvider timeProvider,
         ISyncDiagnostics? diagnostics = null,
-        TimeSpan? budget = null)
+        TimeSpan? budget = null,
+        ILocalDataInitializer? localData = null,
+        IOfflineDiagnostics? offlineDiagnostics = null)
     {
         ArgumentNullException.ThrowIfNull(session);
         ArgumentNullException.ThrowIfNull(connectivity);
@@ -103,7 +112,9 @@ public sealed class BackgroundSyncRunner : IBackgroundSyncRunner, IDisposable
         _ownerProvider = ownerProvider;
         _timeProvider = timeProvider;
         _diagnostics = diagnostics;
+        _offlineDiagnostics = offlineDiagnostics;
         _budget = budget ?? DefaultBudget;
+        _localData = localData;
     }
 
     /// <inheritdoc />
@@ -185,6 +196,11 @@ public sealed class BackgroundSyncRunner : IBackgroundSyncRunner, IDisposable
             // Это отмена собственным бюджетом, а не вызывающим: платформа получает TimedOut.
             return Finish(reason, BackgroundSyncOutcome.TimedOut);
         }
+        catch (LocalDataUnavailableException)
+        {
+            // Базы не открылись ни в проверке, ни в движке: фон завершается без ретрая.
+            return Finish(reason, BackgroundSyncOutcome.StorageUnavailable);
+        }
         catch (Exception)
         {
             return Finish(reason, BackgroundSyncOutcome.Failed);
@@ -228,6 +244,38 @@ public sealed class BackgroundSyncRunner : IBackgroundSyncRunner, IDisposable
         if (!_connectivity.IsOnline)
         {
             return BackgroundSyncOutcome.Offline;
+        }
+
+        // Локальные базы проверяются до движков: при отсутствии ключа или недоступном
+        // хранилище фон не открывает базы, не показывает UI и не сбрасывает данные. Платформа
+        // считает такой итог успешным и не крутит тесный retry.
+        if (_localData is not null)
+        {
+            LocalDataState state;
+
+            try
+            {
+                state = await _localData
+                    .InitializeAsync(cancellationToken)
+                    .ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (LocalDataUnavailableException exception)
+            {
+                state = exception.State;
+            }
+            catch (Exception)
+            {
+                return BackgroundSyncOutcome.Failed;
+            }
+
+            if (state != LocalDataState.Ready)
+            {
+                return BackgroundSyncOutcome.StorageUnavailable;
+            }
         }
 
         if (!await IsSameSessionAsync(ownerId.Value, sessionGeneration, cancellationToken)
@@ -355,6 +403,21 @@ public sealed class BackgroundSyncRunner : IBackgroundSyncRunner, IDisposable
             }
         }
 
+        if (_offlineDiagnostics is not null)
+        {
+            try
+            {
+                _offlineDiagnostics.Record(new OfflineDiagnostic(
+                    OfflineDiagnosticArea.Background,
+                    "Background.Run",
+                    Outcome: OutcomeName(outcome)));
+            }
+            catch (Exception)
+            {
+                // Журнал — не часть синхронизации; его сбой не должен менять итог.
+            }
+        }
+
         return outcome;
     }
 
@@ -381,6 +444,7 @@ public sealed class BackgroundSyncRunner : IBackgroundSyncRunner, IDisposable
         BackgroundSyncOutcome.PausedForSession => "pausedForSession",
         BackgroundSyncOutcome.Busy => "busy",
         BackgroundSyncOutcome.TimedOut => "timedOut",
+        BackgroundSyncOutcome.StorageUnavailable => "storageUnavailable",
         _ => "failed",
     };
 }

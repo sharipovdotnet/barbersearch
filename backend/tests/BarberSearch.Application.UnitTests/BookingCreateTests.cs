@@ -870,6 +870,129 @@ public class BookingCreateTests
     }
 
     [Fact]
+    public async Task Create_SameKeyRaceAfterLock_ReturnsExistingBooking()
+    {
+        var context = CreateContext();
+        var request = CreateRequest(
+            context.Profile.Id,
+            context.Service.Id,
+            "race-same-key");
+        var winner = Booking.Create(
+            context.UserId,
+            context.Profile.Id,
+            context.Service.Id,
+            SalonId,
+            request.StartAt,
+            request.StartAt.AddMinutes(context.Service.DurationMinutes),
+            context.Service.Price,
+            request.IdempotencyKey).Value;
+
+        // Первоначальный поиск до транзакции пуст, а победитель фиксирует бронь ровно
+        // к моменту получения advisory-блокировки — так выглядит реальная гонка двух
+        // одинаковых запросов. Повторный поиск под блокировкой обязан вернуть его id.
+        context.Bookings.OnAcquireLock = _ =>
+        {
+            context.Bookings.Add(winner);
+
+            return UnitResult.Success<Failure>();
+        };
+        var handler = CreateHandler(context);
+
+        var result = await handler.Handle(
+            new CreateBookingCommand(request),
+            CancellationToken.None);
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal(winner.Id, result.Value);
+        Assert.Equal(0, context.Bookings.AddCalls);
+        Assert.Single(context.Bookings.Bookings);
+    }
+
+    [Fact]
+    public async Task Create_StaleExpectedPriceWithOutOfWindowStart_ReturnsPriceChanged()
+    {
+        var context = CreateContext(price: 1500m);
+        var request = CreateRequest(
+            context.Profile.Id,
+            context.Service.Id,
+            "stale-price-too-far") with
+        {
+            StartAt = Now.AddDays(Constants.BOOKING_HORIZON_DAYS + 1),
+            ExpectedPrice = 1400m
+        };
+        var handler = CreateHandler(context);
+
+        var result = await handler.Handle(
+            new CreateBookingCommand(request),
+            CancellationToken.None);
+
+        Assert.True(result.IsFailure);
+        Assert.Equal(ErrorType.CONFLICT, result.Error.Errors[0].Type);
+        Assert.Equal("booking.create.priceChanged", result.Error.Errors[0].Code);
+        Assert.Equal(0, context.Bookings.AddCalls);
+        Assert.Empty(context.Bookings.Bookings);
+    }
+
+    [Fact]
+    public async Task Create_StaleExpectedPriceWithInactiveService_ReturnsServiceInactive()
+    {
+        var context = CreateContext(price: 1500m, active: false);
+        var request = CreateRequest(
+            context.Profile.Id,
+            context.Service.Id,
+            "stale-price-inactive") with
+        {
+            ExpectedPrice = 1400m
+        };
+        var handler = CreateHandler(context);
+
+        var result = await handler.Handle(
+            new CreateBookingCommand(request),
+            CancellationToken.None);
+
+        Assert.True(result.IsFailure);
+        Assert.Equal(ErrorType.NOT_FOUND, result.Error.Errors[0].Type);
+        Assert.Equal("booking.create.serviceInactive", result.Error.Errors[0].Code);
+        Assert.Equal(0, context.Bookings.AddCalls);
+        Assert.Empty(context.Bookings.Bookings);
+    }
+
+    [Fact]
+    public async Task Create_RepeatedKeyWithStalePriceAndOutOfWindowStart_ReturnsExistingBooking()
+    {
+        var context = CreateContext(price: 1500m);
+        var request = CreateRequest(
+            context.Profile.Id,
+            context.Service.Id,
+            "repeat-order-key");
+        var existing = Booking.Create(
+            context.UserId,
+            context.Profile.Id,
+            context.Service.Id,
+            SalonId,
+            request.StartAt,
+            request.StartAt.AddMinutes(context.Service.DurationMinutes),
+            context.Service.Price,
+            request.IdempotencyKey).Value;
+        context.Bookings.Add(existing);
+        var repeated = request with
+        {
+            StartAt = Now.AddDays(Constants.BOOKING_HORIZON_DAYS + 1),
+            ExpectedPrice = 1400m
+        };
+        var handler = CreateHandler(context);
+
+        var result = await handler.Handle(
+            new CreateBookingCommand(repeated),
+            CancellationToken.None);
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal(existing.Id, result.Value);
+        Assert.Equal(0, context.Bookings.AddCalls);
+        Assert.Equal(0, context.Bookings.LockCalls);
+    }
+
+    [Fact]
     public async Task CreateByBarber_ForGuest_CreatesConfirmedBookingWithGuestContact()
     {
         var context = CreateContext();
@@ -1411,6 +1534,140 @@ public class BookingCreateTests
         Assert.Equal(first.Value, second.Value);
         Assert.Single(context.Bookings.Bookings);
         Assert.Equal(1, context.Bookings.AddCalls);
+    }
+
+    [Fact]
+    public async Task Create_ExpectedPriceMatchesServicePrice_Succeeds()
+    {
+        var context = CreateContext(price: 1500m);
+        var request = CreateRequest(
+            context.Profile.Id,
+            context.Service.Id,
+            "expected-price-match") with
+        {
+            ExpectedPrice = 1500m
+        };
+        var handler = CreateHandler(context);
+
+        var result = await handler.Handle(
+            new CreateBookingCommand(request),
+            CancellationToken.None);
+
+        Assert.True(result.IsSuccess);
+        var booking = Assert.Single(context.Bookings.Bookings);
+        Assert.Equal(1500m, booking.Price);
+        Assert.Equal(1, context.Bookings.AddCalls);
+    }
+
+    [Fact]
+    public async Task Create_ExpectedPriceDiffersFromServicePrice_ReturnsPriceChangedWithoutWriteOrPush()
+    {
+        var context = CreateContext(price: 1500m);
+        var request = CreateRequest(
+            context.Profile.Id,
+            context.Service.Id,
+            "expected-price-mismatch") with
+        {
+            ExpectedPrice = 1400m
+        };
+        var notifier = new FakeBookingCreatedPushNotifier();
+        var barberNotifier = new FakeBarberBookingPushNotifier();
+        var handler = CreateHandler(
+            context,
+            notifier: notifier,
+            barberNotifier: barberNotifier);
+
+        var result = await handler.Handle(
+            new CreateBookingCommand(request),
+            CancellationToken.None);
+
+        Assert.True(result.IsFailure);
+        Assert.Equal(ErrorType.CONFLICT, result.Error.Errors[0].Type);
+        Assert.Equal("booking.create.priceChanged", result.Error.Errors[0].Code);
+        Assert.Empty(context.Bookings.Bookings);
+        Assert.Equal(0, context.Bookings.AddCalls);
+        Assert.Equal(0, notifier.Calls);
+        Assert.Equal(0, barberNotifier.Calls);
+    }
+
+    [Fact]
+    public async Task Create_ExpectedPriceDiffersFromServicePriceOnBusySlot_ReturnsPriceChangedBeforeSlotCheck()
+    {
+        var context = CreateContext(price: 1500m);
+        var occupied = Booking.Create(
+            Guid.CreateVersion7(),
+            context.Profile.Id,
+            context.Service.Id,
+            SalonId,
+            DefaultStartAt,
+            DefaultStartAt.AddMinutes(30),
+            1500m,
+            "occupied-key").Value;
+        context.Bookings.Add(occupied);
+        var request = CreateRequest(
+            context.Profile.Id,
+            context.Service.Id,
+            "expected-price-busy") with
+        {
+            ExpectedPrice = 1400m
+        };
+        var handler = CreateHandler(context);
+
+        var result = await handler.Handle(
+            new CreateBookingCommand(request),
+            CancellationToken.None);
+
+        Assert.True(result.IsFailure);
+        Assert.Equal("booking.create.priceChanged", result.Error.Errors[0].Code);
+        Assert.Equal(0, context.Bookings.AddCalls);
+        Assert.Single(context.Bookings.Bookings);
+    }
+
+    [Fact]
+    public async Task Create_WithoutExpectedPrice_KeepsOldBehavior()
+    {
+        var context = CreateContext(price: 1500m);
+        var request = CreateRequest(
+            context.Profile.Id,
+            context.Service.Id,
+            "expected-price-null");
+        var handler = CreateHandler(context);
+
+        var result = await handler.Handle(
+            new CreateBookingCommand(request),
+            CancellationToken.None);
+
+        Assert.True(result.IsSuccess);
+        var booking = Assert.Single(context.Bookings.Bookings);
+        Assert.Equal(1500m, booking.Price);
+    }
+
+    [Fact]
+    public async Task Create_RepeatedKeyWithChangedPrice_ReturnsExistingBookingBeforePriceCheck()
+    {
+        var context = CreateContext(price: 1500m);
+        var handler = CreateHandler(context);
+        var firstRequest = CreateRequest(
+            context.Profile.Id,
+            context.Service.Id,
+            "expected-price-repeat") with
+        {
+            ExpectedPrice = 1500m
+        };
+        var first = await handler.Handle(
+            new CreateBookingCommand(firstRequest),
+            CancellationToken.None);
+        var repeatedRequest = firstRequest with { ExpectedPrice = 999m };
+
+        var repeated = await handler.Handle(
+            new CreateBookingCommand(repeatedRequest),
+            CancellationToken.None);
+
+        Assert.True(first.IsSuccess);
+        Assert.True(repeated.IsSuccess);
+        Assert.Equal(first.Value, repeated.Value);
+        Assert.Equal(1, context.Bookings.AddCalls);
+        Assert.Single(context.Bookings.Bookings);
     }
 
     private static User CreateCustomer(string email)

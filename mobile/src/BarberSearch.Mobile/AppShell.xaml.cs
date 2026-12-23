@@ -192,6 +192,12 @@ public partial class AppShell : Shell
 		Routing.RegisterRoute(
 			SyncRoutes.Conflict,
 			new PageRouteFactory<SyncConflictPage>(services));
+		Routing.RegisterRoute(
+			OfflineRoutes.BookingConflict,
+			new PageRouteFactory<BookingConflictPage>(services));
+		Routing.RegisterRoute(
+			OfflineRoutes.OfflineStatus,
+			new PageRouteFactory<OfflineStatusPage>(services));
 
 		// Избранное открывается кнопкой из «Профиля» и живёт поверх его стека: возврат
 		// оставляет хаб с его сессией на месте, а строка списка ведёт в карточку мастера.

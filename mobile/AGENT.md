@@ -2082,15 +2082,19 @@ base addresses, `ProductionEndpoints` the production one.
   `user:` space through `ISessionDataCleaner` (a session-less cold start does the same in the
   background). The public cache survives sign-out and the user cache survives restarts and token
   rotation.
-- The only new package is `Microsoft.Data.Sqlite` in `BarberSearch.Mobile.Core`; one
+- At stage 1 the only new package was `Microsoft.Data.Sqlite` in `BarberSearch.Mobile.Core`; one
   `cache_entry` table in `offline-cache.db` under the private app data directory, JSON in
-  `ApiJson.Options`, no ORM, no encryption. `InMemoryLocalCache` is the test double.
-- At stage 1 writes stay online-only and are not queued or applied optimistically. Booking slots,
-  city suggestions, images/media, tokens, the push token, PIN/biometrics and theme/language are
-  not cached. This stage has no background sync, outbox, delta endpoints or realtime; cached
-  screens refresh through their existing triggers (appearance, pull-to-refresh, the existing
-  30 s/7 s/60 s timers, search and retry). Stage 2 added the outbox and stage 3 the OS background
-  sync, delta and conflict handling (see below); encryption, media and realtime remain stage 4.
+  `ApiJson.Options`, no ORM, no encryption at that stage. Stage 4 replaces that package with
+  `Microsoft.Data.Sqlite.Core` + `SQLitePCLRaw.bundle_e_sqlcipher` and encrypts the databases.
+  `InMemoryLocalCache` is the test double.
+- At stage 1 writes stay online-only and are not queued or applied optimistically. At that stage
+  booking slots, city suggestions, images/media, tokens, the push token, PIN/biometrics and
+  theme/language were not cached. This stage has no background sync, outbox, delta endpoints or
+  realtime; cached screens refresh through their existing triggers (appearance, pull-to-refresh,
+  the existing 30 s/7 s/60 s timers, search and retry). Stage 2 added the outbox, stage 3 the OS
+  background sync, delta and conflict handling, and stage 4 the slot cache, the public media
+  cache, offline booking creation/rescheduling and database encryption (see below); realtime,
+  silent push and local-first screen reads remain out.
 - Screens opt in with a trailing optional `IOfflineReader? offline = null`; `null` keeps the old
   code path and texts. The only new UI string is `OfflineText.Notice` (one pair in
   `en.json`); `Controls/OfflineNoticeView` is bound to `OfflineNotice`/`HasOfflineNotice`, and a
@@ -2121,18 +2125,19 @@ base addresses, `ProductionEndpoints` the production one.
   errors back off (5 s, 15 s, 60 s, 5 min, 15 min, 1 h), terminal errors become `Failed` with
   Retry/Delete, `InFlight` rows are recovered on start with the same key. Triggers are app
   start/resume, connectivity, enqueue, manual retry, pull-to-refresh, existing screen timers and
-  a 15 s foreground timer. No OS background sync, delta or realtime is in stage 2; stage 3 adds
-  background sync and delta (see below), realtime remains stage 4.
+  a 15 s foreground timer. Stage 3 added background sync and delta (see below); realtime, silent
+  push and local-first screen reads remain out.
 - `ProfileUpdate` queues only name, last name and phone; before `PUT` the engine reads
   `GET users/me` to keep the current `avatarUrl`. Stage 2 sends no version and there is no
   partial update, so name edits are last-write-wins and a concurrent edit from another device
   may be overwritten; stage 3 adds `expectedUpdatedAt` and returns a conflict for a differing
   edit (see below).
-- Everything not listed in README "Offline writes (stage 2)" stays online, including booking
-  creation/rescheduling, barber/admin operations, media/auth/push, and `MarkReadAsync`.
-  Stage 3 adds OS background sync, delta/`updatedAt`/tombstones and conflict resolution;
-  remaining work for stage 4: encryption, media, offline booking creation/rescheduling, realtime
-  and metrics.
+- At stage 2 everything not listed in README "Offline writes (stage 2)" stayed online, including
+  booking creation/rescheduling, barber/admin operations, media/auth/push, and `MarkReadAsync`.
+  Stage 3 added OS background sync, delta/`updatedAt`/tombstones and conflict resolution; stage 4
+  added encryption, the public media cache, offline booking creation/rescheduling and local
+  diagnostics. Barber/admin operations, auth, push registration, avatar upload and `MarkReadAsync`
+  remain online; realtime and silent push remain out.
 
 ### Offline sync (stage 3)
 
@@ -2208,9 +2213,9 @@ base addresses, `ProductionEndpoints` the production one.
   retryable errors to `Deferred` rather than `Failed` so the OS does not tight-retry, and returns
   `Busy`/`NoSession`/`Offline` without UI. Workers resolve services through
   `IPlatformApplication.Current?.Services`, never create `App`, Shell, pages or ViewModels, never
-  request permissions or show dialogs, and log only operation ids, kinds, statuses, HTTP and
-  error codes and counts — no payloads, texts, names, phones, emails, tokens or idempotency
-  keys. The foreground stays the main path; a force-stop/force-quit and the OS's own scheduling
+  request permissions or show dialogs, and log only event, resource, kind, outcome, HTTP and
+  error codes and counts — no payloads, texts, names, phones, emails, tokens, idempotency keys,
+  URLs or operation ids. The foreground stays the main path; a force-stop/force-quit and the OS's own scheduling
   mean the person should not wait for a background run — opening the app catches up. Periodic
   work is ensured at sign-in and cancelled on sign-out.
 - **Quick sign-in is a deliberate limit of the background path.** With biometric/PIN sign-in
@@ -2222,21 +2227,97 @@ base addresses, `ProductionEndpoints` the production one.
 - **No push wake-up and no local notification for sync or conflicts.** An FCM notification
   does not guarantee a background handler runs, iOS silent push/APNs is not connected in the
   project, and a new wake-up channel would need server sending, permissions and its own security
-  contour; WorkManager, BGTaskScheduler and the foreground cover the need, and silent push stays
-  stage 4. A conflict is not urgent, so a notification permission and an extra channel would
-  cost the person without benefit: it is shown inline on the source screen («Нужно решить» →
-  «Решить»), as a «Есть изменения, которые требуют решения (N)» row in the «Профиль» hub
+  contour; WorkManager, BGTaskScheduler and the foreground cover the need, and silent push/APNs
+  was not added in stage 4 either. A conflict is not urgent, so a notification permission and an
+  extra channel would cost the person without benefit: it is shown inline on the source screen
+  («Нужно решить» → «Решить»), as a «Есть изменения, которые требуют решения (N)» row in the
+  «Профиль» hub
   fed by `IOutboxEvents`, and on the `sync-conflicts` and `sync-conflict?id=` screens. A conflict
   found in the background survives until the app is opened. The logout warning counts conflicts;
   `401` keeps them, explicit logout clears the current owner's outbox and sync.
-- **Stage 4.** Offline booking creation and rescheduling (a short slot cache, an “awaiting send”
-  state and a “slot is taken” choice), encryption of the local databases, outbox, sync layer and
-  payloads — moved from stage 3: its subject is synchronization and conflicts, and encryption
-  belongs in its own slice with migration of the local files; media and image caching;
-  realtime/WebSocket/SSE; silent push/APNs and push-triggered sync; delta for the cabinet, admin,
-  notifications, counters and public catalogues; screens reading first from the canonical layer;
-  telemetry/metrics and remote config. Password/email changes, PIN/biometrics, push registration
-  and the cabinet/admin surfaces remain online as before.
+- **Stage 4 (implemented).** Stage 4 added offline booking creation/rescheduling (short slot
+  cache, pending confirmation, expected price/version and manual conflict resolution), the local
+  receipt table, SQLCipher encryption of `offline-cache.db`/`offline-outbox.db`/`offline-sync.db`
+  with a SecureStorage key and fail-closed reset, the public media cache and `CachedImage`, and
+  local-only diagnostics and retention. It did not add realtime/WebSocket/SSE, silent push/APNs
+  or push-triggered sync, delta for the cabinet/admin/notifications/counters/public catalogues,
+  local-first screen reads, server telemetry/metrics, remote config/A-B/crash reporting,
+  root/jailbreak attestation, key rotation, media encryption or a background credential.
+  Password/email changes, PIN/biometrics, push registration and the cabinet/admin surfaces remain
+  online.
+
+### Offline booking, media and encryption (stage 4)
+
+- **Booking and reschedule are outbox kinds 9 and 10, outbox-first even online.** `CreateBooking`
+  and `RescheduleBooking` enqueue and request a run; the direct API remains only when `IOutbox`
+  is null. Nothing is shown as confirmed before the server answers: creation is «Ожидает
+  подтверждения», reschedule «Перенос ожидает подтверждения», the new reschedule time reaches the
+  card only after `Completed`, and a cached price is preliminary. Pending creation is a synthetic
+  «Предстоящие» row and not history.
+- **The server is final for price, version and slot.** Creation carries `expectedPrice`; a changed
+  price is `409 booking.create.priceChanged`. Reschedule carries the row key and
+  `expectedUpdatedAt` from `BookingResponse.UpdatedAt` (null for old snapshots); the same key with
+  another time is `booking.reschedule.idempotencyConflict`, a different version is
+  `booking.update.concurrencyConflict`. `409`/time-`400` conflicts are manual on
+  `booking-conflict`, preserve the row key through `IOutboxConflictResolver`, stay out of
+  automatic retry and block FIFO of the same entity; terminal key conflicts, `404` and
+  non-retryable `4xx` are `Failed`, while transport/`429`/`5xx`/lock timeouts stay `Pending`.
+- **Slot freshness and invalidation.** Create slots use the public cache namespace and survive
+  sign-out; reschedule slots are `user:` and clear with the session. Fresh 10 minutes, stale up to
+  24 hours with a warning, older filtered out, or `Unavailable`; past dates and slots within the
+  next five minutes are hidden; the server rechecks every send. A singleton
+  `BookingSlotCacheInvalidator` deletes the day key on enqueue and on
+  `Completed`/`Conflict`/`Failed`/`Deleted` (not `Retrying`). Unresolved creation hides its slot;
+  an unresolved reschedule blocks a second one.
+- **Bookings produce local receipts only.** `CompleteWithReceiptAsync` deletes the operation and
+  writes `outbox_receipt` atomically; «Записи» show the first unseen receipt and mark it seen.
+  Receipts are owner-scoped, survive `401`, are cleared by explicit logout, and there is no
+  system/local notification or new push. The background worker never opens UI and leaves a
+  receipt for the next app open.
+- **Media cache is a public-image LRU only.** Avatars and portfolio images from client screens,
+  64 MB / 500 entries / 8 MB per file / 30-day TTL, SHA-256 file names and an index without URLs,
+  under `CacheDirectory/media-cache`. A separate client without auth, cookies or
+  `X-Client-Surface`; content-type + signature validation; prefetch only the avatar and up to four
+  thumbnails after the card. `CachedImage` replaces `Image.Source` in the card and viewer. Files
+  are deliberately unencrypted, excluded from backup, cleared on explicit logout/reset and not on
+  `401`; there is no root/jailbreak protection. MAUI 10.0.110 has no `IsLoadingFailed` on
+  `Image`, so the reflective hook is inert; cache validation and the URL/text fallback are what
+  actually protect, and a decode failure after validation can show an empty frame.
+- **SQLCipher and the key.** `Microsoft.Data.Sqlite.Core` 10.0.16 +
+  `SQLitePCLRaw.bundle_e_sqlcipher` 2.1.11; `SQLitePCL.Batteries_V2.Init()` and
+  `PRAGMA cipher_version` before opening the three SQLCipher databases. One 32-byte random key in
+  `SecureStorage` `offline.dataKey.v1`, passed as a raw hex key; no rotation, not a session, not in
+  `ISessionDataCleaner`, not deleted on logout/`401`. `SecureStorageTokenStore` no longer calls
+  `RemoveAll`. Plaintext files migrate through `sqlcipher_export` into `*.migrating`,
+  `integrity_check`, then atomic rename; the original survives until verification and no key is
+  generated over existing encrypted data. `Migrating`/`KeyMissing`/`KeyInvalid`/
+  `StorageUnavailable`/`ResetPending` are fail-closed: no store opens and the app stays online.
+  Reset is a flag applied at the next start before stores open (databases + key), keeps the
+  sign-in, and clears the media cache immediately; a failed delete keeps the flag. Android backup
+  rules exclude the three databases, the SecureStorage preferences and the media cache; iOS
+  applies `CompleteUntilFirstUserAuthentication` and iCloud exclusion to the databases and media
+  cache. iOS requires macOS and has no device verification in this workspace.
+- **Local diagnostics only.** `IOfflineDiagnostics` and the existing `ISyncDiagnostics` share one
+  adapter over `ILoggerFactory`; `OfflineMetrics` holds in-memory process counters. Allowed
+  fields: area/event, kind, outcome, count, duration, size, HTTP status and public error code. No
+  payloads, names, phones, email, texts, tokens, idempotency keys, URLs, owner or
+  operation/user/entity ids. No sent metrics, analytics, remote config, A/B or crash reporting.
+  `offline-status` (from the signed-in «Профиль» row) shows state, queue counts, media size,
+  counters, the last safe public code and the reset action.
+- **Retention.** Client: `Failed` outbox 30 days, `Conflict` never, receipts seen 7 days and any
+  30 days, cache entries 30 days, slots 24 hours; `sync_entity` tombstones are not purged.
+  Server: `sync_tombstones` 90 days and a cursor older than that gets `409 sync.cursor.reset`
+  (`backend/AGENT.md` §23.8).
+- **Session and background.** Explicit logout clears the current owner's outbox, receipts, sync,
+  `user:` cache and media and cancels background; `401`/session end keeps the outbox, receipts,
+  sync and media but pauses sending, while the existing `ISessionDataCleaner` still clears the
+  `user:` cache; the encryption key always stays. `BackgroundSyncOutcome.StorageUnavailable` is a
+  success without tight retry, no UI, no reset and no biometric/PIN; no background credential
+  after process death (`NoSession`). Background frequency stays at the OS minimum (Android 15
+  minutes; iOS
+  `BGTaskScheduler` best-effort, not below 15 minutes). No realtime/WebSocket/SSE, silent
+  push/APNs or push wake-up, no new outbox statuses or kinds beyond the two booking kinds, no
+  local-first reads, no key rotation and no media encryption.
 
 ## 6. What the backend still lacks
 

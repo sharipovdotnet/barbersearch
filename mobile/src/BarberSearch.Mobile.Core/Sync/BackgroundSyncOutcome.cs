@@ -8,7 +8,8 @@ namespace BarberSearch.Mobile.Core.Sync;
 /// собственным backoff'ом движков и периодической работой. Поэтому <see cref="Deferred"/>,
 /// <see cref="NoSession"/>, <see cref="Offline"/>, <see cref="PausedForSession"/> и
 /// <see cref="Busy"/> считаются успешным завершением работы, а retry запрашивают только
-/// <see cref="Failed"/> и <see cref="TimedOut"/>.
+/// <see cref="Failed"/> и <see cref="TimedOut"/>. <see cref="StorageUnavailable"/> тоже
+/// успех: локальные данные недоступны до следующего запуска, и тесный retry не поможет.
 /// </remarks>
 public enum BackgroundSyncOutcome
 {
@@ -35,4 +36,10 @@ public enum BackgroundSyncOutcome
 
     /// <summary>Неожиданный сбой, не поддающийся классификации.</summary>
     Failed,
+
+    /// <summary>
+    /// Локальные данные недоступны (нет ключа, ключ не подходит, хранилище недоступно):
+    /// базы не открывались, HTTP не выполнялся, сброс не делался.
+    /// </summary>
+    StorageUnavailable,
 }

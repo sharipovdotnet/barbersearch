@@ -282,7 +282,11 @@ public sealed class BookingRepository : RepositoryBase<Booking>, IBookingReposit
                 booking.CancellationReason,
                 booking.CreatedAt,
                 // EXISTS по уникальному ux_reviews_booking_id: отзыв один на бронь.
-                Context.Reviews.Any(review => review.BookingId == booking.Id)))
+                Context.Reviews.Any(review => review.BookingId == booking.Id),
+                // Рабочий телефон подставляется после чтения страницы; версия брони нужна
+                // клиенту для expectedUpdatedAt переноса и берётся из самой строки.
+                null,
+                booking.UpdatedAt))
             .ToListAsync(cancellationToken);
 
         // Рабочий телефон мастера лежит в barber_profiles, а не в брони, и в keyset-запрос
@@ -877,7 +881,8 @@ public sealed class BookingRepository : RepositoryBase<Booking>, IBookingReposit
             row.salon.Name,
             row.salon.Address,
             row.salon.City,
-            row.salon.TimeZoneId));
+            row.salon.TimeZoneId,
+            row.booking.UpdatedAt));
     }
 
     /// <summary>
@@ -916,7 +921,8 @@ public sealed class BookingRepository : RepositoryBase<Booking>, IBookingReposit
                 row.SalonName,
                 row.SalonAddress,
                 row.SalonCity,
-                row.TimeZoneId));
+                row.TimeZoneId),
+            row.UpdatedAt);
 
     public async Task<Result<IReadOnlyList<Booking>, Failure>> GetActiveByBarberAsync(
         Guid barberProfileId,
@@ -1325,7 +1331,8 @@ public sealed class BookingRepository : RepositoryBase<Booking>, IBookingReposit
         string SalonName,
         string SalonAddress,
         string SalonCity,
-        string TimeZoneId);
+        string TimeZoneId,
+        DateTimeOffset UpdatedAt);
 
     /// <summary>
     /// Плоская строка последней брони клиента для карточки поддержки до сборки контракта.

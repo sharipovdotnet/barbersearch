@@ -33,8 +33,11 @@ namespace BarberSearch.Application.Bookings.CreateBooking;
 /// <para>
 /// Цена берётся из <c>BarberService.Price</c>, а не из запроса: клиент не должен назначать
 /// стоимость сам. Поля <c>price</c> в запросе больше нет (R-33), поэтому передать свою цену
-/// нельзя даже по ошибке. Услуга ищется узким чтением профиля и должна принадлежать именно этому
-/// барберу и быть активной; иначе — <c>404</c>.
+/// нельзя даже по ошибке. Необязательное <c>expectedPrice</c> — лишь то, что клиент видел
+/// в кэше: после активной услуги и до проверки слота оно сверяется с текущей ценой и при
+/// расхождении даёт <c>409 booking.create.priceChanged</c> без записи и уведомлений. Услуга
+/// ищется узким чтением профиля и должна принадлежать именно этому барберу и быть активной;
+/// иначе — <c>404</c>.
 /// </para>
 /// <para>
 /// Гонку двух одновременных вставок разрешает PostgreSQL: exclusion-ограничение
@@ -240,43 +243,25 @@ public class CreateBookingHandler : ICommandHandler<Guid, CreateBookingCommand>
 
         // Скоуп ключа разный: у клиента — (user_id, key), у гостя user_id нет, поэтому
         // ключ гостя живёт в скоупе (barber_profile_id, key).
-        var existing = isGuestBooking
-            ? await _repository.GetByGuestIdempotencyKeyAsync(
-                request.BarberProfileId,
-                idempotencyKey,
-                cancellationToken)
-            : await _repository.GetByIdempotencyKeyAsync(
-                customerId!.Value,
-                idempotencyKey,
-                cancellationToken);
-
-        if (existing.IsSuccess)
+        var existingId = await FindExistingBookingAsync(
+            isGuestBooking,
+            customerId,
+            command.CustomerId,
+            request.BarberProfileId,
+            idempotencyKey,
+            cancellationToken);
+        if (existingId.IsFailure)
         {
-            // Ключ уникален в рамках клиента: барбер не должен получить по нему бронь
-            // другого мастера, даже если клиент случайно использовал тот же ключ.
-            if (!isGuestBooking
-                && command.CustomerId is not null
-                && existing.Value.BarberProfileId != request.BarberProfileId)
-            {
-                return new Failure(Error.Conflict(
-                    "booking.create.idempotencyKeyConflict",
-                    $"""
-                     A booking with idempotency key '{idempotencyKey}' already exists
-                     for this customer at another barber.
-                     """));
-            }
-
-            _logger.LogInformation(
-                "Booking {BookingId} has been returned by idempotency key.",
-                existing.Value.Id);
-
-            return existing.Value.Id;
+            return existingId.Error;
         }
 
-        var missing = existing.Error.Errors.Any(error => error.Type == ErrorType.NOT_FOUND);
-        if (!missing)
+        if (existingId.Value is { } returnedId)
         {
-            return existing.Error;
+            _logger.LogInformation(
+                "Booking {BookingId} has been returned by idempotency key.",
+                returnedId);
+
+            return returnedId;
         }
 
         // Пользователя проверяем после ключа идемпотентности: повтор уже созданной брони
@@ -297,34 +282,12 @@ public class CreateBookingHandler : ICommandHandler<Guid, CreateBookingCommand>
             }
         }
 
-        // Окно допустимости — после ключа идемпотентности: повтор запроса по ключу обязан
-        // вернуть уже созданную бронь, даже если её начало успело пройти (R-04).
-        var now = _timeProvider.GetUtcNow();
-        var earliestStart = now.AddMinutes(-Constants.BOOKING_START_TOLERANCE_MINUTES);
-
-        if (request.StartAt < earliestStart)
-        {
-            return new Failure(Error.Validation(
-                "booking.create.startAt.inPast",
-                "A booking cannot start in the past.",
-                nameof(request.StartAt)));
-        }
-
-        var latestStart = now.AddDays(Constants.BOOKING_HORIZON_DAYS);
-
-        if (request.StartAt > latestStart)
-        {
-            return new Failure(Error.Validation(
-                "booking.create.startAt.tooFar",
-                $"A booking cannot start more than {Constants.BOOKING_HORIZON_DAYS} days ahead.",
-                nameof(request.StartAt)));
-        }
-
         // Ссылки (услуга, салон и пара «барбер — салон») проверяются и бронь вставляется
         // в одной транзакции: иначе салон можно удалить между EXISTS и INSERT. Для брони
         // внешних ключей нет (история визитов должна переживать удаление справочников),
         // поэтому транзакционная проверка здесь — основная защита (R-02).
         Failure? addFailure = null;
+        var returnedExistingInsideLock = false;
 
         var created = await _unitOfWork.ExecuteAsync<Guid>(async ct =>
         {
@@ -348,6 +311,33 @@ public class CreateBookingHandler : ICommandHandler<Guid, CreateBookingCommand>
                 return lockResult.Error;
             }
 
+            // Повторный поиск по тому же ключу под блокировкой закрывает гонку двух
+            // одинаковых запросов: первый мог быть ещё не закоммичен на момент
+            // первоначального поиска, поэтому второй обязан увидеть его уже здесь и
+            // вернуть тот же id, а не упасть в занятость слота/цену/окно. Скоуп и проверки
+            // владения те же, что и до транзакции.
+            var lockedExistingId = await FindExistingBookingAsync(
+                isGuestBooking,
+                customerId,
+                command.CustomerId,
+                request.BarberProfileId,
+                idempotencyKey,
+                ct);
+            if (lockedExistingId.IsFailure)
+            {
+                return lockedExistingId.Error;
+            }
+
+            if (lockedExistingId.Value is { } lockedId)
+            {
+                _logger.LogInformation(
+                    "Booking {BookingId} has been returned by idempotency key after acquiring the barber lock.",
+                    lockedId);
+                returnedExistingInsideLock = true;
+
+                return lockedId;
+            }
+
             var service = await _profiles.GetServiceAsync(
                 request.BarberProfileId,
                 request.BarberServiceId,
@@ -365,6 +355,43 @@ public class CreateBookingHandler : ICommandHandler<Guid, CreateBookingCommand>
                      Barber service '{request.BarberServiceId}' is inactive and cannot be booked.
                      """,
                     request.BarberServiceId));
+            }
+
+            // Клиент мог выбрать слот по кэшу с устаревшей ценой: сервер сверяет её с
+            // текущей ценой услуги до проверки слота, иначе бронь создалась бы по старой
+            // цене. Поле необязательно — веб и старые сборки его не передают, и проверки
+            // нет. Сравнение decimal точное, без округления; значение цены не логируется.
+            // Повтор с тем же ключом идемпотентности возвращает уже созданную бронь раньше,
+            // поэтому потерянный ответ не даёт ложный priceChanged.
+            if (request.ExpectedPrice is { } expectedPrice && expectedPrice != service.Value.Price)
+            {
+                return new Failure(Error.Conflict(
+                    ApiErrorCodes.Booking.CreatePriceChanged,
+                    "The service price has changed since it was shown to the customer."));
+            }
+
+            // Окно допустимости проверяется после ключа, активной услуги и expectedPrice:
+            // устаревшая цена должна давать priceChanged, а не inPast/tooFar, повтор по
+            // ключу обязан вернуться ещё раньше, а для валидных запросов поведение прежнее.
+            var now = _timeProvider.GetUtcNow();
+            var earliestStart = now.AddMinutes(-Constants.BOOKING_START_TOLERANCE_MINUTES);
+
+            if (request.StartAt < earliestStart)
+            {
+                return new Failure(Error.Validation(
+                    "booking.create.startAt.inPast",
+                    "A booking cannot start in the past.",
+                    nameof(request.StartAt)));
+            }
+
+            var latestStart = now.AddDays(Constants.BOOKING_HORIZON_DAYS);
+
+            if (request.StartAt > latestStart)
+            {
+                return new Failure(Error.Validation(
+                    "booking.create.startAt.tooFar",
+                    $"A booking cannot start more than {Constants.BOOKING_HORIZON_DAYS} days ahead.",
+                    nameof(request.StartAt)));
             }
 
             var salon = await _salons.GetByIdAsync(request.SalonId, ct);
@@ -641,7 +668,10 @@ public class CreateBookingHandler : ICommandHandler<Guid, CreateBookingCommand>
 
         if (created.IsSuccess)
         {
-            _logger.LogInformation("Booking {BookingId} has been created.", created.Value);
+            if (!returnedExistingInsideLock)
+            {
+                _logger.LogInformation("Booking {BookingId} has been created.", created.Value);
+            }
 
             return created.Value;
         }
@@ -684,6 +714,59 @@ public class CreateBookingHandler : ICommandHandler<Guid, CreateBookingCommand>
         }
 
         return created.Error;
+    }
+
+    /// <summary>
+    /// Ищет бронь по нормализованному ключу идемпотентности в скоупе клиента или гостя.
+    /// </summary>
+    /// <remarks>
+    /// <c>null</c> означает, что брони по ключу нет (<c>NOT_FOUND</c>), прочие ошибки
+    /// репозитория пробрасываются. Для зарегистрированного клиента, которого записывает
+    /// барбер, сохраняется прежняя защита: тот же ключ у другого барбера — <c>409
+    /// booking.create.idempotencyKeyConflict</c>, а не чужая бронь. Метод вызывается дважды:
+    /// до транзакции и повторно под advisory-блокировкой, чтобы параллельный одинаковый
+    /// запрос после коммита победителя вернул его id.
+    /// </remarks>
+    private async Task<Result<Guid?, Failure>> FindExistingBookingAsync(
+        bool isGuestBooking,
+        Guid? customerId,
+        Guid? commandCustomerId,
+        Guid barberProfileId,
+        string idempotencyKey,
+        CancellationToken cancellationToken)
+    {
+        var existing = isGuestBooking
+            ? await _repository.GetByGuestIdempotencyKeyAsync(
+                barberProfileId,
+                idempotencyKey,
+                cancellationToken)
+            : await _repository.GetByIdempotencyKeyAsync(
+                customerId!.Value,
+                idempotencyKey,
+                cancellationToken);
+
+        if (existing.IsSuccess)
+        {
+            // Ключ уникален в рамках клиента: барбер не должен получить по нему бронь
+            // другого мастера, даже если клиент случайно использовал тот же ключ.
+            if (!isGuestBooking
+                && commandCustomerId is not null
+                && existing.Value.BarberProfileId != barberProfileId)
+            {
+                return Result.Failure<Guid?, Failure>(new Failure(Error.Conflict(
+                    "booking.create.idempotencyKeyConflict",
+                    $"""
+                     A booking with idempotency key '{idempotencyKey}' already exists
+                     for this customer at another barber.
+                     """)));
+            }
+
+            return Result.Success<Guid?, Failure>(existing.Value.Id);
+        }
+
+        return existing.Error.Errors.Any(error => error.Type == ErrorType.NOT_FOUND)
+            ? Result.Success<Guid?, Failure>(null)
+            : Result.Failure<Guid?, Failure>(existing.Error);
     }
 
     /// <summary>

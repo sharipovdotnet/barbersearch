@@ -94,7 +94,12 @@ public sealed class OutboxConflictResolver : IOutboxConflictResolver
         var operation = await TryGetOperationAsync(ownerId.Value, operationId, cancellationToken)
             .ConfigureAwait(false);
 
-        if (!TryGetResolution(operation, out var conflict))
+        if (!TryGetConflict(operation, out var conflict))
+        {
+            return false;
+        }
+
+        if (conflict.CurrentUpdatedAt is not { } currentVersion)
         {
             return false;
         }
@@ -103,7 +108,7 @@ public sealed class OutboxConflictResolver : IOutboxConflictResolver
                 operation!.Kind,
                 operation.PayloadJson,
                 operation.EntityKey,
-                conflict.CurrentUpdatedAt!.Value,
+                currentVersion,
                 out var rewritten))
         {
             return false;
@@ -131,7 +136,7 @@ public sealed class OutboxConflictResolver : IOutboxConflictResolver
         var operation = await TryGetOperationAsync(ownerId.Value, operationId, cancellationToken)
             .ConfigureAwait(false);
 
-        if (!TryGetResolution(operation, out var conflict))
+        if (!TryGetConflict(operation, out var conflict))
         {
             return false;
         }
@@ -140,7 +145,7 @@ public sealed class OutboxConflictResolver : IOutboxConflictResolver
                 operation!.Kind,
                 payloadJson,
                 operation.EntityKey,
-                conflict.CurrentUpdatedAt!.Value,
+                conflict.CurrentUpdatedAt,
                 out var rewritten))
         {
             return false;
@@ -151,14 +156,13 @@ public sealed class OutboxConflictResolver : IOutboxConflictResolver
     }
 
     /// <summary>
-    /// Проверяет, что строку можно разрешить повтором: конфликт, снимок и версия на месте.
+    /// Проверяет, что строка находится в конфликте и снимок сохранился.
     /// </summary>
-    private static bool TryGetResolution(
+    private static bool TryGetConflict(
         OutboxOperation? operation,
         out OutboxConflict conflict)
     {
-        if (operation is not { Status: OutboxOperationStatus.Conflict, Conflict: { } snapshot }
-            || snapshot.CurrentUpdatedAt is null)
+        if (operation is not { Status: OutboxOperationStatus.Conflict, Conflict: { } snapshot })
         {
             conflict = null!;
             return false;
@@ -180,7 +184,7 @@ public sealed class OutboxConflictResolver : IOutboxConflictResolver
         OutboxOperationKind kind,
         string payloadJson,
         string entityKey,
-        DateTimeOffset currentUpdatedAt,
+        DateTimeOffset? currentUpdatedAt,
         out string rewritten)
     {
         rewritten = string.Empty;
@@ -189,6 +193,11 @@ public sealed class OutboxConflictResolver : IOutboxConflictResolver
         {
             case OutboxOperationKind.ReviewUpdate:
             {
+                if (currentUpdatedAt is not { } version)
+                {
+                    return false;
+                }
+
                 if (!HasProperties(payloadJson, "reviewId", "rating"))
                 {
                     return false;
@@ -203,12 +212,17 @@ public sealed class OutboxConflictResolver : IOutboxConflictResolver
                     return false;
                 }
 
-                rewritten = Serialize(payload with { ExpectedUpdatedAt = currentUpdatedAt });
+                rewritten = Serialize(payload with { ExpectedUpdatedAt = version });
                 return true;
             }
 
             case OutboxOperationKind.ReviewDelete:
             {
+                if (currentUpdatedAt is not { } version)
+                {
+                    return false;
+                }
+
                 if (!HasProperties(payloadJson, "reviewId")
                     || HasProperty(payloadJson, "rating")
                     || HasProperty(payloadJson, "text"))
@@ -225,12 +239,17 @@ public sealed class OutboxConflictResolver : IOutboxConflictResolver
                     return false;
                 }
 
-                rewritten = Serialize(payload with { ExpectedUpdatedAt = currentUpdatedAt });
+                rewritten = Serialize(payload with { ExpectedUpdatedAt = version });
                 return true;
             }
 
             case OutboxOperationKind.ProfileUpdate:
             {
+                if (currentUpdatedAt is not { } version)
+                {
+                    return false;
+                }
+
                 if (entityKey != OutboxEntityKeys.Profile
                     || !HasProperties(payloadJson, "firstName", "lastName")
                     || HasProperty(payloadJson, "reviewId"))
@@ -245,7 +264,53 @@ public sealed class OutboxConflictResolver : IOutboxConflictResolver
                     return false;
                 }
 
-                rewritten = Serialize(payload with { ExpectedUpdatedAt = currentUpdatedAt });
+                rewritten = Serialize(payload with { ExpectedUpdatedAt = version });
+                return true;
+            }
+
+            case OutboxOperationKind.CreateBooking:
+            {
+                // У создания нет серверной версии: конфликт решается новым временем или
+                // ценой, а ключ и RequestId обязаны остаться прежними.
+                if (!HasProperties(payloadJson, "requestId"))
+                {
+                    return false;
+                }
+
+                var payload = Deserialize<CreateBookingPayload>(payloadJson);
+
+                if (payload is null
+                    || payload.RequestId == Guid.Empty
+                    || OutboxEntityKeys.BookingDraft(payload.RequestId) != entityKey)
+                {
+                    return false;
+                }
+
+                rewritten = Serialize(payload);
+                return true;
+            }
+
+            case OutboxOperationKind.RescheduleBooking:
+            {
+                // Версия применяется, только если сервер её прислал; новый слот при этом
+                // сохраняется. Идентификатор брони должен совпадать с ключом сущности.
+                if (!HasProperties(payloadJson, "bookingId", "startAt"))
+                {
+                    return false;
+                }
+
+                var payload = Deserialize<RescheduleBookingPayload>(payloadJson);
+
+                if (payload is null
+                    || payload.BookingId == Guid.Empty
+                    || OutboxEntityKeys.Booking(payload.BookingId) != entityKey)
+                {
+                    return false;
+                }
+
+                rewritten = Serialize(currentUpdatedAt is { } version
+                    ? payload with { ExpectedUpdatedAt = version }
+                    : payload);
                 return true;
             }
 

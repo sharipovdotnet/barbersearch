@@ -125,6 +125,85 @@ public static class OutboxOperations
             Serialize(new ProfileUpdatePayload(firstName, lastName, phoneNumber, expectedUpdatedAt)));
 
     /// <summary>
+    /// Создаёт офлайн-заявку на запись с ценой выбранной услуги.
+    /// </summary>
+    /// <remarks>
+    /// <paramref name="expectedPrice"/> — цена, которую человек видел при выборе слота:
+    /// сервер сверит её в момент фактической отправки и вернёт <c>booking.create.priceChanged</c>,
+    /// если прайс успел измениться. Идентификатор заявки создаётся здесь и не меняется при
+    /// разрешении конфликта: ключ строки также сохраняется хранилищем.
+    /// </remarks>
+    /// <param name="barberProfileId">Идентификатор профиля мастера.</param>
+    /// <param name="barberServiceId">Идентификатор услуги мастера.</param>
+    /// <param name="hairServiceId">Идентификатор услуги справочника либо <c>null</c>.</param>
+    /// <param name="salonId">Идентификатор салона.</param>
+    /// <param name="slotDate">Локальная дата выбранного слота.</param>
+    /// <param name="startAt">Начало выбранного слота.</param>
+    /// <param name="customerNote">Заметка клиента либо <c>null</c>.</param>
+    /// <param name="expectedPrice">Цена выбранной услуги либо <c>null</c>.</param>
+    /// <param name="barberName">Публичное имя мастера для локальной карточки.</param>
+    /// <param name="serviceName">Название услуги для локальной карточки.</param>
+    /// <param name="salonName">Название салона для локальной карточки.</param>
+    /// <param name="salonTimeZoneId">Пояс салона для локальной карточки.</param>
+    /// <returns>Запрос для <see cref="IOutbox.EnqueueAsync"/>.</returns>
+    public static OutboxEnqueueRequest CreateBooking(
+        Guid barberProfileId,
+        Guid barberServiceId,
+        Guid? hairServiceId,
+        Guid salonId,
+        DateOnly slotDate,
+        DateTimeOffset startAt,
+        string? customerNote,
+        decimal? expectedPrice,
+        string? barberName = null,
+        string? serviceName = null,
+        string? salonName = null,
+        string? salonTimeZoneId = null)
+    {
+        var requestId = Guid.NewGuid();
+
+        return new(
+            OutboxOperationKind.CreateBooking,
+            OutboxEntityKeys.BookingDraft(requestId),
+            Serialize(new CreateBookingPayload(
+                requestId,
+                barberProfileId,
+                barberServiceId,
+                hairServiceId,
+                salonId,
+                slotDate,
+                startAt,
+                customerNote,
+                expectedPrice,
+                barberName,
+                serviceName,
+                salonName,
+                salonTimeZoneId)));
+    }
+
+    /// <summary>
+    /// Создаёт офлайн-заявку на перенос записи.
+    /// </summary>
+    /// <remarks>
+    /// Перенос живёт под ключом существующей записи, поэтому FIFO с отменой сохраняется:
+    /// перенос не обгонит уже стоящую в очереди операцию той же брони.
+    /// </remarks>
+    /// <param name="bookingId">Идентификатор переносимой записи.</param>
+    /// <param name="slotDate">Локальная дата нового слота.</param>
+    /// <param name="startAt">Новое начало визита.</param>
+    /// <param name="expectedUpdatedAt">Версия записи, которую видел клиент, либо <c>null</c>.</param>
+    /// <returns>Запрос для <see cref="IOutbox.EnqueueAsync"/>.</returns>
+    public static OutboxEnqueueRequest RescheduleBooking(
+        Guid bookingId,
+        DateOnly slotDate,
+        DateTimeOffset startAt,
+        DateTimeOffset? expectedUpdatedAt) =>
+        new(
+            OutboxOperationKind.RescheduleBooking,
+            OutboxEntityKeys.Booking(bookingId),
+            Serialize(new RescheduleBookingPayload(bookingId, slotDate, startAt, expectedUpdatedAt)));
+
+    /// <summary>
     /// Пишет payload теми же настройками, что и остальные запросы API.
     /// </summary>
     /// <typeparam name="T">Тип записи payload.</typeparam>
