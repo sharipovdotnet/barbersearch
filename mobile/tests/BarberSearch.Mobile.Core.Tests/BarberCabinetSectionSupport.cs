@@ -1032,11 +1032,19 @@ internal sealed class FakeBarberSearchApi : IBarberSearchApi
             BarberCabinetData.DirectorySalon(),
         ]);
 
+    /// <summary>
+    /// Подсказки города: по умолчанию пусто, чтобы шаг салона не зависел от сети.
+    /// </summary>
+    public Func<string, Task<IReadOnlyList<CitySuggestionResponse>>> CitySuggestions { get; set; } =
+        static _ => Task.FromResult<IReadOnlyList<CitySuggestionResponse>>([]);
+
     public int SpecializationCalls { get; private set; }
 
     public int HairServiceCalls { get; private set; }
 
     public List<(string? City, string? Search)> SalonQueries { get; } = [];
+
+    public List<string> CityQueries { get; } = [];
 
     public async Task<IReadOnlyList<SpecializationResponse>> GetSpecializationsAsync(
         CancellationToken cancellationToken = default)
@@ -1071,10 +1079,14 @@ internal sealed class FakeBarberSearchApi : IBarberSearchApi
         CancellationToken cancellationToken = default) =>
         throw new NotSupportedException("Кабинет не ищет мастеров.");
 
-    public Task<IReadOnlyList<CitySuggestionResponse>> GetCitySuggestionsAsync(
+    public async Task<IReadOnlyList<CitySuggestionResponse>> GetCitySuggestionsAsync(
         string query,
-        CancellationToken cancellationToken = default) =>
-        throw new NotSupportedException("Кабинет не подсказывает города.");
+        CancellationToken cancellationToken = default)
+    {
+        CityQueries.Add(query);
+
+        return await CitySuggestions(query);
+    }
 
     public Task<BarberProfileResponse> GetBarberProfileAsync(
         Guid id,
