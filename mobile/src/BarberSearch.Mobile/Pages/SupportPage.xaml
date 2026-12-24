@@ -240,6 +240,12 @@
                             FontFamily="GeistMedium"
                             FontSize="14"
                             Text="{loc:Translate Key='Тема обращения'}" />
+                        <!--
+                            Темы обращения: две равные кнопки в ряд. Каждая кнопка
+                            лежит в своей ячейке Grid с Basis 50%, а отступы даёт
+                            padding обёртки, не Margin кнопки: Margin прибавился бы
+                            к базису, и в строку влезала бы одна кнопка.
+                        -->
                         <FlexLayout
                             AlignItems="Center"
                             BindableLayout.ItemsSource="{Binding TopicOptions}"
@@ -247,32 +253,36 @@
                             Wrap="Wrap">
                             <BindableLayout.ItemTemplate>
                                 <DataTemplate x:DataType="vm:SupportTopicOption">
-                                    <Button
-                                        Margin="0,0,8,8"
-                                        BackgroundColor="{AppThemeBinding Light={StaticResource Muted}, Dark={StaticResource MutedDark}}"
-                                        Command="{Binding SelectTopicCommand, Source={RelativeSource AncestorType={x:Type vm:MessagesViewModel}}}"
-                                        CommandParameter="{Binding .}"
-                                        HeightRequest="44"
-                                        MinimumHeightRequest="44"
-                                        MinimumWidthRequest="44"
-                                        Padding="14,0"
-                                        SemanticProperties.Description="{Binding AccessibleLabel}"
-                                        Text="{Binding Label}"
-                                        TextColor="{AppThemeBinding Light={StaticResource Foreground}, Dark={StaticResource ForegroundDark}}">
-                                        <Button.Triggers>
-                                            <DataTrigger
-                                                Binding="{Binding IsSelected}"
-                                                TargetType="Button"
-                                                Value="True">
-                                                <Setter
-                                                    Property="BackgroundColor"
-                                                    Value="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource PrimaryDark}}" />
-                                                <Setter
-                                                    Property="TextColor"
-                                                    Value="{AppThemeBinding Light={StaticResource PrimaryForeground}, Dark={StaticResource PrimaryForegroundDark}}" />
-                                            </DataTrigger>
-                                        </Button.Triggers>
-                                    </Button>
+                                    <Grid
+                                        FlexLayout.Basis="50%"
+                                        Padding="4,0,4,8">
+                                        <Button
+                                            BackgroundColor="{AppThemeBinding Light={StaticResource Muted}, Dark={StaticResource MutedDark}}"
+                                            Command="{Binding SelectTopicCommand, Source={RelativeSource AncestorType={x:Type vm:MessagesViewModel}}}"
+                                            CommandParameter="{Binding .}"
+                                            HeightRequest="44"
+                                            HorizontalOptions="Fill"
+                                            MinimumHeightRequest="44"
+                                            MinimumWidthRequest="44"
+                                            Padding="14,0"
+                                            SemanticProperties.Description="{Binding AccessibleLabel}"
+                                            Text="{Binding Label}"
+                                            TextColor="{AppThemeBinding Light={StaticResource Foreground}, Dark={StaticResource ForegroundDark}}">
+                                            <Button.Triggers>
+                                                <DataTrigger
+                                                    Binding="{Binding IsSelected}"
+                                                    TargetType="Button"
+                                                    Value="True">
+                                                    <Setter
+                                                        Property="BackgroundColor"
+                                                        Value="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource PrimaryDark}}" />
+                                                    <Setter
+                                                        Property="TextColor"
+                                                        Value="{AppThemeBinding Light={StaticResource PrimaryForeground}, Dark={StaticResource PrimaryForegroundDark}}" />
+                                                </DataTrigger>
+                                            </Button.Triggers>
+                                        </Button>
+                                    </Grid>
                                 </DataTemplate>
                             </BindableLayout.ItemTemplate>
                         </FlexLayout>

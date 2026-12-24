@@ -2139,6 +2139,18 @@ base addresses, `ProductionEndpoints` the production one.
   `SupportText.BadgeCount`. No new package, table, colour or font enters the app; the two
   life-buoy icons are the theme pair `life_buoy_light`/`life_buoy_dark` at 18 pt with stroke 2.
 
+- **The support topic chips pack two per row in equal half-row cells.** On `SupportPage`'s intro
+  the four chips under «Тема обращения» — «Запись», «Оплата», «Аккаунт», «Другое» — each sit in
+  their own `Grid` with `FlexLayout.Basis="50%"` and `Padding="4,0,4,8"` inside the existing
+  wrapping `FlexLayout`, still bound to `TopicOptions` through `BindableLayout`, so the list stays
+  data-driven rather than a hardcoded 2×2 grid. The visible chips pack two per row: 8 pt between a
+  pair, 4 pt at the outer edges, 8 pt under each row, 44 pt tall targets. The padding sits on the
+  wrapper, never a `Margin` on the `Button`, because a margin adds to the flex basis and the chips
+  would wrap one per line, exactly as the bookings action-row bullet records; the button fills its
+  cell and keeps its 14,0 padding, command and accessible description. Selection is unchanged: the
+  same `BackgroundColor`/`TextColor` theme bindings and the `IsSelected` `DataTrigger`. No new
+  colour, font, icon, package or localization key enters the app.
+
 ### Offline reading (stage 1)
 
 - Stage 1 is network-first with a cache fallback: `IOfflineReader.ReadAsync` calls the API online
