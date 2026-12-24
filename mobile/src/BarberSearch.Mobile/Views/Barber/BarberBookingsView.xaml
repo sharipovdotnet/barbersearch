@@ -9,17 +9,21 @@
     x:DataType="vm:BarberBookingsViewModel">
 
     <!--
-        Раздел «Записи»: «Сегодня / Ближайшие / История», лента дня с окнами между
-        визитами и пять действий над строкой. Три вида переключаются состоянием
-        ViewModel, поэтому переключение «Сегодня → Ближайшие» не делает запросов.
+        Раздел «Записи»: два вида — «Записи» с лентой выбранного дня и полосой дат и
+        «История». День переключается карточкой полосы или нативным календарём; в ленте —
+        окна между визитами и пять действий над строкой. Виды переключаются состоянием
+        ViewModel, поэтому переход на «Историю» и обратно не делает запросов.
+
+        Полоса дат и календарь стоят вне ленты и остаются на месте, пока список
+        прокручивается или показывает пустое состояние либо ошибку.
 
         Состояния (первая загрузка, ошибка, пусто, список) лежат в одной ячейке сетки
         и показываются взаимоисключающе: так ни одно из них не толкает остальные.
 
-        Шапка дня и «Записать клиента» стоят над лентой, а не в её заголовке: сводка
-        «Сегодня» и главное действие остаются на месте, пока список прокручивается.
+        Шапка выбранного дня и «Записать клиента» стоят над лентой, а не в её заголовке:
+        сводка дня и главное действие остаются на месте, пока список прокручивается.
     -->
-    <Grid RowDefinitions="Auto,Auto,Auto,Auto,*" RowSpacing="8">
+    <Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto,*" RowSpacing="8">
 
         <!--
             Пометка о сохранённых данных и баннер о результате действия делят строку:
@@ -55,33 +59,139 @@
             </Border>
         </VerticalStackLayout>
 
-        <!-- Три вида записей: выбранный сегмент красится SegmentButtonSelected. -->
+        <!--
+            Два вида записей: выбранный сегмент красится SegmentButtonSelected.
+            Календарь — справа от сегментов и только в «Записях»: в истории выбирать
+            день нечего. Нативный DatePicker показывает подпись «Календарь» (её формат
+            собирает code-behind на языке интерфейса), открывает системный календарь,
+            а нативную линию поля снимает code-behind.
+        -->
         <Grid
             Grid.Row="1"
-            ColumnDefinitions="*,*,*"
-            ColumnSpacing="4">
-            <Button
-                x:Name="TodayButton"
-                Clicked="OnTodayClicked"
-                Style="{StaticResource SegmentButton}"
-                Text="{loc:Translate Key='Сегодня'}" />
-            <Button
-                x:Name="UpcomingButton"
+            ColumnDefinitions="*,Auto"
+            ColumnSpacing="8">
+            <Grid ColumnDefinitions="*,*" ColumnSpacing="4">
+                <Button
+                    x:Name="ScheduleButton"
+                    Clicked="OnScheduleClicked"
+                    Style="{StaticResource SegmentButton}"
+                    Text="{loc:Translate Key='Записи'}" />
+                <Button
+                    x:Name="PastButton"
+                    Grid.Column="1"
+                    Clicked="OnPastClicked"
+                    Style="{StaticResource SegmentButton}"
+                    Text="{loc:Translate Key='История'}" />
+            </Grid>
+            <Border
                 Grid.Column="1"
-                Clicked="OnUpcomingClicked"
-                Style="{StaticResource SegmentButton}"
-                Text="{loc:Translate Key='Ближайшие'}" />
-            <Button
-                x:Name="PastButton"
-                Grid.Column="2"
-                Clicked="OnPastClicked"
-                Style="{StaticResource SegmentButton}"
-                Text="{loc:Translate Key='История'}" />
+                BackgroundColor="{AppThemeBinding Light={StaticResource Secondary}, Dark={StaticResource SecondaryDark}}"
+                IsVisible="{Binding ShowDateStrip}"
+                MinimumHeightRequest="44"
+                Padding="12,0"
+                Stroke="Transparent"
+                StrokeShape="RoundRectangle 22">
+                <DatePicker
+                    x:Name="CalendarPicker"
+                    Date="{Binding CalendarDate, Mode=OneWay}"
+                    DateSelected="OnCalendarDateSelected"
+                    FontFamily="GeistMedium"
+                    FontSize="14"
+                    MaximumDate="{Binding CalendarMaximumDate}"
+                    MinimumDate="{Binding CalendarMinimumDate}"
+                    TextColor="{AppThemeBinding Light={StaticResource SecondaryForeground}, Dark={StaticResource SecondaryForegroundDark}}"
+                    VerticalOptions="Center" />
+            </Border>
         </Grid>
+
+        <!--
+            Полоса дат: четырнадцать карточек, окно сдвигается вслед за выбранной датой.
+            Горизонтальная прокрутка не спорит с RefreshView/CollectionView ниже: это
+            обычная HorizontalStackLayout, а не вложенный вертикальный список.
+            Карточка — 58 pt ширины и минимум 84 pt высоты: на 360–411 pt видно 5–6
+            карточек, касание не меньше 44 pt. Точка — только у дней с живыми записями.
+            Code-behind подводит полосу к выбранной карточке; ширину и зазор карточки он
+            повторяет константами 58 и 6, поэтому меняются они вместе с разметкой.
+        -->
+        <ScrollView
+            x:Name="DateStripScroll"
+            Grid.Row="2"
+            HorizontalScrollBarVisibility="Never"
+            IsVisible="{Binding ShowDateStrip}"
+            Orientation="Horizontal">
+            <HorizontalStackLayout
+                x:Name="DateStripContent"
+                BindableLayout.ItemsSource="{Binding DateOptions}"
+                Spacing="6">
+                <BindableLayout.ItemTemplate>
+                    <DataTemplate x:DataType="vm:BookingDateOption">
+                        <Border
+                            MinimumHeightRequest="84"
+                            Padding="2,8"
+                            BackgroundColor="Transparent"
+                            SemanticProperties.Description="{Binding ., Converter={StaticResource BookingDateAccessibility}}"
+                            Stroke="{AppThemeBinding Light={StaticResource Border}, Dark={StaticResource BorderDark}}"
+                            StrokeShape="RoundRectangle 10"
+                            WidthRequest="58">
+                            <Border.Triggers>
+                                <DataTrigger
+                                    Binding="{Binding IsSelected}"
+                                    TargetType="Border"
+                                    Value="True">
+                                    <Setter
+                                        Property="BackgroundColor"
+                                        Value="{AppThemeBinding Light={StaticResource PrimarySoft}, Dark={StaticResource PrimarySoftDark}}" />
+                                    <Setter
+                                        Property="Stroke"
+                                        Value="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource PrimaryDark}}" />
+                                    <Setter Property="StrokeThickness" Value="1.5" />
+                                </DataTrigger>
+                            </Border.Triggers>
+                            <Border.GestureRecognizers>
+                                <TapGestureRecognizer
+                                    Command="{Binding SelectDateCommand, Source={RelativeSource AncestorType={x:Type vm:BarberBookingsViewModel}}}"
+                                    CommandParameter="{Binding .}" />
+                            </Border.GestureRecognizers>
+                            <Grid RowDefinitions="Auto,Auto,Auto,*,6" RowSpacing="2">
+                                <Label
+                                    FontSize="11"
+                                    HorizontalTextAlignment="Center"
+                                    LineBreakMode="NoWrap"
+                                    Text="{Binding MonthText, Converter={StaticResource UppercaseText}}"
+                                    TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
+                                <Label
+                                    Grid.Row="1"
+                                    FontFamily="GeistSemiBold"
+                                    FontSize="22"
+                                    HorizontalTextAlignment="Center"
+                                    LineBreakMode="NoWrap"
+                                    Text="{Binding DayText}" />
+                                <Label
+                                    Grid.Row="2"
+                                    FontSize="10"
+                                    HorizontalTextAlignment="Center"
+                                    LineBreakMode="NoWrap"
+                                    Text="{Binding WeekdayText}"
+                                    TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
+                                <Border
+                                    Grid.Row="4"
+                                    BackgroundColor="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource PrimaryDark}}"
+                                    HeightRequest="6"
+                                    HorizontalOptions="Center"
+                                    IsVisible="{Binding HasBookings}"
+                                    Stroke="Transparent"
+                                    StrokeShape="RoundRectangle 3"
+                                    WidthRequest="6" />
+                            </Grid>
+                        </Border>
+                    </DataTemplate>
+                </BindableLayout.ItemTemplate>
+            </HorizontalStackLayout>
+        </ScrollView>
 
         <!-- День показал строки, но один из списков не обновился: строки остаются. -->
         <Label
-            Grid.Row="2"
+            Grid.Row="3"
             FontSize="12"
             IsVisible="{Binding HasPartialError}"
             LineBreakMode="WordWrap"
@@ -90,14 +200,14 @@
 
         <!--
             Закреплённая шапка дня и «Записать клиента»: они не в заголовке ленты,
-            поэтому не уезжают вверх при прокрутке. Шапка дня есть только у
-            «Сегодня», действие — у «Сегодня» и «Ближайших»; в «Истории» обе
-            строки схлопываются. Пустое состояние и ошибка показывают себя сами,
-            и у пустого есть своя кнопка записи, поэтому шапка живёт только
-            вместе со строками.
+            поэтому не уезжают вверх при прокрутке. Шапка дня есть у любого дня
+            «Записей», действие — только в «Записях»; в «Истории» обе строки
+            схлопываются. Пустое состояние и ошибка показывают себя сами, и у
+            пустого есть своя кнопка записи, поэтому шапка живёт только вместе
+            со строками.
         -->
         <VerticalStackLayout
-            Grid.Row="3"
+            Grid.Row="4"
             IsVisible="{Binding ShowList}"
             Spacing="2">
             <VerticalStackLayout IsVisible="{Binding ShowDayHeader}" Spacing="2">
@@ -113,7 +223,7 @@
                 <Label
                     FontSize="12"
                     LineBreakMode="WordWrap"
-                    Text="{Binding TodaySummaryText}"
+                    Text="{Binding DaySummaryText}"
                     TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
                 <Label
                     FontSize="14"
@@ -125,7 +235,7 @@
                 FontSize="12"
                 IsVisible="{Binding ShowDayTruncated}"
                 LineBreakMode="WordWrap"
-                Text="{Binding TodayTruncatedText}"
+                Text="{Binding DayTruncatedText}"
                 TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
 
             <!-- Записать клиента: над первой карточкой; свежесть списка — в футере. -->
@@ -135,7 +245,7 @@
                 Text="{loc:Translate Key='Записать клиента'}" />
         </VerticalStackLayout>
 
-        <Grid Grid.Row="4">
+        <Grid Grid.Row="5">
 
             <!-- Первое чтение обоих списков. -->
             <VerticalStackLayout
@@ -260,7 +370,7 @@
                                                 VerticalTextAlignment="Center" />
                                         </Grid>
 
-                                        <!-- Бейджи: следующий клиент дня и статус записи. -->
+                                        <!-- Бейджи: следующий клиент выбранного дня и статус записи. -->
                                         <FlexLayout
                                             AlignItems="Center"
                                             Direction="Row"
@@ -557,7 +667,7 @@
                                     TextColor="{AppThemeBinding Light={StaticResource Destructive}, Dark={StaticResource DestructiveDark}}" />
                             </VerticalStackLayout>
 
-                            <!-- Страницы: «История» и «Ближайшие» листаются, день — нет. -->
+                            <!-- Страницы листает только «История»; лента дня идёт без страниц. -->
                             <Grid
                                 ColumnDefinitions="Auto,*,Auto"
                                 ColumnSpacing="8"
