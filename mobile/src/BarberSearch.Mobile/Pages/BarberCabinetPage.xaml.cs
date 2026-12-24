@@ -2,7 +2,7 @@ using System.ComponentModel;
 using BarberSearch.Mobile.Core.Localization;
 using BarberSearch.Mobile.Core.Navigation;
 using BarberSearch.Mobile.Core.ViewModels.Barber;
-using BarberSearch.Mobile.Theming;
+using BarberSearch.Mobile.Controls;
 using BarberSearch.Mobile.Views.Barber;
 using BarberBookingsSectionView = BarberSearch.Mobile.Views.Barber.BarberBookingsView;
 
@@ -20,11 +20,12 @@ namespace BarberSearch.Mobile.Pages;
 /// </para>
 /// <para>
 /// Список разделов — единственное место, куда добавляется раздел: запись пары
-/// «ключ подписи» и «фабрика <c>ContentView</c>». Сегменты навигации строятся из того же
-/// списка, поэтому новый раздел появляется одной строкой. Экземпляр создаётся из DI лениво —
-/// при первом открытии раздела — и живёт до конца страницы: переключение уже созданного
-/// раздела — это только <c>IsVisible</c>. Так гейт не раздувает UI-поток четырьмя
-/// XAML-деревьями сразу: видимый раздел один, остальные появляются, когда их выберут.
+/// «ключ подписи», «lucide-контур» и «фабрика <c>ContentView</c>». Вкладки нижней панели
+/// строятся из того же списка, поэтому новый раздел появляется одной строкой. Экземпляр
+/// создаётся из DI лениво — при первом открытии раздела — и живёт до конца страницы:
+/// переключение уже созданного раздела — это только <c>IsVisible</c>. Так гейт не раздувает
+/// UI-поток четырьмя XAML-деревьями сразу: видимый раздел один, остальные появляются,
+/// когда их выберут.
 /// </para>
 /// <para>
 /// Жизненный цикл повторяет §5 передачи среза: первый проход — <c>InitializeAsync</c>
@@ -61,7 +62,7 @@ public partial class BarberCabinetPage : ContentPage
     private readonly BarberCabinetViewModel _viewModel;
     private readonly SectionEntry[] _sections;
     private readonly List<ContentView?> _sectionViews;
-    private readonly List<Button> _segmentButtons = [];
+    private readonly List<CabinetTab> _tabs = [];
 
     private int _activeIndex;
     private int? _requestedSectionIndex;
@@ -76,7 +77,7 @@ public partial class BarberCabinetPage : ContentPage
     private IDispatcherTimer? _unreadTimer;
 
     /// <summary>
-    /// Создаёт кабинет и строит сегменты навигации из списка разделов.
+    /// Создаёт кабинет и строит вкладки нижней панели из списка разделов.
     /// </summary>
     /// <param name="viewModel">Гейт сессии, роли и профиля, плюс счётчик непрочитанных.</param>
     /// <param name="services">Контейнер, из которого лениво резолвятся разделы.</param>
@@ -89,17 +90,27 @@ public partial class BarberCabinetPage : ContentPage
 
         _viewModel = viewModel;
 
-        // Одна запись — один раздел: подпись сегмента и фабрика содержимого. Список —
-        // единственное место, куда добавляется раздел: «Салоны» и «Профиль» разрешаются
-        // из DI так же, как «Записи» и «Расписание», а не собираются здесь.
+        // Одна запись — один раздел: подпись вкладки, её lucide-контур и фабрика
+        // содержимого. Список — единственное место, куда добавляется раздел: «Салоны» и
+        // «Профиль» разрешаются из DI так же, как «Записи» и «Расписание», а не собираются
+        // здесь.
         // Имя раздела совпадает с Core-перечислением BarberBookingsView (вид списка),
         // поэтому тип взят через псевдоним — это разные сущности.
         _sections =
         [
-            new SectionEntry("Записи", () => services.GetRequiredService<BarberBookingsSectionView>()),
-            new SectionEntry("Расписание", () => services.GetRequiredService<BarberScheduleView>()),
-            new SectionEntry("Салоны", () => CreateSalonsView(services)),
-            new SectionEntry("Профиль", () => services.GetRequiredService<BarberProfileView>()),
+            new SectionEntry(
+                "Записи",
+                CabinetIcons.CalendarCheck,
+                () => services.GetRequiredService<BarberBookingsSectionView>()),
+            new SectionEntry(
+                "Расписание",
+                CabinetIcons.CalendarClock,
+                () => services.GetRequiredService<BarberScheduleView>()),
+            new SectionEntry("Салоны", CabinetIcons.MapPin, () => CreateSalonsView(services)),
+            new SectionEntry(
+                "Профиль",
+                CabinetIcons.UserRound,
+                () => services.GetRequiredService<BarberProfileView>()),
         ];
 
         _sectionViews = new List<ContentView?>(_sections.Length);
@@ -113,7 +124,7 @@ public partial class BarberCabinetPage : ContentPage
 
         _viewModel.PropertyChanged += OnViewModelPropertyChanged;
 
-        BuildSegments();
+        BuildTabs();
     }
 
     /// <summary>
@@ -189,34 +200,34 @@ public partial class BarberCabinetPage : ContentPage
     }
 
     /// <summary>
-    /// Строит сегменты навигации из списка разделов: подпись, 44 pt и равная доля ширины.
+    /// Строит вкладки нижней панели из списка разделов: lucide-контур, подпись и равная
+    /// доля ширины.
     /// </summary>
-    private void BuildSegments()
+    private void BuildTabs()
     {
-        SegmentBar.ColumnDefinitions.Clear();
-        SegmentBar.Children.Clear();
-        _segmentButtons.Clear();
+        TabBar.ColumnDefinitions.Clear();
+        TabBar.Children.Clear();
+        _tabs.Clear();
 
         for (var index = 0; index < _sections.Length; index++)
         {
-            SegmentBar.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
+            TabBar.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
 
-            var button = new Button
+            var tab = new CabinetTab
             {
-                Text = Loc.T(_sections[index].TitleKey),
-                CommandParameter = index,
-                Style = ResolveStyle("SegmentButton"),
+                Title = Loc.T(_sections[index].TitleKey),
+                IconData = _sections[index].IconData,
             };
 
-            button.Clicked += OnSegmentClicked;
+            tab.Clicked += OnTabClicked;
 
-            Grid.SetColumn(button, index);
+            Grid.SetColumn(tab, index);
 
-            SegmentBar.Children.Add(button);
-            _segmentButtons.Add(button);
+            TabBar.Children.Add(tab);
+            _tabs.Add(tab);
         }
 
-        UpdateSegmentStyles();
+        UpdateTabSelection();
     }
 
     /// <summary>
@@ -225,7 +236,7 @@ public partial class BarberCabinetPage : ContentPage
     /// <remarks>
     /// <para>
     /// Раздел, открываемый впервые, раздувается здесь: активация получает готовый
-    /// <c>ContentView</c>, а ещё не открытые разделы остаются <c>null</c> до своего сегмента.
+    /// <c>ContentView</c>, а ещё не открытые разделы остаются <c>null</c> до своей вкладки.
     /// </para>
     /// <para>
     /// Сборка первого открытия синхронная и заметная, поэтому перед ней показывается плашка
@@ -249,7 +260,7 @@ public partial class BarberCabinetPage : ContentPage
         _activeIndex = index;
 
         UpdateSectionVisibility();
-        UpdateSegmentStyles();
+        UpdateTabSelection();
         UpdateTimers();
 
         if (!_viewModel.IsReady)
@@ -351,7 +362,7 @@ public partial class BarberCabinetPage : ContentPage
         EnsureSectionView(_activeIndex);
 
         UpdateSectionVisibility();
-        UpdateSegmentStyles();
+        UpdateTabSelection();
     }
 
     /// <summary>
@@ -526,13 +537,14 @@ public partial class BarberCabinetPage : ContentPage
     }
 
     /// <summary>
-    /// Красит выбранный сегмент стилем <c>SegmentButtonSelected</c>.
+    /// Переключает визуальные состояния вкладок: выбранная красится состояниями
+    /// <c>Selected</c>/<c>Unselected</c> в <see cref="CabinetTab"/>, а не цветами из кода.
     /// </summary>
-    private void UpdateSegmentStyles()
+    private void UpdateTabSelection()
     {
-        for (var index = 0; index < _segmentButtons.Count; index++)
+        for (var index = 0; index < _tabs.Count; index++)
         {
-            SegmentedButtonStyle.Apply(_segmentButtons[index], index == _activeIndex);
+            _tabs[index].IsSelected = index == _activeIndex;
         }
     }
 
@@ -657,11 +669,18 @@ public partial class BarberCabinetPage : ContentPage
     }
 
     /// <summary>
-    /// Переключает раздел по нажатию сегмента.
+    /// Переключает раздел по нажатию вкладки нижней панели.
     /// </summary>
-    private async void OnSegmentClicked(object? sender, EventArgs e)
+    private async void OnTabClicked(object? sender, EventArgs e)
     {
-        if (sender is not Button { CommandParameter: int index })
+        if (sender is not CabinetTab tab)
+        {
+            return;
+        }
+
+        var index = _tabs.IndexOf(tab);
+
+        if (index < 0)
         {
             return;
         }
@@ -1141,20 +1160,10 @@ public partial class BarberCabinetPage : ContentPage
     }
 
     /// <summary>
-    /// Достаёт стиль сегмента из ресурсов приложения.
+    /// Один раздел кабинета: подпись вкладки, её lucide-контур и фабрика содержимого.
     /// </summary>
-    /// <param name="key">Ключ стиля в <c>Styles.xaml</c>.</param>
-    /// <returns>Стиль или <c>null</c>, если ресурс не найден.</returns>
-    private static Style? ResolveStyle(string key) =>
-        Application.Current?.Resources.TryGetValue(key, out var value) == true
-            && value is Style style
-                ? style
-                : null;
-
-    /// <summary>
-    /// Один раздел кабинета: подпись сегмента и фабрика содержимого.
-    /// </summary>
-    /// <param name="TitleKey">Русская строка — ключ каталога подписи сегмента.</param>
+    /// <param name="TitleKey">Русская строка — ключ каталога подписи вкладки.</param>
+    /// <param name="IconData">SVG-путь lucide на холсте 24×24.</param>
     /// <param name="CreateView">Фабрика раздела; вызывается один раз.</param>
-    private sealed record SectionEntry(string TitleKey, Func<ContentView> CreateView);
+    private sealed record SectionEntry(string TitleKey, string IconData, Func<ContentView> CreateView);
 }

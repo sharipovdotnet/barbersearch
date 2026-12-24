@@ -1,0 +1,114 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentView
+    x:Class="BarberSearch.Mobile.Controls.CabinetTab"
+    xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml">
+
+    <!--
+        Кисти контура объявлены отдельно, потому что Path.Stroke имеет тип Brush, а
+        AppThemeBinding внутри Setter не конвертирует Color в Brush. Обе темы собраны из
+        существующих токенов Colors.xaml; плашка и подпись берут цветовые токены напрямую.
+    -->
+    <ContentView.Resources>
+        <SolidColorBrush x:Key="TabIconSelectedLight" Color="{StaticResource Primary}" />
+        <SolidColorBrush x:Key="TabIconSelectedDark" Color="{StaticResource PrimaryDark}" />
+        <SolidColorBrush x:Key="TabIconMutedLight" Color="{StaticResource MutedForeground}" />
+        <SolidColorBrush x:Key="TabIconMutedDark" Color="{StaticResource MutedForegroundDark}" />
+    </ContentView.Resources>
+
+    <!--
+        Ячейка вкладки: тап ловит прозрачная нативная Button на всю полосу высотой 56 pt,
+        она же — единственный узел в дереве доступности и озвучивается описанием из
+        локализованной подписи раздела. Визуальный слой лежит поверх неё, прозрачен для
+        ввода и исключён из дерева доступности вместе с потомками, поэтому подпись не
+        читается дважды. Цвета и начертание меняет визуальное состояние
+        Selected/Unselected, поэтому переключение темы перекрашивает вкладку без
+        пересборки панели.
+    -->
+    <Grid
+        x:Name="Cell"
+        HeightRequest="56"
+        MinimumHeightRequest="56">
+
+        <Button
+            x:Name="TapButton"
+            BackgroundColor="Transparent"
+            BorderWidth="0"
+            Clicked="OnCellClicked"
+            CornerRadius="0"
+            HorizontalOptions="Fill"
+            Padding="0"
+            Text=""
+            VerticalOptions="Fill" />
+
+        <VisualStateManager.VisualStateGroups>
+            <VisualStateGroup x:Name="SelectionStates">
+                <VisualState x:Name="Unselected">
+                    <VisualState.Setters>
+                        <Setter TargetName="Pill" Property="Border.BackgroundColor" Value="Transparent" />
+                        <Setter
+                            TargetName="Icon"
+                            Property="Path.Stroke"
+                            Value="{AppThemeBinding Light={StaticResource TabIconMutedLight}, Dark={StaticResource TabIconMutedDark}}" />
+                        <Setter
+                            TargetName="TitleLabel"
+                            Property="Label.TextColor"
+                            Value="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
+                        <Setter TargetName="TitleLabel" Property="Label.FontFamily" Value="Geist" />
+                    </VisualState.Setters>
+                </VisualState>
+                <VisualState x:Name="Selected">
+                    <VisualState.Setters>
+                        <Setter
+                            TargetName="Pill"
+                            Property="Border.BackgroundColor"
+                            Value="{AppThemeBinding Light={StaticResource PrimarySoft}, Dark={StaticResource PrimarySoftDark}}" />
+                        <Setter
+                            TargetName="Icon"
+                            Property="Path.Stroke"
+                            Value="{AppThemeBinding Light={StaticResource TabIconSelectedLight}, Dark={StaticResource TabIconSelectedDark}}" />
+                        <Setter
+                            TargetName="TitleLabel"
+                            Property="Label.TextColor"
+                            Value="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource PrimaryDark}}" />
+                        <Setter TargetName="TitleLabel" Property="Label.FontFamily" Value="GeistSemiBold" />
+                    </VisualState.Setters>
+                </VisualState>
+            </VisualStateGroup>
+        </VisualStateManager.VisualStateGroups>
+
+        <VerticalStackLayout
+            AutomationProperties.ExcludedWithChildren="True"
+            HorizontalOptions="Center"
+            InputTransparent="True"
+            Spacing="2"
+            VerticalOptions="Center">
+            <Border
+                x:Name="Pill"
+                BackgroundColor="Transparent"
+                HeightRequest="28"
+                InputTransparent="True"
+                Stroke="Transparent"
+                StrokeShape="RoundRectangle 14"
+                WidthRequest="48">
+                <Path
+                    x:Name="Icon"
+                    Aspect="Uniform"
+                    HeightRequest="24"
+                    InputTransparent="True"
+                    StrokeLineCap="Round"
+                    StrokeLineJoin="Round"
+                    StrokeThickness="2"
+                    WidthRequest="24" />
+            </Border>
+            <Label
+                x:Name="TitleLabel"
+                FontFamily="Geist"
+                FontSize="12"
+                HorizontalTextAlignment="Center"
+                InputTransparent="True"
+                LineBreakMode="NoWrap"
+                TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
+        </VerticalStackLayout>
+    </Grid>
+</ContentView>
