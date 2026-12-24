@@ -339,8 +339,8 @@ values follow the same rule — “professional”, never “barber” or “mas
 
 The barber's working screen: the selected day's bookings, the weekly schedule, the salons where the
 person works and the public card — one screen with four sections switched by its own fixed bottom
-tab bar, opened from «Профиль» and pushed over its stack with the Shell tab bar hidden (the role is
-rare, so it is not a fifth tab). The
+tab bar, opened from «Профиль» and pushed over its stack with the Shell tab and navigation bars
+hidden (the role is rare, so it is not a fifth tab). The
 barber statistics page is a child page over that cabinet, opened from its header; the admin
 statistics section stays on the web. The web cabinet is the reference for structure, states and wording; the mobile
 adaptations are recorded in `AGENT.md` §5.
@@ -351,8 +351,9 @@ adaptations are recorded in `AGENT.md` §5.
   the person card, with «Записи клиентов, расписание и прайс».
 - The row is drawn for a barber without a profile too: the cabinet explains that the profile is
   missing and offers «Создать профиль мастера» (onboarding).
-- The route `barber-cabinet` opens over the profile stack, so the back gesture returns to
-  «Профиль» and the row keeps its place.
+- The cabinet hides the Shell navigation bar, so there is no back arrow or duplicate «Кабинет
+  мастера» title; its header's «Мой кабинет» pill returns to «Профиль»/«Мой кабинет» with a
+  Shell pop, the system back still returns there, and the row keeps its place.
 - The cabinet gates on `GET api/auth/me`: a customer sees «Это кабинет мастера», a barber without
   a profile sees the onboarding card, an anonymous or expired session sees the sign-in card with
   «Войти» (which goes to the «Профиль» tab, not automatically).

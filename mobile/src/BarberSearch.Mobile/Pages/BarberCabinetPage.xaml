@@ -7,6 +7,7 @@
     xmlns:controls="clr-namespace:BarberSearch.Mobile.Controls"
     xmlns:vm="clr-namespace:BarberSearch.Mobile.Core.ViewModels.Barber;assembly=BarberSearch.Mobile.Core"
     x:DataType="vm:BarberCabinetViewModel"
+    Shell.NavBarIsVisible="False"
     Shell.TabBarIsVisible="False"
     Title="{loc:Translate Key='Кабинет мастера'}">
 
@@ -22,6 +23,12 @@
         на всю ширину экрана. Корневая сетка держит SafeAreaRegions.Container, поэтому
         панель стоит над системной навигацией Android и home indicator iOS.
 
+        Панель навигации Shell скрыта: она повторяла заголовок «Кабинет мастера» и
+        держала стрелку «назад» над собственной шапкой. Заголовок страницы остаётся в
+        теле, а выход в «Мой кабинет» — та же точка возврата, что была у стрелки
+        (корень «Профиля»), — теперь явная подписанная цель в шапке. Место, которое
+        освободила панель Shell, оплачивает строку действий: шапка не растёт.
+
         Состояния гейта (сессия, роль, профиль, загрузка, ошибка) собраны в одной ячейке
         и показываются взаимоисключающе — так ни одно из них не сдвигает другое.
     -->
@@ -30,16 +37,148 @@
         SafeAreaEdges="Container">
 
         <!--
-            Шапка: заголовок, подпись, статистика и колокольчик 44×44 с бейджем
-            непрочитанных. Заголовок — единственная растягиваемая колонка, поэтому на
-            320 pt он переносится на две строки, а обе иконки остаются целыми.
+            Шапка: две строки. Первая — явный переход в «Мой кабинет» слева и две круглые
+            кнопки 44×44 (статистика и колокольчик с бейджем непрочитанных) справа. Вторая —
+            заголовок «Кабинет мастера» с подписью. Панель навигации Shell скрыта, поэтому
+            над шапкой нет ни стрелки «назад», ни дублирующего заголовка; место, которое она
+            занимала, оплачивает строку действий. Заголовок остаётся единственным на экране.
         -->
         <Grid
             Grid.Row="0"
             Padding="16,12,16,0"
-            ColumnDefinitions="*,Auto,Auto"
-            ColumnSpacing="8">
-            <VerticalStackLayout Spacing="2" VerticalOptions="Center">
+            RowDefinitions="Auto,Auto"
+            RowSpacing="8">
+
+            <!--
+                Строка действий: слева пилюля выхода, справа статистика и колокольчик.
+                Растягиваемая колонка одна — первая, поэтому обе круглые кнопки всегда
+                стоят у правого края и остаются целыми на 320 pt.
+            -->
+            <Grid
+                ColumnDefinitions="*,Auto,Auto"
+                ColumnSpacing="8">
+
+                <!--
+                    Выход в «Мой кабинет»: явная подписанная цель вместо стрелки «назад»,
+                    которую скрытая панель Shell больше не рисует. Прозрачная нативная
+                    Button на всю пилюлю ловит тап и служит единственным узлом доступности;
+                    контур, знак и подпись — визуальный слой поверх неё, прозрачный для
+                    ввода и исключённый из дерева доступности вместе с потомками, чтобы
+                    диктор не читал подпись дважды. Высота 44 pt — цель под палец; ширина
+                    пилюли — по содержимому.
+                -->
+                <Border
+                    BackgroundColor="Transparent"
+                    HeightRequest="44"
+                    HorizontalOptions="Start"
+                    Stroke="{AppThemeBinding Light={StaticResource Border}, Dark={StaticResource BorderDark}}"
+                    StrokeShape="RoundRectangle 22">
+                    <Grid>
+                        <Button
+                            BackgroundColor="Transparent"
+                            BorderWidth="0"
+                            Clicked="OnExitToAccountClicked"
+                            CornerRadius="22"
+                            HorizontalOptions="Fill"
+                            Padding="0"
+                            SemanticProperties.Description="{loc:Translate Key='Мой кабинет'}"
+                            Text=""
+                            VerticalOptions="Fill" />
+                        <Grid
+                            AutomationProperties.ExcludedWithChildren="True"
+                            ColumnDefinitions="Auto,*"
+                            ColumnSpacing="8"
+                            InputTransparent="True"
+                            Padding="12,0"
+                            VerticalOptions="Center">
+                            <controls:HomeMark StrokeColor="{AppThemeBinding Light={StaticResource Foreground}, Dark={StaticResource ForegroundDark}}" />
+                            <Label
+                                Grid.Column="1"
+                                FontFamily="GeistMedium"
+                                FontSize="14"
+                                Text="{loc:Translate Key='Мой кабинет'}"
+                                VerticalTextAlignment="Center" />
+                        </Grid>
+                    </Grid>
+                </Border>
+
+                <!--
+                    Статистика: тот же lucide chart-no-axes-column, что в вебе, в строке
+                    действий шапки. Отдельная страница поверх кабинета, а не пятая вкладка:
+                    на 320 pt четыре доли уже оставляют подписям место, а возврат сюда
+                    оставляет кабинет и выбранный раздел на месте. Видимость та же, что у
+                    колокольчика: без профиля мастера читать нечего.
+                -->
+                <Border
+                    Grid.Column="1"
+                    BackgroundColor="Transparent"
+                    HeightRequest="44"
+                    IsVisible="{Binding BarberProfileId, Converter={StaticResource NotNull}}"
+                    SemanticProperties.Description="{loc:Translate Key='Статистика'}"
+                    Stroke="{AppThemeBinding Light={StaticResource Border}, Dark={StaticResource BorderDark}}"
+                    StrokeShape="RoundRectangle 22"
+                    VerticalOptions="Start"
+                    WidthRequest="44">
+                    <Border.GestureRecognizers>
+                        <TapGestureRecognizer Tapped="OnStatisticsTapped" />
+                    </Border.GestureRecognizers>
+                    <controls:ChartMark StrokeColor="{AppThemeBinding Light={StaticResource Foreground}, Dark={StaticResource ForegroundDark}}" />
+                </Border>
+
+                <!--
+                    Колокольчик: тот же lucide bell, что в шапке кабинета веба. Бейдж —
+                    соседний элемент, а не часть знака; счётчик ограничен «99+» в
+                    ViewModel. Нажатие открывает инбокс уведомлений; до готовности гейта
+                    профиля у него нет, поэтому колокольчик в карточках входа, отказа и
+                    «профиля нет» скрыт.
+                -->
+                <Grid
+                    Grid.Column="2"
+                    HeightRequest="44"
+                    IsVisible="{Binding BarberProfileId, Converter={StaticResource NotNull}}"
+                    VerticalOptions="Start"
+                    WidthRequest="44">
+                    <Border
+                        BackgroundColor="Transparent"
+                        HeightRequest="44"
+                        SemanticProperties.Description="{loc:Translate Key='Уведомления'}"
+                        Stroke="{AppThemeBinding Light={StaticResource Border}, Dark={StaticResource BorderDark}}"
+                        StrokeShape="RoundRectangle 22"
+                        WidthRequest="44">
+                        <Border.GestureRecognizers>
+                            <TapGestureRecognizer Tapped="OnBellTapped" />
+                        </Border.GestureRecognizers>
+                        <controls:BellMark StrokeColor="{AppThemeBinding Light={StaticResource Foreground}, Dark={StaticResource ForegroundDark}}" />
+                    </Border>
+                    <Border
+                        Margin="0,-4,-4,0"
+                        Padding="5,1"
+                        BackgroundColor="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource PrimaryDark}}"
+                        HorizontalOptions="End"
+                        InputTransparent="True"
+                        IsVisible="{Binding HasUnread}"
+                        Stroke="Transparent"
+                        StrokeShape="RoundRectangle 9"
+                        VerticalOptions="Start">
+                        <Label
+                            FontFamily="GeistSemiBold"
+                            FontSize="12"
+                            Text="{Binding UnreadBadgeText}"
+                            TextColor="{AppThemeBinding Light={StaticResource PrimaryForeground}, Dark={StaticResource PrimaryForegroundDark}}"
+                            VerticalTextAlignment="Center" />
+                    </Border>
+                </Grid>
+            </Grid>
+
+            <!--
+                Заголовок собственной шапки и подпись — единственный заголовок кабинета,
+                потому что панель Shell скрыта. Строка идёт под действиями на всю ширину,
+                поэтому на 320 pt заголовок переносится, не сжимая пилюлю и круглые кнопки.
+            -->
+            <VerticalStackLayout
+                Grid.Row="1"
+                Spacing="2"
+                VerticalOptions="Center">
                 <Label
                     FontFamily="GeistSemiBold"
                     FontSize="22"
@@ -51,71 +190,6 @@
                     Text="{loc:Translate Key='Записи клиентов: подтверждение, завершение и заметки.'}"
                     TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
             </VerticalStackLayout>
-
-            <!--
-                Статистика: тот же lucide chart-no-axes-column, что в вебе. Отдельная страница
-                поверх кабинета, а не пятая вкладка: на 320 pt четыре доли уже оставляют
-                подписям место, а возврат сюда оставляет кабинет и выбранный раздел на
-                месте. Видимость та же, что у колокольчика: без профиля мастера читать нечего.
-            -->
-            <Border
-                Grid.Column="1"
-                BackgroundColor="Transparent"
-                HeightRequest="44"
-                IsVisible="{Binding BarberProfileId, Converter={StaticResource NotNull}}"
-                SemanticProperties.Description="{loc:Translate Key='Статистика'}"
-                Stroke="{AppThemeBinding Light={StaticResource Border}, Dark={StaticResource BorderDark}}"
-                StrokeShape="RoundRectangle 22"
-                VerticalOptions="Start"
-                WidthRequest="44">
-                <Border.GestureRecognizers>
-                    <TapGestureRecognizer Tapped="OnStatisticsTapped" />
-                </Border.GestureRecognizers>
-                <controls:ChartMark StrokeColor="{AppThemeBinding Light={StaticResource Foreground}, Dark={StaticResource ForegroundDark}}" />
-            </Border>
-
-            <!--
-                Колокольчик: тот же lucide bell, что в шапке кабинета веба. Бейдж — соседний
-                элемент, а не часть знака; счётчик ограничен «99+» в ViewModel. Нажатие
-                открывает инбокс уведомлений; до готовности гейта профиля у него нет,
-                поэтому колокольчик в карточках входа, отказа и «профиля нет» скрыт.
-            -->
-            <Grid
-                Grid.Column="2"
-                HeightRequest="44"
-                IsVisible="{Binding BarberProfileId, Converter={StaticResource NotNull}}"
-                VerticalOptions="Start"
-                WidthRequest="44">
-                <Border
-                    BackgroundColor="Transparent"
-                    HeightRequest="44"
-                    SemanticProperties.Description="{loc:Translate Key='Уведомления'}"
-                    Stroke="{AppThemeBinding Light={StaticResource Border}, Dark={StaticResource BorderDark}}"
-                    StrokeShape="RoundRectangle 22"
-                    WidthRequest="44">
-                    <Border.GestureRecognizers>
-                        <TapGestureRecognizer Tapped="OnBellTapped" />
-                    </Border.GestureRecognizers>
-                    <controls:BellMark StrokeColor="{AppThemeBinding Light={StaticResource Foreground}, Dark={StaticResource ForegroundDark}}" />
-                </Border>
-                <Border
-                    Margin="0,-4,-4,0"
-                    Padding="5,1"
-                    BackgroundColor="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource PrimaryDark}}"
-                    HorizontalOptions="End"
-                    InputTransparent="True"
-                    IsVisible="{Binding HasUnread}"
-                    Stroke="Transparent"
-                    StrokeShape="RoundRectangle 9"
-                    VerticalOptions="Start">
-                    <Label
-                        FontFamily="GeistSemiBold"
-                        FontSize="12"
-                        Text="{Binding UnreadBadgeText}"
-                        TextColor="{AppThemeBinding Light={StaticResource PrimaryForeground}, Dark={StaticResource PrimaryForegroundDark}}"
-                        VerticalTextAlignment="Center" />
-                </Border>
-            </Grid>
         </Grid>
 
         <Grid

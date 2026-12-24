@@ -1131,6 +1131,19 @@ base addresses, `ProductionEndpoints` the production one.
   This is XAML and MAUI event wiring only: no ViewModel or Core file moved and no test changed,
   so the test count stays as it is.
 
+- **The cabinet hides the Shell navigation bar and leaves through an explicit «Мой кабинет»
+  pill, not the native back arrow.** `Shell.NavBarIsVisible="False"` removes the arrow and the
+  duplicate «Кабинет мастера» title the bar added above the page's own heading, which keeps its
+  title and subtitle. Where the web keeps «Мой кабинет» in its account menu, the phone puts it
+  in the header: the header's first row now has a 44 pt outlined pill with the lucide `house`
+  mark (the new `Controls/HomeMark`) on the left and the existing statistics and bell round
+  actions on the right, above the heading; the vertical space the removed bar frees pays for
+  that row. Tapping the pill stops the cabinet's timers and returns to «Мой кабинет» — the
+  «Профиль» root under the cabinet — with a Shell pop (`GoToAsync("..")`); Android's system
+  back still lands on the same screen. The source string «Мой кабинет» is translated as
+  «My account» in the English catalog (the web wording) and the localization test asserts it.
+  This is a recorded mobile-only adaptation of the web header.
+
 - **The barber statistics page is a child page over the cabinet, entered by a header icon, not a
   fifth tab.** The 44×44 lucide `chart-no-axes-column` mark (`Controls/ChartMark`, three vertical
   bars on a 24 canvas at stroke 2) sits in the cabinet header to the left of the bell and is drawn

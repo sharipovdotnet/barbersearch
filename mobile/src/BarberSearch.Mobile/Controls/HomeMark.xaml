@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentView
+    x:Class="BarberSearch.Mobile.Controls.HomeMark"
+    xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml">
+
+    <!--
+        Контур — lucide house: крыша и дверной проём на холсте 24×24 и штрих 2. Записан
+        строкой, потому что цвет контура задаёт StrokeColor из темы, а не сам файл.
+    -->
+    <Path
+        x:Name="Mark"
+        Data="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8 M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"
+        HeightRequest="24"
+        HorizontalOptions="Center"
+        StrokeLineCap="Round"
+        StrokeLineJoin="Round"
+        StrokeThickness="2"
+        VerticalOptions="Center"
+        WidthRequest="24" />
+
+</ContentView>
