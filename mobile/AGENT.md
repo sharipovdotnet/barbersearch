@@ -1151,6 +1151,25 @@ base addresses, `ProductionEndpoints` the production one.
   read: the cabinet learns it from a `/me` answer of a rotated pair, which is why onboarding
   rotates the pair before the gate is asked again.
 
+- **The gate shows one card, and the error card is an explicit `ShowError`.** After an
+  administrator approves a request, a fresh sign-in carries the `Barber` role but still no
+  `barber_profile_id`, so the gate applies «Профиль ещё не создан». The error card used a
+  `DataTrigger` on `ErrorMessage` with `{x:Null}` to hide its default-visible ScrollView; in this
+  MAUI build the trigger left the card on screen, so «Не удалось загрузить кабинет» was painted
+  over the no-profile card with no reason line. The card now binds to `ShowError`, true only
+  when a reason exists and no concrete gate card or first-load skeleton is active. The gate also
+  clears the other cards before every failure or terminal transition — a failed reload after
+  no-profile, a `401`/`403`, or a missing session — so a stale `IsNoProfile`, `IsForbidden` or
+  `IsSignInRequired` never persists under a new state. A successful or terminal read stops a
+  running auto-retry immediately, before the badge read, so its next failed tick cannot put an
+  error over the profileless card and its cancellation does not abort the already successful load.
+  Wording and layout of both cards are unchanged. Tests add 9 cases (4588 total): the profileless
+  success hides the error, a failed reload/`401`/`403`/missing session after no-profile leaves only
+  the new card,
+  `ShowError` raises its notification on an error-to-no-profile transition, and a success or
+  terminal failure stops a running auto-retry — including a ready success during the badge read
+  and a ready success while the loop is waiting that makes no extra `/me` call.
+
 - **Onboarding creates the profile and immediately rotates the token pair.** `POST
   api/barber-profiles` answers `201` with the new id, but the access token in hand was issued
   before the profile existed and its `barber_profile_id` claim is empty: without a refresh the

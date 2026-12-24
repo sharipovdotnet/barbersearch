@@ -1,5 +1,6 @@
 using System.Net;
 using BarberSearch.Contracts.Auth.Me;
+using BarberSearch.Mobile.Core.Api;
 using BarberSearch.Mobile.Core.Auth;
 using BarberSearch.Mobile.Core.ViewModels.Barber;
 
@@ -85,6 +86,229 @@ public sealed class BarberCabinetViewModelTests
     }
 
     [Fact]
+    public async Task InitializeAsync_BarberWithoutProfile_HidesErrorCard()
+    {
+        using var harness = new Harness();
+        var me = BarberCabinetFixtures.Me(email: "master@example.com");
+
+        harness.Account.Me = _ => Task.FromResult(me with { BarberProfileId = null });
+
+        await harness.ViewModel.InitializeAsync();
+
+        Assert.True(harness.ViewModel.IsNoProfile);
+        Assert.Null(harness.ViewModel.ErrorMessage);
+        Assert.False(harness.ViewModel.ShowError);
+    }
+
+    [Fact]
+    public async Task ReloadAsync_AfterNoProfileWithFailure_ShowsErrorOnly()
+    {
+        using var harness = new Harness();
+        var me = BarberCabinetFixtures.Me(email: "master@example.com");
+
+        harness.Account.Me = _ => Task.FromResult(me with { BarberProfileId = null });
+        await harness.ViewModel.InitializeAsync();
+
+        harness.Account.Me = _ => Task.FromException<MeResponse>(
+            new HttpRequestException("offline"));
+        await harness.ViewModel.ReloadAsync();
+
+        Assert.True(harness.ViewModel.ShowError);
+        Assert.NotNull(harness.ViewModel.ErrorMessage);
+        Assert.False(harness.ViewModel.IsNoProfile);
+        Assert.False(harness.ViewModel.IsForbidden);
+        Assert.False(harness.ViewModel.IsSignInRequired);
+        Assert.False(harness.ViewModel.IsReady);
+        Assert.Null(harness.ViewModel.BarberProfileId);
+    }
+
+    [Fact]
+    public async Task ReloadAsync_AfterNoProfileWithUnauthorized_ShowsSignInOnly()
+    {
+        using var harness = new Harness();
+        var me = BarberCabinetFixtures.Me(email: "master@example.com");
+
+        harness.Account.Me = _ => Task.FromResult(me with { BarberProfileId = null });
+        await harness.ViewModel.InitializeAsync();
+
+        harness.Account.Me = _ => Task.FromException<MeResponse>(
+            BarberCabinetApiError.Create(HttpStatusCode.Unauthorized, "auth.session.expired"));
+        await harness.ViewModel.ReloadAsync();
+
+        Assert.True(harness.ViewModel.IsSignInRequired);
+        Assert.False(harness.ViewModel.IsNoProfile);
+        Assert.Null(harness.ViewModel.ErrorMessage);
+        Assert.False(harness.ViewModel.ShowError);
+        Assert.False(harness.ViewModel.IsReady);
+    }
+
+    [Fact]
+    public async Task ReloadAsync_AfterNoProfileWithForbidden_ShowsForbiddenOnly()
+    {
+        using var harness = new Harness();
+        var me = BarberCabinetFixtures.Me(email: "master@example.com");
+
+        harness.Account.Me = _ => Task.FromResult(me with { BarberProfileId = null });
+        await harness.ViewModel.InitializeAsync();
+
+        harness.Account.Me = _ => Task.FromException<MeResponse>(
+            BarberCabinetApiError.Create(HttpStatusCode.Forbidden, "auth.forbidden"));
+        await harness.ViewModel.ReloadAsync();
+
+        Assert.True(harness.ViewModel.IsForbidden);
+        Assert.False(harness.ViewModel.IsNoProfile);
+        Assert.False(harness.ViewModel.IsSignInRequired);
+        Assert.Null(harness.ViewModel.ErrorMessage);
+        Assert.False(harness.ViewModel.ShowError);
+    }
+
+    [Fact]
+    public async Task ReloadAsync_AfterNoProfileWithoutSession_ShowsSignInOnly()
+    {
+        using var harness = new Harness();
+        var me = BarberCabinetFixtures.Me(email: "master@example.com");
+
+        harness.Account.Me = _ => Task.FromResult(me with { BarberProfileId = null });
+        await harness.ViewModel.InitializeAsync();
+
+        await harness.Session.ClearAsync();
+        await harness.ViewModel.ReloadAsync();
+
+        Assert.True(harness.ViewModel.IsSignInRequired);
+        Assert.False(harness.ViewModel.IsNoProfile);
+        Assert.False(harness.ViewModel.IsReady);
+        Assert.Null(harness.ViewModel.ErrorMessage);
+        Assert.False(harness.ViewModel.ShowError);
+    }
+
+    [Fact]
+    public async Task InitializeAsync_AfterFailure_SuccessStopsAutoRetry()
+    {
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var retry = BarberCabinetRetry.Gated(gate.Task);
+        using var harness = new Harness(retry: retry);
+
+        harness.Account.Me = _ => Task.FromException<MeResponse>(
+            new HttpRequestException("offline"));
+        await harness.ViewModel.InitializeAsync();
+        harness.ViewModel.StartAutoRetry();
+
+        Assert.True(harness.ViewModel.IsAutoRetrying);
+
+        harness.Account.Me = _ => Task.FromResult(
+            BarberCabinetFixtures.Me(email: "master@example.com") with { BarberProfileId = null });
+        await harness.ViewModel.ReloadAsync();
+
+        Assert.False(harness.ViewModel.IsAutoRetrying);
+        Assert.False(retry.IsRunning);
+        Assert.True(harness.ViewModel.IsNoProfile);
+        gate.TrySetResult();
+    }
+
+    [Fact]
+    public async Task ReloadAsync_AfterError_ProfilelessSuccessNotifiesShowError()
+    {
+        using var harness = new Harness();
+
+        harness.Account.Me = _ => Task.FromException<MeResponse>(
+            new HttpRequestException("offline"));
+        await harness.ViewModel.InitializeAsync();
+        Assert.True(harness.ViewModel.ShowError);
+
+        var changed = new List<string?>();
+        harness.ViewModel.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
+
+        harness.Account.Me = _ => Task.FromResult(
+            BarberCabinetFixtures.Me(email: "master@example.com") with { BarberProfileId = null });
+        await harness.ViewModel.ReloadAsync();
+
+        Assert.Contains(nameof(BarberCabinetViewModel.ShowError), changed);
+        Assert.False(harness.ViewModel.ShowError);
+        Assert.True(harness.ViewModel.IsNoProfile);
+    }
+
+    [Fact]
+    public async Task InitializeAsync_AfterFailure_TerminalErrorStopsAutoRetry()
+    {
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var retry = BarberCabinetRetry.Gated(gate.Task);
+        using var harness = new Harness(retry: retry);
+
+        harness.Account.Me = _ => Task.FromException<MeResponse>(
+            new HttpRequestException("offline"));
+        await harness.ViewModel.InitializeAsync();
+        harness.ViewModel.StartAutoRetry();
+
+        Assert.True(harness.ViewModel.IsAutoRetrying);
+
+        harness.Account.Me = _ => Task.FromException<MeResponse>(
+            BarberCabinetApiError.Create(HttpStatusCode.BadRequest, "validation"));
+        await harness.ViewModel.ReloadAsync();
+
+        Assert.False(harness.ViewModel.IsAutoRetrying);
+        Assert.False(retry.IsRunning);
+        Assert.True(harness.ViewModel.ShowError);
+        gate.TrySetResult();
+    }
+
+    [Fact]
+    public async Task ReloadAsync_ReadySuccessWhileRetryRuns_StopsRetryBeforeBadge()
+    {
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var unreadStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var unreadRelease = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var thirdCall = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var retry = BarberCabinetRetry.Gated(gate.Task);
+        using var harness = new Harness(retry: retry);
+        var calls = 0;
+
+        harness.Account.Me = _ =>
+        {
+            var call = Interlocked.Increment(ref calls);
+
+            if (call == 1)
+            {
+                return Task.FromException<MeResponse>(new HttpRequestException("offline"));
+            }
+
+            if (call == 2)
+            {
+                return Task.FromResult(BarberCabinetFixtures.Me());
+            }
+
+            thirdCall.TrySetResult();
+
+            return Task.FromException<MeResponse>(new HttpRequestException("offline"));
+        };
+
+        harness.Notifications.UnreadCount = async _ =>
+        {
+            unreadStarted.TrySetResult();
+            await unreadRelease.Task;
+
+            return 5;
+        };
+
+        await harness.ViewModel.InitializeAsync();
+        harness.ViewModel.StartAutoRetry();
+
+        var reload = harness.ViewModel.ReloadAsync();
+        await unreadStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+        gate.TrySetResult();
+        await Task.WhenAny(thirdCall.Task, Task.Delay(500));
+        unreadRelease.TrySetResult();
+        await reload;
+
+        Assert.Equal(2, Volatile.Read(ref calls));
+        Assert.False(harness.ViewModel.IsAutoRetrying);
+        Assert.True(harness.ViewModel.IsReady);
+        Assert.Null(harness.ViewModel.ErrorMessage);
+        Assert.False(harness.ViewModel.ShowError);
+        Assert.Equal(5, harness.ViewModel.UnreadCount);
+    }
+
+    [Fact]
     public async Task InitializeAsync_BarberWithProfile_IsReadyAndShowsUnreadBadge()
     {
         using var harness = new Harness();
@@ -166,7 +390,7 @@ public sealed class BarberCabinetViewModelTests
     /// </summary>
     private sealed class Harness : IDisposable
     {
-        public Harness(bool authenticated = true)
+        public Harness(bool authenticated = true, AutoRetryLoop? retry = null)
         {
             if (authenticated)
             {
@@ -174,7 +398,8 @@ public sealed class BarberCabinetViewModelTests
             }
 
             Session = new TokenSession(Store);
-            ViewModel = new BarberCabinetViewModel(Account, Notifications, Session);
+            Retry = retry;
+            ViewModel = new BarberCabinetViewModel(Account, Notifications, Session, retry);
         }
 
         public FakeAccountApi Account { get; } = new();
@@ -183,10 +408,16 @@ public sealed class BarberCabinetViewModelTests
 
         public FakeTokenStore Store { get; } = new();
 
+        public AutoRetryLoop? Retry { get; }
+
         public TokenSession Session { get; }
 
         public BarberCabinetViewModel ViewModel { get; }
 
-        public void Dispose() => Session.Dispose();
+        public void Dispose()
+        {
+            Session.Dispose();
+            Retry?.Dispose();
+        }
     }
 }

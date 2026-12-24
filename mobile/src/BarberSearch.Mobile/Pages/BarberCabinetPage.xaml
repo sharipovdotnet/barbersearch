@@ -405,23 +405,13 @@
 
             <!--
                 Ошибка проверки /me: причина и строка автоповтора.
-                Видимость снимается триггером, показывать причину нечего.
+                Видимость задаёт ShowError: конкретные карточки гейта и ошибка
+                взаимоисключающие, а триггер на null в MAUI карточку не скрывал.
             -->
-            <ScrollView Grid.Row="1" VerticalOptions="Center">
-                <ScrollView.Triggers>
-                    <DataTrigger
-                        Binding="{Binding ErrorMessage}"
-                        TargetType="ScrollView"
-                        Value="{x:Null}">
-                        <Setter Property="IsVisible" Value="False" />
-                    </DataTrigger>
-                    <DataTrigger
-                        Binding="{Binding IsReady}"
-                        TargetType="ScrollView"
-                        Value="True">
-                        <Setter Property="IsVisible" Value="False" />
-                    </DataTrigger>
-                </ScrollView.Triggers>
+            <ScrollView
+                Grid.Row="1"
+                IsVisible="{Binding ShowError}"
+                VerticalOptions="Center">
                 <Border
                     Padding="16"
                     Stroke="{AppThemeBinding Light={StaticResource Border}, Dark={StaticResource BorderDark}}"

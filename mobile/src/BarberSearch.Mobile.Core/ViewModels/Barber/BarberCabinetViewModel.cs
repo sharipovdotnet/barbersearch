@@ -142,37 +142,60 @@ public sealed partial class BarberCabinetViewModel : ObservableObject
     /// до счётчика непрочитанных, чтобы скелетон не перекрывал уже открытые разделы.
     /// </remarks>
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowError))]
     private bool _isFirstLoading;
 
     /// <summary>
     /// Сессия, роль и профиль проверены: можно открывать разделы.
     /// </summary>
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowError))]
     private bool _isReady;
 
     /// <summary>
     /// Сервер ответил <c>401</c>: пары токенов больше нет, нужен вход.
     /// </summary>
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowError))]
     private bool _isSignInRequired;
 
     /// <summary>
     /// Роль не <c>Barber</c>: кабинет этой учётной записи не принадлежит.
     /// </summary>
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowError))]
     private bool _isForbidden;
 
     /// <summary>
     /// Роль есть, профиля нет: его создают в онбординге.
     /// </summary>
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowError))]
     private bool _isNoProfile;
 
     /// <summary>
     /// Причина сбоя проверки; <c>null</c>, когда ошибки нет.
     /// </summary>
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowError))]
     private string? _errorMessage;
+
+    /// <summary>
+    /// Сбой проверки виден: причина есть, а конкретная карточка гейта не выбрана.
+    /// </summary>
+    /// <remarks>
+    /// Видимость карточки ошибки задаёт это свойство, а не триггер на <c>null</c>:
+    /// триггер с <c>{x:Null}</c> в MAUI не скрывал карточку, и она накладывалась на
+    /// «Профиль ещё не создан» после одобрения заявки. Состояния гейта взаимоисключающие:
+    /// ошибка не спорит ни с одной из конкретных карточек.
+    /// </remarks>
+    public bool ShowError =>
+        ErrorMessage is not null
+        && !IsReady
+        && !IsNoProfile
+        && !IsForbidden
+        && !IsSignInRequired
+        && !IsFirstLoading;
 
     /// <summary>
     /// Цикл сам повторяет <c>/me</c>: на экране видна строка «Пробуем снова…».
@@ -356,10 +379,12 @@ public sealed partial class BarberCabinetViewModel : ObservableObject
     {
         if (!await _session.IsAuthenticatedAsync(cancellationToken))
         {
+            ClearGateState();
             IsSignInRequired = true;
-            IsReady = false;
+            ErrorMessage = null;
             _meCachedAt = null;
             _unreadCachedAt = null;
+            _autoRetry.Stop();
             UpdateOfflineNotice();
 
             return ApiFailureKind.None;
@@ -369,6 +394,8 @@ public sealed partial class BarberCabinetViewModel : ObservableObject
         {
             var me = await ReadMeAsync(cancellationToken);
 
+            ErrorMessage = null;
+            _autoRetry.Stop();
             ApplyMe(me.Value);
             _meCachedAt = me.FromCache ? me.SavedAt : null;
             UpdateOfflineNotice();
@@ -379,11 +406,12 @@ public sealed partial class BarberCabinetViewModel : ObservableObject
             IsFirstLoading = false;
 
             _lastFailureKind = ApiFailureKind.None;
-            ErrorMessage = null;
 
             if (IsReady)
             {
-                await RefreshUnreadAsync(cancellationToken);
+                // Счётчик не должен унаследовать токен попытки: цикл уже остановлен,
+                // и отмена его запуска не имеет права оборвать бейдж успешной загрузки.
+                await RefreshUnreadAsync(CancellationToken.None);
             }
 
             return ApiFailureKind.None;
@@ -403,11 +431,12 @@ public sealed partial class BarberCabinetViewModel : ObservableObject
             {
                 await _session.ClearAsync(cancellationToken);
 
+                ClearGateState();
                 IsSignInRequired = true;
-                IsReady = false;
                 ErrorMessage = null;
                 _meCachedAt = null;
                 _unreadCachedAt = null;
+                _autoRetry.Stop();
                 UpdateOfflineNotice();
 
                 return kind;
@@ -415,11 +444,12 @@ public sealed partial class BarberCabinetViewModel : ObservableObject
 
             if (exception is BarberSearchApiException { StatusCode: HttpStatusCode.Forbidden })
             {
+                ClearGateState();
                 IsForbidden = true;
-                IsReady = false;
                 ErrorMessage = null;
                 _meCachedAt = null;
                 _unreadCachedAt = null;
+                _autoRetry.Stop();
                 UpdateOfflineNotice();
 
                 return kind;
@@ -427,12 +457,28 @@ public sealed partial class BarberCabinetViewModel : ObservableObject
 
             if (!silent || !IsReady)
             {
+                ClearGateState();
                 ErrorMessage = BarberProfileText.ReadError(exception, kind, LoadFailedText);
+                _meCachedAt = null;
+                _unreadCachedAt = null;
+                UpdateOfflineNotice();
             }
 
-            if (_isPageVisible && kind.IsRetryable())
+            if (kind.IsRetryable())
             {
-                _autoRetry.Start(RetryMeAsync);
+                if (_isPageVisible)
+                {
+                    _autoRetry.Start(RetryMeAsync);
+                }
+                else
+                {
+                    _autoRetry.Stop();
+                }
+            }
+            else
+            {
+                // Окончательный отказ: старый цикл не должен тикать поверх ошибки.
+                _autoRetry.Stop();
             }
 
             return kind;
@@ -470,6 +516,24 @@ public sealed partial class BarberCabinetViewModel : ObservableObject
 
         BarberProfileId = profileId;
         IsReady = true;
+    }
+
+    /// <summary>
+    /// Снимает конкретную карточку гейта перед переходом в другое состояние.
+    /// </summary>
+    /// <remarks>
+    /// Карточки входа, отказа по роли, отсутствия профиля и ошибки стоят в одной ячейке
+    /// и должны быть взаимоисключающими: иначе старая карточка остаётся под ошибкой
+    /// или следующей карточкой. Признак готовности и профиль гасятся вместе с ними,
+    /// потому что разделы и иконки шапки принадлежат открытому кабинету.
+    /// </remarks>
+    private void ClearGateState()
+    {
+        IsSignInRequired = false;
+        IsForbidden = false;
+        IsNoProfile = false;
+        IsReady = false;
+        BarberProfileId = null;
     }
 
     /// <summary>
