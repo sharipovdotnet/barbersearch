@@ -2302,8 +2302,9 @@ base addresses, `ProductionEndpoints` the production one.
   fields: area/event, kind, outcome, count, duration, size, HTTP status and public error code. No
   payloads, names, phones, email, texts, tokens, idempotency keys, URLs, owner or
   operation/user/entity ids. No sent metrics, analytics, remote config, A/B or crash reporting.
-  `offline-status` (from the signed-in «Профиль» row) shows state, queue counts, media size,
-  counters, the last safe public code and the reset action.
+  `offline-status` shows state, queue counts, media size, counters, the last safe public code and
+  the reset action; it has no user-facing entry (the «Офлайн-режим» row was removed from
+  «Профиль»).
 - **Retention.** Client: `Failed` outbox 30 days, `Conflict` never, receipts seen 7 days and any
   30 days, cache entries 30 days, slots 24 hours; `sync_entity` tombstones are not purged.
   Server: `sync_tombstones` 90 days and a cursor older than that gets `409 sync.cursor.reset`

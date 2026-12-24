@@ -137,18 +137,6 @@ public sealed partial class ProfileViewModel : ObservableObject, IPinSetupOwner
     private readonly ISyncSessionCleaner? _syncCleaner;
 
     /// <summary>
-    /// Состояние локальных баз; <c>null</c> — экран собран без него (старые вызовы и тесты),
-    /// предупреждение о недоступном офлайн-режиме тогда не показывается.
-    /// </summary>
-    /// <remarks>
-    /// Читается локально, без сети, при входе и при каждом появлении вкладки. Состояние
-    /// <see cref="LocalDataState.Ready"/> — единственное, в котором офлайн-режим доступен;
-    /// остальные значения (включая <see cref="LocalDataState.Migrating"/>) показывают
-    /// предупреждение, чтобы экран не обещал функцию, которой ещё нет.
-    /// </remarks>
-    private readonly ILocalDataInitializer? _localData;
-
-    /// <summary>
     /// Медиа-кэш устройства; <c>null</c> — экран собран без него (старые вызовы и тесты),
     /// очистки при выходе тогда нет.
     /// </summary>
@@ -378,10 +366,6 @@ public sealed partial class ProfileViewModel : ObservableObject, IPinSetupOwner
     /// Очистка канонического слоя текущего владельца при явном выходе; <c>null</c> — очищать
     /// нечего. Стоит последним, чтобы прежние вызовы не менялись.
     /// </param>
-    /// <param name="localData">
-    /// Состояние локальных баз для предупреждения хаба; <c>null</c> — состояние неизвестно, и
-    /// предупреждение не показывается. Необязательный параметр в конце: прежние вызовы не меняются.
-    /// </param>
     /// <param name="mediaCache">
     /// Медиа-кэш устройства для очистки при явном выходе; <c>null</c> — очищать нечего.
     /// Необязательный параметр в конце: прежние вызовы не меняются.
@@ -409,7 +393,6 @@ public sealed partial class ProfileViewModel : ObservableObject, IPinSetupOwner
         IOfflineReader? offline = null,
         IOutbox? outbox = null,
         ISyncSessionCleaner? syncCleaner = null,
-        ILocalDataInitializer? localData = null,
         IMediaCache? mediaCache = null,
         ISessionDataCleaner? sessionCleaner = null,
         IBackgroundSyncScheduler? backgroundSync = null)
@@ -431,7 +414,6 @@ public sealed partial class ProfileViewModel : ObservableObject, IPinSetupOwner
         _offline = offline;
         _outbox = outbox;
         _syncCleaner = syncCleaner;
-        _localData = localData;
         _mediaCache = mediaCache;
         _sessionCleaner = sessionCleaner;
         _backgroundSync = backgroundSync;
@@ -530,16 +512,6 @@ public sealed partial class ProfileViewModel : ObservableObject, IPinSetupOwner
     /// «Профиля», поэтому возврат оставляет хаб и загруженный профиль на месте.
     /// </remarks>
     public event EventHandler? ConflictsRequested;
-
-    /// <summary>
-    /// Нажата строка «Офлайн-режим»: страница открывает экран состояния локальных данных.
-    /// </summary>
-    /// <remarks>
-    /// Событие, а не навигация: Core не знает о Shell. Экран диагностики живёт поверх стека
-    /// «Профиля», поэтому возврат оставляет хаб и загруженный профиль на месте. Строка доступна
-    /// только после входа: без сессии офлайн-режим нечего настраивать.
-    /// </remarks>
-    public event EventHandler? OfflineStatusRequested;
 
     /// <summary>
     /// Роль из профиля — мастер: строка «Кабинет мастера» видна.
@@ -670,7 +642,6 @@ public sealed partial class ProfileViewModel : ObservableObject, IPinSetupOwner
     [NotifyPropertyChangedFor(nameof(ShowLoading))]
     [NotifyPropertyChangedFor(nameof(ShowProfileLoading))]
     [NotifyPropertyChangedFor(nameof(ShowProfileError))]
-    [NotifyPropertyChangedFor(nameof(IsOfflineModeAvailable))]
     private bool _isAuthenticated;
 
     /// <summary>
@@ -1196,32 +1167,6 @@ public sealed partial class ProfileViewModel : ObservableObject, IPinSetupOwner
         ConflictCount);
 
     /// <summary>
-    /// Видна ли строка «Офлайн-режим»: только после входа.
-    /// </summary>
-    /// <remarks>
-    /// До входа локальные данные ещё не принадлежат конкретной сессии, а диагностический экран
-    /// нечего открывать: сброс и очередь относятся к текущему владельцу.
-    /// </remarks>
-    public bool IsOfflineModeAvailable => IsAuthenticated;
-
-    /// <summary>
-    /// Локальные данные недоступны: офлайн-режим отключён до восстановления.
-    /// </summary>
-    /// <remarks>
-    /// <c>false</c>, если инициализатор не передан: старые вызовы не получают предупреждение,
-    /// которого раньше не было. Любое состояние, кроме <see cref="LocalDataState.Ready"/>,
-    /// включая миграцию и ожидающий сброс, считается недоступностью для строки хаба.
-    /// </remarks>
-    [ObservableProperty]
-    private bool _isLocalDataUnavailable;
-
-    /// <summary>
-    /// Текст предупреждения о недоступных локальных данных.
-    /// </summary>
-    public string LocalDataWarningText { get; } =
-        Loc.T("Локальные данные недоступны. Офлайн-режим отключён.");
-
-    /// <summary>
     /// Можно ли править поля и нажимать «Войти».
     /// </summary>
     public bool IsFormEnabled => !IsSigningIn;
@@ -1273,10 +1218,6 @@ public sealed partial class ProfileViewModel : ObservableObject, IPinSetupOwner
             }
 
             IsAuthenticated = true;
-
-            // Состояние локальных баз читается локально: от него зависит предупреждение
-            // строки «Офлайн-режим», и оно не должно ждать чтения профиля из сети.
-            RefreshLocalDataState();
 
             await LoadProfileAsync(silent: _profile is not null || ProfileEmail is not null, cancellationToken);
 
@@ -1387,39 +1328,6 @@ public sealed partial class ProfileViewModel : ObservableObject, IPinSetupOwner
 
         ConflictCount = operations.Count(
             operation => operation.Status == OutboxOperationStatus.Conflict);
-    }
-
-    /// <summary>
-    /// Перечитывает признак недоступности локальных данных для предупреждения хаба.
-    /// </summary>
-    /// <remarks>
-    /// <para>
-    /// Чтение состояния синхронное и не обращается к сети. Сбой инициализатора считается
-    /// недоступностью: обещать офлайн-режим, который не открывается, хуже, чем показать
-    /// предупреждение.
-    /// </para>
-    /// <para>
-    /// Без инициализатора (старые вызовы и тесты) предупреждение не показывается, как до среза.
-    /// </para>
-    /// </remarks>
-    public void RefreshLocalDataState()
-    {
-        if (_localData is null)
-        {
-            IsLocalDataUnavailable = false;
-
-            return;
-        }
-
-        try
-        {
-            IsLocalDataUnavailable = _localData.State != LocalDataState.Ready;
-        }
-        catch (Exception)
-        {
-            // Недоступное состояние инициализатора — та же недоступность офлайн-режима.
-            IsLocalDataUnavailable = true;
-        }
     }
 
     /// <summary>
@@ -1659,23 +1567,6 @@ public sealed partial class ProfileViewModel : ObservableObject, IPinSetupOwner
         ConflictCount = 0;
 
         UpdateOfflineNotice();
-    }
-
-    /// <summary>
-    /// После появления сессии перечитывает доступность локальных данных.
-    /// </summary>
-    /// <remarks>
-    /// Вход, разблокировка и вход по коду ставят <see cref="IsAuthenticated"/> в <c>true</c>
-    /// разными путями; общий хук обновляет предупреждение хаба сразу, не дожидаясь чтения
-    /// профиля из сети. Уход в <c>false</c> ничего не читает: строка хаба уже скрыта.
-    /// </remarks>
-    /// <param name="value">Новое значение признака входа.</param>
-    partial void OnIsAuthenticatedChanged(bool value)
-    {
-        if (value)
-        {
-            RefreshLocalDataState();
-        }
     }
 
     /// <summary>
@@ -2660,12 +2551,6 @@ public sealed partial class ProfileViewModel : ObservableObject, IPinSetupOwner
     private void OpenConflicts() => ConflictsRequested?.Invoke(this, EventArgs.Empty);
 
     /// <summary>
-    /// Просит страницу открыть экран состояния локальных данных.
-    /// </summary>
-    [RelayCommand]
-    private void OpenOfflineStatus() => OfflineStatusRequested?.Invoke(this, EventArgs.Empty);
-
-    /// <summary>
     /// Просит страницу открыть «Мои отзывы».
     /// </summary>
     [RelayCommand]
@@ -2812,10 +2697,6 @@ public sealed partial class ProfileViewModel : ObservableObject, IPinSetupOwner
             // Счётчик конфликтов — локальное чтение очереди: вход, разблокировка и delta
             // обновляют строку хаба тем же путём, что и появление страницы.
             await RefreshConflictCountAsync(cancellationToken);
-
-            // Локальные данные могли инициализироваться или сброситься, пока экран был
-            // скрыт: предупреждение хаба пересчитывается вместе с профилем.
-            RefreshLocalDataState();
 
             // Счётчик очередей читается вторым запросом и только администратору: сводка
             // закрыта ролью, а остальным бейдж не нужен. Его сбой не портит профиль.

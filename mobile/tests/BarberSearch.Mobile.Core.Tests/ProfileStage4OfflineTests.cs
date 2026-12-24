@@ -19,8 +19,8 @@ using BarberSearch.Mobile.Core.ViewModels;
 namespace BarberSearch.Mobile.Core.Tests;
 
 /// <summary>
-/// Этап 4 на вкладке «Профиль»: строка «Офлайн-режим», предупреждение о недоступных локальных
-/// данных, конфликты брони в общем счётчике и очистка новых данных при явном выходе.
+/// Этап 4 на вкладке «Профиль»: конфликты брони в общем счётчике и очистка новых данных при
+/// явном выходе.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -48,78 +48,7 @@ public sealed class ProfileStage4OfflineTests
     private static readonly DateOnly SlotDate = new(2026, 12, 24);
     private static readonly DateTimeOffset Now = new(2026, 12, 23, 10, 0, 0, TimeSpan.Zero);
     private const string UserEmail = "mobile-test@barbersearch.test";
-    private const string LocalDataWarning = "Локальные данные недоступны. Офлайн-режим отключён.";
     private const string Key = "offline-key";
-
-    [Fact]
-    public async Task OpenOfflineStatusCommand_SignedIn_RaisesNavigationRequest()
-    {
-        var store = new FakeTokenStore { Tokens = new StoredTokens("access-1", "refresh-1") };
-        using var session = new TokenSession(store);
-        var viewModel = CreateViewModel(session);
-        var raised = 0;
-        viewModel.OfflineStatusRequested += (_, _) => raised++;
-
-        Assert.False(viewModel.IsOfflineModeAvailable);
-
-        await viewModel.InitializeAsync();
-
-        Assert.True(viewModel.IsOfflineModeAvailable);
-
-        viewModel.OpenOfflineStatusCommand.Execute(null);
-
-        Assert.Equal(1, raised);
-    }
-
-    [Fact]
-    public async Task InitializeAsync_LocalDataUnavailable_ShowsWarning()
-    {
-        var store = new FakeTokenStore { Tokens = new StoredTokens("access-1", "refresh-1") };
-        using var session = new TokenSession(store);
-        var initializer = new FakeLocalDataInitializer { State = LocalDataState.KeyMissing };
-        var viewModel = CreateViewModel(session, localData: initializer);
-        var changed = new List<string?>();
-        viewModel.PropertyChanged += (_, args) => changed.Add(args.PropertyName);
-
-        await viewModel.InitializeAsync();
-
-        Assert.True(viewModel.IsOfflineModeAvailable);
-        Assert.True(viewModel.IsLocalDataUnavailable);
-        Assert.Equal(Loc.T(LocalDataWarning), viewModel.LocalDataWarningText);
-        Assert.Contains(nameof(ProfileViewModel.IsLocalDataUnavailable), changed);
-
-        initializer.State = LocalDataState.Ready;
-        viewModel.RefreshLocalDataState();
-
-        Assert.False(viewModel.IsLocalDataUnavailable);
-    }
-
-    [Fact]
-    public async Task InitializeAsync_LocalDataReady_HidesWarning()
-    {
-        var store = new FakeTokenStore { Tokens = new StoredTokens("access-1", "refresh-1") };
-        using var session = new TokenSession(store);
-        var viewModel = CreateViewModel(
-            session,
-            localData: new FakeLocalDataInitializer { State = LocalDataState.Ready });
-
-        await viewModel.InitializeAsync();
-
-        Assert.True(viewModel.IsOfflineModeAvailable);
-        Assert.False(viewModel.IsLocalDataUnavailable);
-    }
-
-    [Fact]
-    public async Task InitializeAsync_WithoutLocalDataInitializer_HidesWarning()
-    {
-        var store = new FakeTokenStore { Tokens = new StoredTokens("access-1", "refresh-1") };
-        using var session = new TokenSession(store);
-        var viewModel = CreateViewModel(session);
-
-        await viewModel.InitializeAsync();
-
-        Assert.False(viewModel.IsLocalDataUnavailable);
-    }
 
     [Fact]
     public async Task RefreshConflictCountAsync_BookingConflicts_CountsAllKinds()
@@ -418,7 +347,6 @@ public sealed class ProfileStage4OfflineTests
         IOutbox? outbox = null,
         ISyncSessionCleaner? syncCleaner = null,
         IAccountApi? accountApi = null,
-        ILocalDataInitializer? localData = null,
         IMediaCache? mediaCache = null,
         ISessionDataCleaner? sessionCleaner = null,
         IBackgroundSyncScheduler? backgroundSync = null) =>
@@ -437,7 +365,6 @@ public sealed class ProfileStage4OfflineTests
             null,
             outbox,
             syncCleaner,
-            localData,
             mediaCache,
             sessionCleaner,
             backgroundSync);
@@ -678,17 +605,6 @@ public sealed class ProfileStage4OfflineTests
 
             return Task.CompletedTask;
         }
-    }
-
-    /// <summary>
-    /// Подменённый инициализатор локальных баз: отдаёт заданное состояние.
-    /// </summary>
-    private sealed class FakeLocalDataInitializer : ILocalDataInitializer
-    {
-        public LocalDataState State { get; set; } = LocalDataState.Ready;
-
-        public Task<LocalDataState> InitializeAsync(CancellationToken ct = default) =>
-            Task.FromResult(State);
     }
 
     /// <summary>
