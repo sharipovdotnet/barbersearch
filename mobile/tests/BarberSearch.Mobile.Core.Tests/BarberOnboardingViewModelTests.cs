@@ -1,10 +1,12 @@
 using System.Net;
+using BarberSearch.Contracts.Addresses.SuggestCities;
 using BarberSearch.Contracts.Auth.Login;
 using BarberSearch.Contracts.BarberRequests.GetMyBarberRequest;
 using BarberSearch.Domain.BarberProfiles.Enums;
 using BarberSearch.Domain.BarberRequests;
 using BarberSearch.Mobile.Core.Api;
 using BarberSearch.Mobile.Core.Auth;
+using BarberSearch.Mobile.Core.ViewModels;
 using BarberSearch.Mobile.Core.ViewModels.Barber;
 
 namespace BarberSearch.Mobile.Core.Tests;
@@ -27,6 +29,19 @@ public sealed class BarberOnboardingViewModelTests
     private const string LockedHintText = "Перенесено из заявки — изменить нельзя.";
 
     private const string ValidPhone = "+79991234567";
+
+    /// <summary>
+    /// Подсказка города с подписью, отличной от имени: поле обязано взять <c>City</c>, а не
+    /// <c>Display</c> — сервер сравнивает город салона точно.
+    /// </summary>
+    private static readonly CitySuggestionResponse MoscowSuggestion = new(
+        "fias-msk",
+        "г. Москва",
+        "Москва",
+        "Москва",
+        "Россия",
+        55.7558,
+        37.6173);
 
     [Fact]
     public async Task InitializeAsync_WithoutRequest_ShowsEmptyFormWithRussianSelected()
@@ -425,6 +440,184 @@ public sealed class BarberOnboardingViewModelTests
         Assert.Equal(1, requested);
     }
 
+    [Fact]
+    public async Task SalonStep_CityTyping_TwoCharacters_QueriesSuggestionsAndOpensList()
+    {
+        var harness = new Harness();
+
+        await harness.ReachSalonStepAsync();
+
+        harness.Search.CitySuggestions = _ => Task.FromResult<IReadOnlyList<CitySuggestionResponse>>(
+            [MoscowSuggestion]);
+
+        var viewModel = harness.ViewModel;
+
+        viewModel.CatalogCity = "  Мо  ";
+
+        await viewModel.CityQueryCompletion;
+
+        // В запрос уходит очищенная строка: пробелы по краям не должны ломать подсказки.
+        Assert.Equal("Мо", Assert.Single(harness.Search.CityQueries));
+        Assert.True(viewModel.CitySuggestions.IsVisible);
+        Assert.Equal(
+            MoscowSuggestion.Display,
+            Assert.Single(viewModel.CitySuggestions.Items).Display);
+    }
+
+    [Fact]
+    public async Task SalonStep_CityTyping_OneCharacter_ClosesListWithoutRequest()
+    {
+        var harness = new Harness();
+
+        await harness.ReachSalonStepAsync();
+
+        harness.Search.CitySuggestions = _ => Task.FromResult<IReadOnlyList<CitySuggestionResponse>>(
+            [MoscowSuggestion]);
+
+        var viewModel = harness.ViewModel;
+
+        viewModel.CatalogCity = "Мо";
+
+        await viewModel.CityQueryCompletion;
+
+        Assert.True(viewModel.CitySuggestions.IsVisible);
+
+        viewModel.CatalogCity = "М";
+
+        await viewModel.CityQueryCompletion;
+
+        // Одна буква — уже не запрос: сервер ответил бы 400, а список закрывается.
+        Assert.Equal("Мо", Assert.Single(harness.Search.CityQueries));
+        Assert.False(viewModel.CitySuggestions.IsVisible);
+        Assert.Empty(viewModel.CitySuggestions.Items);
+    }
+
+    [Fact]
+    public async Task UseCitySuggestion_WritesBareCityAndClosesList()
+    {
+        var harness = new Harness();
+
+        await harness.ReachSalonStepAsync();
+
+        harness.Search.CitySuggestions = _ => Task.FromResult<IReadOnlyList<CitySuggestionResponse>>(
+            [MoscowSuggestion]);
+
+        var viewModel = harness.ViewModel;
+
+        viewModel.CatalogCity = "Мо";
+
+        await viewModel.CityQueryCompletion;
+
+        Assert.True(viewModel.CitySuggestions.IsVisible);
+
+        viewModel.UseCitySuggestionCommand.Execute(MoscowSuggestion);
+
+        // В поле — голое имя города, а не подпись строки: сервер сравнивает Salon.City точно.
+        Assert.Equal("Москва", viewModel.CatalogCity);
+        Assert.NotEqual(MoscowSuggestion.Display, viewModel.CatalogCity);
+        Assert.False(viewModel.CitySuggestions.IsVisible);
+        Assert.Empty(viewModel.CitySuggestions.Items);
+
+        await viewModel.CityQueryCompletion;
+
+        // Выбор запоминается до подстановки: для «Москва» нового запроса нет и список не оживает.
+        Assert.Equal("Мо", Assert.Single(harness.Search.CityQueries));
+        Assert.False(viewModel.CitySuggestions.IsVisible);
+    }
+
+    [Fact]
+    public async Task CitySuggestions_Failure_StaysSilentAndCatalogStillWorks()
+    {
+        var harness = new Harness();
+
+        await harness.ReachSalonStepAsync();
+
+        harness.Search.CitySuggestions = _ => Task.FromException<IReadOnlyList<CitySuggestionResponse>>(
+            new HttpRequestException("refused"));
+
+        var viewModel = harness.ViewModel;
+
+        viewModel.CatalogCity = "Мо";
+
+        await viewModel.CityQueryCompletion;
+
+        // Подсказки — улучшение ввода: отказ не показывает ошибку и не мешает каталогу.
+        Assert.False(viewModel.CitySuggestions.IsVisible);
+        Assert.Empty(viewModel.CitySuggestions.Items);
+        Assert.Null(viewModel.CatalogError);
+
+        viewModel.CatalogQuery = "Ha";
+
+        await viewModel.CatalogOperation;
+
+        Assert.True(viewModel.ShowCatalogResults);
+        Assert.Null(viewModel.CatalogError);
+
+        viewModel.SelectedCatalogSalon = viewModel.Catalog[0];
+
+        await viewModel.AddSalonCommand.ExecuteAsync(null);
+
+        Assert.True(viewModel.SalonAdded);
+        Assert.Single(harness.Profile.SalonAttaches);
+    }
+
+    [Fact]
+    public async Task AddSalon_ClosesCitySuggestions()
+    {
+        var harness = new Harness();
+
+        await harness.ReachSalonStepAsync();
+
+        harness.Search.CitySuggestions = _ => Task.FromResult<IReadOnlyList<CitySuggestionResponse>>(
+            [MoscowSuggestion]);
+
+        var viewModel = harness.ViewModel;
+
+        viewModel.CatalogCity = "Мо";
+
+        await viewModel.CityQueryCompletion;
+
+        Assert.True(viewModel.CitySuggestions.IsVisible);
+
+        viewModel.CatalogQuery = "Ha";
+
+        await viewModel.CatalogOperation;
+
+        viewModel.SelectedCatalogSalon = viewModel.Catalog[0];
+
+        await viewModel.AddSalonCommand.ExecuteAsync(null);
+
+        // Салон привязан: открытый список подсказок не должен оставаться на шаге.
+        Assert.True(viewModel.SalonAdded);
+        Assert.False(viewModel.CitySuggestions.IsVisible);
+        Assert.Empty(viewModel.CitySuggestions.Items);
+    }
+
+    [Fact]
+    public async Task StopAutoRetry_ClosesCitySuggestions()
+    {
+        var harness = new Harness();
+
+        await harness.ReachSalonStepAsync();
+
+        harness.Search.CitySuggestions = _ => Task.FromResult<IReadOnlyList<CitySuggestionResponse>>(
+            [MoscowSuggestion]);
+
+        var viewModel = harness.ViewModel;
+
+        viewModel.CatalogCity = "Мо";
+
+        await viewModel.CityQueryCompletion;
+
+        Assert.True(viewModel.CitySuggestions.IsVisible);
+
+        viewModel.StopAutoRetry();
+
+        // Уход со страницы закрывает список вместе с фоновыми чтениями.
+        Assert.False(viewModel.CitySuggestions.IsVisible);
+        Assert.Empty(viewModel.CitySuggestions.Items);
+    }
+
     /// <summary>
     /// Собранный онбординг: подменённые клиенты, сессия с парой и пауза каталога.
     /// </summary>
@@ -437,6 +630,7 @@ public sealed class BarberOnboardingViewModelTests
         {
             Store.Tokens = new StoredTokens("old-access", "old-refresh");
             Session = new TokenSession(Store);
+            CitySuggestions = new CitySuggestions(Search, static (_, _) => Task.CompletedTask);
 
             ViewModel = new BarberOnboardingViewModel(
                 Profile,
@@ -444,6 +638,7 @@ public sealed class BarberOnboardingViewModelTests
                 Auth,
                 Session,
                 Search,
+                CitySuggestions,
                 delay ?? (static (_, _) => Task.CompletedTask),
                 readRetry,
                 catalogRetry);
@@ -456,6 +651,8 @@ public sealed class BarberOnboardingViewModelTests
         public FakeAuthApi Auth { get; } = new();
 
         public FakeBarberSearchApi Search { get; } = new();
+
+        public CitySuggestions CitySuggestions { get; }
 
         public FakeTokenStore Store { get; } = new();
 

@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using System.Globalization;
 using System.Net;
+using BarberSearch.Contracts.Addresses.SuggestCities;
 using BarberSearch.Contracts.BarberProfiles.CreateBarberProfile;
 using BarberSearch.Contracts.BarberRequests;
 using BarberSearch.Domain.BarberProfiles.Enums;
@@ -120,6 +121,10 @@ public sealed partial class BarberOnboardingViewModel : ObservableObject
     /// <param name="authApi">Продление пары токенов после создания профиля.</param>
     /// <param name="session">Сессия приложения: владелец пары токенов.</param>
     /// <param name="searchApi">Публичный каталог салонов для шага «место приёма».</param>
+    /// <param name="citySuggestions">
+    /// Подсказки города — тот же общий класс, что у фильтра «Поиск» и формы салона: шаг
+    /// заводит собственный список, но не собственную копию дебаунса и тихого отказа.
+    /// </param>
     /// <param name="readAutoRetry">
     /// Цикл повтора чтения заявки; <c>null</c> — собственный цикл.
     /// </param>
@@ -132,6 +137,7 @@ public sealed partial class BarberOnboardingViewModel : ObservableObject
         IAuthApi authApi,
         TokenSession session,
         IBarberSearchApi searchApi,
+        CitySuggestions citySuggestions,
         AutoRetryLoop? readAutoRetry = null,
         AutoRetryLoop? catalogAutoRetry = null)
         : this(
@@ -140,6 +146,7 @@ public sealed partial class BarberOnboardingViewModel : ObservableObject
             authApi,
             session,
             searchApi,
+            citySuggestions,
             static (delay, cancellationToken) => Task.Delay(delay, cancellationToken),
             readAutoRetry,
             catalogAutoRetry)
@@ -154,6 +161,7 @@ public sealed partial class BarberOnboardingViewModel : ObservableObject
     /// <param name="authApi">Продление пары токенов после создания профиля.</param>
     /// <param name="session">Сессия приложения: владелец пары токенов.</param>
     /// <param name="searchApi">Публичный каталог салонов.</param>
+    /// <param name="citySuggestions">Подсказки города под полем «Город».</param>
     /// <param name="delay">Пауза перед запросом каталога.</param>
     /// <param name="readAutoRetry">Цикл повтора чтения заявки.</param>
     /// <param name="catalogAutoRetry">Цикл повтора каталога.</param>
@@ -163,6 +171,7 @@ public sealed partial class BarberOnboardingViewModel : ObservableObject
         IAuthApi authApi,
         TokenSession session,
         IBarberSearchApi searchApi,
+        CitySuggestions citySuggestions,
         Func<TimeSpan, CancellationToken, Task> delay,
         AutoRetryLoop? readAutoRetry = null,
         AutoRetryLoop? catalogAutoRetry = null)
@@ -172,6 +181,7 @@ public sealed partial class BarberOnboardingViewModel : ObservableObject
         ArgumentNullException.ThrowIfNull(authApi);
         ArgumentNullException.ThrowIfNull(session);
         ArgumentNullException.ThrowIfNull(searchApi);
+        ArgumentNullException.ThrowIfNull(citySuggestions);
         ArgumentNullException.ThrowIfNull(delay);
 
         _profileApi = profileApi;
@@ -179,6 +189,7 @@ public sealed partial class BarberOnboardingViewModel : ObservableObject
         _authApi = authApi;
         _session = session;
         _searchApi = searchApi;
+        CitySuggestions = citySuggestions;
         _delay = delay;
 
         _readAutoRetry = readAutoRetry ?? new AutoRetryLoop();
@@ -225,6 +236,15 @@ public sealed partial class BarberOnboardingViewModel : ObservableObject
     /// Результаты последнего поиска каталога для шага «место приёма».
     /// </summary>
     public ObservableCollection<BarberSalonCatalogItem> Catalog { get; } = [];
+
+    /// <summary>
+    /// Подсказки города под полем «Город» — тот же общий класс, что у «Поиска» и формы салона.
+    /// </summary>
+    /// <remarks>
+    /// Экран только владеет состоянием списка: дебаунс, минимум символов и тихий отказ живут
+    /// в <c>CitySuggestions</c>, чтобы все поля «Город» вели себя одинаково.
+    /// </remarks>
+    public CitySuggestions CitySuggestions { get; }
 
     /// <summary>
     /// Идёт чтение своей заявки: форма ещё не показывается.
@@ -658,6 +678,11 @@ public sealed partial class BarberOnboardingViewModel : ObservableObject
     internal Task CatalogOperation => _catalogOperation;
 
     /// <summary>
+    /// Завершение последнего запроса подсказок города — тестам, чтобы не ждать паузу.
+    /// </summary>
+    internal Task CityQueryCompletion { get; private set; } = Task.CompletedTask;
+
+    /// <summary>
     /// Читает заявку и готовит форму при первом появлении страницы.
     /// </summary>
     /// <remarks>
@@ -713,6 +738,7 @@ public sealed partial class BarberOnboardingViewModel : ObservableObject
         _readAutoRetry.Stop();
         _catalogAutoRetry.Stop();
         CancelCatalogRequest();
+        CitySuggestions.Close();
     }
 
     /// <summary>
@@ -909,6 +935,27 @@ public sealed partial class BarberOnboardingViewModel : ObservableObject
     /// </summary>
     [RelayCommand]
     private void SearchCatalog() => BeginCatalogSearch(debounce: false);
+
+    /// <summary>
+    /// Выбирает город из подсказки: подставляет голое имя города и закрывает список.
+    /// </summary>
+    /// <remarks>
+    /// Город пишется по <see cref="CitySuggestionResponse.City"/>, а не по подписи строки:
+    /// подпись — «г. Екатеринбург», а сервер сравнивает город салона точно. Выбор
+    /// запоминается до подстановки, иначе <see cref="OnCatalogCityChanged"/> снова запросил бы
+    /// подсказки для только что выбранного города и открыл список. Поиск каталога заново
+    /// запускает тот же <see cref="OnCatalogCityChanged"/>, что и при ручном вводе.
+    /// </remarks>
+    /// <param name="suggestion">Выбранная подсказка города.</param>
+    [RelayCommand]
+    private void UseCitySuggestion(CitySuggestionResponse suggestion)
+    {
+        ArgumentNullException.ThrowIfNull(suggestion);
+
+        CitySuggestions.Select(suggestion);
+
+        CatalogCity = suggestion.City;
+    }
 
     /// <summary>
     /// Убирает ошибку привязки салона.
@@ -1261,6 +1308,7 @@ public sealed partial class BarberOnboardingViewModel : ObservableObject
     private void CompleteSalonAttachment(BarberSalonCatalogItem salon)
     {
         Catalog.Remove(salon);
+        CitySuggestions.Close();
         SelectedCatalogSalon = null;
         SalonAdded = true;
 
@@ -1643,9 +1691,20 @@ public sealed partial class BarberOnboardingViewModel : ObservableObject
         OnPropertyChanged(nameof(HasAddSalonError));
 
     /// <summary>
-    /// Поле города изменилось: каталог ищется заново с паузой.
+    /// Поле города изменилось: каталог ищется заново с паузой, запрашиваются подсказки.
     /// </summary>
-    partial void OnCatalogCityChanged(string value) => BeginCatalogSearch(debounce: true);
+    /// <remarks>
+    /// Подсказки идут через паузу внутри <c>CitySuggestions</c>: запрос на каждую букву
+    /// отменял бы предыдущий и стоил бы сети на каждый символ. Отказ подсказок закрывает
+    /// список молча — поле остаётся обычным вводом, и поиск каталога от него не зависит.
+    /// </remarks>
+    /// <param name="value">Новое значение поля.</param>
+    partial void OnCatalogCityChanged(string value)
+    {
+        BeginCatalogSearch(debounce: true);
+
+        CityQueryCompletion = CitySuggestions.QueryAsync(value);
+    }
 
     /// <summary>
     /// Строка поиска изменилась: каталог ищется заново с паузой.
