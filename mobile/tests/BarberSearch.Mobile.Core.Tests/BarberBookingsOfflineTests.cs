@@ -33,11 +33,16 @@ public sealed class BarberBookingsOfflineTests
             BarberCabinetFixtures.SecondBookingId,
             BookingStatus.Completed,
             BarberCabinetFixtures.TodayAt(9));
+        var tomorrow = Booking(
+            Guid.NewGuid(),
+            start: BarberCabinetFixtures.TodayAt(10).AddDays(1));
 
-        harness.Bookings.Page = (scope, _, _, _) => Task.FromResult(
+        harness.Bookings.Page = (scope, cursor, _, _) => Task.FromResult(
             scope == "past"
                 ? Page([history], "past-next")
-                : Page([row], "upcoming-next"));
+                : cursor is null
+                    ? Page([row], "upcoming-next")
+                    : Page([tomorrow]));
 
         await harness.ActivateAsync();
 
@@ -52,9 +57,9 @@ public sealed class BarberBookingsOfflineTests
         var upcomingPayload = upcomingEntry!.Value;
         var pastPayload = pastEntry!.Value;
 
-        Assert.Equal("upcoming-next", upcomingPayload.GetProperty("nextCursor").GetString());
+        Assert.Null(upcomingPayload.GetProperty("nextCursor").GetString());
         Assert.Equal("past-next", pastPayload.GetProperty("nextCursor").GetString());
-        Assert.Equal(1, upcomingPayload.GetProperty("items").GetArrayLength());
+        Assert.Equal(2, upcomingPayload.GetProperty("items").GetArrayLength());
         Assert.Equal(1, pastPayload.GetProperty("items").GetArrayLength());
         Assert.False(harness.ViewModel.HasOfflineNotice);
         Assert.Null(harness.ViewModel.OfflineNotice);
@@ -165,17 +170,20 @@ public sealed class BarberBookingsOfflineTests
     public async Task GoNextAsync_Offline_KeepsRowsAndShowsLoadMoreError()
     {
         var harness = new Harness();
-        var row = Booking(BarberCabinetFixtures.BookingId, start: BarberCabinetFixtures.TodayAt(10));
+        var row = Booking(
+            BarberCabinetFixtures.BookingId,
+            BookingStatus.Completed,
+            BarberCabinetFixtures.TodayAt(10));
 
         harness.Bookings.Page = (scope, cursor, _, _) => Task.FromResult(
-            scope == "past"
+            scope != "past"
                 ? EmptyPage()
                 : cursor is null
                     ? Page([row], "cursor-1")
                     : Page([Booking(Guid.NewGuid(), start: BarberCabinetFixtures.TodayAt(12))]));
 
         await harness.ActivateAsync();
-        await harness.ViewModel.SelectUpcomingCommand.ExecuteAsync(null);
+        await harness.ViewModel.SelectPastCommand.ExecuteAsync(null);
 
         harness.Connectivity.IsOnline = false;
         var requestsBefore = harness.Bookings.PageRequests.Count;
@@ -194,18 +202,24 @@ public sealed class BarberBookingsOfflineTests
     public async Task GoNextAsync_Online_ExtendsSnapshotWithCursor()
     {
         var harness = new Harness();
-        var first = Booking(BarberCabinetFixtures.BookingId, start: BarberCabinetFixtures.TodayAt(10));
-        var second = Booking(BarberCabinetFixtures.SecondBookingId, start: BarberCabinetFixtures.TodayAt(12));
+        var first = Booking(
+            BarberCabinetFixtures.BookingId,
+            BookingStatus.Completed,
+            BarberCabinetFixtures.TodayAt(10));
+        var second = Booking(
+            BarberCabinetFixtures.SecondBookingId,
+            BookingStatus.Completed,
+            BarberCabinetFixtures.TodayAt(12));
 
         harness.Bookings.Page = (scope, cursor, _, _) => Task.FromResult(
-            scope == "past"
+            scope != "past"
                 ? EmptyPage()
                 : cursor is null
                     ? Page([first], "cursor-1")
                     : Page([second], "cursor-2"));
 
         await harness.ActivateAsync();
-        await harness.ViewModel.SelectUpcomingCommand.ExecuteAsync(null);
+        await harness.ViewModel.SelectPastCommand.ExecuteAsync(null);
         await harness.ViewModel.GoNextCommand.ExecuteAsync(null);
         harness.ViewModel.Deactivate();
 
@@ -215,7 +229,7 @@ public sealed class BarberBookingsOfflineTests
 
         offline.Initialize(BarberCabinetFixtures.BarberProfileId);
         await offline.ActivateAsync();
-        await offline.SelectUpcomingCommand.ExecuteAsync(null);
+        await offline.SelectPastCommand.ExecuteAsync(null);
 
         Assert.Equal(requestsBefore, harness.Bookings.PageRequests.Count);
         Assert.Equal(2, offline.Items.Count(item => !item.IsGap));
@@ -249,7 +263,6 @@ public sealed class BarberBookingsOfflineTests
         offline.Initialize(BarberCabinetFixtures.BarberProfileId);
         await offline.ActivateAsync();
 
-        await offline.SelectUpcomingCommand.ExecuteAsync(null);
         Assert.Single(offline.Items, item => !item.IsGap && item.Id == upcoming.Id);
         Assert.DoesNotContain(offline.Items, item => !item.IsGap && item.Id == history.Id);
 
@@ -257,6 +270,41 @@ public sealed class BarberBookingsOfflineTests
         Assert.Single(offline.Items, item => !item.IsGap && item.Id == history.Id);
         Assert.DoesNotContain(offline.Items, item => !item.IsGap && item.Id == upcoming.Id);
         Assert.Equal(requestsBefore, harness.Bookings.PageRequests.Count);
+    }
+
+    [Fact]
+    public async Task SelectCalendarDate_OfflineBeyondCachedPage_ShowsIncompleteWithNotice()
+    {
+        var harness = new Harness();
+        var selected = BarberCabinetFixtures.Today.AddDays(20);
+        var row = Booking(
+            BarberCabinetFixtures.BookingId,
+            start: BarberCabinetFixtures.TodayAt(10));
+
+        await harness.Cache.WriteAsync(
+            CacheKeys.User("barber-bookings:upcoming"),
+            new PagedResponse<BarberBookingResponse>([row], "cursor-1"));
+        await harness.Cache.WriteAsync(
+            CacheKeys.User("barber-bookings:past"),
+            new PagedResponse<BarberBookingResponse>([], null));
+
+        harness.Connectivity.IsOnline = false;
+        var offline = harness.NewViewModel();
+
+        offline.Initialize(BarberCabinetFixtures.BarberProfileId);
+        await offline.ActivateAsync();
+
+        var requestsBefore = harness.Bookings.PageRequests.Count;
+
+        await offline.SelectCalendarDateAsync(selected);
+
+        Assert.Equal(requestsBefore, harness.Bookings.PageRequests.Count);
+        Assert.Equal(selected, offline.SelectedDate);
+        Assert.False(offline.ShowEmpty);
+        Assert.True(offline.ShowError);
+        Assert.Equal("Не удалось загрузить ещё записи.", offline.ErrorMessage);
+        Assert.True(offline.HasOfflineNotice);
+        offline.Deactivate();
     }
 
     [Theory]

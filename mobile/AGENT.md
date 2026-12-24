@@ -889,7 +889,8 @@ base addresses, `ProductionEndpoints` the production one.
   left as an omission; the remaining «Повторить» buttons keep their behaviour where they are the
   write paths or the reads that arm no loop (the service editor's hair-service catalogue). The
   cabinet rows and the «Записи» footer carry no such button: a failed action leaves only the reason
-  in its row, and a failed next page is retried by «Дальше» (the cabinet section spells both out).
+  in its row, and in «История» a failed next page is retried by «Дальше» (the cabinet section
+  spells both out).
   Two more rules keep a silent attempt honest. A retry repeats the request that failed rather than a
   fresh one built from the form or from the screen: the search remembers the filters of the failed
   attempt, coordinates included, because they are attached after the form is read — so a field edited
@@ -1167,26 +1168,28 @@ base addresses, `ProductionEndpoints` the production one.
   кабинет» is a `Pop`, and the gate's reload opens it with the new profile.
 
 - **«Записи» is a working screen, not a copy of the customer tab.** It keeps the web's two
-  server scopes (`upcoming`, `past`) and builds «Сегодня» on the client from their first pages —
-  deduplicated by id with the upcoming row winning, sorted by `startAt`, with the free windows of
-  at least 20 minutes between visits given a «свободно N мин» row and a «Занять» action that
-  opens the create form at that instant. The day shows only live requests — `Pending` and
-  `Confirmed` — and only while the server still returns them in `upcoming`: once the ten-minute
-  grace after a visit's end expires, an active row comes back only in `past`, leaves the day and
-  waits in «История», which re-reads its first page silently when opened; completed, cancelled and
-  no-show rows stay in «История» and never clutter the working feed, and the day's counters,
-  revenue, windows and «Следующий клиент» are computed from the same live rows. The day also
+  server scopes (`upcoming`, `past`) and builds the selected day on the client from the loaded
+  upcoming pages (plus the first past page for today) — deduplicated by id with the upcoming row
+  winning, sorted by `startAt`, with the free windows of at least 20 minutes between visits given
+  a «свободно N мин» row and a «Занять» action that opens the create form at that instant. The
+  day shows only live requests — `Pending` and `Confirmed` — and only while the server still
+  returns them in `upcoming`: once the ten-minute grace after a visit's end expires, an active row
+  comes back only in `past`, leaves the day and waits in «История», which re-reads its first page
+  silently when opened; completed, cancelled and no-show rows stay in «История» and never clutter
+  the working feed, and the day's counters, revenue, windows and «Следующий клиент» are computed
+  from the same live rows. The day also
   carries a summary — «2 визита · 4 800 ₽» —
   and a «Следующий клиент» line and badge on the first future visit, because a barber's phone is
   read between clients, not at a desk. The client's phone is a `tel:` link, the only place where a
   client's number becomes a call; the row also carries the customer's comment, the barber's note
   and the cancellation reason. The day's calendar date is the device's — the master looks at their
   own phone — while visit times stay in the salon's zone: the calendar belongs to the person, the
-  visit to the salon. A 30-second page timer re-reads the active list silently while the section
-  is active, the page is visible and no cancel/no-show prompt is open; the ViewModel refuses a
-  refresh during an action and on a list where a second page was loaded, and a failed refresh
-  keeps the rows. The timer is armed by the page's own appearing and by a return from a child
-  screen, and a Shell push suspends it only when the destination is a page *over* the cabinet:
+  visit to the salon. A 30-second page timer re-reads both scopes' first pages and re-covers the
+  date strip while the section is active, the page is visible and no cancel/no-show prompt is
+  open; the ViewModel refuses a refresh during an action, a date selection or another read, and a
+  failed refresh keeps the rows. «История» is not timer-refreshed and re-reads its first page when
+  the segment is opened. The timer is armed by the page's own appearing and by a return from a
+  child screen, and a Shell push suspends it only when the destination is a page *over* the cabinet:
   the push that opens the cabinet is its appearance, not a leave, and treating it as one left the
   page invisible while it was on screen, so the day never re-read itself until a child screen was
   opened and closed once. `BarberCabinetRoutes.IsCabinetLocation` owns that rule. The buttons
@@ -1195,15 +1198,63 @@ base addresses, `ProductionEndpoints` the production one.
   write a note and change the price only on an active visit — a pending or confirmed one; a
   completed visit in «История» has no «Цена» button, because the master does not change the
   price after the visit, and a cancelled or no-show visit is still never priced. «Записать
-  клиента» is offered by the day and «Ближайшие» but not by «История»: a new visit lands in
-  «Ближайшие» anyway, and the past list is read, not appended to. The action starts the list in
-  the day (under the summary) and in «Ближайшие» (above the first card), so a visit can be added
-  without scrolling; the «Обновлено в …» line stays at the bottom, next to the pages and the
-  load-more reason. A failed action leaves only its reason in the row: a `409` says «Запись уже
-  изменилась — обновите список.», and the list is re-read by pull-to-refresh
-  (`RefreshView`/`RefreshCommand`) or by the 30-second refresh — there is no separate button. A
-  failed next page also keeps the rows and the reason, and the retry is «Дальше» in the pager, not
-  a second button.
+  клиента» is offered by the schedule but not by «История»: a new visit lands in the upcoming
+  scope anyway, and the past list is read, not appended to. The action starts the list above the
+  first card of the selected day, so a visit can be added without scrolling; the «Обновлено в …»
+  line stays at the bottom, next to the pager and the load-more reason in «История». A failed
+  action leaves only its reason in the row: a `409` says «Запись уже изменилась — обновите
+  список.», and the list is re-read by pull-to-refresh (`RefreshView`/`RefreshCommand`) or by the
+  30-second refresh — there is no separate button. The schedule has no pager; in «История» a
+  failed next page keeps the rows and the reason, and the retry is «Дальше» in the pager, not a
+  second button.
+
+- **The cabinet's «Записи» is a date strip over one selected day, not the web's three views.**
+  The customer-facing web keeps its own bookings screens; this is a mobile-specific structure,
+  taken from the user-approved photo-based date strip. The barber's cabinet had three views —
+  «Сегодня», «Ближайшие» and «История» — and the first two competed for the same rows: the day was
+  assembled on the client from the first pages of both scopes, while «Ближайшие» repeated the same
+  visits as a flat list. The redesign merges them into one date-driven «Записи» view (the
+  `Schedule` enum) and keeps «История» as the second segment, so a barber picks a day and sees
+  that day's work, its header, summary, gaps, next client and actions. Today is selected by
+  default; the selected date is the device's calendar date and survives a switch to «История» and
+  back, so looking at the past does not lose the working day. The strip shows up to fourteen date
+  cards, capped at today+90 so the window is simply shorter near the horizon and no card is
+  unselectable (58 pt wide, at least 84 pt tall, month/day/weekday and a dot for days with loaded
+  bookings); the month is uppercased by the `UppercaseText` converter (RU «ДЕК», EN «DEC»), the
+  selected card is framed in `Primary` and tinted `PrimarySoft`, and the strip scrolls it into
+  view. The native «Календарь» `DatePicker` pill sits at the right of the segment row, hidden in
+  «История»; its Android underline is removed and it carries no duplicate accessibility
+  description. The date strip, the day header and «Записать клиента» stay fixed above the
+  scrolling list. The calendar covers today through today+90 inclusive; past dates live only in
+  «История». A calendar date outside the current strip shifts the window so the selected day is
+  about the third card, never before today, and a day rollover clamps a selection that has become
+  past to the new today. `BookingDateStrip` and `BookingDateOption` in Core own the pure window and
+  card rules, and the app's `BookingDateAccessibilityConverter` builds the card's accessibility
+  label. No server API changes: the `upcoming` scope is already ascending by `StartAt`, so the
+  ViewModel loads further upcoming pages through the existing page, retry and offline path until
+  they cover the strip and the selected day (at most 20 pages). The schedule has no pager;
+  «История» keeps its pager. Activation, auto-refresh, pull-to-refresh, retry, date selection and
+  History paging share a `SemaphoreSlim` gate and never overlap; `LoadNextPage` drops a response
+  whose generation, profile or cursor no longer matches, and `Initialize` bumps the profile and
+  activation epochs so an old activation cannot clear the new profile. A silent first-page
+  refresh keeps the loaded tail pages while the cursor chain is unchanged and restores the
+  previous page set if coverage then fails; auto-refresh still re-reads coverage when the cursor
+  chain changed or the selected day lies beyond the first page, bounded by 20 pages. The
+  30-second auto-refresh re-reads both scopes' first pages and re-covers the strip, while
+  «История» keeps its own first-page re-read and no timer refresh. When coverage is incomplete —
+  the 20-page cap, a repeated cursor, a failed page or offline cached data holding only the first
+  page — the day shows the existing `ErrorMessage`/`ShowError` text «Не удалось загрузить ещё
+  записи.» and never the empty «Ближайших записей нет.». Known limits: offline cached data may
+  cover only the first page (the day then shows the incomplete-coverage error, not an empty day),
+  and a selected future day beyond the 20-page cap gets the same error; «Записать клиента» on a
+  selected future day opens the existing create form without preselecting that date — only a gap
+  card passes its start time. Tests add 29 cases (4579 total): the pure `BookingDateStrip`
+  rules (including the capped strip near the horizon), the ViewModel/offline date-selection
+  cases, and the follow-up cases: transactional auto-refresh/coverage failure keeps the rows,
+  incomplete coverage shows the error rather than an empty day, date selection during in-flight
+  coverage, stale-page drop on a profile switch and activation during a profile switch,
+  refresh vs auto-refresh overlap, cursor-chain tail preservation, and the repeated cursor as
+  incomplete coverage.
 
 - **The salons section adds «Сделать основным» and three platform shortcuts.** The list is the
   profile's working set, not a shop window: every attachment comes back, including a salon
@@ -1973,7 +2024,7 @@ base addresses, `ProductionEndpoints` the production one.
   on the section (it writes the template, but never an invalid week).
 
 - **The master cabinet's «Записи» rows give every action a half-row button in its own cell,
-  with the spacing on the wrapper.** In «Сегодня» and «Ближайшие» each action — «Подтвердить»,
+  with the spacing on the wrapper.** In the date-driven schedule each action — «Подтвердить»,
   «Завершить», «Неявка», «Перенести», «Заметка», «Цена», «Отменить» — sits in its own `Grid`
   with `FlexLayout.Basis="50%"` and `Padding="4,0,4,8"` inside the existing wrapping `FlexLayout`,
   so the visible ones pack two per row: 8 pt between a pair, 4 pt at the outer edges, 8 pt under

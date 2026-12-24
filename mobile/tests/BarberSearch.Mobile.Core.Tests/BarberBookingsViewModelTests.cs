@@ -46,7 +46,7 @@ public sealed class BarberBookingsViewModelTests
         var viewModel = harness.ViewModel;
 
         Assert.False(viewModel.IsFirstLoading);
-        Assert.True(viewModel.IsToday);
+        Assert.True(viewModel.IsSchedule);
         Assert.True(viewModel.ShowList);
         // Завершённая строка из истории в «Сегодня» скрыта: остаются только живые записи.
         Assert.Equal(
@@ -145,30 +145,49 @@ public sealed class BarberBookingsViewModelTests
     }
 
     [Fact]
-    public async Task SelectUpcomingCommand_ShowsOnlyUpcomingFirstPage()
+    public async Task SelectDateCommand_FutureDate_ShowsThatDayAndGaps()
     {
         var harness = new Harness();
-        var first = Booking(BarberCabinetFixtures.BookingId, start: BarberCabinetFixtures.TodayAt(10));
-        var second = Booking(BarberCabinetFixtures.SecondBookingId, start: BarberCabinetFixtures.TodayAt(14));
+        var tomorrow = BarberCabinetFixtures.Today.AddDays(1);
+        var todayBooking = Booking(
+            Guid.Parse("9e100000-0000-4000-8000-0000000000b9"),
+            start: BarberCabinetFixtures.TodayAt(10));
+        var first = Booking(
+            BarberCabinetFixtures.BookingId,
+            start: BarberCabinetFixtures.At(tomorrow, 10));
+        var second = Booking(
+            BarberCabinetFixtures.SecondBookingId,
+            start: BarberCabinetFixtures.At(tomorrow, 14));
+        var cancelled = Booking(
+            Guid.Parse("9e100000-0000-4000-8000-0000000000bf"),
+            BookingStatus.Cancelled,
+            BarberCabinetFixtures.At(tomorrow, 16));
 
         harness.Bookings.Page = (scope, _, _, _) => Task.FromResult(
-            scope == "past"
-                ? Page([Booking(Guid.NewGuid(), BookingStatus.Completed, BarberCabinetFixtures.TodayAt(12))])
-                : Page([first, second]));
+            scope == "past" ? EmptyPage() : Page([todayBooking, first, second, cancelled]));
 
         harness.ViewModel.Initialize(BarberCabinetFixtures.BarberProfileId);
         await harness.ViewModel.ActivateAsync();
 
-        await harness.ViewModel.SelectUpcomingCommand.ExecuteAsync(null);
+        var option = harness.ViewModel.DateOptions.Single(item => item.Date == tomorrow);
+
+        await harness.ViewModel.SelectDateCommand.ExecuteAsync(option);
 
         var viewModel = harness.ViewModel;
 
-        Assert.True(viewModel.IsUpcoming);
-        Assert.False(viewModel.ShowDayHeader);
+        Assert.True(viewModel.IsSchedule);
+        Assert.Equal(tomorrow, viewModel.SelectedDate);
+        Assert.Equal("Завтра", viewModel.DayHeadingText);
         Assert.Equal(
-            [BarberCabinetFixtures.BookingId, second.Id],
-            viewModel.Items.Select(item => item.Id));
-        Assert.Equal(2, harness.Bookings.PageRequests.Count);
+            [first.Id, second.Id],
+            viewModel.Items.Where(item => !item.IsGap).Select(item => item.Id));
+        Assert.DoesNotContain(viewModel.Items, item => item.Id == cancelled.Id);
+        Assert.Single(viewModel.Items, item => item.IsGap);
+        Assert.Contains("2 визита", viewModel.DaySubtitleText, StringComparison.Ordinal);
+        Assert.Contains("1 окно", viewModel.DaySubtitleText, StringComparison.Ordinal);
+        Assert.Equal(BarberCabinetText.Summary(2, 4800m), viewModel.TodaySummaryText);
+        Assert.True(option.IsSelected);
+        Assert.False(harness.ViewModel.DateOptions.Single(item => item.Date == BarberCabinetFixtures.Today).IsSelected);
     }
 
     [Fact]
@@ -257,20 +276,26 @@ public sealed class BarberBookingsViewModelTests
 
         Assert.False(harness.ViewModel.ShowCreateBooking);
 
-        await harness.ViewModel.SelectUpcomingCommand.ExecuteAsync(null);
+        await harness.ViewModel.SelectScheduleCommand.ExecuteAsync(null);
 
         Assert.True(harness.ViewModel.ShowCreateBooking);
     }
 
     [Fact]
-    public async Task Pagination_GoNextThenGoPrev_LoadsSecondPageOnceAndReturnsCache()
+    public async Task HistoryPagination_GoNextThenGoPrev_LoadsSecondPageOnceAndReturnsCache()
     {
         var harness = new Harness();
-        var first = Booking(BarberCabinetFixtures.BookingId, start: BarberCabinetFixtures.TodayAt(10));
-        var second = Booking(BarberCabinetFixtures.SecondBookingId, start: BarberCabinetFixtures.TodayAt(14));
+        var first = Booking(
+            BarberCabinetFixtures.BookingId,
+            BookingStatus.Completed,
+            BarberCabinetFixtures.TodayAt(10));
+        var second = Booking(
+            BarberCabinetFixtures.SecondBookingId,
+            BookingStatus.Completed,
+            BarberCabinetFixtures.TodayAt(14));
 
         harness.Bookings.Page = (scope, cursor, _, _) => Task.FromResult(
-            scope == "past"
+            scope != "past"
                 ? EmptyPage()
                 : cursor is null
                     ? Page([first], "cursor-1")
@@ -278,10 +303,12 @@ public sealed class BarberBookingsViewModelTests
 
         harness.ViewModel.Initialize(BarberCabinetFixtures.BarberProfileId);
         await harness.ViewModel.ActivateAsync();
-        await harness.ViewModel.SelectUpcomingCommand.ExecuteAsync(null);
+        await harness.ViewModel.SelectPastCommand.ExecuteAsync(null);
 
         var viewModel = harness.ViewModel;
 
+        Assert.True(viewModel.IsPast);
+        Assert.True(viewModel.ShowPager);
         Assert.True(viewModel.HasNext);
         Assert.Equal(1, viewModel.PageNumber);
 
@@ -291,7 +318,9 @@ public sealed class BarberBookingsViewModelTests
         Assert.Equal(2, viewModel.PageNumber);
         Assert.Equal(20, viewModel.Offset);
         Assert.True(viewModel.HasPrev);
-        Assert.Equal([BarberCabinetFixtures.SecondBookingId], viewModel.Items.Select(item => item.Id));
+        Assert.Equal(
+            [BarberCabinetFixtures.SecondBookingId],
+            viewModel.Items.Select(item => item.Id));
 
         var requestsAfterNext = harness.Bookings.PageRequests.Count;
 
@@ -383,7 +412,7 @@ public sealed class BarberBookingsViewModelTests
     }
 
     [Fact]
-    public async Task OnBookingCreated_FromPast_SwitchesToTodayAndReloadsBothScopes()
+    public async Task OnBookingCreated_FromPast_SwitchesToScheduleAndKeepsSelectedDate()
     {
         var harness = new Harness();
         var row = Booking(BarberCabinetFixtures.BookingId, start: BarberCabinetFixtures.TodayAt(10));
@@ -399,7 +428,8 @@ public sealed class BarberBookingsViewModelTests
 
         await harness.ViewModel.OnBookingCreated("Иван Петров");
 
-        Assert.True(harness.ViewModel.IsToday);
+        Assert.True(harness.ViewModel.IsSchedule);
+        Assert.Equal(BarberCabinetFixtures.Today, harness.ViewModel.SelectedDate);
         Assert.Equal("Клиент записан: Иван Петров.", harness.ViewModel.Announcement);
         Assert.Equal(requestsBefore + 2, harness.Bookings.PageRequests.Count);
         Assert.Contains(harness.ViewModel.Items, item => item.Id == BarberCabinetFixtures.BookingId);
@@ -469,29 +499,27 @@ public sealed class BarberBookingsViewModelTests
     }
 
     [Fact]
-    public async Task AutoRefreshAsync_SecondPage_DoesNothing()
+    public async Task AutoRefreshAsync_History_DoesNothing()
     {
         var harness = new Harness();
-        var first = Booking(BarberCabinetFixtures.BookingId, start: BarberCabinetFixtures.TodayAt(10));
-        var second = Booking(BarberCabinetFixtures.SecondBookingId, start: BarberCabinetFixtures.TodayAt(14));
+        var history = Booking(
+            BarberCabinetFixtures.BookingId,
+            BookingStatus.Completed,
+            BarberCabinetFixtures.TodayAt(10));
 
-        harness.Bookings.Page = (scope, cursor, _, _) => Task.FromResult(
-            scope == "past"
-                ? EmptyPage()
-                : cursor is null
-                    ? Page([first], "cursor-1")
-                    : Page([second]));
+        harness.Bookings.Page = (scope, _, _, _) => Task.FromResult(
+            scope == "past" ? Page([history]) : EmptyPage());
 
         harness.ViewModel.Initialize(BarberCabinetFixtures.BarberProfileId);
         await harness.ViewModel.ActivateAsync();
-        await harness.ViewModel.SelectUpcomingCommand.ExecuteAsync(null);
-        await harness.ViewModel.GoNextCommand.ExecuteAsync(null);
+        await harness.ViewModel.SelectPastCommand.ExecuteAsync(null);
 
         var requestsBefore = harness.Bookings.PageRequests.Count;
 
         await harness.ViewModel.AutoRefreshAsync();
 
         Assert.Equal(requestsBefore, harness.Bookings.PageRequests.Count);
+        Assert.True(harness.ViewModel.IsPast);
     }
 
     [Fact]
@@ -514,7 +542,7 @@ public sealed class BarberBookingsViewModelTests
     }
 
     [Fact]
-    public async Task AutoRefreshAsync_Today_ReplacesRowsSilently()
+    public async Task AutoRefreshAsync_Schedule_ReplacesRowsSilently()
     {
         var harness = new Harness();
         var first = Booking(BarberCabinetFixtures.BookingId, start: BarberCabinetFixtures.TodayAt(10));
@@ -666,6 +694,785 @@ public sealed class BarberBookingsViewModelTests
         Assert.True(harness.ViewModel.HasNextClient);
     }
 
+    [Fact]
+    public void Initialize_NewProfile_DefaultsToTodayWithFourteenDates()
+    {
+        var harness = new Harness();
+        var today = BarberCabinetFixtures.Today;
+
+        harness.ViewModel.Initialize(BarberCabinetFixtures.BarberProfileId);
+
+        var viewModel = harness.ViewModel;
+
+        Assert.True(viewModel.IsSchedule);
+        Assert.False(viewModel.IsPast);
+        Assert.True(viewModel.ShowDateStrip);
+        Assert.Equal(today, viewModel.SelectedDate);
+        Assert.Equal(14, viewModel.DateOptions.Count);
+        Assert.Equal(today, viewModel.DateOptions[0].Date);
+        Assert.Equal(today.AddDays(13), viewModel.DateOptions[^1].Date);
+        Assert.Single(viewModel.DateOptions, option => option.IsSelected);
+        Assert.True(viewModel.DateOptions[0].IsSelected);
+        Assert.Equal("Сегодня", viewModel.DayHeadingText);
+        Assert.Equal("Сегодня", viewModel.SelectedDateHeading);
+        Assert.Equal(today.ToDateTime(TimeOnly.MinValue), viewModel.CalendarDate);
+        Assert.Equal(today.ToDateTime(TimeOnly.MinValue), viewModel.CalendarMinimumDate);
+        Assert.Equal(
+            today.AddDays(BookingDateStrip.CalendarHorizonDays).ToDateTime(TimeOnly.MinValue),
+            viewModel.CalendarMaximumDate);
+    }
+
+    [Fact]
+    public async Task CalendarSelection_OutsideRange_IsIgnored()
+    {
+        var harness = new Harness();
+        var today = BarberCabinetFixtures.Today;
+
+        harness.ViewModel.Initialize(BarberCabinetFixtures.BarberProfileId);
+        await harness.ViewModel.ActivateAsync();
+
+        var viewModel = harness.ViewModel;
+
+        await viewModel.SelectCalendarDateAsync(today.AddDays(101));
+        Assert.Equal(today, viewModel.SelectedDate);
+
+        await viewModel.SelectCalendarDateAsync(today.AddDays(-1));
+        Assert.Equal(today, viewModel.SelectedDate);
+
+        await viewModel.SelectCalendarDateAsync(today.AddDays(BookingDateStrip.CalendarHorizonDays));
+        Assert.Equal(
+            today.AddDays(BookingDateStrip.CalendarHorizonDays),
+            viewModel.SelectedDate);
+    }
+
+    [Fact]
+    public async Task SelectCalendarDate_AtMaximum_StripStopsAtMaximum()
+    {
+        var harness = new Harness();
+        var today = BarberCabinetFixtures.Today;
+        var maximum = today.AddDays(BookingDateStrip.CalendarHorizonDays);
+
+        harness.ViewModel.Initialize(BarberCabinetFixtures.BarberProfileId);
+        await harness.ViewModel.ActivateAsync();
+        await harness.ViewModel.SelectCalendarDateAsync(maximum);
+
+        var options = harness.ViewModel.DateOptions;
+
+        Assert.Equal(maximum, harness.ViewModel.SelectedDate);
+        Assert.Equal(3, options.Count);
+        Assert.Equal(maximum, options[^1].Date);
+        Assert.True(options[^1].IsSelected);
+        Assert.All(options, option => Assert.True(option.Date <= maximum));
+    }
+
+    [Fact]
+    public async Task SelectCalendarDate_BeyondStrip_ShiftsWindowAndLoadsPages()
+    {
+        var harness = new Harness();
+        var today = BarberCabinetFixtures.Today;
+        var selected = today.AddDays(40);
+        var todayBooking = Booking(
+            Guid.Parse("9e100000-0000-4000-8000-0000000000ba"),
+            start: BarberCabinetFixtures.At(today, 10));
+        var afterStrip = Booking(
+            Guid.Parse("9e100000-0000-4000-8000-0000000000bb"),
+            start: BarberCabinetFixtures.At(today.AddDays(20), 10));
+        var selectedBooking = Booking(
+            BarberCabinetFixtures.BookingId,
+            start: BarberCabinetFixtures.At(selected, 10));
+        var stripEndBooking = Booking(
+            Guid.Parse("9e100000-0000-4000-8000-0000000000cc"),
+            start: BarberCabinetFixtures.At(selected.AddDays(10), 10));
+
+        harness.Bookings.Page = (scope, cursor, _, _) => Task.FromResult(
+            scope == "past"
+                ? EmptyPage()
+                : cursor is null
+                    ? Page([todayBooking], "cursor-1")
+                    : cursor == "cursor-1"
+                        ? Page([afterStrip], "cursor-2")
+                        : cursor == "cursor-2"
+                            ? Page([selectedBooking], "cursor-3")
+                            : Page([stripEndBooking]));
+
+        harness.ViewModel.Initialize(BarberCabinetFixtures.BarberProfileId);
+        await harness.ViewModel.ActivateAsync();
+
+        var requestsBefore = harness.Bookings.PageRequests.Count;
+
+        await harness.ViewModel.SelectCalendarDateCommand.ExecuteAsync(
+            selected.ToDateTime(TimeOnly.MinValue));
+
+        var viewModel = harness.ViewModel;
+
+        Assert.Equal(selected, viewModel.SelectedDate);
+        Assert.Equal(
+            [selectedBooking.Id],
+            viewModel.Items.Where(item => !item.IsGap).Select(item => item.Id));
+        Assert.Equal(requestsBefore + 2, harness.Bookings.PageRequests.Count);
+        Assert.Equal("cursor-3", harness.Bookings.PageRequests[^1].Cursor);
+        Assert.Equal(today.AddDays(38), viewModel.DateOptions[0].Date);
+        Assert.Equal(selected, viewModel.DateOptions[2].Date);
+        Assert.True(viewModel.DateOptions[2].IsSelected);
+        Assert.True(
+            viewModel.DateOptions.Single(option => option.Date == selected.AddDays(10)).HasBookings);
+        Assert.Equal(14, viewModel.DateOptions.Count);
+    }
+
+    [Fact]
+    public async Task SelectCalendarDate_EmptyFutureDay_ShowsEmptyOnlyAfterCoverage()
+    {
+        var harness = new Harness();
+        var today = BarberCabinetFixtures.Today;
+        var selected = today.AddDays(40);
+        var todayBooking = Booking(
+            Guid.Parse("9e100000-0000-4000-8000-0000000000bc"),
+            start: BarberCabinetFixtures.At(today, 10));
+        var afterStrip = Booking(
+            Guid.Parse("9e100000-0000-4000-8000-0000000000bd"),
+            start: BarberCabinetFixtures.At(today.AddDays(20), 10));
+
+        harness.Bookings.Page = (scope, cursor, _, _) => Task.FromResult(
+            scope == "past"
+                ? EmptyPage()
+                : cursor is null
+                    ? Page([todayBooking], "cursor-1")
+                    : cursor == "cursor-1"
+                        ? Page([afterStrip], "cursor-2")
+                        : EmptyPage());
+
+        harness.ViewModel.Initialize(BarberCabinetFixtures.BarberProfileId);
+        await harness.ViewModel.ActivateAsync();
+
+        await harness.ViewModel.SelectCalendarDateAsync(selected);
+
+        var viewModel = harness.ViewModel;
+
+        Assert.Equal(selected, viewModel.SelectedDate);
+        Assert.Empty(viewModel.Items);
+        Assert.True(viewModel.ShowEmpty);
+        Assert.False(viewModel.ShowList);
+        Assert.False(viewModel.ShowError);
+        Assert.Null(viewModel.ErrorMessage);
+        Assert.Equal("Ближайших записей нет.", viewModel.EmptyTitle);
+    }
+
+    [Fact]
+    public async Task DayRollover_ClampsSelectedDateToNewToday()
+    {
+        var harness = new Harness();
+        var today = BarberCabinetFixtures.Today;
+
+        harness.ViewModel.Initialize(BarberCabinetFixtures.BarberProfileId);
+        await harness.ViewModel.ActivateAsync();
+        await harness.ViewModel.SelectCalendarDateAsync(today.AddDays(2));
+
+        harness.Time.Now = BarberCabinetFixtures.Now.AddDays(5);
+        var newToday = DeviceToday(harness.Time.Now);
+
+        harness.ViewModel.RecomputeTimes();
+
+        Assert.Equal(newToday, harness.ViewModel.SelectedDate);
+        Assert.Equal(newToday, harness.ViewModel.DateOptions[0].Date);
+        Assert.True(harness.ViewModel.DateOptions[0].IsSelected);
+        Assert.Equal("Сегодня", harness.ViewModel.DayHeadingText);
+
+        await harness.ViewModel.SelectCalendarDateAsync(newToday.AddDays(2));
+        harness.Time.Now = harness.Time.Now.AddDays(5);
+        var newerToday = DeviceToday(harness.Time.Now);
+
+        await harness.ViewModel.ActivateAsync();
+
+        Assert.Equal(newerToday, harness.ViewModel.SelectedDate);
+        Assert.Equal(newerToday, harness.ViewModel.DateOptions[0].Date);
+    }
+
+    [Fact]
+    public async Task AutoRefreshAsync_KeepsSelectedDateAndReloadsItsCoverage()
+    {
+        var harness = new Harness();
+        var today = BarberCabinetFixtures.Today;
+        var selected = today.AddDays(1);
+        var todayBooking = Booking(
+            Guid.Parse("9e100000-0000-4000-8000-0000000000be"),
+            start: BarberCabinetFixtures.At(today, 10));
+        var firstTomorrow = Booking(
+            BarberCabinetFixtures.BookingId,
+            start: BarberCabinetFixtures.At(selected, 10));
+        var secondTomorrow = Booking(
+            BarberCabinetFixtures.SecondBookingId,
+            start: BarberCabinetFixtures.At(selected, 14));
+
+        harness.Bookings.Page = (scope, cursor, _, _) => Task.FromResult(
+            scope == "past"
+                ? EmptyPage()
+                : cursor is null
+                    ? Page([todayBooking], "cursor-1")
+                    : Page([firstTomorrow]));
+
+        harness.ViewModel.Initialize(BarberCabinetFixtures.BarberProfileId);
+        await harness.ViewModel.ActivateAsync();
+        await harness.ViewModel.SelectDateCommand.ExecuteAsync(
+            harness.ViewModel.DateOptions.Single(option => option.Date == selected));
+
+        harness.Bookings.Page = (scope, cursor, _, _) => Task.FromResult(
+            scope == "past"
+                ? EmptyPage()
+                : cursor is null
+                    ? Page([todayBooking], "cursor-1")
+                    : Page([secondTomorrow]));
+
+        await harness.ViewModel.AutoRefreshAsync();
+
+        Assert.Equal(selected, harness.ViewModel.SelectedDate);
+        Assert.Equal("Завтра", harness.ViewModel.DayHeadingText);
+        Assert.Equal(
+            [secondTomorrow.Id],
+            harness.ViewModel.Items.Where(item => !item.IsGap).Select(item => item.Id));
+    }
+
+    [Fact]
+    public async Task SelectDate_PreservedAcrossViewSwitch()
+    {
+        var harness = new Harness();
+        var selected = BarberCabinetFixtures.Today.AddDays(2);
+        var row = Booking(
+            BarberCabinetFixtures.BookingId,
+            start: BarberCabinetFixtures.At(selected, 10));
+
+        harness.Bookings.Page = (scope, _, _, _) => Task.FromResult(
+            scope == "past" ? EmptyPage() : Page([row]));
+
+        harness.ViewModel.Initialize(BarberCabinetFixtures.BarberProfileId);
+        await harness.ViewModel.ActivateAsync();
+        await harness.ViewModel.SelectDateCommand.ExecuteAsync(
+            harness.ViewModel.DateOptions.Single(option => option.Date == selected));
+
+        await harness.ViewModel.SelectPastCommand.ExecuteAsync(null);
+
+        Assert.True(harness.ViewModel.IsPast);
+        Assert.False(harness.ViewModel.ShowDateStrip);
+        Assert.False(harness.ViewModel.ShowDayHeader);
+
+        await harness.ViewModel.SelectScheduleCommand.ExecuteAsync(null);
+
+        Assert.True(harness.ViewModel.IsSchedule);
+        Assert.Equal(selected, harness.ViewModel.SelectedDate);
+        Assert.Equal(
+            [row.Id],
+            harness.ViewModel.Items.Where(item => !item.IsGap).Select(item => item.Id));
+        Assert.True(
+            harness.ViewModel.DateOptions.Single(option => option.Date == selected).IsSelected);
+    }
+
+    [Fact]
+    public async Task Schedule_HasNoUpcomingPager_AndCoverageStopsAtPageCap()
+    {
+        var harness = new Harness();
+        var row = Booking(
+            BarberCabinetFixtures.BookingId,
+            start: BarberCabinetFixtures.TodayAt(10));
+        var page = 0;
+
+        harness.Bookings.Page = (scope, _, _, _) => Task.FromResult(
+            scope == "past" ? EmptyPage() : Page([row], $"cursor-{++page}"));
+
+        harness.ViewModel.Initialize(BarberCabinetFixtures.BarberProfileId);
+        await harness.ViewModel.ActivateAsync();
+
+        var viewModel = harness.ViewModel;
+
+        Assert.Equal(
+            BarberBookingsViewModel.MaxUpcomingPages,
+            harness.Bookings.PageRequests.Count(request => request.Scope == "upcoming"));
+        Assert.False(viewModel.ShowPager);
+        Assert.False(viewModel.HasNext);
+        Assert.Null(viewModel.NextCursor);
+        Assert.Null(viewModel.PageError);
+        Assert.False(viewModel.IsLoadingPage);
+        Assert.True(viewModel.ShowList);
+
+        var far = BarberCabinetFixtures.Today.AddDays(40);
+
+        await viewModel.SelectCalendarDateAsync(far);
+
+        Assert.Equal(far, viewModel.SelectedDate);
+        Assert.Empty(viewModel.Items);
+        Assert.False(viewModel.ShowEmpty);
+        Assert.True(viewModel.ShowError);
+        Assert.Equal("Не удалось загрузить ещё записи.", viewModel.ErrorMessage);
+    }
+
+    [Fact]
+    public async Task RepeatedCursor_StopsCoverageAndShowsIncomplete()
+    {
+        var harness = new Harness();
+
+        harness.Bookings.Page = (scope, _, _, _) => Task.FromResult(
+            scope == "past" ? EmptyPage() : Page([], "same"));
+
+        harness.ViewModel.Initialize(BarberCabinetFixtures.BarberProfileId);
+        await harness.ViewModel.ActivateAsync();
+
+        var viewModel = harness.ViewModel;
+
+        Assert.Equal(
+            2,
+            harness.Bookings.PageRequests.Count(request => request.Scope == "upcoming"));
+        Assert.False(viewModel.ShowEmpty);
+        Assert.True(viewModel.ShowError);
+        Assert.Equal("Не удалось загрузить ещё записи.", viewModel.ErrorMessage);
+    }
+
+    [Fact]
+    public async Task AutoRefreshAsync_UpdatesDateStripDots()
+    {
+        var harness = new Harness();
+        var today = BarberCabinetFixtures.Today;
+        var tomorrow = today.AddDays(1);
+        var todayBooking = Booking(
+            BarberCabinetFixtures.BookingId,
+            start: BarberCabinetFixtures.At(today, 10));
+        var tomorrowBooking = Booking(
+            BarberCabinetFixtures.SecondBookingId,
+            start: BarberCabinetFixtures.At(tomorrow, 10));
+
+        harness.Bookings.Page = (scope, _, _, _) => Task.FromResult(
+            scope == "past" ? EmptyPage() : Page([todayBooking]));
+
+        harness.ViewModel.Initialize(BarberCabinetFixtures.BarberProfileId);
+        await harness.ViewModel.ActivateAsync();
+
+        var option = harness.ViewModel.DateOptions.Single(item => item.Date == tomorrow);
+        var changed = new List<string?>();
+
+        Assert.False(option.HasBookings);
+
+        option.PropertyChanged += (_, args) => changed.Add(args.PropertyName);
+
+        harness.Bookings.Page = (scope, _, _, _) => Task.FromResult(
+            scope == "past" ? EmptyPage() : Page([todayBooking, tomorrowBooking]));
+
+        await harness.ViewModel.AutoRefreshAsync();
+
+        Assert.True(option.HasBookings);
+        Assert.Contains(nameof(BookingDateOption.HasBookings), changed);
+    }
+
+    [Fact]
+    public async Task RetryAsync_AfterFirstPageFailure_LoadsStripCoverage()
+    {
+        var harness = new Harness(upcomingRetry: QuietLoop(), pastRetry: QuietLoop());
+        var today = BarberCabinetFixtures.Today;
+        var tomorrow = today.AddDays(1);
+        var todayBooking = Booking(
+            BarberCabinetFixtures.BookingId,
+            start: BarberCabinetFixtures.At(today, 10));
+        var tomorrowBooking = Booking(
+            BarberCabinetFixtures.SecondBookingId,
+            start: BarberCabinetFixtures.At(tomorrow, 10));
+        var upcomingCalls = 0;
+
+        harness.Bookings.Page = (scope, cursor, _, _) =>
+        {
+            if (scope == "past")
+            {
+                return Task.FromResult(EmptyPage());
+            }
+
+            upcomingCalls++;
+
+            if (upcomingCalls == 1)
+            {
+                return Task.FromException<PagedResponse<BarberBookingResponse>>(
+                    new HttpRequestException("offline"));
+            }
+
+            return Task.FromResult(cursor is null
+                ? Page([todayBooking], "cursor-1")
+                : Page([tomorrowBooking]));
+        };
+
+        harness.ViewModel.Initialize(BarberCabinetFixtures.BarberProfileId);
+        await harness.ViewModel.ActivateAsync();
+
+        Assert.NotNull(harness.ViewModel.ErrorMessage);
+
+        await harness.ViewModel.RetryCommand.ExecuteAsync(null);
+
+        var viewModel = harness.ViewModel;
+
+        Assert.Null(viewModel.ErrorMessage);
+        Assert.Contains(viewModel.Items, item => !item.IsGap && item.Id == todayBooking.Id);
+        Assert.True(viewModel.DateOptions.Single(option => option.Date == tomorrow).HasBookings);
+        Assert.Equal(3, upcomingCalls);
+    }
+
+    [Fact]
+    public async Task AutoRefreshAsync_CoverageFailure_KeepsPreviouslyVisibleRows()
+    {
+        var harness = new Harness();
+        var today = BarberCabinetFixtures.Today;
+        var selected = today.AddDays(2);
+        var todayBooking = Booking(
+            Guid.Parse("9e100000-0000-4000-8000-0000000000c0"),
+            start: BarberCabinetFixtures.At(today, 10));
+        var selectedBooking = Booking(
+            BarberCabinetFixtures.BookingId,
+            start: BarberCabinetFixtures.At(selected, 10));
+        var laterBooking = Booking(
+            Guid.Parse("9e100000-0000-4000-8000-0000000000c1"),
+            start: BarberCabinetFixtures.At(today.AddDays(20), 10));
+
+        harness.Bookings.Page = (scope, cursor, _, _) => Task.FromResult(
+            scope == "past"
+                ? EmptyPage()
+                : cursor is null
+                    ? Page([todayBooking], "cursor-1")
+                    : Page([selectedBooking, laterBooking]));
+
+        harness.ViewModel.Initialize(BarberCabinetFixtures.BarberProfileId);
+        await harness.ViewModel.ActivateAsync();
+        await harness.ViewModel.SelectDateCommand.ExecuteAsync(
+            harness.ViewModel.DateOptions.Single(option => option.Date == selected));
+
+        harness.Bookings.Page = (scope, cursor, _, _) =>
+        {
+            if (scope == "past")
+            {
+                return Task.FromResult(EmptyPage());
+            }
+
+            return cursor is null
+                ? Task.FromResult(Page([todayBooking], "cursor-1"))
+                : Task.FromException<PagedResponse<BarberBookingResponse>>(
+                    new HttpRequestException("transient"));
+        };
+
+        await harness.ViewModel.AutoRefreshAsync();
+
+        var viewModel = harness.ViewModel;
+
+        Assert.Equal(selected, viewModel.SelectedDate);
+        Assert.Equal(
+            [selectedBooking.Id],
+            viewModel.Items.Where(item => !item.IsGap).Select(item => item.Id));
+        Assert.True(viewModel.ShowList);
+        Assert.False(viewModel.ShowEmpty);
+        Assert.Null(viewModel.ErrorMessage);
+    }
+
+    [Fact]
+    public async Task SelectCalendarDate_CoverageFailure_ShowsErrorNotEmpty()
+    {
+        var harness = new Harness(upcomingRetry: QuietLoop(), pastRetry: QuietLoop());
+        var today = BarberCabinetFixtures.Today;
+        var selected = today.AddDays(50);
+        var todayBooking = Booking(
+            Guid.Parse("9e100000-0000-4000-8000-0000000000c2"),
+            start: BarberCabinetFixtures.At(today, 10));
+        var stripCoverBooking = Booking(
+            Guid.Parse("9e100000-0000-4000-8000-0000000000c3"),
+            start: BarberCabinetFixtures.At(today.AddDays(20), 10));
+
+        harness.Bookings.Page = (scope, cursor, _, _) =>
+        {
+            if (scope == "past")
+            {
+                return Task.FromResult(EmptyPage());
+            }
+
+            return cursor is null
+                ? Task.FromResult(Page([todayBooking], "cursor-1"))
+                : cursor == "cursor-1"
+                    ? Task.FromResult(Page([stripCoverBooking], "cursor-2"))
+                    : Task.FromException<PagedResponse<BarberBookingResponse>>(
+                        new HttpRequestException("transient"));
+        };
+
+        harness.ViewModel.Initialize(BarberCabinetFixtures.BarberProfileId);
+        await harness.ViewModel.ActivateAsync();
+
+        await harness.ViewModel.SelectCalendarDateAsync(selected);
+
+        var viewModel = harness.ViewModel;
+
+        Assert.Equal(selected, viewModel.SelectedDate);
+        Assert.Empty(viewModel.Items);
+        Assert.False(viewModel.ShowEmpty);
+        Assert.True(viewModel.ShowError);
+        Assert.Equal("Нет связи с сервером. Проверьте подключение и повторите попытку.", viewModel.ErrorMessage);
+        viewModel.Deactivate();
+    }
+
+    [Fact]
+    public async Task SelectDate_WhileCoveragePageInFlight_LatestSelectionGetsCovered()
+    {
+        var harness = new Harness();
+        var today = BarberCabinetFixtures.Today;
+        var firstSelected = today.AddDays(40);
+        var latestSelected = today.AddDays(60);
+        var todayBooking = Booking(
+            Guid.Parse("9e100000-0000-4000-8000-0000000000c4"),
+            start: BarberCabinetFixtures.At(today, 10));
+        var afterStrip = Booking(
+            Guid.Parse("9e100000-0000-4000-8000-0000000000c5"),
+            start: BarberCabinetFixtures.At(today.AddDays(30), 10));
+        var latestBooking = Booking(
+            BarberCabinetFixtures.BookingId,
+            start: BarberCabinetFixtures.At(latestSelected, 10));
+        var page2Started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var page2Gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        harness.Bookings.Page = async (scope, cursor, _, _) =>
+        {
+            if (scope == "past")
+            {
+                return EmptyPage();
+            }
+
+            if (cursor is null)
+            {
+                return Page([todayBooking], "cursor-1");
+            }
+
+            if (cursor == "cursor-1")
+            {
+                page2Started.TrySetResult();
+                await page2Gate.Task;
+
+                return Page([afterStrip], "cursor-2");
+            }
+
+            return Page([latestBooking]);
+        };
+
+        harness.ViewModel.Initialize(BarberCabinetFixtures.BarberProfileId);
+
+        var activation = harness.ViewModel.ActivateAsync();
+
+        await page2Started.Task;
+
+        var firstSelection = harness.ViewModel.SelectCalendarDateAsync(firstSelected);
+        var latestSelection = harness.ViewModel.SelectCalendarDateAsync(latestSelected);
+
+        page2Gate.SetResult();
+
+        await Task.WhenAll(activation, firstSelection, latestSelection);
+
+        var viewModel = harness.ViewModel;
+
+        Assert.Equal(latestSelected, viewModel.SelectedDate);
+        Assert.False(viewModel.IsSelectingDate);
+        Assert.False(viewModel.ShowFirstLoading);
+        Assert.True(viewModel.ShowList);
+        Assert.Equal(
+            [latestBooking.Id],
+            viewModel.Items.Where(item => !item.IsGap).Select(item => item.Id));
+        Assert.Equal(3, viewModel.UpcomingPageCount);
+    }
+
+    [Fact]
+    public async Task Initialize_WhileCoveragePageInFlight_DropsStalePage()
+    {
+        var harness = new Harness();
+        var today = BarberCabinetFixtures.Today;
+        var todayBooking = Booking(
+            Guid.Parse("9e100000-0000-4000-8000-0000000000c6"),
+            start: BarberCabinetFixtures.At(today, 10));
+        var staleBooking = Booking(
+            Guid.Parse("9e100000-0000-4000-8000-0000000000c7"),
+            start: BarberCabinetFixtures.At(today.AddDays(20), 10));
+        var page2Started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var page2Gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        harness.Bookings.Page = async (scope, cursor, _, _) =>
+        {
+            if (scope == "past")
+            {
+                return EmptyPage();
+            }
+
+            if (cursor is null)
+            {
+                return Page([todayBooking], "cursor-1");
+            }
+
+            if (cursor == "cursor-1")
+            {
+                page2Started.TrySetResult();
+                await page2Gate.Task;
+
+                return Page([staleBooking], "cursor-2");
+            }
+
+            return EmptyPage();
+        };
+
+        harness.ViewModel.Initialize(BarberCabinetFixtures.BarberProfileId);
+
+        var activation = harness.ViewModel.ActivateAsync();
+
+        await page2Started.Task;
+
+        var nextProfileId = Guid.Parse("9e100000-0000-4000-8000-000000000099");
+        harness.ViewModel.Initialize(nextProfileId);
+
+        page2Gate.SetResult();
+
+        await activation;
+
+        Assert.Equal(nextProfileId, harness.ViewModel.BarberProfileId);
+        Assert.Equal(0, harness.ViewModel.UpcomingPageCount);
+        Assert.Empty(harness.ViewModel.Items);
+    }
+
+    [Fact]
+    public async Task Activate_ProfileSwitchDuringInFlightActivation_NewProfileLoads()
+    {
+        var harness = new Harness();
+        var firstProfileId = BarberCabinetFixtures.BarberProfileId;
+        var nextProfileId = Guid.Parse("9e100000-0000-4000-8000-000000000098");
+        var oldBooking = Booking(
+            Guid.Parse("9e100000-0000-4000-8000-0000000000c8"),
+            start: BarberCabinetFixtures.TodayAt(10));
+        var newBooking = Booking(
+            BarberCabinetFixtures.SecondBookingId,
+            start: BarberCabinetFixtures.TodayAt(11));
+        var firstStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var firstGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var upcomingCalls = 0;
+
+        harness.Bookings.Page = async (scope, _, _, _) =>
+        {
+            if (scope == "past")
+            {
+                return EmptyPage();
+            }
+
+            upcomingCalls++;
+
+            if (upcomingCalls == 1)
+            {
+                firstStarted.TrySetResult();
+                await firstGate.Task;
+
+                return Page([oldBooking]);
+            }
+
+            return Page([newBooking]);
+        };
+
+        harness.ViewModel.Initialize(firstProfileId);
+
+        var oldActivation = harness.ViewModel.ActivateAsync();
+
+        await firstStarted.Task;
+
+        harness.ViewModel.Initialize(nextProfileId);
+        var newActivation = harness.ViewModel.ActivateAsync();
+
+        firstGate.SetResult();
+
+        await Task.WhenAll(oldActivation, newActivation);
+
+        var viewModel = harness.ViewModel;
+
+        Assert.Equal(nextProfileId, viewModel.BarberProfileId);
+        Assert.False(viewModel.IsActivating);
+        Assert.False(viewModel.IsFirstLoading);
+        Assert.Equal(
+            [newBooking.Id],
+            viewModel.Items.Where(item => !item.IsGap).Select(item => item.Id));
+        Assert.DoesNotContain(viewModel.Items, item => item.Id == oldBooking.Id);
+    }
+
+    [Fact]
+    public async Task RefreshAsync_WhileAutoRefreshInFlight_DoesNothing()
+    {
+        var harness = new Harness();
+        var row = Booking(
+            BarberCabinetFixtures.BookingId,
+            start: BarberCabinetFixtures.TodayAt(10));
+        var firstPageStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var firstPageGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var holdFirstPage = true;
+
+        harness.Bookings.Page = (scope, _, _, _) => Task.FromResult(
+            scope == "past" ? EmptyPage() : Page([row]));
+
+        harness.ViewModel.Initialize(BarberCabinetFixtures.BarberProfileId);
+        await harness.ViewModel.ActivateAsync();
+
+        harness.Bookings.Page = async (scope, _, _, _) =>
+        {
+            if (scope == "past")
+            {
+                return EmptyPage();
+            }
+
+            if (holdFirstPage)
+            {
+                holdFirstPage = false;
+                firstPageStarted.TrySetResult();
+                await firstPageGate.Task;
+            }
+
+            return Page([row]);
+        };
+
+        var autoRefresh = harness.ViewModel.AutoRefreshAsync();
+
+        await firstPageStarted.Task;
+
+        var requestsBefore = harness.Bookings.PageRequests.Count;
+
+        await harness.ViewModel.RefreshCommand.ExecuteAsync(null);
+
+        Assert.Equal(requestsBefore, harness.Bookings.PageRequests.Count);
+        Assert.False(harness.ViewModel.IsRefreshing);
+
+        firstPageGate.SetResult();
+        await autoRefresh;
+    }
+
+    [Fact]
+    public async Task AutoRefreshAsync_CursorChainUnchanged_KeepsLoadedTail()
+    {
+        var harness = new Harness();
+        var today = BarberCabinetFixtures.Today;
+        var todayBooking = Booking(
+            Guid.Parse("9e100000-0000-4000-8000-0000000000c9"),
+            start: BarberCabinetFixtures.At(today, 10));
+        var tomorrowBooking = Booking(
+            Guid.Parse("9e100000-0000-4000-8000-0000000000ca"),
+            start: BarberCabinetFixtures.At(today.AddDays(1), 10));
+        var laterBooking = Booking(
+            Guid.Parse("9e100000-0000-4000-8000-0000000000cb"),
+            start: BarberCabinetFixtures.At(today.AddDays(20), 10));
+
+        harness.Bookings.Page = (scope, cursor, _, _) => Task.FromResult(
+            scope == "past"
+                ? EmptyPage()
+                : cursor is null
+                    ? Page([todayBooking, tomorrowBooking], "cursor-1")
+                    : Page([laterBooking]));
+
+        harness.ViewModel.Initialize(BarberCabinetFixtures.BarberProfileId);
+        await harness.ViewModel.ActivateAsync();
+
+        var tailRequestsBefore = harness.Bookings.PageRequests.Count(
+            request => request.Scope == "upcoming" && request.Cursor is not null);
+
+        await harness.ViewModel.AutoRefreshAsync();
+
+        var tailRequestsAfter = harness.Bookings.PageRequests.Count(
+            request => request.Scope == "upcoming" && request.Cursor is not null);
+
+        Assert.Equal(tailRequestsBefore, tailRequestsAfter);
+        Assert.Equal(2, harness.ViewModel.UpcomingPageCount);
+    }
+
     private static BarberBookingResponse Booking(
         Guid id,
         BookingStatus status = BookingStatus.Confirmed,
@@ -689,6 +1496,15 @@ public sealed class BarberBookingsViewModelTests
 
     private static PagedResponse<BarberBookingResponse> EmptyPage() => new([], null);
 
+    private static DateOnly DeviceToday(DateTimeOffset moment) =>
+        DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(moment, TimeZoneInfo.Local).DateTime);
+
+    private static AutoRetryLoop QuietLoop() =>
+        new(
+            static (_, cancellationToken) =>
+                BarberCabinetRetry.WaitForCancellationAsync(cancellationToken),
+            [TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(2)]);
+
     /// <summary>
     /// Собранный раздел: подменённый клиент записей и часы.
     /// </summary>
@@ -697,11 +1513,13 @@ public sealed class BarberBookingsViewModelTests
         public Harness(AutoRetryLoop? upcomingRetry = null, AutoRetryLoop? pastRetry = null) =>
             ViewModel = new BarberBookingsViewModel(
                 Bookings,
-                new FixedTimeProvider(BarberCabinetFixtures.Now),
+                Time,
                 upcomingRetry,
                 pastRetry);
 
         public FakeBarberBookingsApi Bookings { get; } = new();
+
+        public MutableTimeProvider Time { get; } = new(BarberCabinetFixtures.Now);
 
         public BarberBookingsViewModel ViewModel { get; }
 

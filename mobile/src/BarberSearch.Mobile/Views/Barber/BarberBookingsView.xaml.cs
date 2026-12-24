@@ -10,7 +10,7 @@ using BarberSearch.Mobile.Theming;
 namespace BarberSearch.Mobile.Views.Barber;
 
 /// <summary>
-/// Раздел «Записи» кабинета: лента дня, списки «Ближайшие» и «История» и действия над визитом.
+/// Раздел «Записи» кабинета: лента выбранного дня, полоса дат, «История» и действия над визитом.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -38,8 +38,22 @@ public partial class BarberBookingsView : ContentView
     /// </summary>
     private const int CancellationReasonMaxLength = 500;
 
+    /// <summary>
+    /// Ширина карточки полосы дат; совпадает с <c>WidthRequest</c> в разметке.
+    /// </summary>
+    private const double DateCardWidth = 58;
+
+    /// <summary>
+    /// Зазор между карточками полосы дат; совпадает с <c>Spacing</c> в разметке.
+    /// </summary>
+    private const double DateCardSpacing = 6;
+
     private readonly BarberBookingsViewModel _viewModel;
     private readonly TimeProvider _timeProvider;
+    private DateOnly _lastSelectedDate;
+    private bool _isScrollingDateStrip;
+    private bool _isDateStripScrollPending;
+    private int _dateStripScrollVersion;
 
     /// <summary>
     /// Создаёт раздел и подписывается на события ViewModel.
@@ -55,15 +69,29 @@ public partial class BarberBookingsView : ContentView
 
         _viewModel = viewModel;
         _timeProvider = timeProvider;
+        _lastSelectedDate = viewModel.SelectedDate;
+
+        // DatePicker.Format разбирает строку как формат даты: английское «Calendar» без
+        // кавычек читается как день месяца, поэтому подпись всегда берётся в литерал.
+        CalendarPicker.Format = QuoteDateFormatLiteral(Loc.T("Календарь"));
+
+        CalendarPicker.HandlerChanged += OnCalendarPickerHandlerChanged;
+        CalendarPicker.Loaded += OnCalendarPickerLoaded;
+
+        DateStripScroll.SizeChanged += OnDateStripLayoutChanged;
+        DateStripScroll.Loaded += OnDateStripLayoutChanged;
+        DateStripContent.SizeChanged += OnDateStripLayoutChanged;
 
         BindingContext = viewModel;
 
         _viewModel.PropertyChanged += OnViewModelPropertyChanged;
         _viewModel.Items.CollectionChanged += OnItemsChanged;
+        _viewModel.DateOptions.CollectionChanged += OnDateOptionsChanged;
         _viewModel.CreateBookingRequested += OnCreateBookingRequested;
         _viewModel.FillGapRequested += OnFillGapRequested;
 
         UpdateSegments();
+        ApplyCalendarPickerChrome();
     }
 
     /// <summary>
@@ -81,17 +109,34 @@ public partial class BarberBookingsView : ContentView
     public bool IsPromptOpen { get; private set; }
 
     /// <summary>
-    /// Вид списка сменился: перекрашиваются сегменты и пересчитывается «следующий клиент».
+    /// Вид или выбранный день сменились: перекрашиваются сегменты, пересчитывается
+    /// «следующий клиент» и полоса дат подводит выбранную карточку в зону видимости.
     /// </summary>
     private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName != nameof(BarberBookingsViewModel.View))
+        if (e.PropertyName == nameof(BarberBookingsViewModel.View))
         {
+            UpdateSegments();
+            UpdateNextClient();
+
+            if (_viewModel.IsSchedule)
+            {
+                ScheduleDateStripScroll();
+            }
+
             return;
         }
 
-        UpdateSegments();
-        UpdateNextClient();
+        if (e.PropertyName == nameof(BarberBookingsViewModel.SelectedDate))
+        {
+            UpdateNextClient();
+
+            if (_viewModel.SelectedDate != _lastSelectedDate)
+            {
+                _lastSelectedDate = _viewModel.SelectedDate;
+                ScheduleDateStripScroll();
+            }
+        }
     }
 
     /// <summary>
@@ -101,29 +146,43 @@ public partial class BarberBookingsView : ContentView
         UpdateNextClient();
 
     /// <summary>
+    /// Полоса дат пересобрана: выбранная карточка снова должна быть в зоне видимости.
+    /// </summary>
+    private void OnDateOptionsChanged(object? sender, NotifyCollectionChangedEventArgs e) =>
+        ScheduleDateStripScroll();
+
+    /// <summary>
+    /// Полоса дат получила размер: теперь смещение выбранной карточки можно посчитать.
+    /// </summary>
+    private void OnDateStripLayoutChanged(object? sender, EventArgs e) =>
+        ScheduleDateStripScroll();
+
+    /// <summary>
     /// Красит выбранный вид записей стилем <c>SegmentButtonSelected</c>.
     /// </summary>
     private void UpdateSegments()
     {
-        SegmentedButtonStyle.Apply(TodayButton, _viewModel.IsToday);
-        SegmentedButtonStyle.Apply(UpcomingButton, _viewModel.IsUpcoming);
+        SegmentedButtonStyle.Apply(ScheduleButton, _viewModel.IsSchedule);
         SegmentedButtonStyle.Apply(PastButton, _viewModel.IsPast);
     }
 
     /// <summary>
-    /// Ставит бейдж «Следующий клиент» первой будущей строке ленты дня.
+    /// Ставит бейдж «Следующий клиент» первой будущей строке ленты выбранного дня.
     /// </summary>
     /// <remarks>
-    /// Признак — принадлежность ленте «Сегодня»: в «Ближайших» и «Истории» бейджа нет,
-    /// а отменённая запись следующим клиентом не считается. Строки у видов общие, поэтому
-    /// признак снимается со всех, а не только с прошлой отмеченной.
+    /// Признак — принадлежность ленте «Записей»: в «Истории» бейджа нет, а отменённая
+    /// запись следующим клиентом не считается. У выбранного будущего дня лента уже
+    /// отсортирована по началу визита, поэтому первый подходящий визит и есть ближайший
+    /// клиент этого дня — то же правило, по которому ViewModel строит <c>NextClientText</c>.
+    /// Строки у видов общие, поэтому признак снимается со всех, а не только с прошлой
+    /// отмеченной.
     /// </remarks>
     private void UpdateNextClient()
     {
         var now = _timeProvider.GetUtcNow();
         BarberBookingItem? next = null;
 
-        if (_viewModel.IsToday)
+        if (_viewModel.IsSchedule)
         {
             foreach (var item in _viewModel.Items)
             {
@@ -145,22 +204,194 @@ public partial class BarberBookingsView : ContentView
     }
 
     /// <summary>
-    /// Переключает на «Сегодня».
+    /// Переключает на «Записи»: ленту выбранного дня.
     /// </summary>
-    private async void OnTodayClicked(object? sender, EventArgs e) =>
-        await _viewModel.SelectTodayCommand.ExecuteAsync(null);
-
-    /// <summary>
-    /// Переключает на «Ближайшие».
-    /// </summary>
-    private async void OnUpcomingClicked(object? sender, EventArgs e) =>
-        await _viewModel.SelectUpcomingCommand.ExecuteAsync(null);
+    private async void OnScheduleClicked(object? sender, EventArgs e) =>
+        await _viewModel.SelectScheduleCommand.ExecuteAsync(null);
 
     /// <summary>
     /// Переключает на «Историю».
     /// </summary>
     private async void OnPastClicked(object? sender, EventArgs e) =>
         await _viewModel.SelectPastCommand.ExecuteAsync(null);
+
+    /// <summary>
+    /// Выбирает дату в нативном календаре: лента переходит на выбранный день.
+    /// </summary>
+    /// <remarks>
+    /// <c>DatePicker</c> привязан к <c>CalendarDate</c> в одну сторону. Программная
+    /// смена даты (тап по карточке полосы) тоже поднимает <c>DateSelected</c> с уже
+    /// выбранной датой — такое событие игнорируется, иначе день выбирался бы дважды.
+    /// Два разных выбора подряд не отбрасываются: ViewModel сам сериализует догрузку
+    /// страниц и оставляет последний выбор.
+    /// </remarks>
+    private async void OnCalendarDateSelected(object? sender, DateChangedEventArgs e)
+    {
+        if (e.NewDate is not { } date
+            || DateOnly.FromDateTime(date) == _viewModel.SelectedDate)
+        {
+            return;
+        }
+
+        await _viewModel.SelectCalendarDateAsync(date);
+    }
+
+    /// <summary>
+    /// Убирает нативную подчёркивающую линию поля даты: внутри пилюли она лишняя.
+    /// </summary>
+    /// <remarks>
+    /// Платформенный <c>DatePicker</c> на Android — <c>AppCompatEditText</c> с фоном
+    /// <c>layer-list</c>, который рисует линию. Фон снимается у самого нативного поля;
+    /// обработчик нажатия остаётся, и системный календарь открывается как прежде.
+    /// Вызывается и на <c>HandlerChanged</c>, и на <c>Loaded</c>: после пересоздания
+    /// handler'а платформа возвращает заводской фон.
+    /// </remarks>
+    private void ApplyCalendarPickerChrome()
+    {
+#if ANDROID
+        if (CalendarPicker.Handler?.PlatformView is Android.Widget.EditText field)
+        {
+            field.Background = null;
+        }
+#endif
+    }
+
+    /// <summary>
+    /// Платформа создала или пересоздала поле даты: снова снимаем нативный фон.
+    /// </summary>
+    private void OnCalendarPickerHandlerChanged(object? sender, EventArgs e) =>
+        ApplyCalendarPickerChrome();
+
+    /// <summary>
+    /// Повторяет настройку после раскладки: платформа могла вернуть заводской фон.
+    /// </summary>
+    private void OnCalendarPickerLoaded(object? sender, EventArgs e) =>
+        ApplyCalendarPickerChrome();
+
+    /// <summary>
+    /// Планирует прокрутку полосы к выбранной карточке после ближайшего кадра раскладки.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// <c>BindableLayout</c> строит карточки после привязки и меняет размер содержимого
+    /// асинхронно, поэтому смещение считается по номеру карточки и её ширине, а не по
+    /// дочерним представлениям. Пока полоса не измерена, запрос ничего не делает:
+    /// <c>SizeChanged</c> и <c>Loaded</c> повторят его, когда размер появится.
+    /// </para>
+    /// <para>
+    /// Версия отбрасывает устаревшие запросы, если дату успели сменить ещё раз; пока идёт
+    /// анимация, следующий запрос ставится в очередь и выполняется после её конца.
+    /// </para>
+    /// </remarks>
+    private void ScheduleDateStripScroll()
+    {
+        if (!_viewModel.IsSchedule)
+        {
+            return;
+        }
+
+        var version = ++_dateStripScrollVersion;
+
+        Dispatcher.Dispatch(async () =>
+        {
+            if (version == _dateStripScrollVersion)
+            {
+                await ScrollSelectedDateIntoViewAsync(version);
+            }
+        });
+    }
+
+    /// <summary>
+    /// Доводит полосу до выбранной карточки, если та не помещается в окно.
+    /// </summary>
+    /// <param name="version">Номер запроса: устаревший запрос ничего не двигает.</param>
+    /// <returns>Задача анимации прокрутки или её отсутствия.</returns>
+    private async Task ScrollSelectedDateIntoViewAsync(int version)
+    {
+        if (version != _dateStripScrollVersion)
+        {
+            return;
+        }
+
+        var options = _viewModel.DateOptions;
+
+        if (options.Count == 0
+            || DateStripScroll.Width <= 0
+            || DateStripContent.Width <= 0)
+        {
+            return;
+        }
+
+        var selectedIndex = -1;
+
+        for (var index = 0; index < options.Count; index++)
+        {
+            if (options[index].IsSelected)
+            {
+                selectedIndex = index;
+
+                break;
+            }
+        }
+
+        if (selectedIndex < 0)
+        {
+            return;
+        }
+
+        var viewport = DateStripScroll.Width;
+        var cardStart = selectedIndex * (DateCardWidth + DateCardSpacing);
+        var cardEnd = cardStart + DateCardWidth;
+        var scrollX = DateStripScroll.ScrollX;
+
+        if (cardStart >= scrollX && cardEnd <= scrollX + viewport)
+        {
+            return;
+        }
+
+        var contentWidth = (options.Count * DateCardWidth)
+            + ((options.Count - 1) * DateCardSpacing);
+        var maxOffset = Math.Max(0, contentWidth - viewport);
+        var target = Math.Clamp(
+            cardStart - ((viewport - DateCardWidth) / 2),
+            0,
+            maxOffset);
+
+        if (_isScrollingDateStrip)
+        {
+            _isDateStripScrollPending = true;
+
+            return;
+        }
+
+        _isScrollingDateStrip = true;
+
+        try
+        {
+            await DateStripScroll.ScrollToAsync(target, DateStripScroll.ScrollY, animated: true);
+        }
+        finally
+        {
+            _isScrollingDateStrip = false;
+        }
+
+        if (_isDateStripScrollPending)
+        {
+            _isDateStripScrollPending = false;
+            ScheduleDateStripScroll();
+        }
+    }
+
+    /// <summary>
+    /// Оборачивает подпись календаря в литерал формата даты.
+    /// </summary>
+    /// <remarks>
+    /// <c>DatePicker.Format</c> разбирает строку как формат даты: английское «Calendar»
+    /// без кавычек превратилось бы в «Calen24ar», потому что <c>d</c> — число дня.
+    /// Кавычки делают подпись литералом в обоих языках, остальные символы экранируются.
+    /// </remarks>
+    private static string QuoteDateFormatLiteral(string caption) =>
+        "'" + caption.Replace("'", "\\'", StringComparison.Ordinal) + "'";
 
     /// <summary>
     /// Подтверждает запись: сервер отвечает <c>204</c>, строка меняет статус на месте.
@@ -174,7 +405,7 @@ public partial class BarberBookingsView : ContentView
     }
 
     /// <summary>
-    /// Завершает визит: строка уходит из «Ближайших» в историю.
+    /// Завершает визит: строка уходит из ленты дня в историю.
     /// </summary>
     private async void OnCompleteClicked(object? sender, EventArgs e)
     {

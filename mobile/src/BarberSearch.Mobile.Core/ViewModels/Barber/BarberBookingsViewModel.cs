@@ -16,19 +16,14 @@ using CommunityToolkit.Mvvm.Input;
 namespace BarberSearch.Mobile.Core.ViewModels.Barber;
 
 /// <summary>
-/// Вид кабинета мастера: лента сегодняшнего дня, ближайшие записи или история.
+/// Вид кабинета мастера: лента выбранного дня или история.
 /// </summary>
 public enum BarberBookingsView
 {
     /// <summary>
-    /// «Сегодня»: визиты дня, собранные из первых страниц обоих списков.
+    /// «Записи»: визиты выбранного дня и полоса дат.
     /// </summary>
-    Today,
-
-    /// <summary>
-    /// «Ближайшие»: первый серверный скоуп.
-    /// </summary>
-    Upcoming,
+    Schedule,
 
     /// <summary>
     /// «История»: второй серверный скоуп.
@@ -44,16 +39,16 @@ public enum BarberBookingsView
 public sealed record BarberGapRequest(DateOnly Date, DateTimeOffset StartAt);
 
 /// <summary>
-/// Раздел «Записи» кабинета мастера: два списка, лента дня и пять действий над визитом.
+/// Раздел «Записи» кабинета мастера: лента выбранного дня, история и пять действий над визитом.
 /// </summary>
 /// <remarks>
 /// <para>
-/// Кабинет повторяет веб (<c>frontend/src/pages/barber-cabinet-page.tsx</c>): «Сегодня» —
-/// не отдельный запрос, а слияние первых страниц «Ближайших» и «Истории» по календарной
-/// дате устройства, с дедупликацией по идентификатору (строка из «Ближайших» свежее),
-/// сортировкой по началу и окнами не короче двадцати минут. В ленту дня попадают только
-/// живые записи: завершённые, отменённые и неявки остаются в «Истории». Поэтому переключение
-/// «Сегодня → Ближайшие» не делает ни одного запроса.
+/// Кабинет повторяет веб (<c>frontend/src/pages/barber-cabinet-page.tsx</c>): сегодняшний
+/// день — не отдельный запрос, а слияние первых страниц «Ближайших» и «Истории» по
+/// календарной дате устройства, с дедупликацией по идентификатору (строка из «Ближайших»
+/// свежее), сортировкой по началу и окнами не короче двадцати минут. В ленту дня попадают
+/// только живые записи: завершённые, отменённые и неявки остаются в «Истории». Записи
+/// будущего дня берутся из загруженных страниц «Ближайших» по той же календарной дате.
 /// </para>
 /// <para>
 /// Дата дня считается в поясе устройства, как в вебе: мастер смотрит свой телефон.
@@ -64,7 +59,10 @@ public sealed record BarberGapRequest(DateOnly Date, DateTimeOffset StartAt);
 /// У каждого скоупа свой цикл автоповтора первого чтения: сбой «Ближайших» не должен
 /// перечитывать историю, и наоборот. Оба цикла останавливаются в <see cref="Deactivate"/>:
 /// страница кабинета уходит на дочерний экран, Shell не поднимает <c>OnDisappearing</c>,
-/// и повтор без остановки ходил бы в сеть под чужой страницей.
+/// и повтор без остановки ходил бы в сеть под чужой страницей. Первая страница
+/// «Ближайших» — только начало списка, поэтому для полосы дат и выбранного дня раздел
+/// догружает следующие страницы, пока данные не покроют нужный день или сервер не отдаст
+/// последнюю страницу.
 /// </para>
 /// <para>
 /// Действия не оптимистичны: сервер отвечает <c>204</c> без тела, и строка применяет
@@ -74,6 +72,10 @@ public sealed record BarberGapRequest(DateOnly Date, DateTimeOffset StartAt);
 /// кнопки для этого нет.
 /// </para>
 /// </remarks>
+[SuppressMessage(
+    "Design",
+    "CA1001:Types that own disposable fields should be disposable",
+    Justification = "SemaphoreSlim без WaitHandle не держит неуправляемых ресурсов, а ViewModel живёт столько же, сколько экран.")]
 public sealed partial class BarberBookingsViewModel : ObservableObject, IBarberCabinetSection
 {
     /// <summary>
@@ -85,6 +87,12 @@ public sealed partial class BarberBookingsViewModel : ObservableObject, IBarberC
     /// Минимальное окно, которое стоит показывать: меньше — визуальный шум.
     /// </summary>
     public const int MinVisibleGapMinutes = 20;
+
+    /// <summary>
+    /// Предел догрузки страниц «Ближайших»: защищает от бесконечного цикла на сервере,
+    /// который всегда отдаёт следующий курсор.
+    /// </summary>
+    public const int MaxUpcomingPages = 20;
 
     /// <summary>
     /// Имя ресурса кэша для первой страницы «Ближайших».
@@ -112,12 +120,48 @@ public sealed partial class BarberBookingsViewModel : ObservableObject, IBarberC
     private readonly BookingListState _upcoming;
     private readonly BookingListState _past;
     private readonly IOfflineReader? _offline;
+    private readonly SemaphoreSlim _dataGate = new(1, 1);
 
     private Guid? _barberProfileId;
     private bool _isVisible;
     private bool _isActivating;
     private bool _isAutoRefreshing;
     private int _isActionRunning;
+
+    /// <summary>
+    /// Номер эпохи профиля: растёт, когда раздел переключается на другой профиль.
+    /// </summary>
+    /// <remarks>
+    /// Ответ, начатый до переключения, не должен лечь в данные нового мастера. Эпоха
+    /// проверяется после каждого ожидания вместе с поколением списка.
+    /// </remarks>
+    private int _profileEpoch;
+
+    /// <summary>
+    /// Номер запуска активации: старый запуск не сбрасывает признак более нового.
+    /// </summary>
+    private int _activationVersion;
+
+    /// <summary>
+    /// Выбранная календарная дата дня в поясе устройства.
+    /// </summary>
+    private DateOnly _selectedDate;
+
+    /// <summary>
+    /// Номер выбора даты: догрузка, начатая для прошлого выбора, не доливает день поверх нового.
+    /// </summary>
+    private int _selectedDateVersion;
+
+    /// <summary>
+    /// Идёт догрузка страниц под только что выбранную дату: пустое состояние ещё не показывается.
+    /// </summary>
+    private bool _isSelectingDate;
+
+    /// <summary>
+    /// Сколько раз пересборка строк отложена: первый ответ не должен мелькать пустым днём
+    /// посреди цепочки страниц.
+    /// </summary>
+    private int _rebuildDeferral;
 
     /// <summary>
     /// Момент сохранения данных, которые сейчас показаны из кэша; <c>null</c> — свежие данные.
@@ -138,6 +182,13 @@ public sealed partial class BarberBookingsViewModel : ObservableObject, IBarberC
     /// Снимок ленты дня: по нему строятся подпись, сводка и строка следующего клиента.
     /// </summary>
     private DaySnapshot _day = DaySnapshot.Empty;
+
+    /// <summary>
+    /// Показанный день не проверен до конца: пустое состояние вместо «записей нет» должно
+    /// говорить о неполной загрузке. Обновляется только пересборкой строк, поэтому тихое
+    /// обновление не показывает ложную ошибку, пока цепочка страниц ещё идёт.
+    /// </summary>
+    private bool _coverageIncomplete;
 
     /// <summary>
     /// Создаёт раздел записей кабинета.
@@ -167,6 +218,7 @@ public sealed partial class BarberBookingsViewModel : ObservableObject, IBarberC
         _bookingsApi = bookingsApi;
         _timeProvider = timeProvider;
         _offline = offline;
+        _selectedDate = DeviceToday(timeProvider.GetUtcNow());
 
         _upcomingAutoRetry = upcomingAutoRetry ?? new AutoRetryLoop();
         _pastAutoRetry = pastAutoRetry ?? new AutoRetryLoop();
@@ -188,9 +240,14 @@ public sealed partial class BarberBookingsViewModel : ObservableObject, IBarberC
     public event EventHandler<BarberGapRequest>? FillGapRequested;
 
     /// <summary>
-    /// Строки текущего вида; у «Сегодня» между визитами вставлены окна.
+    /// Строки текущего вида; в ленте дня между визитами вставлены окна.
     /// </summary>
     public ObservableCollection<BarberBookingItem> Items { get; } = [];
+
+    /// <summary>
+    /// До четырнадцати карточек полосы дат; у выбранной даты стоит отметка выбора.
+    /// </summary>
+    public ObservableCollection<BookingDateOption> DateOptions { get; } = [];
 
     /// <summary>
     /// Идентификатор профиля мастера; <c>null</c> до инициализации.
@@ -198,10 +255,48 @@ public sealed partial class BarberBookingsViewModel : ObservableObject, IBarberC
     public Guid? BarberProfileId => _barberProfileId;
 
     /// <summary>
+    /// Выбранная календарная дата дня в поясе устройства.
+    /// </summary>
+    public DateOnly SelectedDate => _selectedDate;
+
+    /// <summary>
+    /// Нижняя граница календаря — сегодняшняя дата устройства.
+    /// </summary>
+    public DateTime CalendarMinimumDate => DeviceToday(_timeProvider.GetUtcNow()).ToDateTime(TimeOnly.MinValue);
+
+    /// <summary>
+    /// Верхняя граница календаря — сегодня плюс девяносто дней включительно.
+    /// </summary>
+    public DateTime CalendarMaximumDate => CalendarMinimumDate.AddDays(BookingDateStrip.CalendarHorizonDays);
+
+    /// <summary>
+    /// Дата для привязки <c>DatePicker</c>: отражает <see cref="SelectedDate"/>.
+    /// </summary>
+    /// <remarks>
+    /// Установщик пригождается двусторонней привязке нативного календаря: выбор в нём
+    /// идёт тем же путём, что и команда из события. Даты вне календарного окна игнорируются.
+    /// </remarks>
+    public DateTime CalendarDate
+    {
+        get => _selectedDate.ToDateTime(TimeOnly.MinValue);
+        set
+        {
+            var date = DateOnly.FromDateTime(value);
+
+            if (date == _selectedDate)
+            {
+                return;
+            }
+
+            _ = SelectCalendarDateFromBindingAsync(date);
+        }
+    }
+
+    /// <summary>
     /// Текущий вид раздела.
     /// </summary>
     [ObservableProperty]
-    private BarberBookingsView _view = BarberBookingsView.Today;
+    private BarberBookingsView _view = BarberBookingsView.Schedule;
 
     /// <summary>
     /// Идёт первое чтение обоих списков.
@@ -236,14 +331,9 @@ public sealed partial class BarberBookingsViewModel : ObservableObject, IBarberC
     private DateTimeOffset? _updatedAt;
 
     /// <summary>
-    /// Виден ли «Сегодня».
+    /// Видны ли записи выбранного дня.
     /// </summary>
-    public bool IsToday => View == BarberBookingsView.Today;
-
-    /// <summary>
-    /// Видны ли «Ближайшие».
-    /// </summary>
-    public bool IsUpcoming => View == BarberBookingsView.Upcoming;
+    public bool IsSchedule => View == BarberBookingsView.Schedule;
 
     /// <summary>
     /// Видна ли «История».
@@ -251,20 +341,32 @@ public sealed partial class BarberBookingsViewModel : ObservableObject, IBarberC
     public bool IsPast => View == BarberBookingsView.Past;
 
     /// <summary>
+    /// Полоса дат рисуется только в записях: у истории своя лента.
+    /// </summary>
+    public bool ShowDateStrip => IsSchedule;
+
+    /// <summary>
     /// Показывать действие «Записать клиента»: в «Истории» его нет — новая запись всё равно
-    /// попадёт в «Ближайшие», а прошлое читают, а не дописывают.
+    /// попадёт в записи, а прошлое читают, а не дописывают.
     /// </summary>
     public bool ShowCreateBooking => !IsPast;
 
     /// <summary>
-    /// Заголовок дня рисуется только на «Сегодня».
+    /// Заголовок дня рисуется только в записях.
     /// </summary>
-    public bool ShowDayHeader => IsToday;
+    public bool ShowDayHeader => IsSchedule;
 
     /// <summary>
-    /// Заголовок дня: «Сегодня».
+    /// Заголовок выбранного дня: «Сегодня», «Завтра» или дата.
     /// </summary>
-    public string DayHeadingText => BarberCabinetText.DayHeading(DeviceToday(_timeProvider.GetUtcNow()), DeviceToday(_timeProvider.GetUtcNow()));
+    public string DayHeadingText => BarberCabinetText.DayHeading(
+        _selectedDate,
+        DeviceToday(_timeProvider.GetUtcNow()));
+
+    /// <summary>
+    /// Заголовок выбранного дня под именем, которое читает новая разметка.
+    /// </summary>
+    public string SelectedDateHeading => DayHeadingText;
 
     /// <summary>
     /// Подпись дня: «сб, 15 ноября · 2 визита · 1 окно».
@@ -275,6 +377,11 @@ public sealed partial class BarberBookingsViewModel : ObservableObject, IBarberC
     /// Сводка дня: «2 визита · 4 800 ₽».
     /// </summary>
     public string TodaySummaryText => _day.Summary;
+
+    /// <summary>
+    /// Сводка выбранного дня под общим именем для новой разметки.
+    /// </summary>
+    public string DaySummaryText => _day.Summary;
 
     /// <summary>
     /// Строка о ближайшем клиенте; <c>null</c>, когда визитов впереди нет.
@@ -289,7 +396,7 @@ public sealed partial class BarberBookingsViewModel : ObservableObject, IBarberC
     /// <summary>
     /// В дне больше двадцати записей: показаны только первые.
     /// </summary>
-    public bool ShowDayTruncated => _day.IsTruncated;
+    public bool ShowDayTruncated => IsSchedule && _day.IsTruncated;
 
     /// <summary>
     /// Подсказка об усечённом дне.
@@ -299,6 +406,11 @@ public sealed partial class BarberBookingsViewModel : ObservableObject, IBarberC
         "CA1822:Mark members as static",
         Justification = "Свойство связано XAML: статическое свойство сломало бы привязку.")]
     public string TodayTruncatedText => Loc.T("Показаны первые 20 записей дня.");
+
+    /// <summary>
+    /// Подсказка об усечённом дне под общим именем для новой разметки.
+    /// </summary>
+    public string DayTruncatedText => TodayTruncatedText;
 
     /// <summary>
     /// Виден ли баннер о результате действия.
@@ -323,9 +435,9 @@ public sealed partial class BarberBookingsViewModel : ObservableObject, IBarberC
     public bool HasOfflineNotice => _offlineSavedAt is not null;
 
     /// <summary>
-    /// Первое чтение ещё идёт: список и пустое состояние не показываются.
+    /// Первое чтение или догрузка выбранного дня ещё идёт: список и пустое состояние не показываются.
     /// </summary>
-    public bool ShowFirstLoading => IsFirstLoading;
+    public bool ShowFirstLoading => IsLoadingVisible;
 
     /// <summary>
     /// Причина ошибки, которую надо показать; у дня с частичным успехом её нет.
@@ -334,12 +446,21 @@ public sealed partial class BarberBookingsViewModel : ObservableObject, IBarberC
     {
         get
         {
-            if (IsToday)
+            if (IsPast)
             {
-                return Items.Count > 0 ? null : _upcoming.Error ?? _past.Error;
+                return _past.Error;
             }
 
-            return ActiveState.Error;
+            if (Items.Count > 0)
+            {
+                return null;
+            }
+
+            var error = IsSelectedToday
+                ? _upcoming.Error ?? _past.Error
+                : _upcoming.Error;
+
+            return error ?? (_coverageIncomplete ? LoadMoreErrorText : null);
         }
     }
 
@@ -351,42 +472,48 @@ public sealed partial class BarberBookingsViewModel : ObservableObject, IBarberC
     /// <summary>
     /// Показывать карточку ошибки вместо списка.
     /// </summary>
-    public bool ShowError => !IsFirstLoading && Items.Count == 0 && HasError;
+    public bool ShowError => !IsLoadingVisible && Items.Count == 0 && HasError;
 
     /// <summary>
     /// Показывать строки.
     /// </summary>
-    public bool ShowList => !IsFirstLoading && Items.Count > 0;
+    public bool ShowList => !IsLoadingVisible && Items.Count > 0;
 
     /// <summary>
     /// Показывать пустое состояние: чтение закончилось, ошибки нет и строк нет.
     /// </summary>
-    public bool ShowEmpty => !IsFirstLoading
+    public bool ShowEmpty => !IsLoadingVisible
         && !HasError
         && HasActiveLoaded
-        && Items.Count == 0;
+        && Items.Count == 0
+        && (IsPast || !_coverageIncomplete);
 
     /// <summary>
-    /// Заголовок пустого состояния текущего вида.
+    /// Заголовок пустого состояния текущего вида и выбранного дня.
     /// </summary>
-    public string EmptyTitle => View switch
-    {
-        BarberBookingsView.Today => Loc.T("На сегодня записей нет."),
-        BarberBookingsView.Upcoming => Loc.T("Ближайших записей нет."),
-        _ => Loc.T("История пуста."),
-    };
+    public string EmptyTitle => IsPast
+        ? Loc.T("История пуста.")
+        : IsSelectedToday
+            ? Loc.T("На сегодня записей нет.")
+            : Loc.T("Ближайших записей нет.");
 
     /// <summary>
-    /// Объяснение пустого состояния текущего вида.
+    /// Объяснение пустого состояния текущего вида и выбранного дня.
     /// </summary>
-    public string EmptyDescription => View switch
+    public string EmptyDescription
     {
-        BarberBookingsView.Today => Loc.T("Запишите клиента, если он придёт без записи."),
-        BarberBookingsView.Upcoming => _past.FirstPageItems.Count > 0
-            ? Loc.T("Прошлые визиты остались в истории — их можно открыть в соседней вкладке.")
-            : Loc.T("Новые заявки появятся здесь, как только клиент запишется."),
-        _ => string.Empty,
-    };
+        get
+        {
+            if (IsPast)
+            {
+                return string.Empty;
+            }
+
+            return IsSelectedToday
+                ? Loc.T("Запишите клиента, если он придёт без записи.")
+                : Loc.T("Новые заявки появятся здесь, как только клиент запишется.");
+        }
+    }
 
     /// <summary>
     /// У «Ближайших» упало первое чтение.
@@ -401,9 +528,11 @@ public sealed partial class BarberBookingsViewModel : ObservableObject, IBarberC
     /// <summary>
     /// День показывает строки, но один из списков не обновился.
     /// </summary>
-    public bool HasPartialError => IsToday
+    public bool HasPartialError => IsSchedule
         && Items.Count > 0
-        && (HasUpcomingError || HasPastError);
+        && (IsSelectedToday
+            ? HasUpcomingError || HasPastError
+            : HasUpcomingError);
 
     /// <summary>
     /// Предупреждение о частичном сбое дня.
@@ -413,9 +542,9 @@ public sealed partial class BarberBookingsViewModel : ObservableObject, IBarberC
         : null;
 
     /// <summary>
-    /// Показывать пейджер: он есть только у списков, не у дня.
+    /// Показывать пейджер: он есть только у истории, у ленты дня его нет.
     /// </summary>
-    public bool ShowPager => !IsToday && Items.Count > 0 && ErrorMessage is null;
+    public bool ShowPager => IsPast && Items.Count > 0 && ErrorMessage is null;
 
     /// <summary>
     /// Подпись пейджера для экранного диктора.
@@ -429,7 +558,7 @@ public sealed partial class BarberBookingsViewModel : ObservableObject, IBarberC
     /// <summary>
     /// Номер показанной страницы с единицы.
     /// </summary>
-    public int PageNumber => ActiveState.PageIndex + 1;
+    public int PageNumber => _past.PageIndex + 1;
 
     /// <summary>
     /// Подпись страницы: «Страница 2».
@@ -439,22 +568,22 @@ public sealed partial class BarberBookingsViewModel : ObservableObject, IBarberC
     /// <summary>
     /// Сколько строк было на предыдущих страницах.
     /// </summary>
-    public int Offset => ActiveState.PageIndex * PageSize;
+    public int Offset => _past.PageIndex * PageSize;
 
     /// <summary>
     /// Есть ли предыдущая страница в кэше.
     /// </summary>
-    public bool HasPrev => !IsToday && ActiveState.PageIndex > 0;
+    public bool HasPrev => IsPast && _past.PageIndex > 0;
 
     /// <summary>
     /// Есть ли следующая страница — в кэше или на сервере.
     /// </summary>
-    public bool HasNext => !IsToday && ActiveState.HasNext;
+    public bool HasNext => IsPast && _past.HasNext;
 
     /// <summary>
     /// Курсор следующей страницы текущего списка.
     /// </summary>
-    public string? NextCursor => IsToday ? null : ActiveState.NextCursor;
+    public string? NextCursor => IsPast ? _past.NextCursor : null;
 
     /// <summary>
     /// Идёт чтение следующей страницы.
@@ -464,7 +593,7 @@ public sealed partial class BarberBookingsViewModel : ObservableObject, IBarberC
     /// <summary>
     /// Ошибка чтения следующей страницы: показанные строки остаются.
     /// </summary>
-    public string? PageError => IsToday ? null : ActiveState.PageError;
+    public string? PageError => IsPast ? _past.PageError : null;
 
     /// <summary>
     /// Завершается, когда оба цикла автоповтора останавливаются: тесты ждут его вместо пауз.
@@ -493,12 +622,34 @@ public sealed partial class BarberBookingsViewModel : ObservableObject, IBarberC
     /// </summary>
     internal string? PastError => _past.Error;
 
-    private BookingListState ActiveState =>
-        View == BarberBookingsView.Past ? _past : _upcoming;
+    /// <summary>
+    /// Сколько страниц «Ближайших» сейчас загружено: тестам нужен факт, экрану — нет.
+    /// </summary>
+    internal int UpcomingPageCount => _upcoming.Pages.Count;
 
-    private bool HasActiveLoaded => IsToday
-        ? _upcoming.HasLoaded && _past.HasLoaded
-        : ActiveState.HasLoaded;
+    /// <summary>
+    /// Идёт выбор даты с догрузкой страниц.
+    /// </summary>
+    internal bool IsSelectingDate => _isSelectingDate;
+
+    /// <summary>
+    /// Идёт активация раздела.
+    /// </summary>
+    internal bool IsActivating => _isActivating;
+
+    private BookingListState ActiveState =>
+        IsPast ? _past : _upcoming;
+
+    private bool IsSelectedToday =>
+        _selectedDate == DeviceToday(_timeProvider.GetUtcNow());
+
+    private bool IsLoadingVisible => IsFirstLoading || _isSelectingDate;
+
+    private bool HasActiveLoaded => IsPast
+        ? _past.HasLoaded
+        : IsSelectedToday
+            ? _upcoming.HasLoaded && _past.HasLoaded
+            : _upcoming.HasLoaded;
 
     /// <summary>
     /// Привязывает раздел к профилю мастера; данные прошлого профиля стираются.
@@ -514,7 +665,14 @@ public sealed partial class BarberBookingsViewModel : ObservableObject, IBarberC
         Deactivate();
 
         _barberProfileId = barberProfileId;
-        View = BarberBookingsView.Today;
+        View = BarberBookingsView.Schedule;
+        _selectedDate = DeviceToday(_timeProvider.GetUtcNow());
+        _profileEpoch++;
+        _activationVersion++;
+        _selectedDateVersion++;
+        _isActivating = false;
+        _isSelectingDate = false;
+        _rebuildDeferral = 0;
         _day = DaySnapshot.Empty;
         UpdatedAt = null;
         Announcement = null;
@@ -534,9 +692,10 @@ public sealed partial class BarberBookingsViewModel : ObservableObject, IBarberC
     /// Показывает раздел: первое чтение обоих списков или тихое обновление.
     /// </summary>
     /// <remarks>
-    /// Оба списка нужны всегда: «Сегодня» собирается из их первых страниц, поэтому
-    /// открытие «Ближайших» не должно оставить день без истории. Повторный вызов
-    /// идемпотентен, пока идёт первое чтение.
+    /// Оба списка нужны всегда: сегодняшний день собирается из их первых страниц, а история
+    /// остаётся соседней вкладкой. После первых страниц «Ближайшие» догружаются до конца
+    /// полосы дат: иначе будущий день на полосе выглядел бы пустым, хотя его записи ещё не
+    /// пришли. Повторный вызов идемпотентен, пока идёт первое чтение.
     /// </remarks>
     /// <param name="cancellationToken">Токен отмены.</param>
     /// <returns>Задача чтения.</returns>
@@ -551,36 +710,59 @@ public sealed partial class BarberBookingsViewModel : ObservableObject, IBarberC
             return;
         }
 
+        var activationVersion = ++_activationVersion;
+        var profileEpoch = _profileEpoch;
         _isActivating = true;
+        InvalidatePendingPageLoads();
 
-        var isFirstLoad = !_upcoming.HasLoaded || !_past.HasLoaded;
+        await _dataGate.WaitAsync(CancellationToken.None);
 
-        if (isFirstLoad)
-        {
-            IsFirstLoading = true;
-        }
-
+        var startRetries = false;
         try
         {
-            await LoadFirstPageAsync(
-                _upcoming,
+            ResetPageLoadFlags();
+
+            if (activationVersion != _activationVersion
+                || profileEpoch != _profileEpoch
+                || _barberProfileId is null)
+            {
+                return;
+            }
+
+            ClampSelectedDate(DeviceToday(_timeProvider.GetUtcNow()));
+
+            if (!_upcoming.HasLoaded || !_past.HasLoaded)
+            {
+                IsFirstLoading = true;
+            }
+
+            await RefreshScheduleDataAsync(
                 _upcoming.HasLoaded ? FirstPageMode.Silent : FirstPageMode.Initial,
+                _past.HasLoaded ? FirstPageMode.Silent : FirstPageMode.Initial,
+                reportCoverageError: true,
+                _selectedDateVersion,
                 cancellationToken);
 
-            await LoadFirstPageAsync(
-                _past,
-                _past.HasLoaded ? FirstPageMode.Silent : FirstPageMode.Initial,
-                cancellationToken);
+            startRetries = activationVersion == _activationVersion
+                && profileEpoch == _profileEpoch;
         }
         finally
         {
-            _isActivating = false;
-            IsFirstLoading = false;
-            NotifyViewState();
+            _dataGate.Release();
+
+            if (activationVersion == _activationVersion && profileEpoch == _profileEpoch)
+            {
+                _isActivating = false;
+                IsFirstLoading = false;
+                RebuildItems();
+            }
         }
 
-        TryStartAutoRetry(_upcoming);
-        TryStartAutoRetry(_past);
+        if (startRetries)
+        {
+            TryStartAutoRetry(_upcoming);
+            TryStartAutoRetry(_past);
+        }
     }
 
     /// <summary>
@@ -603,18 +785,21 @@ public sealed partial class BarberBookingsViewModel : ObservableObject, IBarberC
     /// Вызывается каждые тридцать секунд, пока раздел виден. Вкладка «История» таймером
     /// не обновляется: её первая страница перечитывается при открытии, потому что запись
     /// может уехать туда по времени, без действия мастера. Обновление уступает первому
-    /// чтению, свайпу, действию и циклам повтора; список, долистанный человеком, не
-    /// трогается — тихий ответ отбросил бы его страницу.
+    /// чтению, свайпу, действию и циклам повтора. Перечитанные первые страницы заново
+    /// догружаются до конца полосы дат, поэтому выбранный день не пустеет и не
+    /// возвращается к сегодняшнему.
     /// </remarks>
     /// <returns>Задача чтения.</returns>
     public async Task AutoRefreshAsync()
     {
         if (!_isVisible
-            || View == BarberBookingsView.Past
+            || IsPast
             || IsFirstLoading
             || IsRefreshing
             || IsLoadingPage
             || _isAutoRefreshing
+            || _isActivating
+            || _isSelectingDate
             || _isActionRunning > 0
             || _upcomingAutoRetry.IsRunning
             || _pastAutoRetry.IsRunning)
@@ -622,33 +807,49 @@ public sealed partial class BarberBookingsViewModel : ObservableObject, IBarberC
             return;
         }
 
-        if (!IsToday && ActiveState.PageIndex > 0)
-        {
-            return;
-        }
-
         _isAutoRefreshing = true;
+        var profileEpoch = _profileEpoch;
+        InvalidatePendingPageLoads();
 
+        await _dataGate.WaitAsync(CancellationToken.None);
         try
         {
-            if (IsToday)
+            ResetPageLoadFlags();
+
+            if (profileEpoch != _profileEpoch
+                || !_isVisible
+                || IsPast
+                || IsFirstLoading
+                || IsRefreshing
+                || IsLoadingPage
+                || _isActivating
+                || _isSelectingDate
+                || _isActionRunning > 0
+                || _upcomingAutoRetry.IsRunning
+                || _pastAutoRetry.IsRunning)
             {
-                await LoadFirstPageAsync(_upcoming, FirstPageMode.Silent, CancellationToken.None);
-                await LoadFirstPageAsync(_past, FirstPageMode.Silent, CancellationToken.None);
+                return;
             }
-            else
-            {
-                await LoadFirstPageAsync(ActiveState, FirstPageMode.Silent, CancellationToken.None);
-            }
+
+            ClampSelectedDate(DeviceToday(_timeProvider.GetUtcNow()));
+            var selectedVersion = _selectedDateVersion;
+
+            await RefreshScheduleDataAsync(
+                FirstPageMode.Silent,
+                FirstPageMode.Silent,
+                reportCoverageError: false,
+                selectedVersion,
+                CancellationToken.None);
         }
         finally
         {
             _isAutoRefreshing = false;
+            _dataGate.Release();
         }
     }
 
     /// <summary>
-    /// Перечитывает активный вид: день — оба списка, иначе только выбранный.
+    /// Перечитывает активный вид: записи — оба списка, история — только себя.
     /// </summary>
     /// <param name="cancellationToken">Токен отмены.</param>
     /// <returns>Задача чтения.</returns>
@@ -659,30 +860,49 @@ public sealed partial class BarberBookingsViewModel : ObservableObject, IBarberC
             return;
         }
 
-        StopAutoRetryLoops();
+        var profileEpoch = _profileEpoch;
+        InvalidatePendingPageLoads();
 
-        if (IsToday)
+        await _dataGate.WaitAsync(CancellationToken.None);
+        try
         {
-            await LoadFirstPageAsync(
-                _upcoming,
-                _upcoming.HasLoaded ? FirstPageMode.Silent : FirstPageMode.Initial,
-                cancellationToken);
+            ResetPageLoadFlags();
 
-            await LoadFirstPageAsync(
-                _past,
-                _past.HasLoaded ? FirstPageMode.Silent : FirstPageMode.Initial,
-                cancellationToken);
+            if (profileEpoch != _profileEpoch || _barberProfileId is null)
+            {
+                return;
+            }
+
+            StopAutoRetryLoops();
+            ClampSelectedDate(DeviceToday(_timeProvider.GetUtcNow()));
+
+            if (IsPast)
+            {
+                await LoadFirstPageAsync(
+                    _past,
+                    _past.HasLoaded ? FirstPageMode.Silent : FirstPageMode.Initial,
+                    cancellationToken);
+            }
+            else
+            {
+                await RefreshScheduleDataAsync(
+                    _upcoming.HasLoaded ? FirstPageMode.Silent : FirstPageMode.Initial,
+                    _past.HasLoaded ? FirstPageMode.Silent : FirstPageMode.Initial,
+                    reportCoverageError: true,
+                    _selectedDateVersion,
+                    cancellationToken);
+            }
         }
-        else
+        finally
         {
-            await LoadFirstPageAsync(
-                ActiveState,
-                ActiveState.HasLoaded ? FirstPageMode.Silent : FirstPageMode.Initial,
-                cancellationToken);
+            _dataGate.Release();
         }
 
-        TryStartAutoRetry(_upcoming);
-        TryStartAutoRetry(_past);
+        if (profileEpoch == _profileEpoch)
+        {
+            TryStartAutoRetry(_upcoming);
+            TryStartAutoRetry(_past);
+        }
     }
 
     /// <summary>
@@ -691,7 +911,13 @@ public sealed partial class BarberBookingsViewModel : ObservableObject, IBarberC
     [RelayCommand]
     private async Task RefreshAsync()
     {
-        if (IsRefreshing || IsFirstLoading || _isActionRunning > 0)
+        if (IsRefreshing
+            || IsFirstLoading
+            || IsLoadingPage
+            || _isSelectingDate
+            || _isAutoRefreshing
+            || _isActivating
+            || _isActionRunning > 0)
         {
             IsRefreshing = false;
 
@@ -721,60 +947,63 @@ public sealed partial class BarberBookingsViewModel : ObservableObject, IBarberC
             return;
         }
 
-        StopAutoRetryLoops();
+        var profileEpoch = _profileEpoch;
+        InvalidatePendingPageLoads();
 
-        var retried = false;
-
-        if (IsToday)
+        await _dataGate.WaitAsync(CancellationToken.None);
+        try
         {
-            if (_upcoming.Error is not null || !_upcoming.HasLoaded)
+            ResetPageLoadFlags();
+
+            if (profileEpoch != _profileEpoch || _barberProfileId is null)
             {
-                _upcoming.Error = null;
-                await LoadFirstPageAsync(_upcoming, FirstPageMode.Initial, CancellationToken.None);
-                retried = true;
+                return;
             }
 
-            if (_past.Error is not null || !_past.HasLoaded)
+            StopAutoRetryLoops();
+            ClampSelectedDate(DeviceToday(_timeProvider.GetUtcNow()));
+
+            if (IsPast)
             {
-                _past.Error = null;
-                await LoadFirstPageAsync(_past, FirstPageMode.Initial, CancellationToken.None);
-                retried = true;
+                await LoadFirstPageAsync(
+                    _past,
+                    _past.Error is not null || !_past.HasLoaded
+                        ? FirstPageMode.Initial
+                        : FirstPageMode.Silent,
+                    CancellationToken.None);
+            }
+            else
+            {
+                await RefreshScheduleDataAsync(
+                    _upcoming.Error is not null || !_upcoming.HasLoaded
+                        ? FirstPageMode.Initial
+                        : FirstPageMode.Silent,
+                    _past.Error is not null || !_past.HasLoaded
+                        ? FirstPageMode.Initial
+                        : FirstPageMode.Silent,
+                    reportCoverageError: true,
+                    _selectedDateVersion,
+                    CancellationToken.None);
             }
         }
-        else
+        finally
         {
-            var state = ActiveState;
-
-            if (state.Error is not null || !state.HasLoaded)
-            {
-                state.Error = null;
-                await LoadFirstPageAsync(state, FirstPageMode.Initial, CancellationToken.None);
-                retried = true;
-            }
+            _dataGate.Release();
         }
 
-        if (!retried)
+        if (profileEpoch == _profileEpoch)
         {
-            await ReloadAsync();
+            TryStartAutoRetry(_upcoming);
+            TryStartAutoRetry(_past);
         }
-
-        TryStartAutoRetry(_upcoming);
-        TryStartAutoRetry(_past);
     }
 
     /// <summary>
-    /// Переключает на «Сегодня» и возвращает оба списка на первые страницы из кэша.
+    /// Переключает на записи выбранного дня и возвращает пейджер истории на первую страницу.
     /// </summary>
     [RelayCommand]
-    private async Task SelectTodayAsync() =>
-        await SelectViewAsync(BarberBookingsView.Today);
-
-    /// <summary>
-    /// Переключает на «Ближайшие».
-    /// </summary>
-    [RelayCommand]
-    private async Task SelectUpcomingAsync() =>
-        await SelectViewAsync(BarberBookingsView.Upcoming);
+    private async Task SelectScheduleAsync() =>
+        await SelectViewAsync(BarberBookingsView.Schedule);
 
     /// <summary>
     /// Переключает на «Историю».
@@ -782,6 +1011,79 @@ public sealed partial class BarberBookingsViewModel : ObservableObject, IBarberC
     [RelayCommand]
     private async Task SelectPastAsync() =>
         await SelectViewAsync(BarberBookingsView.Past);
+
+    /// <summary>
+    /// Выбирает дату из полосы и показывает её записи.
+    /// </summary>
+    /// <param name="option">Нажатая карточка даты.</param>
+    /// <returns>Задача чтения недостающих страниц.</returns>
+    [RelayCommand]
+    private Task SelectDate(BookingDateOption? option) =>
+        option is null ? Task.CompletedTask : SelectDateAsync(option.Date);
+
+    /// <summary>
+    /// Выбирает дату календаря и показывает её записи.
+    /// </summary>
+    /// <param name="date">Дата из нативного <c>DatePicker</c>.</param>
+    /// <returns>Задача чтения недостающих страниц.</returns>
+    [RelayCommand]
+    private Task SelectCalendarDate(DateTime? date) =>
+        date is { } value ? SelectCalendarDateAsync(DateOnly.FromDateTime(value)) : Task.CompletedTask;
+
+    /// <summary>
+    /// Выбирает календарную дату и показывает её записи.
+    /// </summary>
+    /// <param name="date">Дата в пределах календаря.</param>
+    /// <returns>Задача чтения недостающих страниц.</returns>
+    public Task SelectDateAsync(DateOnly date) => SelectDateCoreAsync(date);
+
+    /// <summary>
+    /// Выбирает дату календаря, держа её в разрешённом окне.
+    /// </summary>
+    /// <param name="date">Дата, выбранная в календаре.</param>
+    /// <returns>Задача чтения недостающих страниц; дата вне окна игнорируется.</returns>
+    public Task SelectCalendarDateAsync(DateOnly date)
+    {
+        var today = DeviceToday(_timeProvider.GetUtcNow());
+
+        if (date < today || date > today.AddDays(BookingDateStrip.CalendarHorizonDays))
+        {
+            return Task.CompletedTask;
+        }
+
+        return SelectDateCoreAsync(date);
+    }
+
+    /// <summary>
+    /// Выбирает дату календаря, пришедшую из события <c>DatePicker</c>.
+    /// </summary>
+    /// <param name="date">Дата, выбранная в календаре.</param>
+    /// <returns>Задача чтения недостающих страниц.</returns>
+    public Task SelectCalendarDateAsync(DateTime date) =>
+        SelectCalendarDateAsync(DateOnly.FromDateTime(date));
+
+    /// <summary>
+    /// Применяет дату, пришедшую из двусторонней привязки календаря.
+    /// </summary>
+    /// <remarks>
+    /// Установщик свойства не может ждать: два быстрых выбора просто встают в очередь
+    /// сериализованного выбора даты, и побеждает последний. Сбой не должен вылетать в
+    /// привязку, поэтому он здесь гасится и пересборка возвращает экран к известному состоянию.
+    /// </remarks>
+    /// <param name="date">Дата из календаря.</param>
+    /// <returns>Задача выбора даты.</returns>
+    private async Task SelectCalendarDateFromBindingAsync(DateOnly date)
+    {
+        try
+        {
+            await SelectCalendarDateAsync(date);
+        }
+        catch (Exception)
+        {
+            // Привязка не должна ронять экран; следующий выбор или обновление поправят день.
+            NotifyViewState();
+        }
+    }
 
     /// <summary>
     /// Показывает следующую страницу: из кэша или с сервера.
@@ -795,14 +1097,12 @@ public sealed partial class BarberBookingsViewModel : ObservableObject, IBarberC
     [RelayCommand]
     private void GoPrev()
     {
-        var state = ActiveState;
-
-        if (IsToday || state.PageIndex == 0)
+        if (!IsPast || _past.PageIndex == 0)
         {
             return;
         }
 
-        state.PageIndex--;
+        _past.PageIndex--;
         RebuildItems();
         NotifyViewState();
     }
@@ -827,7 +1127,7 @@ public sealed partial class BarberBookingsViewModel : ObservableObject, IBarberC
 
         FillGapRequested?.Invoke(
             this,
-            new BarberGapRequest(DeviceToday(_timeProvider.GetUtcNow()), gap.StartAt));
+            new BarberGapRequest(_selectedDate, gap.StartAt));
     }
 
     /// <summary>
@@ -1086,7 +1386,7 @@ public sealed partial class BarberBookingsViewModel : ObservableObject, IBarberC
 
         if (View == BarberBookingsView.Past)
         {
-            View = BarberBookingsView.Today;
+            View = BarberBookingsView.Schedule;
         }
 
         _upcoming.PageIndex = 0;
@@ -1113,18 +1413,38 @@ public sealed partial class BarberBookingsViewModel : ObservableObject, IBarberC
     /// <param name="cacheSavedAt">
     /// Момент сохранения кэша; <c>null</c> — страница пришла из сети.
     /// </param>
+    /// <param name="preserveTailWhenCursorMatches">
+    /// Оставить догруженные страницы, если новая первая страница продолжает ту же цепочку
+    /// курсоров: тогда догрузка не нужна.
+    /// </param>
     private void ApplyFirstPage(
         BookingListState state,
         IReadOnlyList<BarberBookingResponse> bookings,
         string? nextCursor,
-        DateTimeOffset? cacheSavedAt)
+        DateTimeOffset? cacheSavedAt,
+        bool preserveTailWhenCursorMatches)
     {
         var now = _timeProvider.GetUtcNow();
         var items = bookings
             .Select(booking => new BarberBookingItem(booking, state.IsUpcoming, now))
             .ToList();
 
-        state.ReplaceFirstPage(items, nextCursor);
+        var keepTail = preserveTailWhenCursorMatches
+            && state.Pages.Count > 1
+            && state.NextCursors.Count > 0
+            && string.Equals(state.NextCursors[0], nextCursor, StringComparison.Ordinal);
+
+        if (keepTail)
+        {
+            state.Pages[0] = [.. items];
+            state.NextCursors[0] = nextCursor;
+            state.PageIndex = 0;
+        }
+        else
+        {
+            state.ReplaceFirstPage(items, nextCursor);
+        }
+
         state.HasLoaded = true;
         state.Error = null;
         state.PageError = null;
@@ -1207,12 +1527,11 @@ public sealed partial class BarberBookingsViewModel : ObservableObject, IBarberC
     /// </summary>
     private void UpdateOfflineSavedAt()
     {
-        var savedAt = View switch
-        {
-            BarberBookingsView.Today => Earliest(_upcomingOfflineSavedAt, _pastOfflineSavedAt),
-            BarberBookingsView.Upcoming => _upcomingOfflineSavedAt,
-            _ => _pastOfflineSavedAt,
-        };
+        var savedAt = IsPast
+            ? _pastOfflineSavedAt
+            : IsSelectedToday
+                ? Earliest(_upcomingOfflineSavedAt, _pastOfflineSavedAt)
+                : _upcomingOfflineSavedAt;
 
         if (_offlineSavedAt == savedAt)
         {
@@ -1251,14 +1570,20 @@ public sealed partial class BarberBookingsViewModel : ObservableObject, IBarberC
     /// <param name="state">Список.</param>
     /// <param name="mode">Показывать индикатор, обновлять молча или повторять.</param>
     /// <param name="cancellationToken">Токен отмены.</param>
+    /// <param name="preserveTailWhenCursorMatches">
+    /// Догруженные страницы «Ближайших» остаются, когда новая первая страница продолжает
+    /// ту же цепочку курсоров: тогда их не надо перечитывать каждые тридцать секунд.
+    /// </param>
     /// <returns>Вид сбоя: по нему цикл решает, нужна ли ещё попытка.</returns>
     private async Task<ApiFailureKind> LoadFirstPageAsync(
         BookingListState state,
         FirstPageMode mode,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool preserveTailWhenCursorMatches = false)
     {
         state.Generation++;
         var generation = state.Generation;
+        var profileEpoch = _profileEpoch;
 
         if (mode != FirstPageMode.Retry)
         {
@@ -1286,12 +1611,17 @@ public sealed partial class BarberBookingsViewModel : ObservableObject, IBarberC
                     PageSize,
                     cancellationToken);
 
-                if (generation != state.Generation)
+                if (generation != state.Generation || profileEpoch != _profileEpoch)
                 {
                     return ApiFailureKind.None;
                 }
 
-                ApplyFirstPage(state, page.Items, page.NextCursor, cacheSavedAt: null);
+                ApplyFirstPage(
+                    state,
+                    page.Items,
+                    page.NextCursor,
+                    cacheSavedAt: null,
+                    preserveTailWhenCursorMatches);
             }
             else
             {
@@ -1305,7 +1635,7 @@ public sealed partial class BarberBookingsViewModel : ObservableObject, IBarberC
                     CacheDurations.UserData,
                     cancellationToken);
 
-                if (generation != state.Generation)
+                if (generation != state.Generation || profileEpoch != _profileEpoch)
                 {
                     return ApiFailureKind.None;
                 }
@@ -1314,12 +1644,13 @@ public sealed partial class BarberBookingsViewModel : ObservableObject, IBarberC
                     state,
                     result.Value.Items,
                     result.Value.NextCursor,
-                    result.FromCache ? result.SavedAt : null);
+                    result.FromCache ? result.SavedAt : null,
+                    preserveTailWhenCursorMatches);
             }
         }
         catch (Exception exception)
         {
-            if (generation == state.Generation)
+            if (generation == state.Generation && profileEpoch == _profileEpoch)
             {
                 kind = ApiFailureClassifier.Classify(exception, cancellationToken);
 
@@ -1341,7 +1672,7 @@ public sealed partial class BarberBookingsViewModel : ObservableObject, IBarberC
         }
         finally
         {
-            if (generation == state.Generation)
+            if (generation == state.Generation && profileEpoch == _profileEpoch)
             {
                 state.IsFirstLoading = false;
                 NotifyViewState();
@@ -1352,40 +1683,286 @@ public sealed partial class BarberBookingsViewModel : ObservableObject, IBarberC
     }
 
     /// <summary>
-    /// Читает следующую страницу активного списка.
+    /// Догружает страницы «Ближайших», пока данные не покроют нужный день.
     /// </summary>
-    private async Task GoNextCoreAsync()
+    /// <remarks>
+    /// Список «Ближайших» идёт по возрастанию начала визита, поэтому день покрыт, когда
+    /// загружена запись позже него или сервер отдал последнюю страницу. Догрузка идёт тем же
+    /// путём, что и первая страница: через офлайн-читатель, с тем же кэшем и классификацией
+    /// сбоев. Офлайн-ответ из кэша не ошибка: он просто не покрывает дальний день.
+    /// </remarks>
+    /// <param name="selectedDate">Выбранный день.</param>
+    /// <param name="coverStripEnd">Догружать до последней карточки полосы, а не только дня.</param>
+    /// <param name="reportCoverageError">Показывать сбой догрузки как причину пустого дня.</param>
+    /// <param name="selectedDateVersion">
+    /// Номер выбора даты: если он изменился, догрузка прошлого выбора прекращается.
+    /// </param>
+    /// <param name="cancellationToken">Токен отмены.</param>
+    /// <returns><c>true</c>, если данные проверены до конца нужного дня.</returns>
+    private async Task<bool> EnsureUpcomingCoverageAsync(
+        DateOnly selectedDate,
+        bool coverStripEnd,
+        bool reportCoverageError,
+        int selectedDateVersion,
+        CancellationToken cancellationToken)
     {
-        var state = ActiveState;
+        if (!_upcoming.HasLoaded)
+        {
+            return false;
+        }
 
-        if (IsToday
-            || IsFirstLoading
-            || _isActionRunning > 0
-            || state.IsLoadingPage
-            || state.PageIndex + 1 >= state.Pages.Count && state.Pages.Count == 0)
+        var today = DeviceToday(_timeProvider.GetUtcNow());
+        var target = coverStripEnd
+            ? BookingDateStrip.WindowStart(today, selectedDate).AddDays(BookingDateStrip.Days - 1)
+            : selectedDate;
+        var horizon = today.AddDays(BookingDateStrip.CalendarHorizonDays);
+
+        if (target > horizon)
+        {
+            target = horizon;
+        }
+
+        while (_isVisible
+            && selectedDateVersion == _selectedDateVersion
+            && _upcoming.Pages.Count < MaxUpcomingPages
+            && !UpcomingCovers(target))
+        {
+            if (!await LoadNextPageAsync(
+                _upcoming,
+                forCoverage: true,
+                reportCoverageError,
+                cancellationToken))
+            {
+                break;
+            }
+        }
+
+        return UpcomingCovers(target);
+    }
+
+    /// <summary>
+    /// Загруженные «Ближайшие» уже покрывают день: за ним есть запись или сервер отдал всё.
+    /// </summary>
+    /// <param name="day">Календарный день в поясе устройства.</param>
+    /// <returns><c>true</c>, если пустой день на самом деле проверен до конца.</returns>
+    private bool UpcomingCovers(DateOnly day)
+    {
+        if (!_upcoming.HasLoaded || _upcoming.Pages.Count == 0)
+        {
+            return false;
+        }
+
+        if (_upcoming.NextCursors.Count == 0 || _upcoming.NextCursors[^1] is null)
+        {
+            return true;
+        }
+
+        foreach (var page in _upcoming.Pages)
+        {
+            foreach (var booking in page)
+            {
+                if (!booking.IsGap && DeviceDay(booking.StartAt) > day)
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// Перечитывает первые страницы обоих списков и догружает полосу дат как одну операцию.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Перед чтением снимается снимок загруженных «Ближайших». Если догрузка не дошла до
+    /// нужного дня, прежние страницы возвращаются: таймер не должен превращать дальний
+    /// выбранный день с записями в «записей нет». Если же упало только первое чтение, старые
+    /// страницы остаются как были, а ошибка не подменяется кэшем.
+    /// </para>
+    /// <para>
+    /// Догруженные страницы не выбрасываются, когда новая первая страница продолжает ту же
+    /// цепочку курсоров: без этого таймер перечитывал бы всю полосу каждые тридцать секунд.
+    /// Если выбранный день лежит дальше первой страницы, хвост всё равно сбрасывается и
+    /// читается заново — выбранный день обязан быть свежим.
+    /// </para>
+    /// </remarks>
+    /// <param name="upcomingMode">Как читать первую страницу «Ближайших».</param>
+    /// <param name="pastMode">Как читать первую страницу «Истории».</param>
+    /// <param name="reportCoverageError">Показывать сбой догрузки как причину пустого дня.</param>
+    /// <param name="selectedVersion">Номер выбора даты на момент начала операции.</param>
+    /// <param name="cancellationToken">Токен отмены.</param>
+    /// <returns><c>true</c>, если дни полосы покрыты загруженными данными.</returns>
+    private async Task<bool> RefreshScheduleDataAsync(
+        FirstPageMode upcomingMode,
+        FirstPageMode pastMode,
+        bool reportCoverageError,
+        int selectedVersion,
+        CancellationToken cancellationToken)
+    {
+        var profileEpoch = _profileEpoch;
+        var snapshot = CaptureScheduleSnapshot();
+
+        DeferRebuild();
+        try
+        {
+            var upcomingKind = await LoadFirstPageAsync(
+                _upcoming,
+                upcomingMode,
+                cancellationToken,
+                preserveTailWhenCursorMatches: _upcoming.HasLoaded);
+
+            if (upcomingKind == ApiFailureKind.None)
+            {
+                TrimUpcomingTailWhenSelectedIsBeyondFirstPage(_selectedDate);
+            }
+
+            if (profileEpoch != _profileEpoch || selectedVersion != _selectedDateVersion)
+            {
+                return false;
+            }
+
+            await LoadFirstPageAsync(_past, pastMode, cancellationToken);
+
+            if (profileEpoch != _profileEpoch || selectedVersion != _selectedDateVersion)
+            {
+                return false;
+            }
+
+            var covered = await EnsureUpcomingCoverageAsync(
+                _selectedDate,
+                coverStripEnd: true,
+                reportCoverageError,
+                selectedVersion,
+                cancellationToken);
+
+            if (profileEpoch != _profileEpoch || selectedVersion != _selectedDateVersion)
+            {
+                return false;
+            }
+
+            if (!covered && snapshot.Upcoming.Pages.Count > 0)
+            {
+                RestoreScheduleSnapshot(snapshot);
+            }
+
+            return covered;
+        }
+        finally
+        {
+            ResumeRebuild();
+        }
+    }
+
+    /// <summary>
+    /// Первая страница «Ближайших» сама покрывает день: дальше него есть запись или сервер
+    /// отдал последнюю страницу.
+    /// </summary>
+    /// <param name="day">Календарный день в поясе устройства.</param>
+    /// <returns><c>true</c>, если день уже виден на первой странице.</returns>
+    private bool FirstPageCovers(DateOnly day)
+    {
+        if (!_upcoming.HasLoaded || _upcoming.Pages.Count == 0)
+        {
+            return false;
+        }
+
+        if (_upcoming.NextCursors.Count == 0 || _upcoming.NextCursors[0] is null)
+        {
+            return true;
+        }
+
+        foreach (var booking in _upcoming.Pages[0])
+        {
+            if (!booking.IsGap && DeviceDay(booking.StartAt) > day)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// Сбрасывает сохранённый хвост «Ближайших», если выбранный день не помещается в первую
+    /// страницу: иначе он остался бы устаревшим после перечитывания только первой страницы.
+    /// </summary>
+    /// <param name="selectedDate">Выбранный день.</param>
+    private void TrimUpcomingTailWhenSelectedIsBeyondFirstPage(DateOnly selectedDate)
+    {
+        // Сегодняшняя лента по устройству строится только из первой страницы (с обрезкой
+        // до двадцати строк), поэтому сохранённый хвост её не устаревает.
+        if (selectedDate == DeviceToday(_timeProvider.GetUtcNow()))
         {
             return;
         }
 
-        if (state.PageIndex + 1 < state.Pages.Count)
+        if (_upcoming.Pages.Count > 1 && !FirstPageCovers(selectedDate))
         {
-            state.PageIndex++;
-            RebuildItems();
-            NotifyViewState();
+            _upcoming.TruncateToFirstPage();
+        }
+    }
 
-            return;
+    /// <summary>
+    /// Снимает снимок загруженных «Ближайших» и их меток для отката операции.
+    /// </summary>
+    /// <returns>Снимок состояния.</returns>
+    private ScheduleSnapshot CaptureScheduleSnapshot() =>
+        new(_upcoming.Capture(), _upcomingOfflineSavedAt, UpdatedAt);
+
+    /// <summary>
+    /// Возвращает снимок «Ближайших» после неудачной операции.
+    /// </summary>
+    /// <param name="snapshot">Снимок, снятый до операции.</param>
+    private void RestoreScheduleSnapshot(ScheduleSnapshot snapshot)
+    {
+        _upcoming.Restore(snapshot.Upcoming);
+        _upcomingOfflineSavedAt = snapshot.UpcomingOfflineSavedAt;
+        UpdatedAt = snapshot.UpdatedAt;
+    }
+
+    /// <summary>
+    /// Читает следующую страницу списка и добавляет её к загруженным.
+    /// </summary>
+    /// <param name="state">Список.</param>
+    /// <param name="forCoverage">
+    /// Страница догружается под день, а не листается человеком: тогда сбой не превращается
+    /// в ошибку следующей страницы, а офлайн-ответ не показывает «не удалось загрузить ещё».
+    /// </param>
+    /// <param name="reportCoverageError">
+    /// Для догрузки: записать сбой в <c>Error</c>, чтобы день не показал ложное «пусто».
+    /// </param>
+    /// <param name="cancellationToken">Токен отмены.</param>
+    /// <returns><c>true</c>, если страница добавлена.</returns>
+    private async Task<bool> LoadNextPageAsync(
+        BookingListState state,
+        bool forCoverage,
+        bool reportCoverageError,
+        CancellationToken cancellationToken)
+    {
+        if (state.IsLoadingPage)
+        {
+            return false;
         }
 
         var cursor = state.NextCursors.Count == 0 ? null : state.NextCursors[^1];
 
-        if (cursor is null)
+        if (cursor is null || state.PageCursors.Contains(cursor, StringComparer.Ordinal))
         {
-            return;
+            return false;
         }
+
+        var generation = state.Generation;
+        var profileEpoch = _profileEpoch;
+        var profileId = _barberProfileId;
+        var pageCount = state.Pages.Count;
 
         state.IsLoadingPage = true;
         state.PageError = null;
         NotifyViewState();
+
+        var appended = false;
 
         try
         {
@@ -1395,9 +1972,15 @@ public sealed partial class BarberBookingsViewModel : ObservableObject, IBarberC
                     state.Scope,
                     cursor,
                     PageSize,
-                    CancellationToken.None);
+                    cancellationToken);
+
+                if (!IsCurrentPageLoad(state, generation, profileEpoch, profileId, cursor, pageCount))
+                {
+                    return false;
+                }
 
                 ApplyNextPage(state, page, cursor);
+                appended = true;
             }
             else
             {
@@ -1418,40 +2001,158 @@ public sealed partial class BarberBookingsViewModel : ObservableObject, IBarberC
                         return BuildNextSnapshot(state, page);
                     },
                     CacheDurations.UserData,
-                    CancellationToken.None);
+                    cancellationToken);
+
+                if (!IsCurrentPageLoad(state, generation, profileEpoch, profileId, cursor, pageCount))
+                {
+                    return false;
+                }
 
                 if (result.FromCache)
                 {
-                    // «Дальше» догружает только онлайн: сохранённый снимок уже показан,
-                    // поэтому офлайн-ответ — обычная ошибка догрузки, а строки остаются.
-                    state.PageError = BarberCabinetText.ReadError(
-                        new HttpRequestException(),
-                        LoadMoreErrorText);
+                    if (!forCoverage)
+                    {
+                        // «Дальше» догружает только онлайн: сохранённый снимок уже показан,
+                        // поэтому офлайн-ответ — обычная ошибка догрузки, а строки остаются.
+                        state.PageError = BarberCabinetText.ReadError(
+                            new HttpRequestException(),
+                            LoadMoreErrorText);
+                    }
                 }
                 else if (fetchedPage is not null)
                 {
                     ApplyNextPage(state, fetchedPage, cursor);
+                    appended = true;
                 }
             }
         }
         catch (Exception exception)
         {
-            var kind = ApiFailureClassifier.Classify(exception);
+            var kind = ApiFailureClassifier.Classify(exception, cancellationToken);
 
-            if (kind != ApiFailureKind.None)
+            if (kind != ApiFailureKind.None
+                && IsCurrentPageLoad(state, generation, profileEpoch, profileId, cursor, pageCount))
             {
-                state.PageError = BarberCabinetText.ReadError(exception, LoadMoreErrorText);
+                if (forCoverage)
+                {
+                    if (reportCoverageError)
+                    {
+                        state.Error = BarberCabinetText.ReadError(exception, LoadErrorText);
+                        state.FailureKind = kind;
+                    }
+                }
+                else
+                {
+                    state.PageError = BarberCabinetText.ReadError(exception, LoadMoreErrorText);
+                }
             }
         }
         finally
         {
-            state.IsLoadingPage = false;
-            NotifyViewState();
+            if (IsCurrentList(state, generation, profileEpoch, profileId))
+            {
+                if (appended && forCoverage)
+                {
+                    state.Error = null;
+                    state.FailureKind = ApiFailureKind.None;
+                }
+
+                state.IsLoadingPage = false;
+                NotifyViewState();
+            }
+        }
+
+        return appended;
+    }
+
+    /// <summary>
+    /// Проверяет, что ответ страницы ещё принадлежит текущему списку и курсору.
+    /// </summary>
+    /// <param name="state">Список.</param>
+    /// <param name="generation">Поколение списка на момент запроса.</param>
+    /// <param name="profileEpoch">Эпоха профиля на момент запроса.</param>
+    /// <param name="profileId">Профиль на момент запроса.</param>
+    /// <param name="cursor">Курсор, которым запрошена страница.</param>
+    /// <param name="pageCount">Сколько страниц было загружено до запроса.</param>
+    /// <returns><c>true</c>, если ответ можно применить.</returns>
+    private bool IsCurrentPageLoad(
+        BookingListState state,
+        int generation,
+        int profileEpoch,
+        Guid? profileId,
+        string cursor,
+        int pageCount) =>
+        generation == state.Generation
+        && profileEpoch == _profileEpoch
+        && profileId == _barberProfileId
+        && state.Pages.Count == pageCount
+        && state.NextCursors.Count > 0
+        && string.Equals(state.NextCursors[^1], cursor, StringComparison.Ordinal);
+
+    /// <summary>
+    /// Проверяет, что список всё ещё тот же после запроса страницы.
+    /// </summary>
+    /// <param name="state">Список.</param>
+    /// <param name="generation">Поколение списка на момент запроса.</param>
+    /// <param name="profileEpoch">Эпоха профиля на момент запроса.</param>
+    /// <param name="profileId">Профиль на момент запроса.</param>
+    /// <returns><c>true</c>, если признак загрузки принадлежит этому запросу.</returns>
+    private bool IsCurrentList(
+        BookingListState state,
+        int generation,
+        int profileEpoch,
+        Guid? profileId) =>
+        generation == state.Generation
+        && profileEpoch == _profileEpoch
+        && profileId == _barberProfileId;
+
+    /// <summary>
+    /// Читает следующую страницу истории.
+    /// </summary>
+    private async Task GoNextCoreAsync()
+    {
+        if (!IsPast || IsFirstLoading || _isActionRunning > 0 || _past.IsLoadingPage)
+        {
+            return;
+        }
+
+        var profileEpoch = _profileEpoch;
+
+        await _dataGate.WaitAsync(CancellationToken.None);
+        try
+        {
+            if (profileEpoch != _profileEpoch
+                || !IsPast
+                || IsFirstLoading
+                || _isActionRunning > 0
+                || _past.IsLoadingPage)
+            {
+                return;
+            }
+
+            if (_past.PageIndex + 1 < _past.Pages.Count)
+            {
+                _past.PageIndex++;
+                RebuildItems();
+                NotifyViewState();
+
+                return;
+            }
+
+            await LoadNextPageAsync(
+                _past,
+                forCoverage: false,
+                reportCoverageError: true,
+                CancellationToken.None);
+        }
+        finally
+        {
+            _dataGate.Release();
         }
     }
 
     /// <summary>
-    /// Переключает вид; «Сегодня» возвращает оба списка на первые страницы из кэша.
+    /// Переключает вид; записи возвращают пейджер истории на первую страницу из кэша.
     /// </summary>
     /// <remarks>
     /// «История» при открытии перечитывает первую страницу: карточка может переехать туда
@@ -1464,7 +2165,7 @@ public sealed partial class BarberBookingsViewModel : ObservableObject, IBarberC
             return;
         }
 
-        if (view == BarberBookingsView.Today)
+        if (view == BarberBookingsView.Schedule)
         {
             _upcoming.PageIndex = 0;
             _past.PageIndex = 0;
@@ -1476,19 +2177,44 @@ public sealed partial class BarberBookingsViewModel : ObservableObject, IBarberC
         RebuildItems();
         NotifyViewState();
 
-        var state = ActiveState;
-
-        if (view == BarberBookingsView.Past && state.HasLoaded && !state.IsFirstLoading)
+        if (view != BarberBookingsView.Past)
         {
-            // Живая запись уходит в историю после десяти минут грейса, без действия мастера,
-            // поэтому открытие вкладки должно перечитать её, а не показать кэш.
-            await LoadFirstPageAsync(state, FirstPageMode.Silent, CancellationToken.None);
-            TryStartAutoRetry(state);
+            return;
         }
-        else if (view != BarberBookingsView.Today && !state.HasLoaded && !state.IsFirstLoading)
+
+        var profileEpoch = _profileEpoch;
+        _past.Generation++;
+
+        await _dataGate.WaitAsync(CancellationToken.None);
+        try
         {
-            await LoadFirstPageAsync(state, FirstPageMode.Initial, CancellationToken.None);
-            TryStartAutoRetry(state);
+            _past.IsLoadingPage = false;
+            _past.IsFirstLoading = false;
+
+            if (profileEpoch != _profileEpoch || !IsPast)
+            {
+                return;
+            }
+
+            if (_past.HasLoaded && !_past.IsFirstLoading)
+            {
+                // Живая запись уходит в историю после десяти минут грейса, без действия мастера,
+                // поэтому открытие вкладки должно перечитать её, а не показать кэш.
+                await LoadFirstPageAsync(_past, FirstPageMode.Silent, CancellationToken.None);
+            }
+            else if (!_past.HasLoaded && !_past.IsFirstLoading)
+            {
+                await LoadFirstPageAsync(_past, FirstPageMode.Initial, CancellationToken.None);
+            }
+        }
+        finally
+        {
+            _dataGate.Release();
+        }
+
+        if (profileEpoch == _profileEpoch)
+        {
+            TryStartAutoRetry(_past);
         }
     }
 
@@ -1589,7 +2315,7 @@ public sealed partial class BarberBookingsViewModel : ObservableObject, IBarberC
     /// <summary>
     /// Одна попытка цикла: повторить именно упавший список.
     /// </summary>
-    private Task<ApiFailureKind> RetryFirstPageAsync(
+    private async Task<ApiFailureKind> RetryFirstPageAsync(
         BookingListState state,
         CancellationToken cancellationToken)
     {
@@ -1597,10 +2323,78 @@ public sealed partial class BarberBookingsViewModel : ObservableObject, IBarberC
             || state.Error is null
             || !state.FailureKind.IsRetryable())
         {
-            return Task.FromResult(ApiFailureKind.None);
+            return ApiFailureKind.None;
         }
 
-        return LoadFirstPageAsync(state, FirstPageMode.Retry, cancellationToken);
+        var profileEpoch = _profileEpoch;
+
+        await _dataGate.WaitAsync(CancellationToken.None);
+        try
+        {
+            if (profileEpoch != _profileEpoch
+                || !_isVisible
+                || state.Error is null
+                || !state.FailureKind.IsRetryable()
+                || _isSelectingDate)
+            {
+                return ApiFailureKind.None;
+            }
+
+            var selectedVersion = _selectedDateVersion;
+            var snapshot = state.IsUpcoming ? CaptureScheduleSnapshot() : null;
+
+            var kind = await LoadFirstPageAsync(
+                state,
+                FirstPageMode.Retry,
+                cancellationToken,
+                preserveTailWhenCursorMatches: state.IsUpcoming && state.HasLoaded);
+
+            if (kind == ApiFailureKind.None && state.IsUpcoming)
+            {
+                TrimUpcomingTailWhenSelectedIsBeyondFirstPage(_selectedDate);
+            }
+
+            if (profileEpoch != _profileEpoch)
+            {
+                return ApiFailureKind.None;
+            }
+
+            if (kind == ApiFailureKind.None
+                && state.IsUpcoming
+                && View == BarberBookingsView.Schedule
+                && selectedVersion == _selectedDateVersion)
+            {
+                var covered = await EnsureUpcomingCoverageAsync(
+                    _selectedDate,
+                    coverStripEnd: true,
+                    reportCoverageError: true,
+                    selectedVersion,
+                    cancellationToken);
+
+                if (profileEpoch != _profileEpoch || selectedVersion != _selectedDateVersion)
+                {
+                    return ApiFailureKind.None;
+                }
+
+                if (!covered && snapshot is not null && snapshot.Upcoming.Pages.Count > 0)
+                {
+                    _upcoming.RestorePages(snapshot.Upcoming);
+                    _upcomingOfflineSavedAt = snapshot.UpcomingOfflineSavedAt;
+                    NotifyViewState();
+                }
+
+                if (state.Error is not null && state.FailureKind.IsRetryable())
+                {
+                    return state.FailureKind;
+                }
+            }
+
+            return kind;
+        }
+        finally
+        {
+            _dataGate.Release();
+        }
     }
 
     /// <summary>
@@ -1619,15 +2413,228 @@ public sealed partial class BarberBookingsViewModel : ObservableObject, IBarberC
         IsAutoRetrying = _upcomingAutoRetry.IsRunning || _pastAutoRetry.IsRunning;
 
     /// <summary>
+    /// Выбирает дату дня и догружает страницы, если выбранный день ещё не покрыт.
+    /// </summary>
+    /// <param name="date">Дата в пределах календарного окна.</param>
+    /// <returns>Задача чтения недостающих страниц.</returns>
+    private async Task SelectDateCoreAsync(DateOnly date)
+    {
+        if (_barberProfileId is null)
+        {
+            return;
+        }
+
+        var today = DeviceToday(_timeProvider.GetUtcNow());
+
+        if (date < today || date > today.AddDays(BookingDateStrip.CalendarHorizonDays))
+        {
+            return;
+        }
+
+        var selectedVersion = ++_selectedDateVersion;
+        var profileEpoch = _profileEpoch;
+        _selectedDate = date;
+        _isSelectingDate = true;
+        RebuildItems();
+
+        await _dataGate.WaitAsync(CancellationToken.None);
+        try
+        {
+            if (selectedVersion != _selectedDateVersion || profileEpoch != _profileEpoch)
+            {
+                return;
+            }
+
+            await EnsureUpcomingCoverageAsync(
+                _selectedDate,
+                coverStripEnd: true,
+                reportCoverageError: true,
+                selectedVersion,
+                CancellationToken.None);
+        }
+        finally
+        {
+            _dataGate.Release();
+
+            if (selectedVersion == _selectedDateVersion && profileEpoch == _profileEpoch)
+            {
+                _isSelectingDate = false;
+                RebuildItems();
+                TryStartAutoRetry(_upcoming);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Держит выбранную дату внутри календарного окна при смене дня.
+    /// </summary>
+    /// <param name="today">Сегодняшняя дата устройства.</param>
+    private void ClampSelectedDate(DateOnly today)
+    {
+        var clamped = BookingDateStrip.ClampSelected(today, _selectedDate);
+
+        if (clamped == _selectedDate)
+        {
+            return;
+        }
+
+        _selectedDate = clamped;
+        _selectedDateVersion++;
+    }
+
+    /// <summary>
+    /// Откладывает пересборку строк до конца цепочки страниц.
+    /// </summary>
+    private void DeferRebuild() => _rebuildDeferral++;
+
+    /// <summary>
+    /// Снимает откладывание и пересобирает строки, когда цепочка закончилась.
+    /// </summary>
+    private void ResumeRebuild()
+    {
+        if (_rebuildDeferral > 0)
+        {
+            _rebuildDeferral--;
+        }
+
+        if (_rebuildDeferral == 0)
+        {
+            RebuildItems();
+        }
+    }
+
+    /// <summary>
+    /// Помечает уже идущие загрузки страниц устаревшими: начинается перечитывание списка.
+    /// </summary>
+    private void InvalidatePendingPageLoads()
+    {
+        _upcoming.Generation++;
+        _past.Generation++;
+    }
+
+    /// <summary>
+    /// Сбрасывает признаки загрузки, оставшиеся от отброшенных запросов.
+    /// </summary>
+    private void ResetPageLoadFlags()
+    {
+        _upcoming.IsLoadingPage = false;
+        _past.IsLoadingPage = false;
+        _upcoming.IsFirstLoading = false;
+        _past.IsFirstLoading = false;
+    }
+
+    /// <summary>
+    /// Обновляет карточки полосы дат: окно, выбор и точки наличия записей.
+    /// </summary>
+    /// <param name="today">Сегодняшняя дата устройства.</param>
+    private void RefreshDateStrip(DateOnly today)
+    {
+        var desired = BookingDateStrip.Build(today, _selectedDate);
+        var rebuild = DateOptions.Count != desired.Count;
+
+        if (!rebuild)
+        {
+            for (var index = 0; index < desired.Count; index++)
+            {
+                if (DateOptions[index].Date != desired[index].Date)
+                {
+                    rebuild = true;
+
+                    break;
+                }
+            }
+        }
+
+        var activeDays = LoadedActiveUpcomingDays();
+
+        if (rebuild)
+        {
+            DateOptions.Clear();
+
+            foreach (var option in desired)
+            {
+                option.HasBookings = activeDays.Contains(option.Date);
+                DateOptions.Add(option);
+            }
+
+            return;
+        }
+
+        for (var index = 0; index < DateOptions.Count; index++)
+        {
+            var option = DateOptions[index];
+
+            option.IsSelected = desired[index].IsSelected;
+            option.HasBookings = activeDays.Contains(option.Date);
+        }
+    }
+
+    /// <summary>
+    /// Дни, на которые в загруженных «Ближайших» есть живые записи.
+    /// </summary>
+    /// <returns>Множество календарных дат устройства.</returns>
+    private HashSet<DateOnly> LoadedActiveUpcomingDays()
+    {
+        var days = new HashSet<DateOnly>();
+
+        foreach (var page in _upcoming.Pages)
+        {
+            foreach (var booking in page)
+            {
+                if (!booking.IsGap
+                    && booking.IsUpcoming
+                    && IsActiveStatus(booking.Status))
+                {
+                    days.Add(DeviceDay(booking.StartAt));
+                }
+            }
+        }
+
+        return days;
+    }
+
+    /// <summary>
+    /// Записи «Ближайших» для ленты дня: сегодня — только первая страница, будущее — все
+    /// загруженные страницы.
+    /// </summary>
+    /// <param name="day">Выбранный день.</param>
+    /// <param name="today">Сегодняшняя дата устройства.</param>
+    /// <returns>Источник записей для снимка дня.</returns>
+    private List<BarberBookingItem> UpcomingItemsFor(DateOnly day, DateOnly today)
+    {
+        if (day == today)
+        {
+            return _upcoming.FirstPageItems;
+        }
+
+        var items = new List<BarberBookingItem>();
+
+        foreach (var page in _upcoming.Pages)
+        {
+            items.AddRange(page);
+        }
+
+        return items;
+    }
+
+    /// <summary>
     /// Пересобирает строки текущего вида и снимок дня.
     /// </summary>
     private void RebuildItems()
     {
+        if (_rebuildDeferral > 0)
+        {
+            return;
+        }
+
         var now = _timeProvider.GetUtcNow();
+        var today = DeviceToday(now);
+
+        ClampSelectedDate(today);
 
         _day = BuildDaySnapshot(now);
 
-        var source = IsToday ? _day.Items : ActiveState.CurrentItems;
+        var source = IsPast ? _past.CurrentItems : _day.Items;
 
         Items.Clear();
 
@@ -1637,6 +2644,12 @@ public sealed partial class BarberBookingsViewModel : ObservableObject, IBarberC
             Items.Add(item);
         }
 
+        _coverageIncomplete = IsSchedule
+            && _upcoming.HasLoaded
+            && Items.Count == 0
+            && !UpcomingCovers(_selectedDate);
+
+        RefreshDateStrip(today);
         NotifyViewState();
     }
 
@@ -1646,32 +2659,36 @@ public sealed partial class BarberBookingsViewModel : ObservableObject, IBarberC
     /// <remarks>
     /// <para>
     /// В ленту попадают только живые записи — ожидающие подтверждения и подтверждённые.
-    /// Завершённые, отменённые и неявки мастеру в «Сегодня» не нужны: они остаются в
+    /// Завершённые, отменённые и неявки мастеру в ленте дня не нужны: они остаются в
     /// «Истории», а в дне занимали бы место рядом с работой, которую ещё нужно сделать.
     /// </para>
     /// <para>
     /// Сервер держит живую запись в «Ближайших» ещё десять минут после окончания визита,
     /// а затем отдаёт её только в «Истории», не меняя статус. Поэтому строка показывает
     /// день, только пока сервер вернул её в «Ближайших»: после грейса она уходит из
-    /// «Сегодня» и ждёт мастера в «Истории».
+    /// дня и ждёт мастера в «Истории».
     /// </para>
     /// </remarks>
     private DaySnapshot BuildDaySnapshot(DateTimeOffset now)
     {
         var today = DeviceToday(now);
+        var day = _selectedDate;
         var byId = new Dictionary<Guid, BarberBookingItem>();
 
-        foreach (var booking in _past.FirstPageItems)
+        if (day == today)
         {
-            if (!booking.IsGap && IsDeviceDay(booking.StartAt, today))
+            foreach (var booking in _past.FirstPageItems)
             {
-                byId[booking.Id] = booking;
+                if (!booking.IsGap && IsDeviceDay(booking.StartAt, day))
+                {
+                    byId[booking.Id] = booking;
+                }
             }
         }
 
-        foreach (var booking in _upcoming.FirstPageItems)
+        foreach (var booking in UpcomingItemsFor(day, today))
         {
-            if (!booking.IsGap && IsDeviceDay(booking.StartAt, today))
+            if (!booking.IsGap && IsDeviceDay(booking.StartAt, day))
             {
                 byId[booking.Id] = booking;
             }
@@ -1736,7 +2753,7 @@ public sealed partial class BarberBookingsViewModel : ObservableObject, IBarberC
 
         return new DaySnapshot(
             visible,
-            BarberCabinetText.TodaySubtitle(today, ordered.Count, gapCount),
+            BarberCabinetText.TodaySubtitle(day, ordered.Count, gapCount),
             BarberCabinetText.Summary(ordered.Count, revenue),
             next is null
                 ? null
@@ -1755,17 +2772,24 @@ public sealed partial class BarberBookingsViewModel : ObservableObject, IBarberC
     {
         UpdateOfflineSavedAt();
 
-        OnPropertyChanged(nameof(IsToday));
-        OnPropertyChanged(nameof(IsUpcoming));
+        OnPropertyChanged(nameof(IsSchedule));
         OnPropertyChanged(nameof(IsPast));
+        OnPropertyChanged(nameof(ShowDateStrip));
+        OnPropertyChanged(nameof(SelectedDate));
+        OnPropertyChanged(nameof(CalendarDate));
+        OnPropertyChanged(nameof(CalendarMinimumDate));
+        OnPropertyChanged(nameof(CalendarMaximumDate));
         OnPropertyChanged(nameof(ShowCreateBooking));
         OnPropertyChanged(nameof(ShowDayHeader));
         OnPropertyChanged(nameof(DayHeadingText));
+        OnPropertyChanged(nameof(SelectedDateHeading));
         OnPropertyChanged(nameof(DaySubtitleText));
         OnPropertyChanged(nameof(TodaySummaryText));
+        OnPropertyChanged(nameof(DaySummaryText));
         OnPropertyChanged(nameof(NextClientText));
         OnPropertyChanged(nameof(HasNextClient));
         OnPropertyChanged(nameof(ShowDayTruncated));
+        OnPropertyChanged(nameof(DayTruncatedText));
         OnPropertyChanged(nameof(ShowFirstLoading));
         OnPropertyChanged(nameof(ErrorMessage));
         OnPropertyChanged(nameof(HasError));
@@ -1797,10 +2821,16 @@ public sealed partial class BarberBookingsViewModel : ObservableObject, IBarberC
         DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(now, TimeZoneInfo.Local).DateTime);
 
     /// <summary>
+    /// Календарная дата устройства для момента.
+    /// </summary>
+    private static DateOnly DeviceDay(DateTimeOffset instant) =>
+        DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(instant, TimeZoneInfo.Local).DateTime);
+
+    /// <summary>
     /// Запись ещё живая: ждёт подтверждения или уже подтверждена.
     /// </summary>
     /// <remarks>
-    /// Ровно эти строки мастеру нужно отработать в «Сегодня»; завершённые, отменённые
+    /// Ровно эти строки мастеру нужно отработать в ленте дня; завершённые, отменённые
     /// и неявки остаются в «Истории».
     /// </remarks>
     private static bool IsActiveStatus(BookingStatus status) =>
@@ -1810,7 +2840,7 @@ public sealed partial class BarberBookingsViewModel : ObservableObject, IBarberC
     /// Момент попадает в заданную календарную дату устройства.
     /// </summary>
     private static bool IsDeviceDay(DateTimeOffset instant, DateOnly day) =>
-        DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(instant, TimeZoneInfo.Local).DateTime) == day;
+        DeviceDay(instant) == day;
 
     /// <summary>
     /// Как читать первую страницу: с индикатором, молча или тихим повтором.
@@ -1848,6 +2878,40 @@ public sealed partial class BarberBookingsViewModel : ObservableObject, IBarberC
         /// </summary>
         public static DaySnapshot Empty { get; } = new([], string.Empty, string.Empty, null, false);
     }
+
+    /// <summary>
+    /// Снимок состояния одного списка для отката операции.
+    /// </summary>
+    /// <param name="Pages">Страницы и их строки.</param>
+    /// <param name="PageCursors">Курсоры запроса страниц.</param>
+    /// <param name="NextCursors">Курсоры следования страниц.</param>
+    /// <param name="PageIndex">Показанная страница.</param>
+    /// <param name="Error">Ошибка первого чтения.</param>
+    /// <param name="PageError">Ошибка следующей страницы.</param>
+    /// <param name="FailureKind">Вид последнего сбоя.</param>
+    /// <param name="HasLoaded">Первая страница когда-либо загружена.</param>
+    /// <param name="IsFirstLoading">Идёт первое чтение.</param>
+    private sealed record BookingListStateSnapshot(
+        List<List<BarberBookingItem>> Pages,
+        List<string?> PageCursors,
+        List<string?> NextCursors,
+        int PageIndex,
+        string? Error,
+        string? PageError,
+        ApiFailureKind FailureKind,
+        bool HasLoaded,
+        bool IsFirstLoading);
+
+    /// <summary>
+    /// Снимок «Ближайших» и меток свежести для отката операции.
+    /// </summary>
+    /// <param name="Upcoming">Состояние списка «Ближайших».</param>
+    /// <param name="UpcomingOfflineSavedAt">Момент сохранения кэша «Ближайших».</param>
+    /// <param name="UpdatedAt">Показанная свежесть списков.</param>
+    private sealed record ScheduleSnapshot(
+        BookingListStateSnapshot Upcoming,
+        DateTimeOffset? UpcomingOfflineSavedAt,
+        DateTimeOffset? UpdatedAt);
 
     /// <summary>
     /// Состояние одного серверного списка: страницы, курсоры и ошибки.
@@ -1901,6 +2965,79 @@ public sealed partial class BarberBookingsViewModel : ObservableObject, IBarberC
         public bool HasNext =>
             PageIndex + 1 < Pages.Count
             || (Pages.Count > 0 && NextCursors[^1] is not null);
+
+        /// <summary>
+        /// Снимает копию состояния для возможного отката.
+        /// </summary>
+        /// <returns>Снимок страниц, курсоров и ошибок.</returns>
+        public BookingListStateSnapshot Capture() => new(
+            Pages.Select(page => new List<BarberBookingItem>(page)).ToList(),
+            [.. PageCursors],
+            [.. NextCursors],
+            PageIndex,
+            Error,
+            PageError,
+            FailureKind,
+            HasLoaded,
+            IsFirstLoading);
+
+        /// <summary>
+        /// Возвращает сохранённые страницы, курсоры и ошибки.
+        /// </summary>
+        /// <param name="snapshot">Снимок до операции.</param>
+        public void Restore(BookingListStateSnapshot snapshot)
+        {
+            RestorePages(snapshot);
+            Error = snapshot.Error;
+            PageError = snapshot.PageError;
+            FailureKind = snapshot.FailureKind;
+            IsFirstLoading = snapshot.IsFirstLoading;
+        }
+
+        /// <summary>
+        /// Возвращает только страницы и курсоры, оставляя свежую причину ошибки.
+        /// </summary>
+        /// <param name="snapshot">Снимок до операции.</param>
+        public void RestorePages(BookingListStateSnapshot snapshot)
+        {
+            Pages.Clear();
+
+            foreach (var page in snapshot.Pages)
+            {
+                Pages.Add([.. page]);
+            }
+
+            PageCursors.Clear();
+            PageCursors.AddRange(snapshot.PageCursors);
+            NextCursors.Clear();
+            NextCursors.AddRange(snapshot.NextCursors);
+            PageIndex = snapshot.PageIndex;
+            HasLoaded = snapshot.HasLoaded;
+            IsLoadingPage = false;
+            Generation++;
+        }
+
+        /// <summary>
+        /// Оставляет только первую страницу: хвост перечитается заново.
+        /// </summary>
+        public void TruncateToFirstPage()
+        {
+            if (Pages.Count <= 1)
+            {
+                return;
+            }
+
+            var nextCursor = NextCursors.Count > 0 ? NextCursors[0] : null;
+            var firstPage = Pages[0];
+
+            Pages.Clear();
+            Pages.Add([.. firstPage]);
+            PageCursors.Clear();
+            PageCursors.Add(null);
+            NextCursors.Clear();
+            NextCursors.Add(nextCursor);
+            PageIndex = 0;
+        }
 
         /// <summary>
         /// Заменяет список первой страницей; долистанные страницы больше не нужны.

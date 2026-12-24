@@ -337,7 +337,7 @@ values follow the same rule — “professional”, never “barber” or “mas
 
 ## «Кабинет мастера» (the barber cabinet)
 
-The barber's working screen: the visits of the day, the weekly schedule, the salons where the
+The barber's working screen: the selected day's bookings, the weekly schedule, the salons where the
 person works and the public card — one screen with four sections, opened from «Профиль» and
 pushed over its stack with the tab bar hidden (the role is rare, so it is not a fifth tab). The
 barber statistics page is a child page over that cabinet, opened from its header; the admin
@@ -360,7 +360,7 @@ adaptations are recorded in `AGENT.md` §5.
 
 | Section | What it does |
 |---|---|
-| «Записи» | «Сегодня» (the day feed built from both scopes, with the free windows and the next client), «Ближайшие» and «История». Confirm, complete, no-show, cancel with a reason, reschedule, note and price; «Записать клиента» opens the create form from «Сегодня» and «Ближайшие», not from «История»; a client's phone is a `tel:` link. The day summary and «Записать клиента» stay fixed above the list while it scrolls. The active list re-reads itself every 30 seconds while the section is on screen. A failed next page keeps the rows and shows the reason; «Дальше» retries it. |
+| «Записи» | Two segments, «Записи» and «История». «Записи» is a date-driven schedule: the selected device day's bookings, built from the loaded upcoming pages (and, for today, the past first page), with the day header, summary, free windows, next client and actions. A horizontal strip of up to 14 date cards (capped at today+90, so it is shorter near the horizon; 58 pt wide, at least 84 pt tall, an uppercase month label, the day, the weekday and a dot for days with loaded bookings) scrolls the selected card into view. A native «Календарь» picker in the segment row accepts today through today+90 inclusive, and a calendar date outside the strip shifts the window so it is roughly the third card (never before today). The selected date survives a switch to «История» and back; past dates live only in «История», and a day rollover clamps the selection to the new today. Confirm, complete, no-show, cancel with a reason, reschedule, note and price; «Записать клиента» is offered by the schedule but not by «История»; a client's phone is a `tel:` link. The date strip, day header and «Записать клиента» stay fixed above the scrolled list. The schedule re-reads itself every 30 seconds and re-covers the strip, while «История» keeps its pager and re-reads its first page when opened. Its reads (activation, auto-refresh, pull-to-refresh, retry, date selection and History paging) are serialized, and a silent refresh keeps the loaded tail pages while the cursor chain is unchanged. Upcoming bookings are loaded in ascending `startAt` pages until they cover the strip and the selected day (at most 20 pages), with no server API change. When coverage is incomplete (the 20-page cap, a repeated cursor, a failed page or offline cache holding only the first page), the day shows «Не удалось загрузить ещё записи.» instead of «Ближайших записей нет.». In «История» a failed next page keeps the rows and shows the reason; «Дальше» retries it. |
 | «Расписание» | The weekly template per salon, Monday to Sunday (working day or day off, hours), «Заполнить будни», one `PUT` for the whole week, the `409` conflict panel with the affected visits and «Всё равно сохранить», date exceptions and time offs. |
 | «Салоны» | The profile's attachments with their moderation status, the primary salon («Сделать основным»), a public-catalog search for a new place, «Создать салон» for the barber's own place (the web's five place-kind radio cards with their hints, catalogue flag, name, city/address with suggestions, country, time zone, coordinates, phone, website), and, for the owner, «Изменить данные» (address, time zone and contacts in one form, with the same city/address suggestions as «Создать салон», sent as the web's two `PUT`s), «Часы работы» (a separate page with the seven-day week — day off and start/end times per day, a weekday 10:00–20:00 template when the hours are not set, one `PUT` for the whole week behind a «Сохранить» pinned to the bottom, the web's message naming the barbers whose schedules fall outside the new frame, and «Сбросить часы» behind a native confirmation) and «Мастера салона» (a name-or-email search from three characters — 100 maximum, 300 ms debounce — with «Добавить» on each candidate above the roster, then the attached barbers under «Работают в салоне», the owner badge and «Открепить» for everyone but the owner, after a native confirmation). The hours button is shown only when the server sends `workingHours` at all, like the web card (an explicit `null` still counts as sent — it means "not set"; only a missing field is an old server). Cards also keep call and map. «Создать салон» and «Добавить салон» stay fixed above the list while it scrolls. |
 | «Профиль» | The card (avatar, name, grade, rating, experience, languages, payment, bio, late policy), the photo grid — tap a frame to upload, caption, reorder, hide, restore or delete it — services and prices (add, edit, hide, restore), «Редактировать профиль», «Поделиться профилем» and «Открыть, как видят клиенты» — the last two only for a verified and active profile. The avatar has «Загрузить фото» / «Изменить фото» / «Удалить» (with a native confirmation) and shows «На проверке» or «Отклонено» with the rejection reason until moderation decides; the file is the account photo, not a portfolio frame. Specializations have no block of their own: they follow the price list (see below). |
@@ -373,7 +373,7 @@ specialization go to a trailing «Прочие услуги» group.
 
 Reads retry themselves while the screen or section is visible; writes show their reason and are
 never repeated silently (`AGENT.md` §5 lists both sides and the one picker catalog that keeps only
-the button). A cabinet card has no «Повторить», and in «Записи» a failed next page keeps its reason
+the button). A cabinet card has no «Повторить», and in «История» a failed next page keeps its reason
 and is retried by «Дальше».
 
 ### Screens over the cabinet
@@ -464,9 +464,9 @@ Writes:
   has no «Повторить», because the loop is the retry, and a failed attempt keeps the rows and the
   reason until the answer. A failed row action leaves only the reason in the row (a `409` says
   «Запись уже изменилась — обновите список.»); the list is reread by pull-to-refresh or the
-  30-second refresh. A failed next page keeps the rows and the reason, and «Дальше» retries it —
-  there is no second button. The specialization picker's catalogue arms its own loop while the
-  picker is open, so its card shows the reason and «Пробуем снова…»; the service editor's
+  30-second refresh. In «История» a failed next page keeps the rows and the reason, and «Дальше»
+  retries it — there is no second button. The specialization picker's catalogue arms its own loop
+  while the picker is open, so its card shows the reason and «Пробуем снова…»; the service editor's
   hair-service catalogue keeps its own «Повторить», because it arms no loop.
 - **Empty** — no bookings in the day or the scope, no attached salon, no exceptions, no time off,
   no notifications, no photos; each keeps the web's wording.

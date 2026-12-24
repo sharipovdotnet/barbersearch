@@ -229,11 +229,24 @@ internal static class BarberCabinetFixtures
     /// <param name="hour">Час местного времени.</param>
     /// <param name="minute">Минута.</param>
     /// <returns>Инстант с локальным смещением хоста.</returns>
-    public static DateTimeOffset TodayAt(int hour, int minute = 0)
+    public static DateTimeOffset TodayAt(int hour, int minute = 0) => At(Today, hour, minute);
+
+    /// <summary>
+    /// Сегодняшняя календарная дата устройства для зафиксированного момента теста.
+    /// </summary>
+    public static DateOnly Today => DateOnly.FromDateTime(
+        TimeZoneInfo.ConvertTime(Now, TimeZoneInfo.Local).DateTime);
+
+    /// <summary>
+    /// Момент в заданной календарной дате устройства.
+    /// </summary>
+    /// <param name="day">Локальная дата устройства.</param>
+    /// <param name="hour">Час местного времени.</param>
+    /// <param name="minute">Минута.</param>
+    /// <returns>Инстант с локальным смещением хоста.</returns>
+    public static DateTimeOffset At(DateOnly day, int hour, int minute = 0)
     {
-        var local = TimeZoneInfo.ConvertTime(Now, TimeZoneInfo.Local).DateTime;
-        var day = new DateTime(local.Year, local.Month, local.Day, 0, 0, 0, DateTimeKind.Unspecified);
-        var value = day.AddHours(hour).AddMinutes(minute);
+        var value = day.ToDateTime(new TimeOnly(hour, minute));
 
         return new DateTimeOffset(value, TimeZoneInfo.Local.GetUtcOffset(value));
     }
@@ -246,6 +259,20 @@ internal static class BarberCabinetFixtures
 internal sealed class FixedTimeProvider(DateTimeOffset now) : TimeProvider
 {
     public override DateTimeOffset GetUtcNow() => now;
+}
+
+/// <summary>
+/// Часы теста, которые можно перевести вперёд: смена дня проверяется без ожидания.
+/// </summary>
+internal sealed class MutableTimeProvider(DateTimeOffset now) : TimeProvider
+{
+    /// <summary>
+    /// Текущий момент теста.
+    /// </summary>
+    public DateTimeOffset Now { get; set; } = now;
+
+    /// <inheritdoc />
+    public override DateTimeOffset GetUtcNow() => Now;
 }
 
 /// <summary>
