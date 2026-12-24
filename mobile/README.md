@@ -1184,9 +1184,10 @@ table, while the delta layer gains no new resources.
 - **Fail-closed and reset.** The factory exposes `Migrating`, `Ready`, `KeyMissing`, `KeyInvalid`,
   `StorageUnavailable` and `ResetPending`; only `Ready` opens stores. In any other state the app
   stays online, no plaintext fallback is created, and no key is regenerated over existing data.
-  The «Офлайн-режим» row in «Профиль» (visible after sign-in) opens `offline-status`, which shows
-  the state, queue counters, media-cache size, process counters and the last safe public error
-  code. When the state is `KeyMissing`, `KeyInvalid` or `StorageUnavailable`, the screen offers a
+  The `offline-status` screen shows the state, queue counters, media-cache size, process counters
+  and the last safe public error code. It has no user-facing entry: the «Офлайн-режим» row was
+  removed from «Профиль» so the diagnostics do not confuse regular users. When the state is
+  `KeyMissing`, `KeyInvalid` or `StorageUnavailable`, the screen offers a
   reset: it only sets a flag and clears the media cache immediately; at the next start, before
   stores open, the three databases, their sidecars and temporary files and the key are deleted and
   the flag is cleared. The account stays signed in; if any file cannot be deleted, the flag stays
