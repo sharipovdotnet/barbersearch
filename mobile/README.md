@@ -338,8 +338,9 @@ values follow the same rule — “professional”, never “barber” or “mas
 ## «Кабинет мастера» (the barber cabinet)
 
 The barber's working screen: the selected day's bookings, the weekly schedule, the salons where the
-person works and the public card — one screen with four sections, opened from «Профиль» and
-pushed over its stack with the tab bar hidden (the role is rare, so it is not a fifth tab). The
+person works and the public card — one screen with four sections switched by its own fixed bottom
+tab bar, opened from «Профиль» and pushed over its stack with the Shell tab bar hidden (the role is
+rare, so it is not a fifth tab). The
 barber statistics page is a child page over that cabinet, opened from its header; the admin
 statistics section stays on the web. The web cabinet is the reference for structure, states and wording; the mobile
 adaptations are recorded in `AGENT.md` §5.
@@ -455,7 +456,7 @@ Writes:
 
 ### States
 
-- **Loading** — the first frame is a skeleton of the cabinet (the segment bar and three section
+- **Loading** — the first frame is a skeleton of the cabinet (the bottom tab bar and three section
   rows) with «Загружаем кабинет…», shown until the gate answers. Sections are inflated on first
   open, so only the active one is laid out; each keeps its own indicator on the first read, and
   the first open of another section paints a section-level «Загружаем раздел…» placeholder before

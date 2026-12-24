@@ -11,22 +11,34 @@
     Title="{loc:Translate Key='Кабинет мастера'}">
 
     <!--
-        Кабинет — один экран с четырьмя разделами, а не пятая вкладка: роль мастера
+        Кабинет — один экран с четырьмя разделами, а не пятая вкладка Shell: роль мастера
         редкая, и вкладка занимала бы место у всех. Разделы — ContentView, которые
         страница создаёт из DI и переключает через IsVisible; они лежат в одной ячейке
         сетки, поэтому переключение не толкает шапку и не пересобирает разметку.
 
-        Состояния гейта (сессия, роль, профиль, загрузка, ошибка) собраны в той же
-        ячейке и показываются взаимоисключающе — так ни одно из них не сдвигает другое.
+        Навигация по разделам — собственная нижняя панель вкладок в последней строке, по
+        виду и поведению как TabBar у AppShell: она не скроллится с содержимым и видна
+        только на готовом гейте. Шапка и содержимое сохраняют свои отступы 16, панель идёт
+        на всю ширину экрана. Корневая сетка держит SafeAreaRegions.Container, поэтому
+        панель стоит над системной навигацией Android и home indicator iOS.
+
+        Состояния гейта (сессия, роль, профиль, загрузка, ошибка) собраны в одной ячейке
+        и показываются взаимоисключающе — так ни одно из них не сдвигает другое.
     -->
-    <Grid Padding="16,12,16,0" RowDefinitions="Auto,Auto,*" RowSpacing="12">
+    <Grid
+        RowDefinitions="Auto,*,Auto"
+        SafeAreaEdges="Container">
 
         <!--
             Шапка: заголовок, подпись, статистика и колокольчик 44×44 с бейджем
             непрочитанных. Заголовок — единственная растягиваемая колонка, поэтому на
             320 pt он переносится на две строки, а обе иконки остаются целыми.
         -->
-        <Grid Grid.Row="0" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+        <Grid
+            Grid.Row="0"
+            Padding="16,12,16,0"
+            ColumnDefinitions="*,Auto,Auto"
+            ColumnSpacing="8">
             <VerticalStackLayout Spacing="2" VerticalOptions="Center">
                 <Label
                     FontFamily="GeistSemiBold"
@@ -42,8 +54,8 @@
 
             <!--
                 Статистика: тот же lucide chart-no-axes-column, что в вебе. Отдельная страница
-                поверх кабинета, а не пятый сегмент: на 320 pt пять равных долей оставили бы
-                подписи без места, а возврат сюда оставляет кабинет и выбранный раздел на
+                поверх кабинета, а не пятая вкладка: на 320 pt четыре доли уже оставляют
+                подписям место, а возврат сюда оставляет кабинет и выбранный раздел на
                 месте. Видимость та же, что у колокольчика: без профиля мастера читать нечего.
             -->
             <Border
@@ -106,57 +118,16 @@
             </Grid>
         </Grid>
 
-        <!-- Сегменты навигации: четыре равных цели 44 pt, строятся из списка разделов. -->
-        <Grid
-            x:Name="SegmentBar"
-            Grid.Row="1"
-            ColumnSpacing="4"
-            IsVisible="{Binding IsReady}" />
-
-        <!--
-            Полоса сегментов на время первой проверки: те же четыре равные доли и
-            ColumnSpacing 4, что у настоящей SegmentBar, и плашки 44 — высота SegmentButton.
-            Она стоит в той же строке 1, поэтому при ответе гейта полоса меняется на месте,
-            а разделы ниже не сдвигаются вниз.
-        -->
         <Grid
             Grid.Row="1"
-            ColumnDefinitions="*,*,*,*"
-            ColumnSpacing="4"
-            IsVisible="{Binding IsFirstLoading}">
-            <Border
-                Grid.Column="0"
-                BackgroundColor="{AppThemeBinding Light={StaticResource Muted}, Dark={StaticResource MutedDark}}"
-                HeightRequest="44"
-                Stroke="Transparent"
-                StrokeShape="RoundRectangle 6" />
-            <Border
-                Grid.Column="1"
-                BackgroundColor="{AppThemeBinding Light={StaticResource Muted}, Dark={StaticResource MutedDark}}"
-                HeightRequest="44"
-                Stroke="Transparent"
-                StrokeShape="RoundRectangle 6" />
-            <Border
-                Grid.Column="2"
-                BackgroundColor="{AppThemeBinding Light={StaticResource Muted}, Dark={StaticResource MutedDark}}"
-                HeightRequest="44"
-                Stroke="Transparent"
-                StrokeShape="RoundRectangle 6" />
-            <Border
-                Grid.Column="3"
-                BackgroundColor="{AppThemeBinding Light={StaticResource Muted}, Dark={StaticResource MutedDark}}"
-                HeightRequest="44"
-                Stroke="Transparent"
-                StrokeShape="RoundRectangle 6" />
-        </Grid>
-
-        <Grid Grid.Row="2" RowDefinitions="Auto,*">
+            Padding="16,12,16,0"
+            RowDefinitions="Auto,*">
 
             <!--
                 Пометка о сохранённых данных: стоит над содержимым ячейки и видна, только когда
                 показанное состояние гейта (роль, онбординг) или бейдж пришли из кэша. Собственная
-                строка Auto не перекрывает шапку и сегменты, а скрытая плашка схлопывает её
-                в ноль и не сдвигает вёрстку.
+                строка Auto не перекрывает шапку и панель вкладок, а скрытая плашка схлопывает
+                её в ноль и не сдвигает вёрстку.
             -->
             <controls:OfflineNoticeView
                 Grid.Row="0"
@@ -170,7 +141,8 @@
                 время, а до их конца ячейка разделов пуста; силуэт сразу говорит, что
                 открылся кабинет, а не пустая страница. Форма повторяет веб-скелетон
                 (frontend/src/components/barber/barber-cabinet-gates.tsx): подпись и три
-                строки разделов; полоса сегментов на время проверки стоит в строке 1.
+                строки разделов; скелетон нижней панели на время проверки стоит в последней
+                строке.
                 Анимации и шиммера нет: скелетон живёт до конца первой проверки, а таймер
                 анимации — лишняя работа UI-потока ровно в тот момент, когда он занят
                 разметкой. Плашки — Muted, рамки карточек — Border, подпись —
@@ -302,7 +274,7 @@
             <!--
                 Плашка первого открытия раздела: разметка нового ContentView и первый проход
                 его ViewModel стоят синхронно, и до их конца тело кабинета пустое — тап по
-                сегменту выглядел бы мёртвым. Она стоит перед SectionsHost, поэтому созданный
+                вкладке выглядел бы мёртвым. Она стоит перед SectionsHost, поэтому созданный
                 раздел всегда перекрывает её; видимость и IsRunning ставит только код.
             -->
             <VerticalStackLayout
@@ -438,6 +410,123 @@
                 </Border>
             </ScrollView>
 
+        </Grid>
+
+        <!--
+            Нижняя панель вкладок: четыре равные доли на всю ширину экрана, как TabBar
+            AppShell. Фон — фон страницы, сверху hairline Border; панель живёт в последней
+            строке и не скроллится с содержимым. Ячейки создаёт BuildTabs из списка разделов,
+            а цвет выбранной вкладки задают состояния Selected/Unselected в CabinetTab.
+            Корневая сетка держит Container, поэтому панель не заезжает под системную
+            навигацию Android и home indicator iOS; ниже неё остаётся фон страницы.
+        -->
+        <Grid
+            Grid.Row="2"
+            BackgroundColor="{AppThemeBinding Light={StaticResource Background}, Dark={StaticResource BackgroundDark}}"
+            IsVisible="{Binding IsReady}"
+            RowDefinitions="1,Auto">
+            <BoxView
+                BackgroundColor="{AppThemeBinding Light={StaticResource Border}, Dark={StaticResource BorderDark}}"
+                HeightRequest="1" />
+            <Grid
+                x:Name="TabBar"
+                Grid.Row="1"
+                ColumnSpacing="0" />
+        </Grid>
+
+        <!--
+            Скелетон нижней панели на время первой проверки: та же hairline и та же высота
+            56 pt, что у настоящих вкладок, поэтому при ответе гейта панель появляется на
+            месте, а содержимое не прыгает. Плашки — Muted: других цветов у скелетона нет.
+        -->
+        <Grid
+            Grid.Row="2"
+            IsVisible="{Binding IsFirstLoading}"
+            RowDefinitions="1,Auto">
+            <BoxView
+                BackgroundColor="{AppThemeBinding Light={StaticResource Border}, Dark={StaticResource BorderDark}}"
+                HeightRequest="1" />
+            <Grid
+                Grid.Row="1"
+                ColumnDefinitions="*,*,*,*"
+                HeightRequest="56">
+                <VerticalStackLayout
+                    Grid.Column="0"
+                    HorizontalOptions="Center"
+                    InputTransparent="True"
+                    Spacing="4"
+                    VerticalOptions="Center">
+                    <Border
+                        BackgroundColor="{AppThemeBinding Light={StaticResource Muted}, Dark={StaticResource MutedDark}}"
+                        HeightRequest="28"
+                        Stroke="Transparent"
+                        StrokeShape="RoundRectangle 14"
+                        WidthRequest="48" />
+                    <Border
+                        BackgroundColor="{AppThemeBinding Light={StaticResource Muted}, Dark={StaticResource MutedDark}}"
+                        HeightRequest="8"
+                        Stroke="Transparent"
+                        StrokeShape="RoundRectangle 4"
+                        WidthRequest="32" />
+                </VerticalStackLayout>
+                <VerticalStackLayout
+                    Grid.Column="1"
+                    HorizontalOptions="Center"
+                    InputTransparent="True"
+                    Spacing="4"
+                    VerticalOptions="Center">
+                    <Border
+                        BackgroundColor="{AppThemeBinding Light={StaticResource Muted}, Dark={StaticResource MutedDark}}"
+                        HeightRequest="28"
+                        Stroke="Transparent"
+                        StrokeShape="RoundRectangle 14"
+                        WidthRequest="48" />
+                    <Border
+                        BackgroundColor="{AppThemeBinding Light={StaticResource Muted}, Dark={StaticResource MutedDark}}"
+                        HeightRequest="8"
+                        Stroke="Transparent"
+                        StrokeShape="RoundRectangle 4"
+                        WidthRequest="32" />
+                </VerticalStackLayout>
+                <VerticalStackLayout
+                    Grid.Column="2"
+                    HorizontalOptions="Center"
+                    InputTransparent="True"
+                    Spacing="4"
+                    VerticalOptions="Center">
+                    <Border
+                        BackgroundColor="{AppThemeBinding Light={StaticResource Muted}, Dark={StaticResource MutedDark}}"
+                        HeightRequest="28"
+                        Stroke="Transparent"
+                        StrokeShape="RoundRectangle 14"
+                        WidthRequest="48" />
+                    <Border
+                        BackgroundColor="{AppThemeBinding Light={StaticResource Muted}, Dark={StaticResource MutedDark}}"
+                        HeightRequest="8"
+                        Stroke="Transparent"
+                        StrokeShape="RoundRectangle 4"
+                        WidthRequest="32" />
+                </VerticalStackLayout>
+                <VerticalStackLayout
+                    Grid.Column="3"
+                    HorizontalOptions="Center"
+                    InputTransparent="True"
+                    Spacing="4"
+                    VerticalOptions="Center">
+                    <Border
+                        BackgroundColor="{AppThemeBinding Light={StaticResource Muted}, Dark={StaticResource MutedDark}}"
+                        HeightRequest="28"
+                        Stroke="Transparent"
+                        StrokeShape="RoundRectangle 14"
+                        WidthRequest="48" />
+                    <Border
+                        BackgroundColor="{AppThemeBinding Light={StaticResource Muted}, Dark={StaticResource MutedDark}}"
+                        HeightRequest="8"
+                        Stroke="Transparent"
+                        StrokeShape="RoundRectangle 4"
+                        WidthRequest="32" />
+                </VerticalStackLayout>
+            </Grid>
         </Grid>
 
     </Grid>
