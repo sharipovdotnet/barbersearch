@@ -1,7 +1,7 @@
 {
   "Бета": "Beta",
-  "Найди мастера и запишись за минуту": "Find a barber and book in a minute",
-  "Поиск по городу, дате, времени, специализации, услуге, дополнительным услугам и типу заведения среди подтверждённых мастеров. Без звонков и переписок.": "Search verified barbers by city, date, time, specialization, service, additional services and establishment type. No calls or messages.",
+  "Найдите мастера по волосам и запишитесь онлайн": "Find a hairdresser or barber and book online",
+  "Барберы, парикмахеры и колористы в барбершопах, парикмахерских и салонах красоты. Выберите город, дату и время — мастер подтвердит запись. Без звонков и переписок.": "Barbers, hairdressers and colorists in barbershops, hair salons and beauty salons. Choose a city, date and time — the specialist confirms your booking. No calls or messages.",
   "Найдите мастера": "Find a barber",
   "По городу и дате: подтверждённые мастера с рейтингом, стажем и салоном.": "By city and date: verified professionals with ratings, experience and a salon.",
   "Выберите время": "Choose a time",
@@ -44,5 +44,5 @@
   "Фильтр оставляет мастеров, свободных в это время. Попробуйте другое время или дату.": "The filter keeps barbers who are free at that time. Try another time or date.",
   "С такими фильтрами никого не нашли": "No one found with these filters",
   "Попробуйте другое время, специализацию, услугу, дополнительную услугу или тип заведения.": "Try another time, specialization, service, additional service or establishment type.",
-  "Klipp — поиск мастеров и запись": "Klipp — find barbers and book"
+  "Klipp — онлайн-запись к мастерам по волосам": "Klipp — online booking for hair specialists"
 }
