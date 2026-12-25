@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { describe, expect, it } from 'vitest'
@@ -100,25 +100,56 @@ function mockMine(body: { request: BarberRequest | null }) {
 }
 
 describe('BecomeABarberPage', () => {
-  it('аноним видит текст, «Войти» и «Зарегистрироваться» — и не делает запросов', () => {
+  it('аноним видит мастерский заголовок, основную регистрацию и вторичный вход — и не делает запросов', () => {
     const paths = recordRequests()
 
     renderPage('anonymous', null)
 
     expect(
-      screen.getByRole('heading', { name: 'Стать мастером', level: 1 })
+      screen.getByRole('heading', {
+        name: 'Вы мастер? Принимайте клиентов',
+        level: 1,
+      })
     ).toBeInTheDocument()
+    expect(document.title).toBe('Принимайте клиентов — Klipp')
     expect(screen.getByText('Что даёт статус мастера')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Войти' })).toBeInTheDocument()
+
+    const createAccount = screen.getByRole('link', {
+      name: /Создать аккаунт и подать заявку/,
+    })
+    expect(createAccount).toHaveAttribute('href', '/register?master=1')
+    // Создание аккаунта — основное действие, вход — вторичное.
+    expect(createAccount).toHaveClass('bg-primary')
+    expect(screen.getByRole('button', { name: 'Войти' })).toHaveClass(
+      'border-border'
+    )
     expect(
-      screen.getByRole('link', { name: /Зарегистрироваться/ })
-    ).toHaveAttribute('href', '/register')
+      screen.getByText(
+        'Создайте аккаунт Klipp — сразу после регистрации откроется анкета мастера. Кабинет мастера откроется после проверки заявки.'
+      )
+    ).toBeInTheDocument()
 
     // Формы и статуса нет: заявку подаёт только вошедший клиент.
     expect(
       screen.queryByRole('button', { name: 'Отправить заявку' })
     ).not.toBeInTheDocument()
     expect(paths).toStrictEqual([])
+  })
+
+  it('«Войти» открывает диалог с мастер-намерением и ссылкой на регистрацию мастера', async () => {
+    const user = userEvent.setup()
+
+    renderPage('anonymous', null)
+
+    await user.click(screen.getByRole('button', { name: 'Войти' }))
+
+    const dialog = await screen.findByRole('dialog')
+    expect(
+      within(dialog).getByText('Войдите, чтобы подать заявку мастера.')
+    ).toBeInTheDocument()
+    expect(
+      within(dialog).getByRole('link', { name: 'Зарегистрироваться' })
+    ).toHaveAttribute('href', '/register?master=1')
   })
 
   it('loading показывает скелетон, unavailable — карточку недоступной сессии', () => {

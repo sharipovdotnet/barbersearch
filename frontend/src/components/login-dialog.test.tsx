@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { LoginDialog } from '@/components/login-dialog'
 import { SessionProvider } from '@/components/session-provider'
 import type { SessionUser } from '@/lib/auth'
+import type { AuthIntent } from '@/lib/register-path'
 import {
   noContent,
   problemDetails,
@@ -25,7 +26,11 @@ const ADMIN: SessionUser = { ...testUser, role: 'Admin' }
 
 /** Диалог живёт внутри настоящей сессии: вход — это `signIn` из `SessionProvider`. */
 function renderDialog(
-  props: { redirectTo?: string | null; onSignedIn?: () => void } = {}
+  props: {
+    redirectTo?: string | null
+    onSignedIn?: () => void
+    intent?: AuthIntent
+  } = {}
 ) {
   render(
     <SessionProvider>
@@ -89,6 +94,51 @@ function loginFailure(status: number, errorCodes: string[]) {
 }
 
 describe('LoginDialog', () => {
+  it('по умолчанию сохраняет клиентское описание и ссылку на /register', async () => {
+    const user = userEvent.setup()
+
+    renderDialog()
+    const dialog = await openDialog(user)
+
+    expect(
+      within(dialog).getByText(
+        'Войдите, чтобы записываться к мастерам и управлять бронированиями.'
+      )
+    ).toBeInTheDocument()
+    expect(
+      within(dialog).getByRole('link', { name: 'Зарегистрироваться' })
+    ).toHaveAttribute('href', '/register')
+  })
+
+  it('в мастер-намерении объясняет заявку и ведёт регистрацию на /register?master=1', async () => {
+    const user = userEvent.setup()
+
+    renderDialog({ intent: 'master' })
+    const dialog = await openDialog(user)
+
+    expect(
+      within(dialog).getByText('Войдите, чтобы подать заявку мастера.')
+    ).toBeInTheDocument()
+    expect(
+      within(dialog).queryByText(
+        'Войдите, чтобы записываться к мастерам и управлять бронированиями.'
+      )
+    ).not.toBeInTheDocument()
+
+    const registerLink = within(dialog).getByRole('link', {
+      name: 'Зарегистрироваться',
+    })
+    expect(registerLink).toHaveAttribute('href', '/register?master=1')
+
+    await user.click(registerLink)
+
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    })
+    expect(window.location.pathname).toBe('/register')
+    expect(window.location.search).toBe('?master=1')
+  })
+
   it('на пустой сабмит показывает обе ошибки и не делает запросов', async () => {
     const user = userEvent.setup()
     const requests = recordRequests()

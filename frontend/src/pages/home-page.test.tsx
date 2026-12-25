@@ -108,3 +108,31 @@ describe('HomePage, карточка самого мастера', () => {
     ).toBeInTheDocument()
   })
 })
+
+/**
+ * Приглашение для мастеров стоит между объяснением записи и выдачей: клиентский
+ * поиск остаётся первым, а мастер видит вход в заявку, не листая до подвала.
+ */
+describe('HomePage, блок для мастеров', () => {
+  it('стоит после «Как это работает» и перед выдачей', () => {
+    renderPage(CLIENT_USER)
+
+    const howItWorks = screen.getByRole('heading', { name: 'Найдите мастера' })
+    const masters = screen.getByRole('heading', {
+      name: 'Вы мастер? Принимайте клиентов',
+    })
+    const results = screen.getByRole('heading', { name: 'Мастера рядом' })
+
+    expect(
+      howItWorks.compareDocumentPosition(masters) &
+        Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+    expect(
+      masters.compareDocumentPosition(results) &
+        Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+    expect(
+      screen.getByRole('link', { name: 'Подать заявку' })
+    ).toHaveAttribute('href', '/become-a-barber')
+  })
+})

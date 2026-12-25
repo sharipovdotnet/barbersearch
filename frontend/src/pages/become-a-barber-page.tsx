@@ -31,13 +31,13 @@ import { BARBER_CABINET_PATH, BARBER_ONBOARDING_PATH } from '@/lib/barber-cabine
 import { BECOME_A_BARBER_PATH } from '@/lib/barber-request-path'
 import type { SessionUser } from '@/lib/auth'
 import type { BarberRequest } from '@/lib/barber-requests'
-import { REGISTER_PATH } from '@/lib/register-path'
+import { REGISTER_MASTER_PATH } from '@/lib/register-path'
 import { isPlainClick, navigate } from '@/lib/router'
 import { cn } from '@/lib/utils'
 import { useI18n } from '@/i18n'
 
 /**
- * Публичная страница «Стать барбером».
+ * Публичная страница входа мастера.
  *
  * Один адрес для трёх состояний: анонимный посетитель читает, что даёт статус
  * барбера (и не делает ни одного запроса), клиент подаёт заявку или видит её
@@ -50,14 +50,14 @@ export function BecomeABarberPage() {
   const { status, user } = useSession()
 
   useEffect(() => {
-    document.title = t('Стать мастером — Klipp')
+    document.title = t('Принимайте клиентов — Klipp')
   }, [t, locale])
 
   return (
     <div className="mx-auto w-full max-w-3xl px-4 py-8 sm:py-10">
       <header className="mb-6">
         <h1 className="font-heading text-3xl font-semibold tracking-tight">
-          {t('Стать мастером')}
+          {t('Вы мастер? Принимайте клиентов')}
         </h1>
         <p className="mt-2 max-w-2xl text-sm text-muted-foreground">
           {t(
@@ -118,17 +118,10 @@ function AnonymousIntro() {
       </Card>
 
       <div className="flex flex-col gap-2 sm:flex-row">
-        <LoginDialog
-          trigger={t('Войти')}
-          variant="default"
-          size="lg"
-          className="h-11 w-full sm:w-auto"
-          redirectTo={BECOME_A_BARBER_PATH}
-        />
         <a
-          href={REGISTER_PATH}
+          href={REGISTER_MASTER_PATH}
           className={cn(
-            buttonVariants({ variant: 'outline', size: 'lg' }),
+            buttonVariants({ variant: 'default', size: 'lg' }),
             'h-11 w-full sm:w-auto'
           )}
           onClick={(event) => {
@@ -137,17 +130,25 @@ function AnonymousIntro() {
             }
 
             event.preventDefault()
-            navigate(REGISTER_PATH)
+            navigate(REGISTER_MASTER_PATH)
           }}
         >
-          {t('Зарегистрироваться')}
+          {t('Создать аккаунт и подать заявку')}
           <ArrowRight data-icon="inline-end" aria-hidden />
         </a>
+        <LoginDialog
+          trigger={t('Войти')}
+          variant="outline"
+          size="lg"
+          className="h-11 w-full sm:w-auto"
+          redirectTo={BECOME_A_BARBER_PATH}
+          intent="master"
+        />
       </div>
 
       <p className="text-xs text-muted-foreground">
         {t(
-          'Заявку может подать только клиент: администратор проверяет её и только потом меняет роль.'
+          'Создайте аккаунт Klipp — сразу после регистрации откроется анкета мастера. Кабинет мастера откроется после проверки заявки.'
         )}
       </p>
     </div>

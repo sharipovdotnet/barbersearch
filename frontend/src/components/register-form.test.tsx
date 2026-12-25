@@ -1,4 +1,10 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { beforeEach, describe, expect, it } from 'vitest'
@@ -7,7 +13,8 @@ import { RegisterForm } from '@/components/register-form'
 import { SessionProvider } from '@/components/session-provider'
 import { FIELD_LIMITS } from '@/lib/field-limits'
 import { PRIVACY_POLICY_VERSION } from '@/lib/legal'
-import { problemDetails, testUser } from '@/test/msw/handlers'
+import type { AuthIntent } from '@/lib/register-path'
+import { noContent, problemDetails, testUser } from '@/test/msw/handlers'
 import { countRequests } from '@/test/msw/requests'
 import { server } from '@/test/msw/server'
 
@@ -28,10 +35,10 @@ const SERVER_TOO_LONG_CODES = [
 ] as const
 
 /** Форма живёт внутри настоящей сессии: успех регистрации — это `signIn` из провайдера. */
-function renderForm() {
+function renderForm(intent?: AuthIntent) {
   render(
     <SessionProvider>
-      <RegisterForm />
+      <RegisterForm intent={intent} />
     </SessionProvider>
   )
 }
@@ -212,6 +219,83 @@ describe('RegisterForm', () => {
       expect(window.location.pathname).toBe('/account/security')
     )
     expect(window.location.search).toBe('?verification=sent')
+  })
+
+  it('в мастер-режиме после 201 и авто-входа ведёт на страницу заявки мастера', async () => {
+    const user = userEvent.setup()
+
+    server.use(
+      http.post('/api/v1/auth/register', () =>
+        HttpResponse.json(
+          { id: '33333333-3333-4333-8333-333333333333' },
+          { status: 201 }
+        )
+      ),
+      http.get('/api/v1/auth/me', () => HttpResponse.json(testUser))
+    )
+
+    renderForm('master')
+    await fillValidForm(user)
+    await user.click(screen.getByRole('checkbox', { name: /Я согласен/ }))
+    await user.click(screen.getByRole('button', { name: 'Зарегистрироваться' }))
+
+    await waitFor(() =>
+      expect(window.location.pathname).toBe('/become-a-barber')
+    )
+    expect(window.location.search).toBe('')
+  })
+
+  it('в мастер-режиме при сбое авто-входа карточка успеха ведёт вход к заявке мастера', async () => {
+    const user = userEvent.setup()
+    let loginAttempts = 0
+
+    server.use(
+      http.post('/api/v1/auth/register', () =>
+        HttpResponse.json(
+          { id: '44444444-4444-4444-8444-444444444444' },
+          { status: 201 }
+        )
+      ),
+      http.post('/api/v1/auth/login/cookie', () => {
+        loginAttempts += 1
+
+        return loginAttempts === 1
+          ? HttpResponse.json(
+              problemDetails(500, {
+                errorCodes: ['auth.login.failed'],
+              }),
+              { status: 500 }
+            )
+          : noContent()
+      }),
+      http.get('/api/v1/auth/me', () => HttpResponse.json(testUser))
+    )
+
+    renderForm('master')
+    await fillValidForm(user)
+    await user.click(screen.getByRole('checkbox', { name: /Я согласен/ }))
+    await user.click(screen.getByRole('button', { name: 'Зарегистрироваться' }))
+
+    expect(
+      await screen.findByText(
+        'Автоматический вход не удался, но аккаунт уже существует — повторно регистрироваться не нужно. Войдите с тем же email и паролем.'
+      )
+    ).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Войти' }))
+
+    const dialog = await screen.findByRole('dialog')
+    expect(
+      within(dialog).getByText('Войдите, чтобы подать заявку мастера.')
+    ).toBeInTheDocument()
+
+    await user.type(within(dialog).getByLabelText('Email'), 'anna@example.com')
+    await user.type(within(dialog).getByLabelText('Пароль'), 'correct-horse-1')
+    await user.click(within(dialog).getByRole('button', { name: 'Войти' }))
+
+    await waitFor(() =>
+      expect(window.location.pathname).toBe('/become-a-barber')
+    )
   })
 
   it('ограничивает имя и фамилию пределом домена', () => {

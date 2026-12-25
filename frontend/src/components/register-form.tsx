@@ -17,6 +17,7 @@ import { PasswordInput } from '@/components/password-input'
 import { useSession } from '@/hooks/use-session'
 import { getLocale, localeTag, t, useI18n } from '@/i18n'
 import { ApiError } from '@/lib/api'
+import { BECOME_A_BARBER_PATH } from '@/lib/barber-request-path'
 import {
   MAX_PASSWORD_LENGTH,
   MIN_PASSWORD_LENGTH,
@@ -30,6 +31,7 @@ import {
   PRIVACY_POLICY_DATE,
   PRIVACY_POLICY_VERSION,
 } from '@/lib/legal'
+import type { AuthIntent } from '@/lib/register-path'
 import { isPlainClick, navigate } from '@/lib/router'
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
@@ -246,15 +248,21 @@ function describeRegisterFailure(error: unknown): RegisterFailure {
 }
 
 /**
- * Форма самостоятельной регистрации клиента.
+ * Форма самостоятельной регистрации.
  *
  * Регистрация только создаёт аккаунт: после `201` форма сама входит тем же паролем и
  * уводит в `/account/security?verification=sent` — на карточку подтверждения адреса,
  * где сервер уже отправил письмо. Если авто-вход не удался, повторять регистрацию
  * нельзя — второй запрос получил бы `409`, поэтому форма заменяется карточкой успеха
- * со входом.
+ * со входом. В мастер-сценарии после регистрации открывается `/become-a-barber`:
+ * там клиент заполняет заявку, а кабинет мастера откроется после её проверки.
  */
-export function RegisterForm() {
+export function RegisterForm({
+  intent = 'client',
+}: {
+  /** Мастер-сценарий меняет адрес после регистрации и текст входа в fallback-карточке. */
+  intent?: AuthIntent
+}) {
   const { t } = useI18n()
   const { signIn } = useSession()
 
@@ -359,7 +367,11 @@ export function RegisterForm() {
         password: trimmed.password,
         rememberMe: false,
       })
-      navigate('/account/security?verification=sent')
+      navigate(
+        intent === 'master'
+          ? BECOME_A_BARBER_PATH
+          : '/account/security?verification=sent'
+      )
     } catch {
       // Карточка успеха вместо ошибки: аккаунт создан, осталось войти вручную.
       setIsPending(false)
@@ -367,7 +379,7 @@ export function RegisterForm() {
   }
 
   if (isCreated) {
-    return <RegistrationCreated />
+    return <RegistrationCreated intent={intent} />
   }
 
   return (
@@ -597,7 +609,7 @@ export function RegisterForm() {
  * Это не ошибка формы: повторная регистрация получила бы `409`, поэтому вместо формы —
  * карточка успеха и обычный диалог входа.
  */
-function RegistrationCreated() {
+function RegistrationCreated({ intent }: { intent: AuthIntent }) {
   const { t } = useI18n()
 
   return (
@@ -615,7 +627,8 @@ function RegistrationCreated() {
         variant="default"
         size="lg"
         className="h-11 w-full sm:h-8"
-        redirectTo="/account"
+        redirectTo={intent === 'master' ? BECOME_A_BARBER_PATH : '/account'}
+        intent={intent}
       />
     </div>
   )

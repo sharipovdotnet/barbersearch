@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react'
 import { BarberResults } from '@/components/home/barber-results'
 import { HomeCta } from '@/components/home/home-cta'
 import { HomeHero } from '@/components/home/home-hero'
+import { HomeMastersCta } from '@/components/home/home-masters-cta'
 import { HowItWorks } from '@/components/home/how-it-works'
 import { useBarberSearch } from '@/hooks/use-barber-search'
 import { useSession } from '@/hooks/use-session'
@@ -65,6 +66,7 @@ export function HomePage() {
         onSearch={handleSearch}
       />
       <HowItWorks />
+      <HomeMastersCta />
       <BarberResults
         items={visibleItems}
         status={search.status}

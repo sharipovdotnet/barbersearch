@@ -7,7 +7,6 @@ import {
   SignInGate,
 } from '@/components/account/account-gates'
 import { AccountShell } from '@/components/account/account-shell'
-import { BarberRequestCard } from '@/components/account/barber-request-card'
 import { BookingList, type BookingsTab } from '@/components/account/booking-list'
 import { buildBookingView, type BookingView } from '@/components/account/booking-view'
 import { CancelBookingDialog } from '@/components/account/cancel-booking-dialog'
@@ -60,14 +59,14 @@ export function AccountPage() {
             'Ближайший визит, история и отмена — без звонков в салон.'
           )}
         >
-          <BookingsCabinet role={user.role} userId={user.id} />
+          <BookingsCabinet userId={user.id} />
         </AccountShell>
       )}
     </AccountAccess>
   )
 }
 
-function BookingsCabinet({ role, userId }: { role: string; userId: string }) {
+function BookingsCabinet({ userId }: { userId: string }) {
   const { t } = useI18n()
   const [tab, setTab] = useState<BookingsTab>('upcoming')
   // История ленивая: на входе в кабинет грузятся только «Предстоящие».
@@ -221,10 +220,6 @@ function BookingsCabinet({ role, userId }: { role: string; userId: string }) {
 
   return (
     <div className="space-y-5">
-      {/* Карточка заявки — только клиенту: барберу и администратору она не нужна.
-          У неё своя загрузка и своя ошибка, поэтому список записей она не блокирует. */}
-      {role === 'Customer' && <BarberRequestCard />}
-
       {announcement && (
         <div
           role="status"
