@@ -60,7 +60,6 @@ function detailTree(
       onVerifyPhone={() => {}}
       onBlockAvatar={() => {}}
       onUnblockAvatar={() => {}}
-      onBack={() => {}}
       {...overrides}
     />
   )
@@ -103,6 +102,20 @@ describe('UserDetail, согласие на обработку персонал�
     })
 
     expect(screen.queryByRole('button', { name: /соглас/i })).not.toBeInTheDocument()
+  })
+})
+
+describe('UserDetail, карточка в модальном диалоге', () => {
+  it('не показывает кнопку «Назад»: закрытием владеет диалог', () => {
+    renderDetail(BASE_USER)
+
+    expect(
+      screen.queryByRole('button', { name: 'Назад' })
+    ).not.toBeInTheDocument()
+    expect(
+      screen.getByRole('heading', { name: 'Анна Иванова', level: 2 })
+    ).toBeInTheDocument()
+    expect(document.getElementById('user-detail')).toBeInTheDocument()
   })
 })
 

@@ -7,8 +7,9 @@ import { AdminReviewsPage } from '../pages/admin-reviews-page'
 /**
  * Фокус после действия в очереди (§4.4).
  *
- * Публикация убирает строку из очереди. Фокус обязан остаться внутри списка
- * (на следующей строке или на заголовке), а не улетать в `<body>`.
+ * Карточка открыта модальным диалогом, а публикация убирает строку из очереди и
+ * переводит диалог на следующий отзыв. Фокус обязан остаться внутри диалога (или
+ * уйти на заголовок списка, если очередь опустела), а не в `<body>`.
  *
  * Спека меняет фикстуры, поэтому живёт в `mutations-chromium` и запускается
  * последней. В `finally` отзыв возвращается в очередь тем же админским API,
@@ -21,41 +22,59 @@ test.use({ storageState: storageStatePath('admin') })
 // публикует строку, которую вторая уже запомнила, и `finally` возвращает в очередь чужой id
 // (404). Файл обязан быть последовательным, как и остальные мутационные сцены.
 test.describe.serial('очередь отзывов: фокус после действия', () => {
-  test('после публикации фокус остаётся в очереди', async ({ page, request }) => {
+  test('после публикации фокус остаётся в диалоге', async ({
+    page,
+    request,
+  }) => {
     const adminReviews = new AdminReviewsPage(page)
 
     await adminReviews.goto()
     await expect(adminReviews.heading).toBeVisible()
     await expect(adminReviews.rows.first()).toBeVisible()
-    await expect(page.locator('#review-detail')).toBeVisible()
 
     const row = adminReviews.rows.first()
     const reviewId = await adminReviews.reviewId(row)
+    const hasNext = (await adminReviews.rows.count()) > 1
 
-    await row.focus()
+    // Auto-open нет: карточка открывается только строкой.
+    await expect(adminReviews.dialog).toHaveCount(0)
+    await row.click()
+    await expect(adminReviews.dialog).toBeVisible()
+    await expect(adminReviews.detail).toBeVisible()
 
     try {
-      await page
-        .locator('#review-detail')
+      await adminReviews.detail
         .getByRole('button', { name: 'Опубликовать' })
         .click()
 
       // Сначала действие должно завершиться: объявление появляется после ответа API.
-      await expect(page.getByText('Отзыв опубликован')).toBeVisible()
+      const announcement = hasNext
+        ? adminReviews.dialog.getByRole('status')
+        : page.getByRole('status').filter({ hasText: 'Отзыв опубликован' })
 
-      const focused = await page.evaluate(() => {
-        const element = document.activeElement
+      await expect(announcement).toContainText('Отзыв опубликован')
 
-        return {
-          isQueueRow: element?.matches('#reviews-list li > button') ?? false,
-          text: element?.textContent?.slice(0, 60) ?? '',
-        }
-      })
+      if (hasNext) {
+        // Пока в очереди есть следующий отзыв, диалог остаётся открытым и
+        // переключается на него; фокус не улетает на скрытую строку списка.
+        await expect(adminReviews.dialog).toBeVisible()
+        await expect(page).toHaveURL(/\/admin\/reviews\/[0-9a-f-]{36}$/)
+        await expect(page).not.toHaveURL(new RegExp(reviewId))
 
-      expect(
-        focused.isQueueRow,
-        `фокус вернулся в очередь, а не в <body>: «${focused.text}»`
-      ).toBe(true)
+        await expect
+          .poll(() =>
+            page.evaluate(
+              () =>
+                document.activeElement?.closest('[role="dialog"]') !== null
+            )
+          )
+          .toBe(true)
+      } else {
+        // Очередь опустела: диалог закрывается, фокус уходит на заголовок.
+        await expect(adminReviews.dialog).toHaveCount(0)
+        await expect(page).toHaveURL(/\/admin\/reviews$/)
+        await expect(adminReviews.heading).toBeFocused()
+      }
     } finally {
       await hidePublishedReview(request, reviewId)
     }
@@ -91,25 +110,43 @@ test.describe.serial('очередь отзывов: фокус после де�
     const row = adminReviews.rows.first()
     const reviewId = await adminReviews.reviewId(row)
 
+    // Auto-open нет: карточка открывается только строкой.
+    await expect(adminReviews.dialog).toHaveCount(0)
+    await row.click()
+    await expect(adminReviews.dialog).toBeVisible()
+
     try {
-      await page
-        .locator('#review-detail')
+      await adminReviews.detail
         .getByRole('button', { name: 'Опубликовать' })
         .click()
 
-      await expect(page.getByText('Отзыв опубликован')).toBeVisible()
-
       if (before === 1) {
-        // Очередь опустела: «0» не рисуется, бейдж исчезает совсем.
+        // Очередь опустела: «0» не рисуется, бейдж исчезает совсем, а диалог
+        // закрывается, потому что следующего отзыва нет.
+        await expect(
+          page.getByRole('status').filter({ hasText: 'Отзыв опубликован' })
+        ).toBeVisible()
         await expect(badge).toHaveCount(0)
+        await expect(adminReviews.dialog).toHaveCount(0)
+        // Очередь опустела: раздел остался, заголовок снова доступен.
+        await expect(adminReviews.heading).toBeVisible()
       } else {
+        await expect(adminReviews.dialog.getByRole('status')).toContainText(
+          'Отзыв опубликован'
+        )
+        // Диалог сам перешёл на следующий отзыв и остался открытым.
+        await expect(adminReviews.dialog).toBeVisible()
+
+        // Рейл — фон под модалкой, поэтому его ссылки недоступны по роли, пока
+        // диалог открыт. Закрываем карточку и только потом читаем бейдж.
+        await page.keyboard.press('Escape')
+        await expect(adminReviews.dialog).toHaveCount(0)
         await expect(badge).toHaveText(String(before - 1))
+        await expect(adminReviews.heading).toBeVisible()
       }
 
-      // Страница та же: на широком экране экран сам открывает следующую строку
-      // очереди, поэтому проверяем раздел, а не точный адрес без карточки.
-      await expect(adminReviews.heading).toBeVisible()
-      await expect(page).toHaveURL(/\/admin\/reviews(?:\/|$)/)
+      // В обоих исходах карточка закрыта и адрес — очередь без id.
+      await expect(page).toHaveURL(/\/admin\/reviews$/)
     } finally {
       await hidePublishedReview(request, reviewId)
     }

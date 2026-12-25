@@ -1,5 +1,5 @@
-import { useState, type ReactNode } from 'react'
-import { ArrowLeft, Loader2, Star } from 'lucide-react'
+import { useState, type ReactNode, type RefObject } from 'react'
+import { Loader2, Star } from 'lucide-react'
 
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -29,25 +29,29 @@ const STARS = [1, 2, 3, 4, 5] as const
  *
  * Текст клиента выводится как текст: React экранирует его, `dangerouslySetInnerHTML`
  * здесь не нужен и запрещён правилами проекта.
+ *
+ * Карточка живёт внутри общей модальной оболочки: закрывает её крестик или
+ * Escape, поэтому собственной кнопки «Назад» здесь нет.
  */
 export function ReviewDetail({
   review,
   tab,
   pendingAction,
   actionError,
+  detailRef,
   onPublish,
   onSkip,
   onHide,
-  onBack,
 }: {
   review: AdminReview
   tab: AdminTab
   pendingAction: 'publish' | 'hide' | null
   actionError: string | null
+  /** Контейнер карточки: в него возвращается фокус после действия. */
+  detailRef: RefObject<HTMLElement | null>
   onPublish: () => void
   onSkip: () => void
   onHide: () => void
-  onBack: () => void
 }) {
   const { t } = useI18n()
   const [isConfirmOpen, setIsConfirmOpen] = useState(false)
@@ -62,27 +66,21 @@ export function ReviewDetail({
 
   return (
     <section
+      ref={detailRef}
       id="review-detail"
       aria-labelledby="review-detail-title"
       aria-busy={isPending}
-      className="overflow-hidden rounded-xl bg-card ring-1 ring-foreground/10"
+      tabIndex={-1}
+      className="min-w-0"
     >
       <h2 id="review-detail-title" className="sr-only">
         {t('Отзыв')}
       </h2>
 
-      <div className="space-y-5 p-4 pb-32 sm:p-5 lg:pb-5">
-        <div className="flex items-center justify-between gap-3">
-          <Button
-            variant="ghost"
-            size="sm"
-            className="h-11 sm:h-7 lg:hidden"
-            onClick={onBack}
-          >
-            <ArrowLeft data-icon="inline-start" aria-hidden />
-            {t('Назад')}
-          </Button>
-          <span className="ml-auto text-xs text-muted-foreground">
+      <div className="space-y-5 p-4 sm:p-5">
+        {/* Справа место под крестик диалога: он лежит поверх содержимого. */}
+        <div className="flex justify-end pr-8">
+          <span className="text-xs text-muted-foreground">
             {tab === 'pending' ? t('На модерации') : t('Опубликован')}
           </span>
         </div>
@@ -164,7 +162,7 @@ export function ReviewDetail({
         </div>
       </div>
 
-      <div className="fixed inset-x-0 bottom-0 z-20 border-t bg-background/95 p-4 backdrop-blur lg:sticky lg:inset-auto lg:bottom-0 lg:z-auto lg:rounded-b-xl">
+      <div className="sticky bottom-0 z-10 border-t bg-popover/95 p-4 backdrop-blur">
         {actionError && (
           <p role="alert" className="mb-3 text-sm text-destructive">
             {actionError}

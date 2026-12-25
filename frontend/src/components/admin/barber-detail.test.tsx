@@ -89,7 +89,6 @@ function detailTree(
       onUnblockPhoto={() => {}}
       onBlockAvatar={() => {}}
       onUnblockAvatar={() => {}}
-      onBack={() => {}}
       {...overrides}
     />
   )

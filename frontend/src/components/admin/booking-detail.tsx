@@ -1,5 +1,5 @@
 import { useState, type ReactNode, type RefObject } from 'react'
-import { ArrowLeft, Circle, Loader2, TriangleAlert } from 'lucide-react'
+import { Circle, Loader2, TriangleAlert } from 'lucide-react'
 
 import { BookingStatusBadge } from '@/components/booking-status-badge'
 import { BookingPriceDialog } from '@/components/booking-price-dialog'
@@ -56,12 +56,14 @@ export type BookingActionKind = 'cancel' | 'noShow'
  * `PUT api/v1/bookings/{id}/price`: сумма доступна в любом статусе, кроме отмены и
  * неявки, а каждая правка пишет `booking.updated` с `changes.price` — экран
  * этого не обещает словами, но журнал её показывает.
+ *
+ * Карточка живёт внутри общей модальной оболочки: закрывает её крестик или
+ * Escape, поэтому собственной кнопки «Назад» здесь нет.
  */
 export function BookingDetail({
   booking,
   headingRef,
   onReload,
-  onBack,
   onRequiresSignIn,
   onActingChange,
 }: {
@@ -69,9 +71,8 @@ export function BookingDetail({
   headingRef: RefObject<HTMLHeadingElement | null>
   /** Перечитать карточку и список: статус в строке списка уже устарел. */
   onReload: () => void
-  onBack: () => void
   onRequiresSignIn: () => void
-  /** Экран останавливает опрос, пока идёт отмена или неявка. */
+  /** Экран останавливает опрос, пока идёт отмена, неявка или правка цены. */
   onActingChange?: (isActing: boolean) => void
 }) {
   const { t } = useI18n()
@@ -215,36 +216,27 @@ export function BookingDetail({
       id="booking-detail"
       aria-labelledby="booking-detail-title"
       aria-busy={pending !== null}
-      className="overflow-hidden rounded-xl bg-card ring-1 ring-foreground/10"
+      className="min-w-0"
     >
       <div className="space-y-5 p-4 sm:p-5">
-        <div className="flex items-center justify-between gap-3">
-          <Button
-            variant="ghost"
-            size="sm"
-            className="h-11 sm:h-7 lg:hidden"
-            onClick={onBack}
-          >
-            <ArrowLeft data-icon="inline-start" aria-hidden />
-            {t('Назад')}
-          </Button>
-          <div className="ml-auto">
+        {/* Справа место под крестик диалога: он лежит поверх содержимого. */}
+        <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2 pr-8">
+          <div className="min-w-0">
+            <h2
+              id="booking-detail-title"
+              ref={headingRef}
+              tabIndex={-1}
+              className="scroll-mt-20 font-heading text-xl leading-tight font-semibold tracking-tight"
+            >
+              {t('Бронь')}
+            </h2>
+            <p className="mt-0.5 text-sm break-words text-muted-foreground">
+              {formatAdminBookingTime(booking)} · {customerName}
+            </p>
+          </div>
+          <div className="shrink-0">
             <BookingStatusBadge status={booking.status} />
           </div>
-        </div>
-
-        <div className="min-w-0">
-          <h2
-            id="booking-detail-title"
-            ref={headingRef}
-            tabIndex={-1}
-            className="scroll-mt-20 font-heading text-xl leading-tight font-semibold tracking-tight"
-          >
-            {t('Бронь')}
-          </h2>
-          <p className="mt-0.5 text-sm break-words text-muted-foreground">
-            {formatAdminBookingTime(booking)} · {customerName}
-          </p>
         </div>
 
         {announcement && (
@@ -552,28 +544,7 @@ function BookingActionDialog({
   )
 }
 
-/** Заглушка правой колонки, пока бронь не выбрана. */
-export function BookingDetailPlaceholder() {
-  const { t } = useI18n()
-
-  return (
-    <div className="flex min-h-64 flex-col items-center justify-center gap-3 rounded-xl border border-dashed px-6 py-10 text-center">
-      <div className="flex size-10 items-center justify-center rounded-full bg-muted">
-        <Circle className="size-4 text-muted-foreground" aria-hidden />
-      </div>
-      <div className="space-y-1">
-        <p className="font-medium">{t('Выберите бронь')}</p>
-        <p className="mx-auto max-w-sm text-sm text-muted-foreground">
-          {t(
-            'Слева список: откройте строку, чтобы увидеть клиента, мастера и действия поддержки.'
-          )}
-        </p>
-      </div>
-    </div>
-  )
-}
-
-/** Состояние правой колонки: загрузка, ошибка или потерянная бронь. */
+/** Состояние карточки в диалоге: загрузка, ошибка или потерянная бронь. */
 export function BookingDetailState({
   status,
   error,

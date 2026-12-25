@@ -1,12 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
-import {
-  ArrowLeft,
-  CheckCircle2,
-  Inbox,
-  TriangleAlert,
-  X,
-} from 'lucide-react'
+import { CheckCircle2, Inbox, TriangleAlert, X } from 'lucide-react'
 
+import { AdminDetailDialog } from '@/components/admin/admin-detail-dialog'
 import { AdminSignInGate } from '@/components/admin/admin-gate'
 import { AdminPageHeader } from '@/components/admin/admin-page-header'
 import { ModerationRulesDialog } from '@/components/admin/moderation-rules-dialog'
@@ -18,7 +13,6 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { useAdminReview } from '@/hooks/use-admin-review'
 import { useAdminReviewList } from '@/hooks/use-admin-review-list'
 import { useAutoRefresh } from '@/hooks/use-auto-refresh'
-import { useMediaQuery } from '@/hooks/use-media-query'
 import { useNow } from '@/hooks/use-now'
 import { useI18n } from '@/i18n'
 import {
@@ -33,7 +27,6 @@ import type { AdminTab } from '@/lib/admin-path'
 import { reviewsPath } from '@/lib/admin-path'
 import { notifyAdminQueuesChanged } from '@/lib/admin-queues'
 import { navigate } from '@/lib/router'
-import { cn } from '@/lib/utils'
 
 type Announcement = {
   text: string
@@ -52,8 +45,9 @@ type PendingAction = {
 /**
  * Экран «Отзывы»: очередь, деталь и действия модерации.
  *
- * Сетка — split-view на широком экране; на телефоне список и деталь сменяют друг друга,
- * а выбранная карточка живёт в адресе, поэтому перезагрузка не теряет контекст.
+ * Выбранный отзыв живёт в адресе, поэтому перезагрузка не теряет контекст.
+ * Список занимает всю ширину на любой ширине экрана, а карточка открывается
+ * поверх него модальным диалогом; закрытие убирает id из адреса и сохраняет вкладку.
  */
 export function ReviewsScreen({
   tab,
@@ -68,14 +62,24 @@ export function ReviewsScreen({
     reviewId === null
       ? null
       : (list.items.find((review) => review.id === reviewId) ?? null)
+  // Карточка по прямому адресу читается и при ошибке очереди: иначе диалог
+  // остался бы на скелетоне и закрыл собой «Повторить» у списка.
   const detail = useAdminReview(
     reviewId,
-    list.status === 'ready' && !listItem
+    reviewId !== null &&
+      listItem === null &&
+      (list.status === 'ready' || list.status === 'error')
   )
   const review = listItem ?? detail.review
-  const isWide = useMediaQuery('(min-width: 1024px)')
   const now = useNow()
   const headingRef = useRef<HTMLHeadingElement | null>(null)
+  // Контейнер карточки: после действия фокус может потеряться из-за disabled
+  // на кнопке — возвращаем его сюда.
+  const detailRef = useRef<HTMLElement | null>(null)
+  // Строка, открывшая диалог: на неё возвращается фокус после закрытия.
+  const triggerRef = useRef<HTMLElement | null>(null)
+  // Было ли действие в процессе: отличает завершение от первого рендера.
+  const wasActingRef = useRef(false)
 
   const [pendingAction, setPendingAction] = useState<PendingAction>(null)
   const [actionFailure, setActionFailure] = useState<{
@@ -83,15 +87,39 @@ export function ReviewsScreen({
     message: string
   } | null>(null)
   const [announcement, setAnnouncement] = useState<Announcement | null>(null)
-  const [focusRequest, setFocusRequest] = useState<{ id: string | null } | null>(
-    null
-  )
   const [requiresSignIn, setRequiresSignIn] = useState(false)
 
   const actionError =
     review && actionFailure?.reviewId === review.id
       ? actionFailure.message
       : null
+
+  // Chromium снимает фокус с кнопки, когда она становится disabled. После
+  // завершения действия возвращаем его в карточку, если он потерялся; если
+  // пользователь уже перевёл фокус на другой элемент диалога, не перехватываем.
+  useEffect(() => {
+    const wasActing = wasActingRef.current
+    wasActingRef.current = pendingAction !== null
+
+    if (!wasActing || pendingAction !== null) {
+      return
+    }
+
+    const card = detailRef.current
+
+    if (card === null || !card.isConnected) {
+      return
+    }
+
+    const dialog = card.closest('[role="dialog"]')
+    const active = document.activeElement
+
+    if (active instanceof HTMLElement && dialog?.contains(active) === true) {
+      return
+    }
+
+    card.focus({ preventScroll: true })
+  }, [pendingAction])
 
   // Очередь модерации меняется и без текущего администратора: новый отзыв от
   // клиента или решение второго админа. Пока идёт действие или загрузка страницы,
@@ -119,29 +147,6 @@ export function ReviewsScreen({
     },
   })
 
-  // На широком экране очередь открывается с первой карточкой; на телефоне — со списка.
-  useEffect(() => {
-    if (
-      !isWide ||
-      reviewId ||
-      list.status !== 'ready' ||
-      list.items.length === 0
-    ) {
-      return
-    }
-
-    navigate(reviewsPath(tab, list.items[0].id), { replace: true })
-  }, [isWide, reviewId, list.status, list.items, tab])
-
-  // На телефоне деталь заменяет список — переход должен начинаться сверху.
-  useEffect(() => {
-    if (!reviewId || isWide) {
-      return
-    }
-
-    window.scrollTo({ top: 0 })
-  }, [reviewId, isWide])
-
   function nextIdFor(target: AdminReview): string | null {
     const index = list.items.findIndex((item) => item.id === target.id)
 
@@ -156,19 +161,10 @@ export function ReviewsScreen({
     const nextId = nextIdFor(target)
 
     list.removeItem(target.id)
-    setFocusRequest({ id: nextId })
     navigate(
       nextId ? reviewsPath(tab, nextId) : reviewsPath(tab),
       { replace: true }
     )
-
-    // Если очередь опустела, строки для фокуса нет: возвращаем его на заголовок,
-    // а не отпускаем в <body>.
-    if (!nextId) {
-      window.requestAnimationFrame(() => {
-        window.requestAnimationFrame(() => headingRef.current?.focus())
-      })
-    }
   }
 
   async function handlePublish(target: AdminReview) {
@@ -312,21 +308,29 @@ export function ReviewsScreen({
       index >= 0 ? list.items[index + 1]?.id : list.items[0]?.id
 
     if (nextId) {
-      setFocusRequest({ id: nextId })
       navigate(reviewsPath(tab, nextId))
       return
     }
 
+    // Последний отзыв пропущен: дальше идти некуда, возвращаемся к очереди,
+    // а объявление покажется уже в списке, когда диалог закроется.
     setAnnouncement({
       text: t('Это последний отзыв в загруженной очереди.'),
     })
+    navigate(reviewsPath(tab))
   }
 
-  function handleBack() {
-    if (reviewId) {
-      setFocusRequest({ id: reviewId })
-    }
+  function handleSelect(id: string) {
+    // Запоминаем строку-триггер: после закрытия диалога фокус вернётся на неё,
+    // а не в <body> (при прямом заходе — на заголовок страницы).
+    const active = document.activeElement
+    triggerRef.current =
+      active instanceof HTMLElement && active !== document.body ? active : null
+    setActionFailure(null)
+    navigate(reviewsPath(tab, id))
+  }
 
+  function handleClose() {
     navigate(reviewsPath(tab))
   }
 
@@ -334,6 +338,26 @@ export function ReviewsScreen({
     setActionFailure(null)
     list.refresh()
   }
+
+  const announcementNode =
+    announcement === null ? null : (
+      <ReviewsAnnouncement
+        announcement={announcement}
+        pendingAction={pendingAction}
+        onUndo={() => {
+          void handleUndo(announcement)
+        }}
+        onDismiss={() => setAnnouncement(null)}
+      />
+    )
+  // Ошибка тихого обновления списка видна и с открытой карточкой: фон под
+  // модалкой инертен, поэтому тот же alert рендерится внутри диалога.
+  const refreshAlert =
+    list.refreshError === null ? null : (
+      <p role="alert" className="text-sm text-destructive">
+        {list.refreshError}
+      </p>
+    )
 
   const returnTo = reviewId ? reviewsPath(tab, reviewId) : reviewsPath(tab)
 
@@ -352,93 +376,46 @@ export function ReviewsScreen({
   }
 
   const isEmpty =
-    list.status === 'ready' && list.items.length === 0 && !reviewId
-  const showGrid =
-    list.status === 'ready' && (list.items.length > 0 || reviewId !== null)
-  const isMobileDetail = !isWide && reviewId !== null
+    list.status === 'ready' && list.items.length === 0 && reviewId === null
 
   return (
     <div className="space-y-5">
-      {isMobileDetail && (
-        <h1 ref={headingRef} tabIndex={-1} className="sr-only">
-          {t('Отзывы')}
-        </h1>
-      )}
+      <AdminPageHeader
+        title={t('Отзывы')}
+        description={
+          tab === 'pending'
+            ? t(
+                'Скрытые отзывы ждут решения. Пока отзыв скрыт, он не влияет на рейтинг мастера.'
+              )
+            : t(
+                'Опубликованные отзывы можно скрыть: он исчезнет с карточки мастера и вернётся на модерацию.'
+              )
+        }
+        headingRef={headingRef}
+        updatedAt={list.updatedAt}
+        isRefreshing={list.isRefreshing}
+        refreshDisabled={list.status === 'loading'}
+        onRefresh={handleRefresh}
+      />
 
-      {!isMobileDetail && (
-        <AdminPageHeader
-          title={t('Отзывы')}
-          description={
-            tab === 'pending'
-              ? t(
-                  'Скрытые отзывы ждут решения. Пока отзыв скрыт, он не влияет на рейтинг мастера.'
-                )
-              : t(
-                  'Опубликованные отзывы можно скрыть: он исчезнет с карточки мастера и вернётся на модерацию.'
-                )
-          }
-          headingRef={headingRef}
-          updatedAt={list.updatedAt}
-          isRefreshing={list.isRefreshing}
-          refreshDisabled={list.status === 'loading'}
-          onRefresh={handleRefresh}
+      {reviewId === null && refreshAlert}
+
+      {reviewId === null && announcementNode}
+
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        <ReviewTabs
+          tab={tab}
+          onChange={(next) => {
+            triggerRef.current = null
+            setAnnouncement(null)
+            setActionFailure(null)
+            navigate(reviewsPath(next))
+          }}
         />
-      )}
+        <ModerationRulesDialog />
+      </div>
 
-      {list.refreshError && (
-        <p role="alert" className="text-sm text-destructive">
-          {list.refreshError}
-        </p>
-      )}
-
-      {announcement && (
-        <div
-          role="status"
-          className="flex flex-wrap items-start justify-between gap-2 rounded-lg border bg-muted/50 px-3 py-2 text-sm"
-        >
-          <p className="min-w-0 flex-1">{announcement.text}</p>
-          <div className="flex items-center gap-1">
-            {announcement.undo && (
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={pendingAction !== null}
-                onClick={() => {
-                  void handleUndo(announcement)
-                }}
-              >
-                {announcement.undo.label}
-              </Button>
-            )}
-            <button
-              type="button"
-              aria-label={t('Скрыть сообщение')}
-              className="rounded-md p-1 text-muted-foreground transition-colors hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
-              onClick={() => setAnnouncement(null)}
-            >
-              <X className="size-3.5" aria-hidden />
-            </button>
-          </div>
-        </div>
-      )}
-
-      {!isMobileDetail && (
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-          <ReviewTabs
-            tab={tab}
-            onChange={(next) => {
-              setAnnouncement(null)
-              setActionFailure(null)
-              navigate(reviewsPath(next))
-            }}
-          />
-          <ModerationRulesDialog />
-        </div>
-      )}
-
-      {list.status === 'loading' && (
-        <ReviewsSkeleton detailOnly={isMobileDetail} />
-      )}
+      {list.status === 'loading' && <ReviewsSkeleton />}
 
       {list.status === 'error' && (
         <ReviewsError
@@ -455,14 +432,13 @@ export function ReviewsScreen({
         />
       )}
 
-      {showGrid && (
-        <div
-          id="reviews-panel"
-          role="tabpanel"
-          aria-labelledby={`reviews-tab-${tab}`}
-          className="grid gap-5 lg:grid-cols-[20rem_minmax(0,1fr)] lg:items-start"
-        >
-          <div className={cn('min-w-0', reviewId ? 'hidden lg:block' : 'block')}>
+      {list.status === 'ready' &&
+        (list.items.length > 0 || reviewId !== null) && (
+          <div
+            id="reviews-panel"
+            role="tabpanel"
+            aria-labelledby={`reviews-tab-${tab}`}
+          >
             {list.items.length > 0 ? (
               <ReviewQueue
                 items={list.items}
@@ -476,15 +452,7 @@ export function ReviewsScreen({
                 isLoadingPage={list.isLoadingPage}
                 pageError={list.pageError}
                 focusTargetRef={headingRef}
-                focusRequest={focusRequest}
-                // Панель детали рендерится только вместе с выбранным отзывом:
-                // на телефоне список живёт без неё, и `aria-controls` вести
-                // в пустоту не должен.
-                detailPanelId={review ? 'review-detail' : null}
-                onSelect={(id) => {
-                  setActionFailure(null)
-                  navigate(reviewsPath(tab, id))
-                }}
+                onSelect={handleSelect}
                 onPrev={list.goPrev}
                 onNext={list.goNext}
               />
@@ -494,80 +462,71 @@ export function ReviewsScreen({
               </p>
             )}
           </div>
+        )}
 
-          <div className={cn('min-w-0', reviewId ? 'block' : 'hidden lg:block')}>
-            {review ? (
-              <ReviewDetail
-                review={review}
-                tab={tab}
-                pendingAction={
-                  pendingAction?.reviewId === review.id
-                    ? pendingAction.kind
-                    : null
-                }
-                actionError={actionError}
-                onPublish={() => {
-                  void handlePublish(review)
-                }}
-                onSkip={handleSkip}
-                onHide={() => {
-                  void handleHide(review)
-                }}
-                onBack={handleBack}
+      {reviewId !== null && (
+        <AdminDetailDialog
+          title={t('Отзыв')}
+          onClose={handleClose}
+          finalFocus={() => {
+            const trigger = triggerRef.current
+
+            return trigger !== null && trigger.isConnected
+              ? trigger
+              : headingRef.current
+          }}
+        >
+          {(refreshAlert !== null || announcementNode !== null) && (
+            <div className="space-y-3 pt-4 pr-12 pl-4 sm:pt-5 sm:pr-14 sm:pl-5">
+              {refreshAlert}
+              {announcementNode}
+            </div>
+          )}
+
+          {review ? (
+            <ReviewDetail
+              detailRef={detailRef}
+              review={review}
+              tab={tab}
+              pendingAction={
+                pendingAction?.reviewId === review.id
+                  ? pendingAction.kind
+                  : null
+              }
+              actionError={actionError}
+              onPublish={() => {
+                void handlePublish(review)
+              }}
+              onSkip={handleSkip}
+              onHide={() => {
+                void handleHide(review)
+              }}
+            />
+          ) : (
+            <div className="p-4 sm:p-5">
+              <DetailState
+                status={detail.status}
+                error={detail.error}
+                onRetry={detail.reload}
               />
-            ) : (
-              <div className="space-y-3">
-                {isMobileDetail && (
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    className="h-11 sm:h-7"
-                    onClick={handleBack}
-                  >
-                    <ArrowLeft data-icon="inline-start" aria-hidden />
-                    {t('Назад')}
-                  </Button>
-                )}
-                <DetailState
-                  hasSelection={reviewId !== null}
-                  status={detail.status}
-                  error={detail.error}
-                  onRetry={detail.reload}
-                />
-              </div>
-            )}
-          </div>
-        </div>
+            </div>
+          )}
+        </AdminDetailDialog>
       )}
     </div>
   )
 }
 
-function ReviewsSkeleton({ detailOnly = false }: { detailOnly?: boolean }) {
+function ReviewsSkeleton() {
   const { t } = useI18n()
 
   return (
-    <div
-      className={cn(
-        'grid gap-5',
-        !detailOnly && 'lg:grid-cols-[20rem_minmax(0,1fr)]'
-      )}
-      aria-busy="true"
-    >
+    <div className="space-y-3" aria-busy="true">
       <p role="status" className="sr-only">
         {t('Загружаем отзывы…')}
       </p>
-      {!detailOnly && (
-        <div className="space-y-2" aria-hidden>
-          <Skeleton className="h-4 w-32" />
-          <Skeleton className="h-96 rounded-xl" />
-        </div>
-      )}
-      <div className="space-y-4" aria-hidden>
-        <Skeleton className="h-12 w-40" />
-        <Skeleton className="h-6 w-80" />
-        <Skeleton className="h-64 rounded-xl" />
-      </div>
+      <Skeleton className="h-4 w-32" aria-hidden />
+      <Skeleton className="h-96 rounded-xl" aria-hidden />
     </div>
   )
 }
@@ -661,36 +620,64 @@ function ReviewsEmpty({
   )
 }
 
+/**
+ * Результат действия и отмена. Один и тот же блок живёт в списке и внутри
+ * открытого диалога: фон под модалкой инертен, поэтому объявление должно быть
+ * в диалоге. Одновременно рендерится только один экземпляр.
+ */
+function ReviewsAnnouncement({
+  announcement,
+  pendingAction,
+  onUndo,
+  onDismiss,
+}: {
+  announcement: Announcement
+  pendingAction: PendingAction
+  onUndo: () => void
+  onDismiss: () => void
+}) {
+  const { t } = useI18n()
+
+  return (
+    <div
+      role="status"
+      className="flex flex-wrap items-start justify-between gap-2 rounded-lg border bg-muted/50 px-3 py-2 text-sm"
+    >
+      <p className="min-w-0 flex-1">{announcement.text}</p>
+      <div className="flex items-center gap-1">
+        {announcement.undo && (
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={pendingAction !== null}
+            onClick={onUndo}
+          >
+            {announcement.undo.label}
+          </Button>
+        )}
+        <button
+          type="button"
+          aria-label={t('Скрыть сообщение')}
+          className="rounded-md p-1 text-muted-foreground transition-colors hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
+          onClick={onDismiss}
+        >
+          <X className="size-3.5" aria-hidden />
+        </button>
+      </div>
+    </div>
+  )
+}
+
 function DetailState({
-  hasSelection,
   status,
   error,
   onRetry,
 }: {
-  hasSelection: boolean
   status: 'idle' | 'loading' | 'ready' | 'error' | 'notFound'
   error: string | null
   onRetry: () => void
 }) {
   const { t } = useI18n()
-
-  if (!hasSelection) {
-    return (
-      <div className="flex min-h-64 flex-col items-center justify-center gap-3 rounded-xl border border-dashed px-6 py-10 text-center">
-        <div className="flex size-10 items-center justify-center rounded-full bg-muted">
-          <Inbox className="size-4 text-muted-foreground" aria-hidden />
-        </div>
-        <div className="space-y-1">
-          <p className="font-medium">{t('Выберите отзыв')}</p>
-          <p className="mx-auto max-w-sm text-sm text-muted-foreground">
-            {t(
-              'Слева очередь: откройте строку, чтобы прочитать текст и контекст визита.'
-            )}
-          </p>
-        </div>
-      </div>
-    )
-  }
 
   if (status === 'notFound') {
     return (

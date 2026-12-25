@@ -1,11 +1,11 @@
-import { useEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { Inbox, TriangleAlert, X } from 'lucide-react'
 
+import { AdminDetailDialog } from '@/components/admin/admin-detail-dialog'
 import { AdminSignInGate } from '@/components/admin/admin-gate'
 import { AdminPageHeader } from '@/components/admin/admin-page-header'
 import {
   BarberRequestDetail,
-  BarberRequestDetailPlaceholder,
   BarberRequestDetailState,
 } from '@/components/admin/barber-request-detail'
 import { BarberRequestList } from '@/components/admin/barber-request-list'
@@ -14,7 +14,6 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { useAdminBarberRequest } from '@/hooks/use-admin-barber-request'
 import { useAdminBarberRequestList } from '@/hooks/use-admin-barber-request-list'
 import { useAutoRefresh } from '@/hooks/use-auto-refresh'
-import { useMediaQuery } from '@/hooks/use-media-query'
 import { useI18n } from '@/i18n'
 import {
   ADMIN_BARBER_REQUEST_FILTER_LABELS,
@@ -38,8 +37,9 @@ import { cn } from '@/lib/utils'
  *
  * Фильтр живёт в `?status=` (очередь — по умолчанию, все заявки — `all`), выбранная
  * заявка — в пути: перезагрузка не теряет ни фильтр, ни карточку, а карточка не
- * может принадлежать чужой выборке. На широком экране список и карточка стоят
- * рядом, на телефоне карточка заменяет список.
+ * может принадлежать чужой выборке. Список занимает всю ширину, а карточка
+ * открывается поверх него модальным диалогом на любой ширине; закрытие убирает id
+ * из адреса и возвращает к списку с тем же фильтром.
  *
  * Счётчиков нет: API отдаёт курсорную страницу без `total`. После решения строка
  * обновляется локально (в очереди — исчезает), затем список и карточка тихо
@@ -55,9 +55,10 @@ export function BarberRequestsScreen({
   const { t } = useI18n()
   const list = useAdminBarberRequestList(status)
   const detail = useAdminBarberRequest(requestId)
-  const isWide = useMediaQuery('(min-width: 1024px)')
   const headingRef = useRef<HTMLHeadingElement | null>(null)
   const detailHeadingRef = useRef<HTMLHeadingElement | null>(null)
+  // Строка, открывшая диалог: на неё возвращается фокус после закрытия.
+  const triggerRef = useRef<HTMLElement | null>(null)
 
   const [requiresSignIn, setRequiresSignIn] = useState(false)
   const [announcement, setAnnouncement] = useState<string | null>(null)
@@ -82,38 +83,29 @@ export function BarberRequestsScreen({
     },
   })
 
-  // На телефоне карточка заменяет список — переход должен начинаться сверху.
-  useEffect(() => {
-    if (!requestId || isWide) {
-      return
-    }
-
-    window.scrollTo({ top: 0 })
-  }, [requestId, isWide])
-
-  // На широком экране первая строка открывается сразу: пустая правая колонка
-  // выглядит как ошибка загрузки.
-  useEffect(() => {
-    if (
-      !isWide ||
-      requestId ||
-      list.status !== 'ready' ||
-      list.items.length === 0
-    ) {
-      return
-    }
-
-    navigate(barberRequestsPath(list.items[0].id, status), { replace: true })
-  }, [isWide, requestId, list.status, list.items, status])
-
   const isEmpty =
     list.status === 'ready' && list.items.length === 0 && requestId === null
-  const isMobileDetail = !isWide && requestId !== null
-  const showGrid =
-    list.status === 'ready' && (list.items.length > 0 || requestId !== null)
   // Локальная константа, а не `detail.request` в JSX: замыкания обработчиков
   // должны видеть уже сужённый тип, а не «может быть null».
   const selectedRequest = detail.request
+  // Объявление ставится внутрь модального диалога, пока он открыт: фон под ним
+  // `aria-hidden`, и `role="status"` там был бы недоступен скринридеру. Когда
+  // диалог закрыт, то же объявление живёт в списке. Одновременно оно одно.
+  const announcementNode =
+    announcement === null ? null : (
+      <RequestsAnnouncement
+        message={announcement}
+        onDismiss={() => setAnnouncement(null)}
+      />
+    )
+  // Ошибка тихого обновления списка видна и с открытой заявкой: фон под
+  // модалкой инертен, поэтому тот же alert рендерится внутри диалога.
+  const refreshAlert =
+    list.refreshError === null ? null : (
+      <p role="alert" className="text-sm text-destructive">
+        {list.refreshError}
+      </p>
+    )
 
   function handleFilterChange(next: AdminBarberRequestFilter) {
     if (next === status) {
@@ -121,23 +113,23 @@ export function BarberRequestsScreen({
     }
 
     // Фильтр — часть выборки: переход в адрес без id закрывает карточку прошлой
-    // выборки, а на широком экране автовыбор откроет первую строку новой.
+    // выборки и сбрасывает строку-триггер.
+    triggerRef.current = null
     setAnnouncement(null)
     navigate(barberRequestsPath(null, next))
   }
 
   function handleSelect(id: string) {
+    // Запоминаем строку-триггер: после закрытия диалога фокус вернётся на неё,
+    // а не в <body> (при прямом заходе — на заголовок страницы).
+    const active = document.activeElement
+    triggerRef.current =
+      active instanceof HTMLElement && active !== document.body ? active : null
     navigate(barberRequestsPath(id, status))
   }
 
-  function handleBack() {
+  function handleClose() {
     navigate(barberRequestsPath(null, status))
-
-    // Фокус возвращается на заголовок, а не в <body>: на телефоне списка ещё нет,
-    // пока страница не перерисовалась.
-    window.requestAnimationFrame(() => {
-      window.requestAnimationFrame(() => headingRef.current?.focus())
-    })
   }
 
   /**
@@ -225,77 +217,48 @@ export function BarberRequestsScreen({
 
   return (
     <div className="space-y-5">
-      {isMobileDetail && (
-        <h1 ref={headingRef} tabIndex={-1} className="sr-only">
-          {t('Заявки')}
-        </h1>
-      )}
+      <AdminPageHeader
+        title={t('Заявки')}
+        description={t(
+          'Клиенты просят роль мастера: проверьте заявку и примите решение. Одобрение сразу меняет роль, отказ требует причину.'
+        )}
+        headingRef={headingRef}
+        updatedAt={list.updatedAt}
+        isRefreshing={list.isRefreshing}
+        refreshDisabled={list.isLoadingPage || list.status === 'loading'}
+        onRefresh={list.refresh}
+      />
 
-      {!isMobileDetail && (
-        <AdminPageHeader
-          title={t('Заявки')}
-          description={t(
-            'Клиенты просят роль мастера: проверьте заявку и примите решение. Одобрение сразу меняет роль, отказ требует причину.'
-          )}
-          headingRef={headingRef}
-          updatedAt={list.updatedAt}
-          isRefreshing={list.isRefreshing}
-          refreshDisabled={list.isLoadingPage || list.status === 'loading'}
-          onRefresh={list.refresh}
-        />
-      )}
+      {requestId === null && refreshAlert}
 
-      {list.refreshError && (
-        <p role="alert" className="text-sm text-destructive">
-          {list.refreshError}
-        </p>
-      )}
+      {requestId === null && announcementNode}
 
-      {announcement && (
-        <div
-          role="status"
-          className="flex flex-wrap items-start justify-between gap-2 rounded-lg border bg-muted/50 px-3 py-2 text-sm"
-        >
-          <p className="min-w-0 flex-1">{announcement}</p>
-          <button
-            type="button"
-            aria-label={t('Скрыть сообщение')}
-            className="rounded-md p-1 text-muted-foreground transition-colors hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
-            onClick={() => setAnnouncement(null)}
-          >
-            <X className="size-3.5" aria-hidden />
-          </button>
-        </div>
-      )}
+      <div
+        role="group"
+        aria-label={t('Какие заявки показать')}
+        className="inline-flex items-center gap-0.5 self-start rounded-lg bg-muted p-0.5"
+      >
+        {ADMIN_BARBER_REQUEST_FILTERS.map((item) => {
+          const isSelected = item === status
 
-      {!isMobileDetail && (
-        <div
-          role="group"
-          aria-label={t('Какие заявки показать')}
-          className="inline-flex items-center gap-0.5 self-start rounded-lg bg-muted p-0.5"
-        >
-          {ADMIN_BARBER_REQUEST_FILTERS.map((item) => {
-            const isSelected = item === status
-
-            return (
-              <button
-                key={item}
-                type="button"
-                aria-pressed={isSelected}
-                onClick={() => handleFilterChange(item)}
-                className={cn(
-                  'inline-flex h-11 items-center rounded-md px-3 text-sm transition-colors outline-none focus-visible:ring-3 focus-visible:ring-ring/50 sm:h-7',
-                  isSelected
-                    ? 'bg-background font-medium text-foreground shadow-sm ring-1 ring-foreground/10'
-                    : 'text-muted-foreground hover:text-foreground'
-                )}
-              >
-                {t(ADMIN_BARBER_REQUEST_FILTER_LABELS[item])}
-              </button>
-            )
-          })}
-        </div>
-      )}
+          return (
+            <button
+              key={item}
+              type="button"
+              aria-pressed={isSelected}
+              onClick={() => handleFilterChange(item)}
+              className={cn(
+                'inline-flex h-11 items-center rounded-md px-3 text-sm transition-colors outline-none focus-visible:ring-3 focus-visible:ring-ring/50 sm:h-7',
+                isSelected
+                  ? 'bg-background font-medium text-foreground shadow-sm ring-1 ring-foreground/10'
+                  : 'text-muted-foreground hover:text-foreground'
+              )}
+            >
+              {t(ADMIN_BARBER_REQUEST_FILTER_LABELS[item])}
+            </button>
+          )
+        })}
+      </div>
 
       {list.status === 'loading' && <RequestsSkeleton />}
 
@@ -308,56 +271,104 @@ export function BarberRequestsScreen({
 
       {isEmpty && <RequestsEmpty status={status} />}
 
-      {showGrid && (
-        <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_22rem] lg:items-start">
-          <div className={cn('min-w-0', requestId ? 'hidden lg:block' : 'block')}>
-            {list.items.length > 0 ? (
-              <BarberRequestList
-                items={list.items}
-                status={status}
-                selectedId={requestId}
-                offset={list.offset}
-                pageIndex={list.pageIndex}
-                hasPrev={list.hasPrev}
-                hasNext={list.hasNext}
-                isLoadingPage={list.isLoadingPage}
-                pageError={list.pageError}
-                focusTargetRef={headingRef}
-                onSelect={handleSelect}
-                onPrev={list.goPrev}
-                onNext={list.goNext}
-              />
-            ) : (
-              <p className="text-sm text-muted-foreground">
-                {t('В загруженной странице нет заявок.')}
-              </p>
-            )}
-          </div>
+      {list.status === 'ready' && list.items.length > 0 && (
+        <BarberRequestList
+          items={list.items}
+          status={status}
+          selectedId={requestId}
+          offset={list.offset}
+          pageIndex={list.pageIndex}
+          hasPrev={list.hasPrev}
+          hasNext={list.hasNext}
+          isLoadingPage={list.isLoadingPage}
+          pageError={list.pageError}
+          focusTargetRef={headingRef}
+          onSelect={handleSelect}
+          onPrev={list.goPrev}
+          onNext={list.goNext}
+        />
+      )}
 
-          <div className={cn('min-w-0', requestId ? 'block' : 'hidden lg:block')}>
-            {selectedRequest ? (
-              <BarberRequestDetail
-                request={selectedRequest}
-                headingRef={detailHeadingRef}
-                onApprove={() => runAction('approve', selectedRequest, null)}
-                onReject={(reason) =>
-                  runAction('reject', selectedRequest, reason)
-                }
-                onBack={handleBack}
-              />
-            ) : requestId ? (
+      {list.status === 'ready' &&
+        list.items.length === 0 &&
+        requestId !== null && (
+          <p className="text-sm text-muted-foreground">
+            {t('В загруженной странице нет заявок.')}
+          </p>
+        )}
+
+      {requestId !== null && (
+        <AdminDetailDialog
+          title={t('Заявка')}
+          onClose={handleClose}
+          finalFocus={() => {
+            const trigger = triggerRef.current
+
+            return trigger !== null && trigger.isConnected
+              ? trigger
+              : headingRef.current
+          }}
+        >
+          {(refreshAlert !== null || announcementNode !== null) && (
+            <div className="space-y-3 pt-4 pr-12 pb-0 pl-4 sm:pt-5 sm:pr-12 sm:pb-0 sm:pl-5">
+              {refreshAlert}
+              {announcementNode}
+            </div>
+          )}
+
+          {selectedRequest ? (
+            <BarberRequestDetail
+              key={selectedRequest.id}
+              request={selectedRequest}
+              headingRef={detailHeadingRef}
+              onApprove={() => runAction('approve', selectedRequest, null)}
+              onReject={(reason) =>
+                runAction('reject', selectedRequest, reason)
+              }
+            />
+          ) : (
+            <div className="p-4 sm:p-5">
               <BarberRequestDetailState
                 status={detail.status}
                 error={detail.error}
                 onRetry={detail.reload}
-                onBack={handleBack}
+                onBack={handleClose}
               />
-            ) : (
-              <BarberRequestDetailPlaceholder />
-            )}
-          </div>
-        </div>
+            </div>
+          )}
+        </AdminDetailDialog>
       )}
+    </div>
+  )
+}
+
+/**
+ * Объявление о результате решения. Одна и та же разметка живёт и в списке, и
+ * внутри открытого диалога — в зависимости от того, где сейчас фокус.
+ */
+function RequestsAnnouncement({
+  message,
+  onDismiss,
+}: {
+  message: string
+  onDismiss: () => void
+}) {
+  const { t } = useI18n()
+
+  return (
+    <div
+      role="status"
+      className="flex flex-wrap items-start justify-between gap-2 rounded-lg border bg-muted/50 px-3 py-2 text-sm"
+    >
+      <p className="min-w-0 flex-1">{message}</p>
+      <button
+        type="button"
+        aria-label={t('Скрыть сообщение')}
+        className="rounded-md p-1 text-muted-foreground transition-colors hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
+        onClick={onDismiss}
+      >
+        <X className="size-3.5" aria-hidden />
+      </button>
     </div>
   )
 }

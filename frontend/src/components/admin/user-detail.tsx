@@ -1,11 +1,5 @@
 import { useState, type ReactNode } from 'react'
-import {
-  ArrowLeft,
-  Circle,
-  Loader2,
-  TriangleAlert,
-  Users,
-} from 'lucide-react'
+import { Circle, Loader2, TriangleAlert } from 'lucide-react'
 
 import { AvatarModeration } from '@/components/admin/avatar-moderation'
 import {
@@ -91,7 +85,6 @@ export function UserDetail({
   onVerifyPhone,
   onBlockAvatar,
   onUnblockAvatar,
-  onBack,
 }: {
   user: AdminUserDetail
   /** Собственный аккаунт администратора: роль и доступ здесь не меняются. */
@@ -105,7 +98,6 @@ export function UserDetail({
   onVerifyPhone: () => void
   onBlockAvatar: () => void
   onUnblockAvatar: () => void
-  onBack: () => void
 }) {
   const { t } = useI18n()
   const name = getUserDisplayName(user)
@@ -119,23 +111,13 @@ export function UserDetail({
       id="user-detail"
       aria-labelledby="user-detail-title"
       aria-busy={pendingAction !== null}
-      className="overflow-hidden rounded-xl bg-card ring-1 ring-foreground/10"
+      className="min-w-0"
     >
       <div className="space-y-5 p-4 sm:p-5">
-        <div className="flex items-center justify-between gap-3">
-          <Button
-            variant="ghost"
-            size="sm"
-            className="h-11 sm:h-7 lg:hidden"
-            onClick={onBack}
-          >
-            <ArrowLeft data-icon="inline-start" aria-hidden />
-            {t('Назад')}
-          </Button>
-          <div className="ml-auto flex flex-wrap items-center justify-end gap-1.5">
-            <UserRoleBadge role={user.role} />
-            <UserStatusBadge isActive={user.isActive} />
-          </div>
+        {/* Справа место под крестик диалога: он лежит поверх содержимого. */}
+        <div className="flex flex-wrap items-center justify-end gap-1.5 pr-8">
+          <UserRoleBadge role={user.role} />
+          <UserStatusBadge isActive={user.isActive} />
         </div>
 
         <AvatarModeration
@@ -646,38 +628,17 @@ function UserActions({
   )
 }
 
-/** Заглушка правой колонки, пока пользователь не выбран. */
-export function UserDetailPlaceholder() {
-  const { t } = useI18n()
-
-  return (
-    <div className="flex min-h-64 flex-col items-center justify-center gap-3 rounded-xl border border-dashed px-6 py-10 text-center">
-      <div className="flex size-10 items-center justify-center rounded-full bg-muted">
-        <Users className="size-4 text-muted-foreground" aria-hidden />
-      </div>
-      <div className="space-y-1">
-        <p className="font-medium">{t('Выберите пользователя')}</p>
-        <p className="mx-auto max-w-sm text-sm text-muted-foreground">
-          {t(
-            'Слева список: откройте строку, чтобы увидеть контакты, роль и подтверждения.'
-          )}
-        </p>
-      </div>
-    </div>
-  )
-}
-
-/** Состояние правой колонки: загрузка, ошибка или потерянный пользователь. */
+/** Состояние карточки: загрузка, ошибка или потерянный пользователь. */
 export function UserDetailState({
   status,
   error,
   onRetry,
-  onBack,
+  onClose,
 }: {
   status: AdminUserDetailStatus
   error: string | null
   onRetry: () => void
-  onBack: () => void
+  onClose: () => void
 }) {
   const { t } = useI18n()
 
@@ -699,7 +660,7 @@ export function UserDetailState({
           size="sm"
           variant="outline"
           className="h-11 sm:h-7"
-          onClick={onBack}
+          onClick={onClose}
         >
           {t('К списку')}
         </Button>

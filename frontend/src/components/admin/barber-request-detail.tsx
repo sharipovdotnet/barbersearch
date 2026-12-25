@@ -1,5 +1,5 @@
 import { useState, type ReactNode, type RefObject } from 'react'
-import { ArrowLeft, Circle, FileText, TriangleAlert } from 'lucide-react'
+import { Circle, TriangleAlert } from 'lucide-react'
 
 import { BarberRequestStatusBadge } from '@/components/admin/barber-request-list'
 import { BarberRequestActionDialog } from '@/components/admin/barber-request-action-dialog'
@@ -21,20 +21,20 @@ import { formatDateTime, formatExperience } from '@/lib/format'
  * Действия доступны только у `Pending`: повторное решение сервер
  * отклонит `409`, поэтому кнопок у разобранной заявки нет. Оба решения
  * подтверждаются `alertdialog`; диалог остаётся открытым, пока не придёт ответ.
+ * Собственной кнопки «Назад» у карточки нет: она открывается в модальном диалоге,
+ * закрытием управляет сам диалог.
  */
 export function BarberRequestDetail({
   request,
   headingRef,
   onApprove,
   onReject,
-  onBack,
 }: {
   request: AdminBarberRequest
   headingRef: RefObject<HTMLHeadingElement | null>
   /** `null` — успех; строка — русский текст ошибки для диалога. */
   onApprove: () => Promise<string | null>
   onReject: (reason: string) => Promise<string | null>
-  onBack: () => void
 }) {
   const { t } = useI18n()
   const [target, setTarget] = useState<AdminBarberRequestAction | null>(null)
@@ -52,20 +52,12 @@ export function BarberRequestDetail({
     <section
       id="barber-request-detail"
       aria-labelledby="barber-request-detail-title"
-      className="overflow-hidden rounded-xl bg-card ring-1 ring-foreground/10"
+      className="min-w-0"
     >
       <div className="space-y-5 p-4 sm:p-5">
-        <div className="flex items-center justify-between gap-3">
-          <Button
-            variant="ghost"
-            size="sm"
-            className="h-11 sm:h-7 lg:hidden"
-            onClick={onBack}
-          >
-            <ArrowLeft data-icon="inline-start" aria-hidden />
-            {t('Назад')}
-          </Button>
-          <BarberRequestStatusBadge status={request.status} className="ml-auto" />
+        {/* Справа место под крестик диалога: он лежит поверх содержимого. */}
+        <div className="flex items-center justify-end gap-3 pr-8">
+          <BarberRequestStatusBadge status={request.status} />
         </div>
 
         <div className="min-w-0">
@@ -215,28 +207,7 @@ export function BarberRequestDetail({
   )
 }
 
-/** Заглушка правой колонки, пока заявка не выбрана. */
-export function BarberRequestDetailPlaceholder() {
-  const { t } = useI18n()
-
-  return (
-    <div className="flex min-h-64 flex-col items-center justify-center gap-3 rounded-xl border border-dashed px-6 py-10 text-center">
-      <div className="flex size-10 items-center justify-center rounded-full bg-muted">
-        <FileText className="size-4 text-muted-foreground" aria-hidden />
-      </div>
-      <div className="space-y-1">
-        <p className="font-medium">{t('Выберите заявку')}</p>
-        <p className="mx-auto max-w-sm text-sm text-muted-foreground">
-          {t(
-            'Слева очередь: откройте строку, чтобы увидеть ответы заявителя и принять решение.'
-          )}
-        </p>
-      </div>
-    </div>
-  )
-}
-
-/** Состояние правой колонки: загрузка, ошибка или потерянная заявка. */
+/** Состояние карточки: загрузка, ошибка или потерянная заявка. */
 export function BarberRequestDetailState({
   status,
   error,

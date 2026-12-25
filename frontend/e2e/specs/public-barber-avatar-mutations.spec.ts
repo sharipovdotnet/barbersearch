@@ -275,8 +275,10 @@ test.describe('публичный аватар барбера: мутации', 
 
       await adminPage.goto(`/admin/barbers/${PROFILE_ID}`)
 
+      const barberDialog = adminPage.getByRole('dialog', { name: 'Мастер' })
       const detail = adminPage.locator('#barber-detail')
 
+      await expect(barberDialog).toBeVisible()
       await expect(detail).toBeVisible()
       await expect(detail.locator('[data-slot="avatar-image"]')).toHaveAttribute(
         'src',
@@ -310,7 +312,7 @@ test.describe('публичный аватар барбера: мутации', 
         detail.getByRole('button', { name: SHOW_PHOTO })
       ).toBeVisible()
       await expect(
-        adminPage
+        barberDialog
           .getByRole('status')
           .filter({ hasText: 'Фото скрыто: его больше нет в публичных местах.' })
       ).toBeVisible()
@@ -401,8 +403,10 @@ test.describe('публичный аватар барбера: мутации', 
 
       await adminPage.goto(`/admin/barbers/${PROFILE_ID}`)
 
+      const barberDialog = adminPage.getByRole('dialog', { name: 'Мастер' })
       const detail = adminPage.locator('#barber-detail')
 
+      await expect(barberDialog).toBeVisible()
       await expect(
         detail.getByText('Фото скрыто', { exact: true })
       ).toBeVisible()
@@ -411,7 +415,7 @@ test.describe('публичный аватар барбера: мутации', 
       await detail.getByRole('button', { name: SHOW_PHOTO }).click()
 
       await expect(
-        adminPage
+        barberDialog
           .getByRole('status')
           .filter({ hasText: 'Фото снова видно всем.' })
       ).toBeVisible()

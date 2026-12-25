@@ -10,6 +10,7 @@ import { barbersPath } from '@/lib/admin-path'
 import { formatRating, formatReviewsCount, getInitials } from '@/lib/format'
 import { avatarImageSource } from '@/lib/media'
 import { formatPageRange } from '@/lib/paging'
+import { isPlainClick } from '@/lib/router'
 import { cn } from '@/lib/utils'
 
 /**
@@ -83,6 +84,9 @@ export function BarberList({
           <tbody>
             {items.map((barber) => {
               const isSelected = barber.id === selectedId
+              const rowId = `barber-row-${barber.id}`
+              // Ссылка занимает только первую ячейку, а видимая строка шире:
+              // имя из остальных ячеек собираем тем же текстом.
 
               return (
                 <tr
@@ -92,29 +96,58 @@ export function BarberList({
                     'cursor-pointer border-b transition-colors last:border-b-0',
                     isSelected ? 'bg-muted/60' : 'hover:bg-muted/30'
                   )}
-                  onClick={() => onSelect(barber.id)}
+                  onClick={(event) => {
+                    if (!isPlainClick(event)) {
+                      return
+                    }
+
+                    // Клик по ячейке вне ссылки: фокусируем ссылку строки,
+                    // чтобы экран запомнил её как триггер возврата фокуса.
+                    event.currentTarget
+                      .querySelector('a')
+                      ?.focus({ preventScroll: true })
+                    onSelect(barber.id)
+                  }}
                 >
                   <td className="px-3 py-3 align-middle">
                     <a
                       href={barbersPath(barber.id, status)}
                       aria-current={isSelected ? 'true' : undefined}
+                      aria-labelledby={`${rowId}-identity ${rowId}-grade ${rowId}-rating ${rowId}-status`}
                       className="block rounded-md outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
                       onClick={(event) => {
+                        if (!isPlainClick(event)) {
+                          return
+                        }
+
                         event.preventDefault()
+                        // Ссылка сама обрабатывает обычный клик: не даём
+                        // обработчику строки выбрать того же барбера второй раз.
+                        event.stopPropagation()
+                        event.currentTarget.focus({ preventScroll: true })
                         onSelect(barber.id)
                       }}
                     >
-                      <BarberIdentity barber={barber} />
+                      <BarberIdentity
+                        barber={barber}
+                        id={`${rowId}-identity`}
+                      />
                     </a>
                   </td>
                   <td className="px-3 py-3 align-middle whitespace-nowrap">
-                    {t(BARBER_GRADE_LABELS[barber.grade])}
+                    <span id={`${rowId}-grade`}>
+                      {t(BARBER_GRADE_LABELS[barber.grade])}
+                    </span>
                   </td>
                   <td className="px-3 py-3 align-middle whitespace-nowrap">
-                    <BarberRating barber={barber} />
+                    <span id={`${rowId}-rating`}>
+                      <BarberRating barber={barber} />
+                    </span>
                   </td>
                   <td className="px-3 py-3 align-middle">
-                    <BarberStatusBadge barber={barber} />
+                    <span id={`${rowId}-status`}>
+                      <BarberStatusBadge barber={barber} />
+                    </span>
                   </td>
                 </tr>
               )
@@ -130,7 +163,14 @@ export function BarberList({
                 aria-current={barber.id === selectedId ? 'true' : undefined}
                 className="block space-y-2 p-3 transition-colors outline-none focus-visible:ring-3 focus-visible:ring-ring/50 hover:bg-muted/30"
                 onClick={(event) => {
+                  if (!isPlainClick(event)) {
+                    return
+                  }
+
                   event.preventDefault()
+                  // Safari и тач не фокусируют ссылку кликом: ставим фокус
+                  // сами, чтобы экран запомнил строку-триггер для возврата.
+                  event.currentTarget.focus({ preventScroll: true })
                   onSelect(barber.id)
                 }}
               >
@@ -171,11 +211,17 @@ export function BarberList({
  * а бейджи говорят, что публично кадра нет. Приоритет: скрыто администратором →
  * отклонено → на проверке.
  */
-export function BarberIdentity({ barber }: { barber: AdminBarber }) {
+export function BarberIdentity({
+  barber,
+  id,
+}: {
+  barber: AdminBarber
+  id?: string
+}) {
   const { t } = useI18n()
 
   return (
-    <div className="flex min-w-0 items-center gap-2.5">
+    <div id={id} className="flex min-w-0 items-center gap-2.5">
       <Avatar size="sm">
         {barber.avatarUrl && (
           <AvatarImage {...avatarImageSource(barber.avatarUrl)} alt="" />

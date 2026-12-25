@@ -3,7 +3,13 @@ import { expect, type Locator, type Page } from '@playwright/test'
 import { pageSize } from '../fixtures/accounts'
 import { ListPagerComponent } from './list-pager-component'
 
-/** `/admin/users` — список пользователей: фильтры, поиск, карточка. */
+/**
+ * `/admin/users` — список пользователей: фильтры, поиск и модальная карточка.
+ *
+ * Строка списка — настоящая ссылка `/admin/users/{id}`; выбранный аккаунт
+ * открывается поверх списка диалогом «Пользователь». Пока диалог открыт, фон
+ * инертен, поэтому фильтры, поиск и пейджер доступны только после закрытия.
+ */
 export class AdminUsersPage {
   readonly page: Page
   readonly pager: ListPagerComponent
@@ -26,11 +32,27 @@ export class AdminUsersPage {
   }
 
   get rows(): Locator {
-    return this.list.locator('li > button')
+    return this.list.locator('li > a')
   }
 
+  /** Выбранная строка: `aria-current="page"` у ссылки открытого аккаунта. */
   get selectedRow(): Locator {
-    return this.list.locator('button[aria-current="true"]')
+    return this.list.locator('a[aria-current="page"]')
+  }
+
+  /** Модальный диалог карточки: Base UI `role="dialog"` с именем «Пользователь». */
+  get dialog(): Locator {
+    return this.page.getByRole('dialog', { name: 'Пользователь' })
+  }
+
+  /** Содержимое карточки внутри диалога. */
+  get detail(): Locator {
+    return this.page.locator('#user-detail')
+  }
+
+  /** Крестик диалога: закрывает карточку и возвращает фокус строке-триггеру. */
+  get closeButton(): Locator {
+    return this.dialog.getByRole('button', { name: 'Закрыть', exact: true })
   }
 
   get statusFilter(): Locator {
@@ -51,6 +73,12 @@ export class AdminUsersPage {
 
   async waitForFirstPage(): Promise<void> {
     await expect(this.rows).toHaveCount(pageSize.admin)
+  }
+
+  /** Закрывает карточку крестиком и ждёт, пока диалог исчезнет из DOM. */
+  async closeDialog(): Promise<void> {
+    await this.closeButton.click()
+    await expect(this.dialog).toHaveCount(0)
   }
 
   async selectStatus(name: string): Promise<void> {

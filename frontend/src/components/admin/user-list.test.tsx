@@ -1,9 +1,30 @@
 import { render, screen, waitFor } from '@testing-library/react'
-import { describe, expect, it } from 'vitest'
+import userEvent from '@testing-library/user-event'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { UserIdentity } from '@/components/admin/user-list'
+import { UserIdentity, UserList } from '@/components/admin/user-list'
+import type { AdminUserRow } from '@/lib/admin-users'
 import type { PhotoModerationStatus } from '@/lib/photo-moderation'
 import { stubImageLoading } from '@/test/image'
+
+/**
+ * jsdom не умеет открывать новую вкладку и печатает «Not implemented: navigation»
+ * на непрехваченный Ctrl/Cmd-клик по ссылке. Гасим только такой переход:
+ * проверяем обработчик строки, а не браузерную навигацию.
+ */
+function preventModifiedClickNavigation(event: MouseEvent) {
+  if (event.ctrlKey || event.metaKey) {
+    event.preventDefault()
+  }
+}
+
+beforeEach(() => {
+  document.addEventListener('click', preventModifiedClickNavigation)
+})
+
+afterEach(() => {
+  document.removeEventListener('click', preventModifiedClickNavigation)
+})
 
 /**
  * Строка пользователя: фото владельца, инициалы без фото и текстовый бейдж
@@ -22,6 +43,118 @@ const USER = {
   isAvatarBlocked: false,
   avatarModerationStatus: 'Approved' as PhotoModerationStatus,
 }
+
+const ROW: AdminUserRow = {
+  id: '9e000000-0000-4000-8000-000000000101',
+  email: USER.email,
+  firstName: USER.firstName,
+  lastName: USER.lastName,
+  avatarUrl: null,
+  isAvatarBlocked: false,
+  avatarModerationStatus: 'Approved',
+  role: 'Customer',
+  isActive: true,
+  isEmailVerified: true,
+  isPhoneVerified: false,
+  barberProfileId: null,
+  lastLoginAt: null,
+  createdAt: '2026-10-01T10:00:00Z',
+}
+
+const OTHER_ROW: AdminUserRow = {
+  ...ROW,
+  id: '9e000000-0000-4000-8000-000000000102',
+  email: 'boris@barbersearch.test',
+  firstName: 'Борис',
+  lastName: 'Петров',
+  role: 'Barber',
+}
+
+describe('UserList: строки-ссылки', () => {
+  it('каждая строка — настоящая ссылка с именем из видимого текста', async () => {
+    const user = userEvent.setup()
+    const onSelect = vi.fn()
+    const before = window.location.pathname
+
+    render(
+      <UserList
+        items={[ROW, OTHER_ROW]}
+        selectedId={OTHER_ROW.id}
+        offset={0}
+        pageIndex={0}
+        hasPrev={false}
+        hasNext={false}
+        isLoadingPage={false}
+        pageError={null}
+        focusTargetRef={{ current: null }}
+        onSelect={onSelect}
+        onPrev={() => {}}
+        onNext={() => {}}
+      />
+    )
+
+    const anna = screen.getByRole('link', { name: /Анна Иванова/ })
+
+    expect(anna).toHaveAttribute('href', `/admin/users/${ROW.id}`)
+    expect(anna).not.toHaveAttribute('aria-label')
+    expect(anna).not.toHaveAttribute('aria-current')
+
+    const boris = screen.getByRole('link', { name: /Борис Петров/ })
+
+    expect(boris).toHaveAttribute('href', `/admin/users/${OTHER_ROW.id}`)
+    expect(boris).toHaveAttribute('aria-current', 'page')
+    expect(
+      screen.queryByRole('button', { name: /Анна Иванова/ })
+    ).not.toBeInTheDocument()
+
+    await user.click(anna)
+
+    expect(onSelect).toHaveBeenCalledWith(ROW.id)
+    // Клик по ссылке остаётся внутри SPA: браузерный переход не происходит.
+    expect(window.location.pathname).toBe(before)
+  })
+
+  it('клик с модификатором не выбирает строку, а обычный выбирает и фокусирует ссылку', async () => {
+    const user = userEvent.setup()
+    const onSelect = vi.fn()
+    const before = window.location.pathname
+
+    render(
+      <UserList
+        items={[ROW, OTHER_ROW]}
+        selectedId={null}
+        offset={0}
+        pageIndex={0}
+        hasPrev={false}
+        hasNext={false}
+        isLoadingPage={false}
+        pageError={null}
+        focusTargetRef={{ current: null }}
+        onSelect={onSelect}
+        onPrev={() => {}}
+        onNext={() => {}}
+      />
+    )
+
+    const anna = screen.getByRole('link', { name: /Анна Иванова/ })
+
+    await user.keyboard('{Control>}')
+    await user.click(anna)
+    await user.keyboard('{/Control}')
+    await user.keyboard('{Meta>}')
+    await user.click(anna)
+    await user.keyboard('{/Meta}')
+
+    expect(onSelect).not.toHaveBeenCalled()
+    expect(window.location.pathname).toBe(before)
+
+    await user.click(anna)
+
+    expect(onSelect).toHaveBeenCalledTimes(1)
+    expect(onSelect).toHaveBeenCalledWith(ROW.id)
+    expect(anna).toHaveFocus()
+  })
+})
 
 describe('UserIdentity: аватар', () => {
   it('показывает изображение, когда у пользователя есть фото', async () => {

@@ -630,6 +630,10 @@ test.describe('фотографии портфолио: мутации', () => {
 
       await adminPage.goto(`/admin/barbers/${PROFILE_ID}`)
 
+      const barberDialog = adminPage.getByRole('dialog', { name: 'Мастер' })
+
+      await expect(barberDialog).toBeVisible()
+
       // Карточка грузится по id напрямую: фильтр списка на неё не влияет.
       await expect(adminPage.locator('#barber-detail')).toBeVisible()
 
@@ -685,7 +689,7 @@ test.describe('фотографии портфолио: мутации', () => {
         photos.getByText('Скрыто администратором', { exact: true })
       ).toBeVisible()
       await expect(
-        adminPage
+        barberDialog
           .getByRole('status')
           .filter({ hasText: 'Фото скрыто: его больше нет на публичной карточке.' })
       ).toBeVisible()
@@ -732,7 +736,7 @@ test.describe('фотографии портфолио: мутации', () => {
 
       await expect(photos.getByText('Опубликовано', { exact: true })).toBeVisible()
       await expect(
-        adminPage
+        barberDialog
           .getByRole('status')
           .filter({ hasText: 'Фото снова на публичной карточке.' })
       ).toBeVisible()

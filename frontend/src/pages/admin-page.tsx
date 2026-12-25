@@ -155,7 +155,7 @@ export function AdminPage() {
   }
 
   if (route.kind === 'summary') {
-    // Полноэкранной карточки у сводки нет, поэтому рейл остаётся и на мобильном.
+    // У сводки нет карточки: счётчики и ссылки живут на одной странице.
     return (
       <AdminShell>
         <SummaryScreen />
@@ -174,7 +174,7 @@ export function AdminPage() {
 
   if (route.kind === 'barbers') {
     return (
-      <AdminShell hideRailOnMobile={route.barberId !== null}>
+      <AdminShell>
         <BarbersScreen barberId={route.barberId} status={route.status} />
       </AdminShell>
     )
@@ -182,7 +182,7 @@ export function AdminPage() {
 
   if (route.kind === 'users') {
     return (
-      <AdminShell hideRailOnMobile={route.userId !== null}>
+      <AdminShell>
         <UsersScreen userId={route.userId} />
       </AdminShell>
     )
@@ -190,7 +190,7 @@ export function AdminPage() {
 
   if (route.kind === 'barberRequests') {
     return (
-      <AdminShell hideRailOnMobile={route.requestId !== null}>
+      <AdminShell>
         <BarberRequestsScreen
           requestId={route.requestId}
           status={route.status}
@@ -217,7 +217,7 @@ export function AdminPage() {
 
   if (route.kind === 'bookings') {
     return (
-      <AdminShell hideRailOnMobile={route.bookingId !== null}>
+      <AdminShell>
         <BookingsScreen bookingId={route.bookingId} />
       </AdminShell>
     )
@@ -225,7 +225,7 @@ export function AdminPage() {
 
   if (route.kind === 'support') {
     return (
-      <AdminShell hideRailOnMobile={route.requestId !== null}>
+      <AdminShell>
         <SupportScreen requestId={route.requestId} status={route.status} />
       </AdminShell>
     )
@@ -240,7 +240,7 @@ export function AdminPage() {
   }
 
   return (
-    <AdminShell hideRailOnMobile={route.reviewId !== null}>
+    <AdminShell>
       <ReviewsScreen tab={route.tab} reviewId={route.reviewId} />
     </AdminShell>
   )
@@ -249,24 +249,21 @@ export function AdminPage() {
 /**
  * Каркас раздела администрирования: рейл и экран.
  *
+ * Рейл остаётся видимым на всех ширинах: карточка раздела открывается модальным
+ * диалогом поверх списка, а не заменяет его на мобильном.
+ *
  * Внутри — `AdminQueuesProvider`: один опрос сводки обслуживает и счётчики рейла,
  * и экран «Сводка». Провайдер стоит здесь, а не на каждом экране, потому что
  * переходы между разделами не должны заводить новый запрос; ветки `AdminPage`
  * возвращают один и тот же `AdminShell`, поэтому его состояние переживает навигацию.
  */
-function AdminShell({
-  children,
-  hideRailOnMobile = false,
-}: {
-  children: ReactNode
-  hideRailOnMobile?: boolean
-}) {
+function AdminShell({ children }: { children: ReactNode }) {
   return (
     <AdminQueuesProvider>
       <div className="mx-auto grid w-full max-w-6xl gap-6 px-4 py-6 lg:grid-cols-[13rem_minmax(0,1fr)] lg:items-start lg:py-8">
         {/* `min-w-0` на обоих столбцах: без него горизонтальный рейл растягивает
             grid-элемент по min-content, и страница получает горизонтальный скролл на 320. */}
-        <div className={hideRailOnMobile ? 'hidden min-w-0 lg:block' : 'min-w-0'}>
+        <div className="min-w-0">
           <AdminRail />
         </div>
         <div className="min-w-0">{children}</div>

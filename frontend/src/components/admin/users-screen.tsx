@@ -1,14 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import { Inbox, Search, TriangleAlert, Users, X } from 'lucide-react'
 
+import { AdminDetailDialog } from '@/components/admin/admin-detail-dialog'
 import { AdminSignInGate } from '@/components/admin/admin-gate'
 import { AdminPageHeader } from '@/components/admin/admin-page-header'
 import { CreateUserDialog } from '@/components/admin/create-user-dialog'
-import {
-  UserDetail,
-  UserDetailPlaceholder,
-  UserDetailState,
-} from '@/components/admin/user-detail'
+import { UserDetail, UserDetailState } from '@/components/admin/user-detail'
 import { UserList } from '@/components/admin/user-list'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -16,7 +13,6 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { useAdminUser } from '@/hooks/use-admin-user'
 import { useAdminUserList } from '@/hooks/use-admin-user-list'
 import { useAutoRefresh } from '@/hooks/use-auto-refresh'
-import { useMediaQuery } from '@/hooks/use-media-query'
 import { useSession } from '@/hooks/use-session'
 import { t, useI18n } from '@/i18n'
 import {
@@ -84,10 +80,11 @@ type Announcement = {
 /**
  * Экран «Пользователи»: роли, доступ и подтверждения.
  *
- * Сетка — split-view на широком экране; на телефоне список и карточка сменяют
- * друг друга, а выбранный аккаунт живёт в адресе, поэтому перезагрузка не теряет
- * контекст. Поиск отправляется с задержкой: запрос на каждую букву только грел бы
- * лимит. Счётчиков на фильтрах нет — API не отдаёт общее число.
+ * Список занимает всю ширину на любой ширине экрана, а карточка выбранного
+ * аккаунта открывается поверх него модальным диалогом. Выбранный аккаунт живёт в
+ * адресе, поэтому перезагрузка и прямая ссылка не теряют контекст. Поиск
+ * отправляется с задержкой: запрос на каждую букву только грел бы лимит.
+ * Счётчиков на фильтрах нет — API не отдаёт общее число.
  */
 export function UsersScreen({ userId }: { userId: string | null }) {
   const { t } = useI18n()
@@ -116,8 +113,9 @@ export function UsersScreen({ userId }: { userId: string | null }) {
   })
   const detail = useAdminUser(userId)
   const { user: sessionUser } = useSession()
-  const isWide = useMediaQuery('(min-width: 1024px)')
   const headingRef = useRef<HTMLHeadingElement | null>(null)
+  // Строка, открывшая диалог: на неё вернётся фокус после закрытия.
+  const triggerRef = useRef<HTMLElement | null>(null)
 
   const [pendingAction, setPendingAction] = useState<PendingAction>(null)
   const [actionFailure, setActionFailure] = useState<{
@@ -148,30 +146,6 @@ export function UsersScreen({ userId }: { userId: string | null }) {
     onRefresh: list.refresh,
   })
 
-  // На широком экране первая строка открывается сразу: пустая правая колонка
-  // выглядит как ошибка загрузки.
-  useEffect(() => {
-    if (
-      !isWide ||
-      userId ||
-      list.status !== 'ready' ||
-      list.items.length === 0
-    ) {
-      return
-    }
-
-    navigate(usersPath(list.items[0].id), { replace: true })
-  }, [isWide, userId, list.status, list.items])
-
-  // На телефоне карточка заменяет список — переход должен начинаться сверху.
-  useEffect(() => {
-    if (!userId || isWide) {
-      return
-    }
-
-    window.scrollTo({ top: 0 })
-  }, [userId, isWide])
-
   function resetSearch() {
     setSearchInput('')
     setSearch('')
@@ -199,6 +173,11 @@ export function UsersScreen({ userId }: { userId: string | null }) {
 
   function handleSelect(id: string) {
     setActionFailure(null)
+    // Запоминаем строку-триггер до перехода: после закрытия диалога фокус
+    // вернётся на неё, а при прямом заходе — на заголовок страницы.
+    const active = document.activeElement
+    triggerRef.current =
+      active instanceof HTMLElement && active !== document.body ? active : null
     navigate(usersPath(id))
   }
 
@@ -313,22 +292,21 @@ export function UsersScreen({ userId }: { userId: string | null }) {
     )
   }
 
-  function handleBack() {
+  function handleClose() {
     navigate(usersPath())
-
-    // Фокус возвращается на заголовок, а не в <body>: на телефоне списка ещё нет,
-    // пока страница не перерисовалась.
-    window.requestAnimationFrame(() => {
-      window.requestAnimationFrame(() => headingRef.current?.focus())
-    })
   }
 
   const trimmedSearch = searchInput.trim()
   const isEmpty =
     list.status === 'ready' && list.items.length === 0 && userId === null
-  const isMobileDetail = !isWide && userId !== null
-  const showGrid =
-    list.status === 'ready' && (list.items.length > 0 || userId !== null)
+  // Ошибка тихого обновления списка видна и с открытой карточкой: фон под
+  // модалкой инертен, поэтому тот же alert рендерится внутри диалога.
+  const refreshAlert =
+    list.refreshError === null ? null : (
+      <p role="alert" className="text-sm text-destructive">
+        {list.refreshError}
+      </p>
+    )
 
   if (list.requiresSignIn || requiresSignIn) {
     return (
@@ -347,121 +325,87 @@ export function UsersScreen({ userId }: { userId: string | null }) {
 
   return (
     <div className="space-y-5">
-      {isMobileDetail && (
-        <h1 ref={headingRef} tabIndex={-1} className="sr-only">
-          {t('Пользователи')}
-        </h1>
-      )}
+      <AdminPageHeader
+        title={t('Пользователи')}
+        description={t(
+          'Роли, доступ и подтверждения. Смена роли и блокировка завершают все сессии пользователя, записи и отзывы при этом сохраняются.'
+        )}
+        headingRef={headingRef}
+        updatedAt={list.updatedAt}
+        isRefreshing={list.isRefreshing}
+        refreshDisabled={list.status === 'loading'}
+        onRefresh={list.refresh}
+        actions={
+          <CreateUserDialog
+            onCreated={() => {
+              // Новый аккаунт почти всегда без подтверждения email — очередь
+              // рейла меняется сразу, не дожидаясь тика сводки.
+              notifyAdminQueuesChanged()
+              list.refresh()
+            }}
+          />
+        }
+      />
 
-      {!isMobileDetail && (
-        <AdminPageHeader
-          title={t('Пользователи')}
-          description={t(
-            'Роли, доступ и подтверждения. Смена роли и блокировка завершают все сессии пользователя, записи и отзывы при этом сохраняются.'
-          )}
-          headingRef={headingRef}
-          updatedAt={list.updatedAt}
-          isRefreshing={list.isRefreshing}
-          refreshDisabled={list.status === 'loading'}
-          onRefresh={list.refresh}
-          actions={
-            <>
-              <CreateUserDialog
-                onCreated={() => {
-                  // Новый аккаунт почти всегда без подтверждения email — очередь
-                  // рейла меняется сразу, не дожидаясь тика сводки.
-                  notifyAdminQueuesChanged()
-                  list.refresh()
-                }}
-              />
-            </>
-          }
+      {userId === null && refreshAlert}
+
+      {/* Успех прошлого действия живёт в списке, пока карточка закрыта, и внутри
+          диалога, пока она открыта: фон под модалкой инертен, и отмена там была
+          бы недоступна. Ровно один live-region в дереве в каждый момент. */}
+      {announcement && userId === null && (
+        <AnnouncementBanner
+          announcement={announcement}
+          pendingAction={pendingAction}
+          onUndo={() => {
+            void handleUndo(announcement)
+          }}
+          onDismiss={() => setAnnouncement(null)}
         />
       )}
 
-      {list.refreshError && (
-        <p role="alert" className="text-sm text-destructive">
-          {list.refreshError}
-        </p>
-      )}
+      <div className="flex flex-wrap items-center gap-2">
+        <SegmentedFilter
+          label={t('Статус пользователей')}
+          value={statusFilter}
+          options={STATUS_FILTERS}
+          onChange={handleStatusFilterChange}
+        />
+        <SegmentedFilter
+          label={t('Роль пользователей')}
+          value={roleFilter}
+          options={ROLE_FILTERS}
+          onChange={handleRoleFilterChange}
+        />
 
-      {announcement && (
-        <div
-          role="status"
-          className="flex flex-wrap items-start justify-between gap-2 rounded-lg border bg-muted/50 px-3 py-2 text-sm"
-        >
-          <p className="min-w-0 flex-1">{announcement.text}</p>
-          <div className="flex items-center gap-1">
-            {announcement.undo && (
-              <Button
-                variant="outline"
-                size="sm"
-                className="h-11 sm:h-7"
-                disabled={pendingAction !== null}
-                onClick={() => {
-                  void handleUndo(announcement)
-                }}
-              >
-                {announcement.undo.label}
-              </Button>
-            )}
+        <div className="relative w-full sm:ml-auto sm:w-64">
+          <label htmlFor="users-search" className="sr-only">
+            {t('Поиск по имени или email')}
+          </label>
+          <Search
+            className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
+            aria-hidden
+          />
+          <Input
+            id="users-search"
+            type="search"
+            value={searchInput}
+            maxLength={ADMIN_USER_SEARCH_MAX_LENGTH}
+            placeholder={t('Имя или email')}
+            className="h-11 pr-11 pl-8 sm:h-8 sm:pr-9"
+            onChange={(event) => setSearchInput(event.target.value)}
+          />
+          {searchInput !== '' && (
             <button
               type="button"
-              aria-label={t('Скрыть сообщение')}
-              className="inline-flex size-11 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none sm:size-auto sm:p-1"
-              onClick={() => setAnnouncement(null)}
+              aria-label={t('Очистить поиск')}
+              className="absolute top-1/2 right-1 inline-flex size-11 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground transition-colors hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none sm:right-1.5 sm:size-auto sm:p-1"
+              onClick={resetSearch}
             >
               <X className="size-3.5" aria-hidden />
             </button>
-          </div>
+          )}
         </div>
-      )}
-
-      {!isMobileDetail && (
-        <div className="flex flex-wrap items-center gap-2">
-          <SegmentedFilter
-            label={t('Статус пользователей')}
-            value={statusFilter}
-            options={STATUS_FILTERS}
-            onChange={handleStatusFilterChange}
-          />
-          <SegmentedFilter
-            label={t('Роль пользователей')}
-            value={roleFilter}
-            options={ROLE_FILTERS}
-            onChange={handleRoleFilterChange}
-          />
-
-          <div className="relative w-full sm:ml-auto sm:w-64">
-            <label htmlFor="users-search" className="sr-only">
-              {t('Поиск по имени или email')}
-            </label>
-            <Search
-              className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
-              aria-hidden
-            />
-            <Input
-              id="users-search"
-              type="search"
-              value={searchInput}
-              maxLength={ADMIN_USER_SEARCH_MAX_LENGTH}
-              placeholder={t('Имя или email')}
-              className="h-11 pr-11 pl-8 sm:h-8 sm:pr-9"
-              onChange={(event) => setSearchInput(event.target.value)}
-            />
-            {searchInput !== '' && (
-              <button
-                type="button"
-                aria-label={t('Очистить поиск')}
-                className="absolute top-1/2 right-1 inline-flex size-11 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground transition-colors hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none sm:right-1.5 sm:size-auto sm:p-1"
-                onClick={resetSearch}
-              >
-                <X className="size-3.5" aria-hidden />
-              </button>
-            )}
-          </div>
-        </div>
-      )}
+      </div>
 
       <p role="status" className="sr-only">
         {list.status === 'ready'
@@ -487,100 +431,170 @@ export function UsersScreen({ userId }: { userId: string | null }) {
         />
       )}
 
-      {showGrid && (
-        <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_22rem] lg:items-start">
-          <div className={cn('min-w-0', userId ? 'hidden lg:block' : 'block')}>
-            {list.items.length > 0 ? (
-              <UserList
-                items={list.items}
-                selectedId={userId}
-                offset={list.offset}
-                pageIndex={list.pageIndex}
-                hasPrev={list.hasPrev}
-                hasNext={list.hasNext}
-                isLoadingPage={list.isLoadingPage}
-                pageError={list.pageError}
-                focusTargetRef={headingRef}
-                // Карточка рендерится только при выбранном пользователе: на
-                // телефоне список живёт без неё, поэтому `aria-controls`
-                // ссылается на существующий элемент или отсутствует.
-                detailPanelId={user ? 'user-detail' : null}
-                onSelect={handleSelect}
-                onPrev={list.goPrev}
-                onNext={list.goNext}
-              />
-            ) : (
-              <p className="text-sm text-muted-foreground">
-                {t('В загруженной странице нет пользователей.')}
-              </p>
-            )}
-          </div>
+      {list.status === 'ready' && list.items.length > 0 && (
+        <UserList
+          items={list.items}
+          selectedId={userId}
+          offset={list.offset}
+          pageIndex={list.pageIndex}
+          hasPrev={list.hasPrev}
+          hasNext={list.hasNext}
+          isLoadingPage={list.isLoadingPage}
+          pageError={list.pageError}
+          focusTargetRef={headingRef}
+          onSelect={handleSelect}
+          onPrev={list.goPrev}
+          onNext={list.goNext}
+        />
+      )}
 
-          <div className={cn('min-w-0', userId ? 'block' : 'hidden lg:block')}>
-            {user ? (
-              <UserDetail
-                user={user}
-                isSelf={isSelf}
-                pendingAction={currentPendingAction}
-                actionError={actionError}
-                onChangeRole={(role) => {
-                  void runAction(
-                    'role',
-                    { id: user.id, displayName: getUserDisplayName(user) },
-                    { role }
-                  )
-                }}
-                onBlock={() => {
-                  void runAction('block', {
-                    id: user.id,
-                    displayName: getUserDisplayName(user),
-                  })
-                }}
-                onUnblock={() => {
-                  void runAction('unblock', {
-                    id: user.id,
-                    displayName: getUserDisplayName(user),
-                  })
-                }}
-                onVerifyEmail={() => {
-                  void runAction('verifyEmail', {
-                    id: user.id,
-                    displayName: getUserDisplayName(user),
-                  })
-                }}
-                onVerifyPhone={() => {
-                  void runAction('verifyPhone', {
-                    id: user.id,
-                    displayName: getUserDisplayName(user),
-                  })
-                }}
-                onBlockAvatar={() => {
-                  void runAction('blockAvatar', {
-                    id: user.id,
-                    displayName: getUserDisplayName(user),
-                  })
-                }}
-                onUnblockAvatar={() => {
-                  void runAction('unblockAvatar', {
-                    id: user.id,
-                    displayName: getUserDisplayName(user),
-                  })
-                }}
-                onBack={handleBack}
-              />
-            ) : userId ? (
+      {list.status === 'ready' &&
+        list.items.length === 0 &&
+        userId !== null && (
+          <p className="text-sm text-muted-foreground">
+            {t('В загруженной странице нет пользователей.')}
+          </p>
+        )}
+
+      {userId !== null && (
+        <AdminDetailDialog
+          title={t('Пользователь')}
+          onClose={handleClose}
+          finalFocus={() => {
+            const trigger = triggerRef.current
+
+            return trigger !== null && trigger.isConnected
+              ? trigger
+              : headingRef.current
+          }}
+        >
+          {(refreshAlert !== null || announcement !== null) && (
+            // Справа место под крестик диалога: он лежит поверх содержимого.
+            <div className="space-y-3 pt-4 pr-12 pl-4 sm:pl-5">
+              {refreshAlert}
+              {announcement && (
+                <AnnouncementBanner
+                  announcement={announcement}
+                  pendingAction={pendingAction}
+                  onUndo={() => {
+                    void handleUndo(announcement)
+                  }}
+                  onDismiss={() => setAnnouncement(null)}
+                />
+              )}
+            </div>
+          )}
+
+          {user ? (
+            <UserDetail
+              user={user}
+              isSelf={isSelf}
+              pendingAction={currentPendingAction}
+              actionError={actionError}
+              onChangeRole={(role) => {
+                void runAction(
+                  'role',
+                  { id: user.id, displayName: getUserDisplayName(user) },
+                  { role }
+                )
+              }}
+              onBlock={() => {
+                void runAction('block', {
+                  id: user.id,
+                  displayName: getUserDisplayName(user),
+                })
+              }}
+              onUnblock={() => {
+                void runAction('unblock', {
+                  id: user.id,
+                  displayName: getUserDisplayName(user),
+                })
+              }}
+              onVerifyEmail={() => {
+                void runAction('verifyEmail', {
+                  id: user.id,
+                  displayName: getUserDisplayName(user),
+                })
+              }}
+              onVerifyPhone={() => {
+                void runAction('verifyPhone', {
+                  id: user.id,
+                  displayName: getUserDisplayName(user),
+                })
+              }}
+              onBlockAvatar={() => {
+                void runAction('blockAvatar', {
+                  id: user.id,
+                  displayName: getUserDisplayName(user),
+                })
+              }}
+              onUnblockAvatar={() => {
+                void runAction('unblockAvatar', {
+                  id: user.id,
+                  displayName: getUserDisplayName(user),
+                })
+              }}
+            />
+          ) : (
+            <div className="p-4 sm:p-5">
               <UserDetailState
                 status={detail.status}
                 error={detail.error}
                 onRetry={detail.reload}
-                onBack={handleBack}
+                onClose={handleClose}
               />
-            ) : (
-              <UserDetailPlaceholder />
-            )}
-          </div>
-        </div>
+            </div>
+          )}
+        </AdminDetailDialog>
       )}
+    </div>
+  )
+}
+
+/**
+ * Успех действия и отмена. Один и тот же блок рисуется в списке и в диалоге:
+ * пока открыт диалог, фон инертен и кнопка отмены в нём недоступна.
+ */
+function AnnouncementBanner({
+  announcement,
+  pendingAction,
+  onUndo,
+  onDismiss,
+}: {
+  announcement: Announcement
+  pendingAction: PendingAction
+  onUndo: () => void
+  onDismiss: () => void
+}) {
+  const { t } = useI18n()
+
+  return (
+    <div
+      role="status"
+      className="flex flex-wrap items-start justify-between gap-2 rounded-lg border bg-muted/50 px-3 py-2 text-sm"
+    >
+      <p className="min-w-0 flex-1">{announcement.text}</p>
+      <div className="flex items-center gap-1">
+        {announcement.undo && (
+          <Button
+            variant="outline"
+            size="sm"
+            className="h-11 sm:h-7"
+            disabled={pendingAction !== null}
+            onClick={onUndo}
+          >
+            {announcement.undo.label}
+          </Button>
+        )}
+        <button
+          type="button"
+          aria-label={t('Скрыть сообщение')}
+          className="inline-flex size-11 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none sm:size-auto sm:p-1"
+          onClick={onDismiss}
+        >
+          <X className="size-3.5" aria-hidden />
+        </button>
+      </div>
     </div>
   )
 }

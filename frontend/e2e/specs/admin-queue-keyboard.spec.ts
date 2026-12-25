@@ -6,14 +6,14 @@ import { AdminReviewsPage } from '../pages/admin-reviews-page'
 /**
  * Клавиатура очереди отзывов (§4.4).
  *
- * Roving tabindex уже реализован: в очереди ровно одна строка с `tabIndex=0`,
- * стрелки/Home/End двигают и выбор, и фокус, Enter и Пробел открывают деталь.
- * Спека доказывает именно это, а не переписывает поведение.
+ * Строки очереди — настоящие ссылки, поэтому отдельного roving tabindex нет:
+ * Tab проходит по строкам, Enter открывает карточку в модальном диалоге, Escape
+ * закрывает её и возвращает фокус на ту же строку.
  */
 test.use({ storageState: storageStatePath('admin') })
 
 test.describe('очередь отзывов: клавиатура', () => {
-  test('Tab доводит до строки, стрелки, Home и End двигают roving-фокус', async ({
+  test('Tab доводит до строки-ссылки, Enter открывает диалог, Escape возвращает фокус', async ({
     page,
   }) => {
     const adminReviews = new AdminReviewsPage(page)
@@ -30,7 +30,7 @@ test.describe('очередь отзывов: клавиатура', () => {
 
       const onRow = await page.evaluate(
         () =>
-          document.activeElement?.matches('#reviews-list li > button') ?? false
+          document.activeElement?.matches('#reviews-list li > a') ?? false
       )
 
       if (onRow) {
@@ -40,61 +40,54 @@ test.describe('очередь отзывов: клавиатура', () => {
     }
 
     expect(reached, 'Tab доводит до строки очереди').toBe(true)
-    await expect(adminReviews.rows.first()).toBeFocused()
-    await expect(
-      page.locator('section#reviews-list li > button[tabindex="0"]')
-    ).toHaveCount(1)
 
-    const focusVisible = await adminReviews.rows
-      .first()
-      .evaluate((element) => element.matches(':focus-visible'))
+    const firstRow = adminReviews.rows.first()
+
+    await expect(firstRow).toBeFocused()
+
+    const focusVisible = await firstRow.evaluate((element) =>
+      element.matches(':focus-visible')
+    )
 
     expect(focusVisible, 'на строке видно фокус-кольцо').toBe(true)
 
-    await page.keyboard.press('ArrowDown')
-    await expect(adminReviews.rows.nth(1)).toBeFocused()
-    await expect(adminReviews.rows.nth(1)).toHaveAttribute(
-      'aria-current',
-      'true'
-    )
-    await expect(adminReviews.selectedRow).toHaveCount(1)
+    const reviewId = await adminReviews.reviewId(firstRow)
 
-    await page.keyboard.press('ArrowUp')
-    await expect(adminReviews.rows.first()).toBeFocused()
+    await page.keyboard.press('Enter')
 
-    await page.keyboard.press('End')
-    await expect(adminReviews.rows.last()).toBeFocused()
+    await expect(page).toHaveURL(new RegExp(`/admin/reviews/${reviewId}$`))
+    await expect(firstRow).toHaveAttribute('aria-current', 'true')
+    await expect(adminReviews.dialog).toBeVisible()
+    await expect(adminReviews.detail).toBeVisible()
+
+    await page.keyboard.press('Escape')
+
+    await expect(adminReviews.dialog).toHaveCount(0)
+    await expect(page).toHaveURL(/\/admin\/reviews$/)
     await expect(
-      page.locator('section#reviews-list li > button[tabindex="0"]')
-    ).toHaveCount(1)
-
-    await page.keyboard.press('Home')
-    await expect(adminReviews.rows.first()).toBeFocused()
+      firstRow,
+      'Escape возвращает фокус на ту же строку'
+    ).toBeFocused()
   })
 
-  test('Enter и Пробел открывают деталь выбранной строки', async ({ page }) => {
+  test('прямой заход в карточку: Escape закрывает и возвращает фокус на заголовок', async ({
+    page,
+  }) => {
     const adminReviews = new AdminReviewsPage(page)
 
     await adminReviews.goto()
     await expect(adminReviews.rows.first()).toBeVisible()
 
-    const lastRow = adminReviews.rows.last()
-    const lastId = await adminReviews.reviewId(lastRow)
+    const reviewId = await adminReviews.reviewId(adminReviews.rows.first())
 
-    await lastRow.focus()
-    await page.keyboard.press('Enter')
+    await page.goto(`/admin/reviews/${reviewId}`)
 
-    await expect(page).toHaveURL(new RegExp(`/admin/reviews/${lastId}$`))
-    await expect(lastRow).toHaveAttribute('aria-current', 'true')
-    await expect(page.locator('#review-detail')).toBeVisible()
+    await expect(adminReviews.dialog).toBeVisible()
 
-    const firstRow = adminReviews.rows.first()
-    const firstId = await adminReviews.reviewId(firstRow)
+    await page.keyboard.press('Escape')
 
-    await firstRow.focus()
-    await page.keyboard.press('Space')
-
-    await expect(page).toHaveURL(new RegExp(`/admin/reviews/${firstId}$`))
-    await expect(firstRow).toHaveAttribute('aria-current', 'true')
+    await expect(adminReviews.dialog).toHaveCount(0)
+    await expect(page).toHaveURL(/\/admin\/reviews$/)
+    await expect(adminReviews.heading).toBeFocused()
   })
 })

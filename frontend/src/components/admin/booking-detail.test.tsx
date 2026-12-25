@@ -58,7 +58,6 @@ function makeBooking(overrides: Partial<AdminBooking> = {}): AdminBooking {
 function renderDetail(booking: AdminBooking) {
   const headingRef = createRef<HTMLHeadingElement>()
   const onReload = vi.fn()
-  const onBack = vi.fn()
   const onRequiresSignIn = vi.fn()
 
   const result = render(
@@ -66,7 +65,6 @@ function renderDetail(booking: AdminBooking) {
       booking={booking}
       headingRef={headingRef}
       onReload={onReload}
-      onBack={onBack}
       onRequiresSignIn={onRequiresSignIn}
     />
   )
@@ -74,7 +72,6 @@ function renderDetail(booking: AdminBooking) {
   return {
     headingRef,
     onReload,
-    onBack,
     onRequiresSignIn,
     container: result.container,
   }
@@ -138,6 +135,10 @@ describe('BookingDetail', () => {
     expect(screen.getByText('Позвоните за час')).toBeInTheDocument()
     expect(screen.getByText('Клиент предупреждён')).toBeInTheDocument()
     expect(screen.getByText(BASE_BOOKING.id)).toBeInTheDocument()
+    // Закрывает карточку оболочка модального диалога, своей кнопки «Назад» нет.
+    expect(
+      screen.queryByRole('button', { name: 'Назад' })
+    ).not.toBeInTheDocument()
   })
 
   it('показывает аватары клиента и барбера', async () => {
@@ -420,7 +421,9 @@ describe('BookingDetail', () => {
       screen.getByRole('button', { name: 'Изменить цену визита' })
     )
 
-    const dialog = screen.getByRole('dialog')
+    const dialog = screen.getByRole('dialog', {
+      name: 'Изменить цену визита',
+    })
     const input = within(dialog).getByLabelText('Цена, ₽')
 
     await user.clear(input)
@@ -461,7 +464,9 @@ describe('BookingDetail', () => {
       screen.getByRole('button', { name: 'Изменить цену визита' })
     )
 
-    const dialog = screen.getByRole('dialog')
+    const dialog = screen.getByRole('dialog', {
+      name: 'Изменить цену визита',
+    })
     const input = within(dialog).getByLabelText('Цена, ₽')
 
     await user.clear(input)
@@ -469,8 +474,12 @@ describe('BookingDetail', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Сохранить' }))
 
     expect(
-      await within(screen.getByRole('dialog')).findByRole('alert')
-    ).toHaveTextContent('Цену нельзя изменить у отменённой записи или у неявки.')
+      await within(
+        screen.getByRole('dialog', { name: 'Изменить цену визита' })
+      ).findByRole('alert')
+    ).toHaveTextContent(
+      'Цену нельзя изменить у отменённой записи или у неявки.'
+    )
     expect(onReload).not.toHaveBeenCalled()
   })
 })

@@ -35,12 +35,12 @@ import { VerifyEmailPage } from '../pages/verify-email-page'
  *
  * Блокируют только `critical`/`serious` (`fixtures/axe.ts`). Сканируем после
  * того, как экран устоялся: заголовок, первая страница списка и карточка детали
- * уже в DOM, а не скелетон. Один `analyze()` на экран: больше в одном тесте
- * не нужно и удваивает прогон.
+ * уже в DOM, а не скелетон. Экраны с модальной карточкой проверяются дважды —
+ * список без диалога и сам диалог, потому что фон под открытой модалкой инертен.
  *
- * На широком экране админские split-view показывают список и карточку детали
- * одновременно, поэтому один скан доказывает обе ветки матрицы: очередь/список
- * и карточку с id в адресе.
+ * Админские карточки открываются модальными диалогами поверх списка, поэтому
+ * экраны с деталью проверяются дважды: список без диалога и сам диалог. Фон под
+ * открытой модалкой инертен и затемнён, поэтому скан диалога ограничен его областью.
  */
 test.describe('axe: публичные экраны', () => {
   test.use({ storageState: { cookies: [], origins: [] } })
@@ -363,9 +363,21 @@ test.describe('axe: админка', () => {
     await expect(adminReviews.heading).toBeVisible()
     await expect(adminReviews.tab('На модерации')).toBeVisible()
     await expect(adminReviews.rows.first()).toBeVisible()
-    await expect(page.locator('#review-detail')).toBeVisible()
 
+    // Карточка не открывается сама: сначала скан списка, затем скан диалога.
+    await expect(adminReviews.dialog).toHaveCount(0)
     await expectNoBlockingViolations(page, '/admin/reviews', test.info())
+
+    await adminReviews.rows.first().click()
+    await expect(adminReviews.dialog).toBeVisible()
+    await expect(adminReviews.detail).toBeVisible()
+
+    await expectNoBlockingViolations(
+      page,
+      '/admin/reviews + карточка',
+      test.info(),
+      '[role="dialog"]'
+    )
   })
 
   test('/admin/reviews?tab=published: опубликованные', async ({ page }) => {
@@ -377,12 +389,23 @@ test.describe('axe: админка', () => {
       'aria-selected',
       'true'
     )
-    await expect(page.locator('#review-detail')).toBeVisible()
+    await expect(adminReviews.dialog).toHaveCount(0)
 
     await expectNoBlockingViolations(
       page,
       '/admin/reviews?tab=published',
       test.info()
+    )
+
+    await adminReviews.rows.first().click()
+    await expect(adminReviews.dialog).toBeVisible()
+    await expect(adminReviews.detail).toBeVisible()
+
+    await expectNoBlockingViolations(
+      page,
+      '/admin/reviews?tab=published + карточка',
+      test.info(),
+      '[role="dialog"]'
     )
   })
 
@@ -401,9 +424,20 @@ test.describe('axe: админка', () => {
 
     const rows = page.locator('section[aria-label="Мастера"] tbody tr')
     await expect(rows.first()).toBeVisible()
-    await expect(page.locator('#barber-detail')).toBeVisible()
+    await expect(page.locator('#barber-detail')).toHaveCount(0)
 
     await expectNoBlockingViolations(page, '/admin/barbers', test.info())
+
+    await rows.first().getByRole('link').click()
+    await expect(page.getByRole('dialog', { name: 'Мастер' })).toBeVisible()
+    await expect(page.locator('#barber-detail')).toBeVisible()
+
+    await expectNoBlockingViolations(
+      page,
+      '/admin/barbers + карточка',
+      test.info(),
+      '[role="dialog"]'
+    )
   })
 
   test('/admin/users: список и карточка пользователя', async ({ page }) => {
@@ -412,16 +446,30 @@ test.describe('axe: админка', () => {
     await adminUsers.goto()
     await adminUsers.waitForFirstPage()
     await expect(adminUsers.heading).toBeVisible()
-    await expect(page.locator('#user-detail')).toBeVisible()
+    await expect(adminUsers.dialog).toHaveCount(0)
+    await expect(adminUsers.detail).toHaveCount(0)
 
     await expectNoBlockingViolations(page, '/admin/users', test.info())
+
+    await adminUsers.rows.first().click()
+    await expect(adminUsers.dialog).toBeVisible()
+    await expect(adminUsers.detail).toBeVisible()
+
+    await expectNoBlockingViolations(
+      page,
+      '/admin/users + карточка',
+      test.info(),
+      '[role="dialog"]'
+    )
   })
 
   test('/admin/users/{id}: карточка без фото, блок аватара', async ({ page }) => {
-    // Прямой адрес карточки: split-view на 1280 тоже открывает деталь, но гейт
-    // должен покрывать маршрут с id отдельно — бейдж и диалог аватара живут там.
+    // Прямой адрес карточки: модальный диалог открывается сразу по id — гейт
+    // должен покрывать маршрут с id отдельно, потому что бейдж и диалог аватара
+    // живут внутри него.
     await page.goto(`/admin/users/${fixtures.mutationsUserId}`)
 
+    await expect(page.getByRole('dialog', { name: 'Пользователь' })).toBeVisible()
     await expect(page.locator('#user-detail')).toBeVisible()
     await expect(page.locator('#user-detail-title')).toHaveText('Марк Правкин')
     // Сид сбрасывает `avatar_url`, поэтому блок модерации показывает подсказку
@@ -433,7 +481,8 @@ test.describe('axe: админка', () => {
     await expectNoBlockingViolations(
       page,
       `/admin/users/${fixtures.mutationsUserId}`,
-      test.info()
+      test.info(),
+      '[role="dialog"]'
     )
   })
 
@@ -507,16 +556,22 @@ test.describe('axe: админка', () => {
     // Поиск по клиенту фикстур: строки не зависят от чужих броней базы.
     await adminBookings.searchFor(fixtures.adminBookings.email)
     await adminBookings.waitForRows(fixtures.adminBookings.pageSize)
-    // NN 24 — самая поздняя бронь: выбранная карточка входит в тот же скан.
+    await expect(adminBookings.dialog).toHaveCount(0)
+    await expect(adminBookings.detailHeading).toHaveCount(0)
+    await expectNoBlockingViolations(page, '/admin/bookings', test.info())
+
+    // NN 24 — самая поздняя бронь: её карточка открывается диалогом.
     await adminBookings.openBooking(fixtures.adminBookings.latestId)
 
-    await expect(adminBookings.heading).toBeVisible()
+    // Фон под модалкой инертен, поэтому проверяем сам диалог, а не заголовок страницы.
+    await expect(adminBookings.dialog).toBeVisible()
     await expect(adminBookings.detailHeading).toBeVisible()
 
     await expectNoBlockingViolations(
       page,
       '/admin/bookings + карточка',
-      test.info()
+      test.info(),
+      '[role="dialog"]'
     )
   })
 
