@@ -37,6 +37,14 @@ public sealed class LocalizationTests
     }
 
     [Fact]
+    public void CabinetExitText_English_UsesWebWording()
+    {
+        using var _ = UseLocale(Locale.En);
+
+        Assert.Equal("My account", Loc.T("Мой кабинет"));
+    }
+
+    [Fact]
     public void SalonEditPageTexts_English_UseWebWording()
     {
         using var _ = UseLocale(Locale.En);

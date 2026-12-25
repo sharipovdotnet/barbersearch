@@ -9,7 +9,8 @@ using BarberBookingsSectionView = BarberSearch.Mobile.Views.Barber.BarberBooking
 namespace BarberSearch.Mobile.Pages;
 
 /// <summary>
-/// Кабинет мастера: шапка со статистикой и колокольчиком, четыре раздела и гейт сессии.
+/// Кабинет мастера: шапка с выходом в «Мой кабинет», статистикой и колокольчиком,
+/// четыре раздела и гейт сессии.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -693,6 +694,22 @@ public partial class BarberCabinetPage : ContentPage
     /// </summary>
     private async void OnSignInClicked(object? sender, EventArgs e) =>
         await Shell.Current.GoToAsync("//profile");
+
+    /// <summary>
+    /// Возвращает в «Мой кабинет»: корень «Профиля», открытый под кабинетом.
+    /// </summary>
+    /// <remarks>
+    /// Это та же точка возврата, что была у убранной стрелки «назад» панели навигации
+    /// Shell, только теперь у неё есть явная подпись в шапке. Таймеры и активный раздел
+    /// останавливаются до перехода, чтобы работа страницы не продолжалась, пока Shell
+    /// переключает экраны.
+    /// </remarks>
+    private async void OnExitToAccountClicked(object? sender, EventArgs e)
+    {
+        SuspendActivity();
+
+        await Shell.Current.GoToAsync("..");
+    }
 
     /// <summary>
     /// Открывает онбординг, когда роль есть, а профиля мастера ещё нет.
