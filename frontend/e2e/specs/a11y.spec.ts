@@ -184,11 +184,6 @@ test.describe('axe: кабинет клиента', () => {
       page.getByRole('heading', { name: 'Мои записи', level: 1 })
     ).toBeVisible()
     await expect(page.locator('#bookings-panel')).toBeVisible()
-    // Карточка заявки читает `/barber-requests/mine` отдельно: сканируем уже
-    // загруженное состояние, а не «Проверяем заявку…».
-    await expect(
-      page.getByRole('button', { name: 'Стать мастером' })
-    ).toBeVisible()
 
     await expectNoBlockingViolations(page, '/account', test.info())
   })

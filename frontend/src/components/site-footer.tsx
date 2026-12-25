@@ -1,14 +1,32 @@
 import type { MouseEvent } from 'react'
 
-import { PRIVACY_PATH } from '@/lib/legal'
 import { useI18n } from '@/i18n'
-import { isPlainClick, navigate } from '@/lib/router'
+import { isAccountPath } from '@/lib/account-path'
+import { isAdminPath } from '@/lib/admin-path'
+import {
+  isBarberCabinetPath,
+  isBarberImportPath,
+  isBarberNotificationsPath,
+  isBarberOnboardingPath,
+  isBarberProfilePath,
+  isBarberSalonsPath,
+  isBarberStatisticsPath,
+} from '@/lib/barber-cabinet-path'
+import {
+  BECOME_A_BARBER_PATH,
+  isBecomeABarberPath,
+} from '@/lib/barber-request-path'
+import { PRIVACY_PATH } from '@/lib/legal'
+import { isPlainClick, navigate, usePathname } from '@/lib/router'
 
 /**
  * Год копирайта считается один раз при загрузке модуля: `new Date()` внутри рендера —
  * нечистая функция, и React не может её оптимизировать (`react(purity)`).
  */
 const CURRENT_YEAR = new Date().getFullYear()
+
+const LINK_CLASS =
+  'rounded-sm underline underline-offset-4 hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none'
 
 /**
  * Подвал витрины и кабинета.
@@ -17,25 +35,38 @@ const CURRENT_YEAR = new Date().getFullYear()
  * доступна с любой страницы (часть 2 статьи 18.1 152-ФЗ), поэтому ссылка на неё
  * стоит здесь, а не только в форме регистрации. Адрес dev-прокси показывается лишь
  * в разработке: в production он только путал бы.
+ *
+ * Ссылка «Для мастеров» видна только на публичных страницах: в кабинете клиента,
+ * рабочей зоне мастера, админке и на самой заявке она не нужна.
  */
 export function SiteFooter() {
   const { t } = useI18n()
+  const pathname = usePathname()
+  const isMastersLinkVisible = showsMastersLink(pathname)
 
   return (
     <footer className="border-t">
       <div className="mx-auto flex max-w-5xl flex-col gap-3 px-4 py-6 text-sm text-muted-foreground sm:flex-row sm:items-center sm:justify-between">
-        <nav
-          aria-label={t('Правовая информация')}
-          className="flex flex-wrap items-center gap-x-4 gap-y-2"
-        >
-          <a
-            href={PRIVACY_PATH}
-            className="rounded-sm underline underline-offset-4 hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
-            onClick={handlePolicyLink}
-          >
-            {t('Политика обработки данных')}
-          </a>
-        </nav>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+          <nav aria-label={t('Правовая информация')}>
+            <a
+              href={PRIVACY_PATH}
+              className={LINK_CLASS}
+              onClick={handlePolicyLink}
+            >
+              {t('Политика обработки данных')}
+            </a>
+          </nav>
+          {isMastersLinkVisible && (
+            <a
+              href={BECOME_A_BARBER_PATH}
+              className={LINK_CLASS}
+              onClick={handleMastersLink}
+            >
+              {t('Для мастеров')}
+            </a>
+          )}
+        </div>
 
         <div className="flex flex-col gap-1 text-xs sm:items-end">
           <p>© {CURRENT_YEAR} Klipp</p>
@@ -52,12 +83,54 @@ export function SiteFooter() {
   )
 }
 
+/**
+ * Заявка нужна только публичному посетителю: в кабинете клиента она вела бы в
+ * чужую роль, в рабочей зоне мастера дублировала бы её, а на самой странице
+ * заявки стояла бы рядом с формой.
+ */
+function showsMastersLink(pathname: string): boolean {
+  return (
+    !isAccountPath(pathname) &&
+    !isBarberWorkspacePath(pathname) &&
+    !isAdminPath(pathname) &&
+    !isBecomeABarberPath(pathname)
+  )
+}
+
+/**
+ * Вся рабочая зона мастера, а не только общий кабинет: у салонов, профиля,
+ * статистики, онбординга, импорта и уведомлений свои предикаты, поэтому
+ * `isBarberCabinetPath` их не покрывает.
+ */
+function isBarberWorkspacePath(pathname: string): boolean {
+  return (
+    isBarberCabinetPath(pathname) ||
+    isBarberSalonsPath(pathname) ||
+    isBarberProfilePath(pathname) ||
+    isBarberStatisticsPath(pathname) ||
+    isBarberOnboardingPath(pathname) ||
+    isBarberImportPath(pathname) ||
+    isBarberNotificationsPath(pathname)
+  )
+}
+
 /** Обычный клик ведёт внутри SPA; Ctrl/Cmd-клик оставляем браузеру. */
 function handlePolicyLink(event: MouseEvent<HTMLAnchorElement>) {
+  navigateInternally(event, PRIVACY_PATH)
+}
+
+function handleMastersLink(event: MouseEvent<HTMLAnchorElement>) {
+  navigateInternally(event, BECOME_A_BARBER_PATH)
+}
+
+function navigateInternally(
+  event: MouseEvent<HTMLAnchorElement>,
+  to: string
+) {
   if (!isPlainClick(event)) {
     return
   }
 
   event.preventDefault()
-  navigate(PRIVACY_PATH)
+  navigate(to)
 }

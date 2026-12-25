@@ -131,3 +131,54 @@ describe('AccountPage: без блока избранного', () => {
     expect(favoriteReads).toHaveLength(0)
   })
 })
+
+describe('AccountPage: без заявки на роль мастера', () => {
+  it('не читает /barber-requests/mine и не показывает «Стать мастером»', async () => {
+    const requestReads: string[] = []
+    const customerProfile: MyProfile = {
+      ...profile,
+      id: '66666666-6666-4666-8666-666666666666',
+      email: 'client@barbersearch.test',
+      role: 'Customer',
+    }
+    const customerUser: SessionUser = {
+      id: customerProfile.id,
+      email: customerProfile.email,
+      role: customerProfile.role,
+      barberProfileId: customerProfile.barberProfileId,
+      isEmailVerified: customerProfile.isEmailVerified,
+    }
+
+    server.use(
+      http.get('/api/v1/users/me', () => HttpResponse.json(customerProfile)),
+      http.get('/api/v1/bookings', () =>
+        HttpResponse.json({ items: [], nextCursor: null })
+      ),
+      http.get('/api/v1/barber-requests/mine', ({ request }) => {
+        requestReads.push(request.url)
+
+        return HttpResponse.json({ request: null })
+      })
+    )
+
+    render(
+      <SessionContext.Provider value={{ ...session, user: customerUser }}>
+        <ProfileProvider>
+          <AccountPage />
+        </ProfileProvider>
+      </SessionContext.Provider>
+    )
+
+    await screen.findByRole('tab', { name: 'История' })
+
+    // Заявка читается только на публичной странице и в онбординге мастера.
+    expect(requestReads).toHaveLength(0)
+    expect(screen.queryByText('Стать мастером')).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('link', { name: /Стать мастером/ })
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: /Стать мастером/ })
+    ).not.toBeInTheDocument()
+  })
+})

@@ -1424,9 +1424,10 @@ barberRequest.create.alreadyPending` (one active request per user) says «Зая
 the submission date and, while the session still says `Customer`, «Войти снова»: approval rotates
 the security stamp, so the old session is dead and cannot be repaired.
 
-`/account` mounts a compact card for `Customer` only. It reads the same endpoint once, never
-blocks the booking lists, shows a quiet «Не удалось проверить заявку.» with «Повторить» for `429`
-or a network failure, and renders nothing on `401` (the cabinet gate is already above it).
+The public entry points are the landing block «Вы мастер? Принимайте клиентов» (on `/`, after
+«Как это работает») and the footer link «Для мастеров». Both lead to `/become-a-barber`; the
+footer link is hidden in the client cabinet, every barber workspace screen, the admin area and
+on `/become-a-barber` itself. The client cabinet has no master-role link.
 
 The admin side is `/admin/barber-requests`: the `pending` queue (oldest first, the default) and
 the `all` history (newest first) share one cursor list with no `total`, so the range comes from
@@ -1444,7 +1445,7 @@ states are «Заявок нет» and «Заявок с таким статус
 - `src/lib/barber-requests.ts`, `src/lib/barber-request-form.ts` — DTOs, the read/create transport,
   error mapping and the client-side form bounds.
 - `src/components/barber/barber-request-form.tsx`,
-  `src/components/barber/barber-request-status.tsx`, `src/components/account/barber-request-card.tsx`.
+  `src/components/barber/barber-request-status.tsx`.
 - `src/lib/admin-barber-requests.ts`, `src/hooks/use-admin-barber-request-list.ts`,
   `src/hooks/use-admin-barber-request.ts` — the admin queue and the two decisions.
 - `src/components/admin/barber-requests-screen.tsx` plus `barber-request-list.tsx`,
@@ -1464,7 +1465,7 @@ needs no session and no request, and opens by a direct link.
   used by the notice and the registration form.
 - **No technical cookie registry.** Section 6 explains which categories of cookies are needed,
   why, and on what legal basis; it deliberately does not publish cookie names, lifetimes or
-  attributes. The footer links only the policy, and the notice links the `#cookies` anchor.
+  attributes. The footer's legal link is the policy, and the notice links the `#cookies` anchor.
 - **The consent record.** `PRIVACY_POLICY_VERSION` equals `PRIVACY_POLICY_DATE` (`2026-12-14`) and
   the backend's `PrivacyPolicy.Version`; the registration form sends it and the server stores it
   with the UTC time and the IP. §2.2 of the policy states what is recorded, §4.1 that the record is
@@ -1481,7 +1482,7 @@ needs no session and no request, and opens by a direct link.
   bar is not shown again. It renders in `App.tsx` above `<main>`, so it appears on every route —
   including `/admin`, where the footer is hidden — and, being in flow, it never covers the bottom
   controls of a page.
-- **The footer** carries «Политика обработки данных» and «Cookie» on every page that shows it.
+- **The footer** carries «Политика обработки данных» and, on public pages, «Для мастеров».
 - **Registration** requires the consent checkbox before the request (see above).
 
 The operator's details are filled in `LEGAL_ENTITY` (`src/lib/legal.ts`) and published as is:
