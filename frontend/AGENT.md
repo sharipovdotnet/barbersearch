@@ -307,14 +307,14 @@ frontend/                              ← workspace root, NOT the git root
     │   │   ├── home-masters-cta.tsx    «Вы мастер? Принимайте клиентов» → /become-a-barber
     │   │   ├── how-it-works.tsx        the three booking steps
     │   │   └── search-form.tsx         controlled filters on one panel; additional service uses input + datalist; establishment type is a chip radio group that becomes five equal segments at `lg`
-    │   ├── login-dialog.tsx           ← dialog, validation, server error mapping, register link
+    │   ├── login-dialog.tsx           ← dialog, validation, server error mapping, register link and client/master intent
     │   ├── password-input.tsx         ← password field with an eye toggle: text/password, focus and caret kept
-    │   ├── register-form.tsx          ← registration form, field/server errors, auto sign-in
+    │   ├── register-form.tsx          ← registration form, field/server errors, auto sign-in, client/master destination
     │   ├── refresh-status.tsx         ← «Обновлено в HH:MM» + «Обновить» for the polling cabinets
     │   ├── review-stars.tsx           ← shared five stars with a text alternative
     │   ├── session-provider.tsx       ← session bootstrap, signIn/signOut
     │   ├── site-header.tsx            ← marketing/admin header modes
-    │   ├── site-footer.tsx            ← legal link; «Для мастеров» only on public pages
+    │   ├── site-footer.tsx            ← legal link; «Принимайте клиентов» only on public pages
     │   ├── suggestion-combobox.tsx    ← field with server-side suggestions (salon city/address, landing city filter)
     │   └── ui/                        ← vendored shadcn/ui (13 files, do not hand-edit)
     │       ├── avatar.tsx   badge.tsx   button.tsx   card.tsx
@@ -366,8 +366,8 @@ frontend/                              ← workspace root, NOT the git root
     │   ├── forgot-password-page.tsx    ← /forgot-password: email → generic «Проверьте почту», local 60 s cooldown
     │   ├── home-page.tsx              ← landing composition: title, hash scroll, sections
     │   ├── privacy-page.tsx           ← /privacy: personal-data policy (152-ФЗ) and cookie list
-    │   ├── become-a-barber-page.tsx    ← /become-a-barber: copy, form/status, role links
-    │   ├── register-page.tsx          ← /register: title, session gates, card and links
+    │   ├── become-a-barber-page.tsx    ← /become-a-barber: public master entry, master-intent sign-up/login, form/status, role links
+    │   ├── register-page.tsx          ← /register: client/master registration, title, session gates, card and links
     │   ├── reset-password-page.tsx     ← /reset-password: token read once and stripped, form/success/invalid/missing
     │   ├── confirm-email-change-page.tsx ← /confirm-email-change: email-change token read once and stripped, five states
     │   └── verify-email-page.tsx      ← /verify-email: one confirmation, four states, claim refresh
@@ -423,7 +423,7 @@ frontend/                              ← workspace root, NOT the git root
         ├── place-kind.ts              ← PlaceKind union, Russian labels, radio order, catalogue rule
         ├── salon-type.ts              ← SalonType union, Russian labels/hints, radio order, default, guard
         ├── page-changes.ts            ← added/removed/updated diff of a refreshed page
-        ├── register-path.ts           ← /register path helper
+        ├── register-path.ts           ← /register helpers: master intent and auth intent type
         ├── reviews.ts                 ← public review DTO, page size 10, fetch
         ├── router.ts                  ← History API store: pathname + location
         ├── salon-barbers.ts           ← salon composition DTO, list/search/attach/detach, error copy
@@ -1001,7 +1001,7 @@ Top-level areas:
 |---|---|---|
 | `/` | `HomePage` | landing; unknown non-admin paths fall back here, including `/barbers` and `/barbers/a/b` |
 | `/barbers/{id}` | `BarberPage` | public profile; a non-GUID id renders not-found without a request; `404` from the API is not a redirect |
-| `/become-a-barber` | `BecomeABarberPage` | request for the barber role: marketing copy for an anonymous visitor, form or status for a `Customer`, links for a `Barber`/`Admin`; lazy chunk `become-a-barber-page` |
+| `/become-a-barber` | `BecomeABarberPage` | public master entry: marketing copy and master-intent sign-up/login for an anonymous visitor, form or status for a `Customer`, links for a `Barber`/`Admin`; lazy chunk `become-a-barber-page` |
 | `/account` | `AccountPage` | customer cabinet; role gates for barber/admin |
 | `/account/favorites` | `AccountFavoritesPage` | «Избранное»: a two-column grid with removal, announcement and focus restore, and an empty state with a search CTA; lazy chunk `account-favorites-page` |
 | `/account/reviews` | `AccountReviewsPage` | author's own reviews: both statuses, edit and delete; lazy chunk `account-reviews-page` |
@@ -1012,7 +1012,7 @@ Top-level areas:
 | `/barber/schedule` | `BarberSchedulePage` | barber schedule: weekly template, date exceptions, time offs; owner/admin only; lazy chunk `barber-schedule-page` |
 | `/barber/salons` | `BarberSalonsPage` | «Мои салоны»: linked salons with moderation status, «Создать салон» (pending review, owner set automatically), owner address/contacts edits and the «Барберы салона» owner dialog; owner/admin only; lazy chunk `barber-salons-page` |
 | `/barber/profile` | `BarberProfilePage` | own profile: the card form and the price list with active and hidden rows; specializations follow the price list and have no block; works before verification; owner/admin only; lazy chunk `barber-profile-page` |
-| `/register` | `RegisterPage` | customer self-registration: form for an anonymous visitor, «Вы уже вошли» gate for a signed-in one; lazy chunk `register-page` |
+| `/register` | `RegisterPage` | client or (with `?master=1`) master self-registration: form for an anonymous visitor, «Вы уже вошли» gate for a signed-in one; the master intent leads to `/become-a-barber`; lazy chunk `register-page` |
 | `/verify-email` | `VerifyEmailPage` | confirmation from the email link: one anonymous `POST` with the token, `checking`/`confirmed`/`invalid`/`error`, token stripped from the URL after it settles; lazy chunk `verify-email-page` |
 | `/confirm-email-change` | `ConfirmEmailChangePage` | the landing of the email-change link: reads `token` from the query once, strips it with `replace`, renders `missing`/`checking`/`changed`/`invalid`/`error` and sends one anonymous `POST /api/auth/email-change/confirm`; `signOut()` when the visitor was signed in, then offers the login dialog; lazy chunk `confirm-email-change-page` |
 | `/forgot-password` | `ForgotPasswordPage` | anonymous request for a reset link: one `POST /api/auth/password-reset`, the generic «Проверьте почту» card, a local 60-second resend cooldown and the same screen for an existing and an unknown address; lazy chunk `forgot-password-page` |
@@ -1149,11 +1149,25 @@ links here instead of telling the barber to ask an administrator.
 
 `/register` is a flow, not a section: it has no header navigation item and is reached from the
 login dialog, from the `SignInGate` actions on `/account`, `/account/favorites`,
-`/account/reviews` and `/barber`, and from a direct address. `isRegisterPath` matches exactly
-`/register`, so unknown `/register/*` falls back to the landing like any other unknown path;
-`App.tsx` checks it before `matchBarberPath`. The page mounts the form only for an anonymous
-visitor: a signed-in user gets the «Вы уже вошли» gate with a role-appropriate button and no
-data request, and the form itself is the only caller of `POST /api/auth/register`.
+`/account/reviews` and `/barber`, from the primary CTA on `/become-a-barber` (as
+`/register?master=1`), and from a direct address. `isRegisterPath` matches the pathname exactly
+(`?master=1` does not change routing), so unknown `/register/*` falls back to the landing like any
+other unknown path; `App.tsx` checks it before `matchBarberPath`. The page mounts the form only for
+an anonymous visitor: a signed-in user gets the «Вы уже вошли» gate with a role-appropriate button
+and no data request, and the form itself is the only caller of `POST /api/auth/register`.
+
+`?master=1` switches the registration flow. The title becomes «Регистрация мастера — Klipp», the
+heading and description become the master copy, and the destination after account creation changes:
+the default client flow still signs the new customer in and opens
+`/account/security?verification=sent`, while the master flow opens `/become-a-barber`, so the
+application form follows immediately. The login dialog in the master flow shows «Войдите, чтобы
+подать заявку мастера.», keeps its registration link on `/register?master=1` and returns to
+`/become-a-barber` after sign-in; the client dialog and `SignInGate` links stay on `/register`. A
+signed-in `Customer` on `/register?master=1` gets «Продолжить заявку мастера» →
+`/become-a-barber` instead of «Мои записи»; `Barber` and `Admin` keep their role sections. If the
+automatic sign-in after registration fails, the «Аккаунт создан» card keeps the flow's destination:
+`LoginDialog` with `redirectTo="/account"` by default and `redirectTo="/become-a-barber"` (master
+intent) in the master flow.
 
 `/verify-email` is the anonymous landing of the confirmation link. `isVerifyEmailPath` matches
 exactly that address, so unknown `/verify-email/*` falls back to the landing, and `App.tsx`
@@ -1197,12 +1211,16 @@ silent cooldown. Both pages are linked from `LoginDialog` («Забыли пар
 `/account/security`, and the success card opens the normal `LoginDialog` — there is no auto
 sign-in after a reset.
 
-`/become-a-barber` is a public flow with four states and one data read. Anonymous gets the
-«what the role gives» copy plus `LoginDialog` (`redirectTo` this page) and «Зарегистрироваться»
-and makes **no** request; `loading` shows a skeleton, `unavailable` the `SessionUnavailable`
-card; a `Customer` is the only branch that calls `GET /api/barber-requests/mine` and gets either
-the form or its status; a `Barber` gets «Вы уже барбер» with `/barber` (or `/barber/onboarding`
-when `barberProfileId === null`); an `Admin` gets a link to `/admin/barber-requests`.
+`/become-a-barber` is the public master entry with four states and one data read. Anonymous gets
+the H1 «Вы мастер? Принимайте клиентов» (title «Принимайте клиентов — Klipp»), the «what the role
+gives» copy, the primary link «Создать аккаунт и подать заявку» → `/register?master=1` and the
+secondary «Войти» (`LoginDialog` with master intent and `redirectTo` this page), plus the helper
+note about account creation and the application/cabinet steps, and makes **no** request; `loading`
+shows a skeleton, `unavailable` the `SessionUnavailable` card; a `Customer` is the only branch
+that calls `GET /api/barber-requests/mine` and gets either the form or its status (registration
+from the master flow returns here with an account, so the form follows immediately); a `Barber`
+gets «Вы уже барбер» with `/barber` (or `/barber/onboarding` when `barberProfileId === null`); an
+`Admin` gets a link to `/admin/barber-requests`.
 `isBecomeABarberPath` matches exactly that address, so unknown `/become-a-barber/*` falls back
 to the landing, and `App.tsx` checks it before `matchBarberPath`. A `201` replaces the form with
 the same status card under the heading «Заявка отправлена», so the success state needs no second
@@ -2024,8 +2042,8 @@ A change is done only when:
   `src/i18n/plurals.ts`, never string concatenation of a number and a Russian form.
 - Do not translate API enum values, error codes, CSS, URLs, `data-*`, parser tokens/regexes or
   names that come from the API. Comments stay Russian.
-- The Russian UI calls the role **«мастер»** (кабинет мастера, «Стать мастером»), while English
-  keeps **barber**; code, routes (`/barber`, `/barbers/{id}`) and API fields keep `barber`.
+- The Russian UI calls the role **«мастер»** (кабинет мастера, «Вы мастер? Принимайте клиентов»),
+  while English keeps **barber**; code, routes (`/barber`, `/barbers/{id}`) and API fields keep `barber`.
   Compounds («барбершоп», «барберинг») are different words and stay as they are. The glossary in
   `src/i18n/README.md` is the source of truth for the pair.
 - Support: the client page is **«Поддержка»**, the admin section is **«Обращения»** (and the word
@@ -2457,9 +2475,9 @@ dependency and no `ui/**` change.
 | Admin statistics | ✅ `/admin/statistics`: the second rail item and the «service statistics» screen from `GET api/admin/statistics`. Period: presets 7/30/90/365 days, two native date inputs and «Сравнить с прошлым периодом»; the period lives in `?from=&to=&compare=1`, an invalid/too-long URL opens the last 30 UTC days without an error, the server still validates (`400 admin.statistics.period` → «Проверьте период: максимум — 366 дней.»). Header with «Обновлено в …» and the only write-less action «Обновить» (quiet refresh, error as a `role="alert"` line, no auto-refresh). Six overview tiles in one `dl` strip with `divide` lines: completed visits, turnover («по завершённым визитам» — not revenue), average check, new accounts, no-show rate (absolute numbers when `sample < 10`, deltas in п.п.) and stuck bookings (no previous). «Записи»: own SVG line chart (created vs completed) with legend, 3 Y-grid lines, 3–4 X labels, a text summary and a `<details>` table duplicate; status bar with a 100 % SVG strip and legend with numbers; «Закрыто визитов: … из …». «Клиенты» and «Предложение» in two columns on `lg` and stacked on 320; «Лидеры»: barbers/services/cities tables with a minimum of 3 visits, an «Остальные» footer row and the minimum note; «Качество и модерация»: rating/distribution/novel reviews/published share plus request and salon moderation with approval rate and median hours; «Как считаем» is a `<details>` with formulas and the «Оборот — сумма цен завершённых визитов. Это не выручка…» disclaimer. States: skeleton, empty period («За этот период данных нет. Попробуйте расширить период.»), first-page error with «Повторить», refresh error keeping the data, `401` gate, `403`/`429`/`400` Russian texts; one `h1`, section `h2`s, chart `role="img"` with `aria-label`, `aria-busy`, `role="status"` for the quiet refresh, `role="alert"` for errors; 44 px controls and zero horizontal scroll at 320 |
 | Other admin sections | ✅ all built: summary, statistics, reviews, photos, barbers, users, barber requests, the catalogue, the bookings, support and the journal (§13) |
 | Admin barber requests | ✅ `/admin/barber-requests`: queue (`?status=pending`, oldest first) and all requests (`?status=all`, every request newest first) in one screen, filter in the URL and the card in the path, split-view detail (full screen on mobile) with the applicant (name/email), answers, submission/review dates and the rejection reason; «Одобрить» behind an `alertdialog` that says the role change ends **all** of the applicant's sessions and that the profile is created after signing in again, «Отклонить» behind an `alertdialog` with a **required** reason (≤ 500, empty never sent); after a decision the row is updated locally (queue: removed) and both list and card are silently re-read, with `role="status"`/`role="alert"` feedback, 30-second polling of the queue and the open card, and a `404` on the action removes the row silently; empty states «Заявок нет» / «Заявок с таким статусом нет», no counts — `ListPager` shows the range; `401` gate and `403` text. **Requests are deliberately not audited**: the row keeps `about`/`city` and the decision, and the journal only sees the `user.updated` role change (§9.3) |
-| Registration | ✅ `/register`: self-registration form (client and server validation, Russian copy, the required consent checkbox with the policy edition and a link to `/privacy`), one `POST /api/auth/register` without CSRF that carries `consentVersion` from `PRIVACY_POLICY_VERSION`, automatic sign-in with the same password and `/account/security?verification=sent` on success (the letter is sent by the server during registration, so the landing explains it and then strips the query), «Вы уже вошли» gate for a signed-in user, links from the login dialog and the sign-in gates; `auth.register.consentRequired` maps to the existing checkbox error, `auth.register.consentVersion` to a form-level «Политика обновилась» alert |
+| Registration | ✅ `/register`: self-registration form (client and server validation, Russian copy, the required consent checkbox with the policy edition and a link to `/privacy`), one `POST /api/auth/register` without CSRF that carries `consentVersion` from `PRIVACY_POLICY_VERSION`, automatic sign-in with the same password and `/account/security?verification=sent` on success (the letter is sent by the server during registration, so the landing explains it and then strips the query); `?master=1` switches the title and copy to «Регистрация мастера», sends the new account to `/become-a-barber` instead (the fallback card keeps that destination and the master intent), and gives a signed-in `Customer` «Продолжить заявку мастера» while the other roles keep their sections; «Вы уже вошли» gate for a signed-in user, links from the login dialog and the sign-in gates (the master dialog shows «Войдите, чтобы подать заявку мастера.» and links to `/register?master=1`); `auth.register.consentRequired` maps to the existing checkbox error, `auth.register.consentVersion` to a form-level «Политика обновилась» alert |
 | Email verification | ✅ `/verify-email`: the anonymous confirmation landing from the letter. Reads `token` from the query **once** into state, sends exactly one `POST /api/auth/email-verification/confirm` under `StrictMode`, strips the token with `navigate(VERIFY_EMAIL_PATH, { replace: true })` after success or failure, and has four honest states — `checking` (skeleton, `role="status"`), `confirmed`, `invalid` (`400 auth.emailVerification.invalid`) and `error` (network/`5xx`); a missing token is «Ссылка неполная» with no request. A signed-in visitor gets `refreshSession()` → `retrySession()` after success so the `email_verified` claim is refreshed; a `terminal`/`transient` refresh never turns the success into an error. Anonymous success offers «Войти», every state links home. The cabinet card resends through `mutateWithCsrf` (empty body), counts down 60 seconds locally, announces success/error in `aria-live`, maps `409 cooldown`/`409 unavailable`/`429` to Russian copy, and after `204` re-reads `GET /api/users/me` instead of guessing the flag. No hard gate: sign-in, booking and reviews keep working with an unverified address |
-| Стать барбером | ✅ `/become-a-barber`: anonymous marketing copy (what the role gives) with `LoginDialog` and «Зарегистрироваться» and **no request**; loading skeleton and `SessionUnavailable`; `Customer` reads `GET /api/barber-requests/mine` once and gets the form (name 1..120, experience 1..70, city 1..100, «о себе» ≤ 2000, «уже работаю в салоне») or the status card («На рассмотрении» / «Одобрена» with «Войти снова» while the session is still `Customer` / «Отклонена» with the reason and «Подать заявку снова»); `Barber` gets «Вы уже барбер» with `/barber` or `/barber/onboarding`, `Admin` a link to `/admin/barber-requests`; one `POST` with CSRF, `201` replaces the form with «Заявка отправлена», `409 alreadyPending`/`403`/`429`/network mapped to Russian copy with «Повторить» where it helps. The public entry points are the home block «Вы мастер? Принимайте клиентов» (after «Как это работает» on `/`) and the footer link «Для мастеров», shown only on public pages; the client cabinet has no master-role link |
+| Стать барбером | ✅ `/become-a-barber`: anonymous gets the H1 «Вы мастер? Принимайте клиентов» (title «Принимайте клиентов — Klipp»), marketing copy (what the role gives), the primary «Создать аккаунт и подать заявку» → `/register?master=1`, the secondary «Войти» with a master-intent `LoginDialog` (`redirectTo` this page) and the helper note about account creation and the application/cabinet steps, with **no request**; registration from the master flow returns here with an account and the `Customer` branch renders the form; loading skeleton and `SessionUnavailable`; `Customer` reads `GET /api/barber-requests/mine` once and gets the form (name 1..120, experience 1..70, city 1..100, «о себе» ≤ 2000, «уже работаю в салоне») or the status card («На рассмотрении» / «Одобрена» with «Войти снова» while the session is still `Customer` / «Отклонена» with the reason and «Подать заявку снова»); `Barber` gets «Вы уже барбер» with `/barber` or `/barber/onboarding`, `Admin` a link to `/admin/barber-requests`; one `POST` with CSRF, `201` replaces the form with «Заявка отправлена», `409 alreadyPending`/`403`/`429`/network mapped to Russian copy with «Повторить» where it helps. The public entry points are the home block «Вы мастер? Принимайте клиентов» (after «Как это работает» on `/`) and the footer link «Принимайте клиентов», shown only on public pages; the client cabinet has no master-role link |
 | Legal information | ✅ `/privacy` publishes the personal-data policy (152-ФЗ) with eleven sections and a table of contents; §6 explains that only strictly necessary cookies are set and on what legal basis, without a technical cookie registry; §2.2 states that the operator records the policy edition, the UTC time of consent and the IP, §4.1 that the record is stored with the account; the edition is dated 2026-12-14 and rendered from `PRIVACY_POLICY_DATE`; §3 names the device push token (Firebase Cloud Messaging) and §7.2 the cross-border transfer of the identifier to Google LLC (USA), §4.1 adds visit notifications and §9.6 their opt-out; §3 also names the profile photo (uploaded by the user, published on a barber's public card) and §4 sets its retention «до удаления пользователем или блокировки аккаунта»; the footer links the policy; the first visit shows an informational cookie bar under the header with one «Понятно» (no consent wall, because only strictly necessary cookies are set) and remembers the dismissal in `barbersearch.cookie-notice` for a year. Operator details are filled in `LEGAL_ENTITY` — name, ИНН, ОГРН/ОГРНИП (не присваивается for a self-employed operator), address, contact email and phone (§14 #23) |
 | Password reset | ✅ `/forgot-password` asks for a link (one anonymous `POST`, generic «Проверьте почту» for every address, local 60-second resend cooldown), `/reset-password` reads the token once, strips it with `replace` and shows `missing`/`form`/`success`/`invalid` around one anonymous `POST /api/auth/password-reset/confirm`; the success card ends the local session with `signOut()` when it was `authenticated` and opens `LoginDialog`, because the server revokes every refresh token and rotates the security stamp — there is no auto sign-in; «Забыли пароль?» is linked from `LoginDialog` and `/account/security` (§6.4) |
 | Barber search / card / slots | ✅ search is wired (`GET /api/barbers`, filters by city, date, time, specialization, service, an additional-service substring and the establishment type (`salonType`), keyset, loading/empty/error/load-more); the specialisation and service selects come from the public catalogues (hidden when empty, Russian retry when they fail), the service select is narrowed to the services of the chosen specialization (an incompatible service resets to «Любая услуга»), and the additional-service input gets `<datalist>` suggestions best-effort; the result card and the hero show the place with its type (`Барбершоп на Ленина · Екатеринбург · Салон`), while `Home`/`Mobile` read «На дому в <город>» / «Выезд по городу» and a barber without a place keeps «Салон не указан»; `/barbers/{id}` shows the public card (hero with the owner's `AvatarImage` and initials fallback, about including additional services, services with category, specialization, price and duration (sorted category → specialization → name), specializations, places with their type and a «Не в каталоге» badge for `Home`/`Mobile`, the weekly schedule, payment, late policy, 404/error/retry) plus the «Свободное время» section (salon-local date, service and place controls, the place select reads «Название · Тип»; slots as information chips or native radios once a service is chosen; working-day/empty/loading/error/404/409 states; a card opened from the results carries the executed search's date, time and service in `?date=&time=&service=` — the section seeds the date and the service (only one of the master's active services) and auto-selects the exact slot, else the first later one, else the first of the day, so «Записаться» is one click away; the query is stripped after the first read, and a direct link without it behaves as before); a profile without a place renders the section with the explanation «Барбер пока не указал место приёма. Онлайн-запись появится, когда место будет добавлено.» and makes no `/slots` request. The public card also has the «Работы» gallery between the hero and the slots grid: `photos.length === 0` renders no section at all, otherwise a 2/3/4-column grid (`grid-cols-2 sm:grid-cols-3 lg:grid-cols-4`) of `aspect-square object-cover` images, the first `loading="eager" fetchPriority="high"`, the rest `lazy` with `decoding="async"`, meaningful `alt` from the caption or «Работа барбера <имя>, фото N», and a button named «Открыть фото: …». A click opens the Base UI `Dialog` lightbox with the full image (`object-contain`, `max-h-[75vh]`), caption, «2 из 5» counter, «Назад»/«Дальше» disabled at the edges, ArrowLeft/ArrowRight on the content and Escape from the dialog; focus returns to the triggering button (Base UI). A failed image becomes a muted `role="img"` placeholder with the same `alt` instead of disappearing. The gallery is a read-only client-side view of `photos`; hidden and blocked photos never arrive in the public response. |
@@ -3143,13 +3161,16 @@ character and the 2001st `about` character — the exact contract body with **no
 `about: null` for an empty textarea, the `X-CSRF-TOKEN` header, `201` → the request handed to the
 page, `409 alreadyPending` without a retry, `403`, `429` and a network failure each
 with the Russian copy, «Повторить» sending exactly one more request); `BecomeABarberPage` (the
-anonymous copy with zero requests and a `/register` link, `loading`, `unavailable`, a `Customer`
+anonymous copy with zero requests, the primary `/register?master=1` CTA and the master-intent login dialog, `loading`, `unavailable`, a `Customer`
 with a request sees the status and no form, a `Customer` without one sees the form, `201` replaces
 the whole section with one «Заявка отправлена» card and drops the form heading, a `401` on
 `/mine` shows the sign-in gate instead of a permanent skeleton, a `Rejected`
 request shows the reason and reveals the form again, `Barber` → `/barber` / `/barber/onboarding`
 and `Admin` → `/admin/barber-requests` — both without a `GET /barber-requests/mine`, `429` with
-«Повторить»); `admin-barber-requests` (the
+«Повторить»); `LoginDialog`/`RegisterForm`/`RegisterPage` master-intent cases (the master
+description and `/register?master=1` registration link, `201` → `/become-a-barber`, the fallback
+card with the master intent, the signed-in `Customer` action, and the unchanged client copy and
+redirect); `admin-barber-requests` (the
 list URL — `status` always, `cursor` last, no extra parameters — the page guard accepting extra
 fields and rejecting an unknown status or a missing `applicant`, `fetchAdminBarberRequest` by id,
 the CSRF `POST`s for `approval` (no body) and `rejection` (the reason in the body) with one retry

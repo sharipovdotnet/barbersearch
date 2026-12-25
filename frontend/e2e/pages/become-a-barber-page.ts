@@ -23,7 +23,7 @@ export class BecomeABarberPage {
 
   get heading(): Locator {
     return this.page.getByRole('heading', {
-      name: 'Стать мастером',
+      name: 'Вы мастер? Принимайте клиентов',
       level: 1,
     })
   }

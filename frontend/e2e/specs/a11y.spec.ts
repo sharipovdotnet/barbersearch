@@ -132,7 +132,10 @@ test.describe('axe: публичные экраны', () => {
   test('«Стать барбером» /become-a-barber: анонимный экран', async ({ page }) => {
     await page.goto('/become-a-barber')
     await expect(
-      page.getByRole('heading', { name: 'Стать мастером', level: 1 })
+      page.getByRole('heading', {
+        name: 'Вы мастер? Принимайте клиентов',
+        level: 1,
+      })
     ).toBeVisible()
     await expect(
       page.getByRole('heading', { name: 'Что даёт статус мастера' })

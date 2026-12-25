@@ -16,22 +16,29 @@ import { useSession } from '@/hooks/use-session'
 import { useI18n } from '@/i18n'
 import { ACCOUNT_PATH } from '@/lib/account-path'
 import { BARBER_CABINET_PATH } from '@/lib/barber-cabinet-path'
-import { navigate } from '@/lib/router'
+import { BECOME_A_BARBER_PATH } from '@/lib/barber-request-path'
+import { hasMasterIntent } from '@/lib/register-path'
+import { navigate, useLocation } from '@/lib/router'
 
 /**
- * Самостоятельная регистрация клиента.
+ * Самостоятельная регистрация клиента или мастера.
  *
  * Поток, а не раздел: в шапке ссылки нет, вход — из диалога входа и гейтов. Форма
  * монтируется только после проверки сессии, поэтому `/register` не делает запросов
- * данных; вошедшему пользователю показывается гейт, а не форма.
+ * данных; вошедшему пользователю показывается гейт, а не форма. Флаг `?master=1`
+ * переключает копию и ведёт после регистрации в заявку мастера, а не в кабинет клиента.
  */
 export function RegisterPage() {
   const { locale, t } = useI18n()
   const { status, user } = useSession()
+  const location = useLocation()
+  const masterIntent = hasMasterIntent(location)
 
   useEffect(() => {
-    document.title = t('Регистрация — Klipp')
-  }, [locale, t])
+    document.title = t(
+      masterIntent ? 'Регистрация мастера — Klipp' : 'Регистрация — Klipp'
+    )
+  }, [locale, masterIntent, t])
 
   return (
     <div className="mx-auto w-full max-w-md px-4 py-8 sm:py-10">
@@ -45,14 +52,18 @@ export function RegisterPage() {
           <Card>
             <CardHeader>
               <h1 className="font-heading text-2xl font-semibold tracking-tight">
-                {t('Регистрация')}
+                {t(masterIntent ? 'Регистрация мастера' : 'Регистрация')}
               </h1>
               <CardDescription>
-                {t('Создайте аккаунт, чтобы записываться к мастерам.')}
+                {t(
+                  masterIntent
+                    ? 'Создайте аккаунт Klipp, чтобы подать заявку мастера. После регистрации сразу откроется анкета, а после проверки — кабинет мастера.'
+                    : 'Создайте аккаунт, чтобы записываться к мастерам.'
+                )}
               </CardDescription>
             </CardHeader>
             <CardContent>
-              <RegisterForm />
+              <RegisterForm intent={masterIntent ? 'master' : 'client'} />
             </CardContent>
           </Card>
 
@@ -63,14 +74,15 @@ export function RegisterPage() {
               variant="ghost"
               size="sm"
               className="h-11 px-2 sm:h-8"
-              redirectTo="/account"
+              redirectTo={masterIntent ? BECOME_A_BARBER_PATH : '/account'}
+              intent={masterIntent ? 'master' : 'client'}
             />
           </div>
         </div>
       )}
 
       {status === 'authenticated' && user && (
-        <AlreadySignedInGate role={user.role} />
+        <AlreadySignedInGate role={user.role} masterIntent={masterIntent} />
       )}
     </div>
   )
@@ -80,14 +92,30 @@ export function RegisterPage() {
  * Вошедшему регистрация не нужна: второй аккаунт создавать нечего, честнее увести
  * в его раздел, чем показывать форму, которая всё равно создаст чужой аккаунт.
  */
-function AlreadySignedInGate({ role }: { role: string }) {
+function AlreadySignedInGate({
+  role,
+  masterIntent,
+}: {
+  role: string
+  masterIntent: boolean
+}) {
   const { t } = useI18n()
   const action =
-    role === 'Barber'
-      ? { label: t('Кабинет мастера'), path: BARBER_CABINET_PATH }
-      : role === 'Admin'
-        ? { label: t('Администрирование'), path: '/admin' }
-        : { label: t('Мои записи'), path: ACCOUNT_PATH }
+    masterIntent && role === 'Customer'
+      ? { label: t('Продолжить заявку мастера'), path: BECOME_A_BARBER_PATH }
+      : role === 'Barber'
+        ? { label: t('Кабинет мастера'), path: BARBER_CABINET_PATH }
+        : role === 'Admin'
+          ? { label: t('Администрирование'), path: '/admin' }
+          : { label: t('Мои записи'), path: ACCOUNT_PATH }
+  const description =
+    masterIntent && role === 'Customer'
+      ? t(
+          'Вы уже вошли. Продолжите заявку мастера — создавать второй аккаунт не нужно.'
+        )
+      : t(
+          'Регистрация нужна только тем, у кого нет аккаунта. Продолжите в своём разделе — создавать второй аккаунт не нужно.'
+        )
 
   return (
     <Card>
@@ -98,11 +126,7 @@ function AlreadySignedInGate({ role }: { role: string }) {
         <h1 className="font-heading text-2xl font-semibold tracking-tight">
           {t('Вы уже вошли')}
         </h1>
-        <CardDescription>
-          {t(
-            'Регистрация нужна только тем, у кого нет аккаунта. Продолжите в своём разделе — создавать второй аккаунт не нужно.'
-          )}
-        </CardDescription>
+        <CardDescription>{description}</CardDescription>
       </CardHeader>
       <CardContent>
         <Button

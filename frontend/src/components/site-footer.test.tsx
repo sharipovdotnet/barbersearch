@@ -38,7 +38,7 @@ describe('SiteFooter', () => {
 })
 
 /**
- * «Для мастеров» — вход для публичного посетителя. В личных зонах и на самой
+ * «Принимайте клиентов» — вход для публичного посетителя. В личных зонах и на самой
  * заявке ссылка либо ведёт в чужую роль, либо дублирует открытый экран, поэтому
  * её там нет. Публичные страницы — витрина, карточка мастера, Политика — её
  * показывают.
@@ -60,7 +60,7 @@ describe('SiteFooter, ссылка для мастеров', () => {
       render(<SiteFooter />)
 
       expect(
-        screen.getByRole('link', { name: 'Для мастеров' })
+        screen.getByRole('link', { name: 'Принимайте клиентов' })
       ).toHaveAttribute('href', BECOME_A_BARBER_PATH)
     }
   )
@@ -90,7 +90,7 @@ describe('SiteFooter, ссылка для мастеров', () => {
     render(<SiteFooter />)
 
     expect(
-      screen.queryByRole('link', { name: 'Для мастеров' })
+      screen.queryByRole('link', { name: 'Принимайте клиентов' })
     ).not.toBeInTheDocument()
   })
 
@@ -98,11 +98,11 @@ describe('SiteFooter, ссылка для мастеров', () => {
     const user = userEvent.setup()
 
     render(<SiteFooter />)
-    await user.click(screen.getByRole('link', { name: 'Для мастеров' }))
+    await user.click(screen.getByRole('link', { name: 'Принимайте клиентов' }))
 
     expect(window.location.pathname).toBe(BECOME_A_BARBER_PATH)
     expect(
-      screen.queryByRole('link', { name: 'Для мастеров' })
+      screen.queryByRole('link', { name: 'Принимайте клиентов' })
     ).not.toBeInTheDocument()
   })
 })

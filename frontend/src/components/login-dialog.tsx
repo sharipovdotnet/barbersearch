@@ -23,7 +23,11 @@ import { Input } from '@/components/ui/input'
 import { PasswordInput } from '@/components/password-input'
 import { t, useI18n } from '@/i18n'
 import { FORGOT_PASSWORD_PATH } from '@/lib/password-reset-path'
-import { REGISTER_PATH } from '@/lib/register-path'
+import {
+  REGISTER_MASTER_PATH,
+  REGISTER_PATH,
+  type AuthIntent,
+} from '@/lib/register-path'
 import { isPlainClick, navigate } from '@/lib/router'
 import { signInDestination } from '@/lib/sign-in-destination'
 import { describeSignInError } from '@/lib/sign-in-errors'
@@ -63,10 +67,12 @@ function LoginForm({
   onSuccess,
   onRegister,
   onForgotPassword,
+  registerPath,
 }: {
   onSuccess: (user: SessionUser) => void
   onRegister: () => void
   onForgotPassword: () => void
+  registerPath: string
 }) {
   const { t } = useI18n()
   const { signIn } = useSession()
@@ -200,10 +206,10 @@ function LoginForm({
       <p className="text-center text-sm text-muted-foreground">
         {t('Нет аккаунта?')}{' '}
         <a
-          href={REGISTER_PATH}
+          href={registerPath}
           className="rounded-sm font-medium text-foreground underline underline-offset-4 hover:text-foreground/80 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
           onClick={(event) => {
-            // Ctrl/Cmd-клик не перехватываем: `/register` должен открыться в новой вкладке.
+            // Ctrl/Cmd-клик не перехватываем: адрес регистрации должен открыться в новой вкладке.
             if (!isPlainClick(event)) {
               return
             }
@@ -241,10 +247,11 @@ function LoginDialog({
   onSignedIn,
   open,
   onOpenChange,
+  intent = 'client',
 }: {
   /** Содержимое кнопки-триггера; по умолчанию — «Войти» с иконкой. */
   trigger?: ReactNode
-  variant?: 'ghost' | 'default'
+  variant?: 'ghost' | 'default' | 'outline' | 'secondary'
   size?: 'sm' | 'default' | 'lg'
   className?: string
   /**
@@ -261,10 +268,17 @@ function LoginDialog({
    */
   open?: boolean
   onOpenChange?: (open: boolean) => void
+  /**
+   * Намерение входа. В мастер-сценарии меняются описание и ссылка на регистрацию:
+   * она ведёт в `/register?master=1`, чтобы после входа продолжить заявку мастера.
+   */
+  intent?: AuthIntent
 }) {
   const { t } = useI18n()
   const [uncontrolledOpen, setUncontrolledOpen] = useState(false)
   const isOpen = open ?? uncontrolledOpen
+  const registerPath =
+    intent === 'master' ? REGISTER_MASTER_PATH : REGISTER_PATH
 
   // `trigger === null` — диалог без кнопки: его открывает вызывающий код
   // (сердце на карточке барбера), поэтому лишний фокус-элемент не рендерится.
@@ -296,12 +310,15 @@ function LoginDialog({
         <DialogHeader>
           <DialogTitle>{t('Вход в Klipp')}</DialogTitle>
           <DialogDescription>
-            {t(
-              'Войдите, чтобы записываться к мастерам и управлять бронированиями.'
-            )}
+            {intent === 'master'
+              ? t('Войдите, чтобы подать заявку мастера.')
+              : t(
+                  'Войдите, чтобы записываться к мастерам и управлять бронированиями.'
+                )}
           </DialogDescription>
         </DialogHeader>
         <LoginForm
+          registerPath={registerPath}
           onSuccess={(signedInUser) => {
             handleOpenChange(false)
             // После входа пользователь возвращается туда, откуда открыл диалог.
@@ -324,7 +341,7 @@ function LoginDialog({
           onRegister={() => {
             // Диалог живёт в шапке и без закрытия остался бы поверх `/register`.
             handleOpenChange(false)
-            navigate(REGISTER_PATH)
+            navigate(registerPath)
           }}
         />
       </DialogContent>
