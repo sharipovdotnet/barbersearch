@@ -42,7 +42,7 @@ export function HomePage() {
   )
 
   useEffect(() => {
-    document.title = t('Klipp — поиск мастеров и запись')
+    document.title = t('Klipp — онлайн-запись к мастерам по волосам')
   }, [t, locale])
 
   useEffect(() => {

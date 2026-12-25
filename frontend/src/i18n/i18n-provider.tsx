@@ -49,7 +49,9 @@ export function I18nProvider({
       .querySelector('meta[name="description"]')
       ?.setAttribute(
         'content',
-        t('Klipp — поиск мастеров и онлайн-запись в салоны.')
+        t(
+          'Klipp — онлайн-запись к барберам, парикмахерам и колористам. Выберите город, дату и время — мастер подтвердит запись, без звонков и переписок.'
+        )
       )
   }, [locale])
 

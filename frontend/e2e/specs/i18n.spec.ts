@@ -12,22 +12,23 @@ test('переключает витрину на английский и зап�
   await expect(
     page.getByRole('heading', {
       level: 1,
-      name: 'Найди мастера и запишись за минуту',
+      name: 'Найдите мастера по волосам и запишитесь онлайн',
     })
   ).toBeVisible()
   await expect(page.getByRole('button', { name: 'Найти' })).toBeVisible()
+  await expect(page).toHaveTitle('Klipp — онлайн-запись к мастерам по волосам')
 
   await page.getByRole('button', { name: /English/ }).click()
 
   await expect(
     page.getByRole('heading', {
       level: 1,
-      name: 'Find a barber and book in a minute',
+      name: 'Find a hairdresser or barber and book online',
     })
   ).toBeVisible()
   await expect(page.getByRole('button', { name: 'Search' })).toBeVisible()
   await expect(page.locator('html')).toHaveAttribute('lang', 'en')
-  await expect(page).toHaveTitle('Klipp — find barbers and book')
+  await expect(page).toHaveTitle('Klipp — online booking for hair specialists')
   await expect(
     page.getByRole('group', { name: 'Interface language' })
   ).toBeVisible()
@@ -37,7 +38,7 @@ test('переключает витрину на английский и зап�
   await expect(
     page.getByRole('heading', {
       level: 1,
-      name: 'Find a barber and book in a minute',
+      name: 'Find a hairdresser or barber and book online',
     })
   ).toBeVisible()
   await expect(page.locator('html')).toHaveAttribute('lang', 'en')
@@ -47,7 +48,7 @@ test('переключает витрину на английский и зап�
   await expect(
     page.getByRole('heading', {
       level: 1,
-      name: 'Найди мастера и запишись за минуту',
+      name: 'Найдите мастера по волосам и запишитесь онлайн',
     })
   ).toBeVisible()
   await expect(page.locator('html')).toHaveAttribute('lang', 'ru')
