@@ -1996,11 +1996,14 @@ base addresses, `ProductionEndpoints` the production one.
   clipboard to a four-tap secret. The four dots are `BoxView`s, not «●»/«○» glyphs, so a font
   without those characters cannot change their size; the keys are a 3×4 grid 56 pt high with a
   44 pt minimum, and each has a semantic label — «Цифра 1» … «Стереть» — set in code-behind
-  through `PinSignInText.Digit`. The fourth digit submits by itself: `PinKeypad` disables the
-  keys before awaiting the check, the owner clears the dots and re-enables them before the
-  next try, and that fourth tap is the only action that spends an attempt — collapsing the app
-  before it, a network failure and a `429` do not. «Проверяем…» is the line while the request
-  is in flight; the card offers «Войти по паролю» in every other state.
+  through `PinSignInText.Digit`. The delete key is the one key without visible text: it shows
+  the backspace icon (`delete_light`/`delete_dark`, a tag outline with an X, 24 pt) and keeps
+  «Стереть» only as its screen-reader label, set through `PinSignInText.Delete`. The fourth
+  digit submits by itself: `PinKeypad` disables the keys before awaiting the check, the
+  owner clears the dots and re-enables them before the next try, and that fourth tap is the
+  only action that spends an attempt — collapsing the app before it, a network failure and a
+  `429` do not. «Проверяем…» is the line while the request is in flight; the card offers
+  «Войти по паролю» in every other state.
 - **«Безопасность» gains the «Код-пароль» card, and the setup is a page, not a dialog.** The
   card sits beside «Быстрый вход по биометрии», above «Пароль», with the same border, 16 pt
   padding and `RoundRectangle 10`; its `Switch` reads `PinSignIn.HasBinding`, not `IsEnabled`,

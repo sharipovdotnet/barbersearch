@@ -16,8 +16,9 @@
         подстановка системного шрифта дала бы разный размер на Android и iOS. Цвета — только
         существующие токены (Foreground/MutedForeground), своих значений карточка не вводит.
 
-        Кнопки: Grid 3×4, высота 56 pt (минимум 44), отступ 8. Подписи для экранного диктора
-        ставятся в code-behind через PinSignInText: «Цифра 1»…, «Стереть».
+        Кнопки: Grid 3×4, высота 56 pt (минимум 44), отступ 8. Цифры — текст, удаление —
+        иконка delete (backspace); подписи для экранного диктора ставятся в code-behind
+        через PinSignInText: «Цифра 1»…, «Стереть».
     -->
     <VerticalStackLayout Spacing="16">
 
@@ -241,20 +242,19 @@
                 MinimumHeightRequest="44"
                 Text="0"
                 TextColor="{AppThemeBinding Light={StaticResource Foreground}, Dark={StaticResource ForegroundDark}}" />
-            <Button
+            <ImageButton
                 x:Name="DeleteKey"
                 Grid.Row="3"
                 Grid.Column="2"
+                Aspect="AspectFit"
                 BackgroundColor="{AppThemeBinding Light={StaticResource Muted}, Dark={StaticResource MutedDark}}"
                 Command="{Binding DeleteCommand}"
                 CornerRadius="10"
-                FontFamily="GeistMedium"
-                FontSize="14"
                 HeightRequest="56"
                 IsEnabled="{Binding IsKeypadEnabled}"
                 MinimumHeightRequest="44"
-                Text="{x:Static fmt:PinSignInText.Delete}"
-                TextColor="{AppThemeBinding Light={StaticResource Foreground}, Dark={StaticResource ForegroundDark}}" />
+                Padding="16"
+                Source="{AppThemeBinding Light=delete_light.png, Dark=delete_dark.png}" />
         </Grid>
 
     </VerticalStackLayout>
