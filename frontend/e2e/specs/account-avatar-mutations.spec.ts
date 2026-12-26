@@ -444,6 +444,15 @@ test.describe('аватар кабинета: мутации', () => {
         detail.getByText('На проверке', { exact: true })
       ).toHaveCount(0)
 
+      // Карточка с одобренным кадром — активный слой до открытия подтверждения:
+      // проверяем её здесь, пока `alertdialog` ещё нет.
+      await expectNoBlockingViolations(
+        adminPage,
+        '/admin/users/{id} + карточка с фото @1280',
+        test.info(),
+        '[role="dialog"]'
+      )
+
       await detail.getByRole('button', { name: HIDE_PHOTO }).click()
 
       const confirm = adminPage.getByRole('alertdialog', {
@@ -455,13 +464,13 @@ test.describe('аватар кабинета: мутации', () => {
         'Фото исчезнет из шапки, поиска, карточек и списков броней. Аккаунт останется активным, вернуть фото можно здесь же.'
       )
 
-      // Карточка и `alertdialog` — два слоя модалок; фон под ними инертен и
-      // затемнён, поэтому скан ограничен самими диалогами.
+      // Карточка под открытым `alertdialog` инертна и `aria-hidden`, поэтому
+      // её hover-состояния — уже фон сцены. Активный слой — подтверждение.
       await expectNoBlockingViolations(
         adminPage,
         '/admin/users/{id} + диалог «Скрыть фото?» @1280',
         test.info(),
-        '[role="dialog"], [role="alertdialog"]'
+        '[role="alertdialog"]'
       )
 
       await confirm

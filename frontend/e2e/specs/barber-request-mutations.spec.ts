@@ -101,13 +101,14 @@ test.describe('заявка «Стать барбером»', () => {
       await expect(dialog).toBeVisible()
       await expect(dialog).toContainText('Отклонить заявку?')
 
-      // Карточка и подтверждение — та же ветка разметки, что у очереди: сканируем
-      // их здесь, пока заявка существует и диалог открыт.
+      // Поверх карточки открыт `alertdialog`: карточка под ним инертна, поэтому
+      // скан идёт по активному подтверждению; карточка проверяется отдельно
+      // (на 320 выше и на 1280 после закрытия диалога).
       await expectNoBlockingViolations(
         adminPage,
         '/admin/barber-requests + диалог',
         testInfo,
-        '[role="dialog"], [role="alertdialog"]'
+        '[role="alertdialog"]'
       )
 
       await dialog.getByLabel('Причина отказа').fill(REQUEST.rejectionReason)
