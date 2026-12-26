@@ -4,6 +4,7 @@ using BarberSearch.Mobile.Core.Offline;
 using BarberSearch.Mobile.Core.Push;
 using BarberSearch.Mobile.Core.Support;
 using BarberSearch.Mobile.Core.Sync;
+using BarberSearch.Mobile.Navigation;
 using BarberSearch.Mobile.Push;
 using BarberSearch.Mobile.Theming;
 
@@ -88,6 +89,15 @@ public partial class App : Application
 		window.Stopped += OnWindowStopped;
 
 		router.ScheduleFlush();
+
+		// Роль задаёт стартовый экран: мастеру нужен кабинет, администратору —
+		// администрирование, клиент остаётся на «Поиске». Резолв здесь же поднимает
+		// подписку роутера на вход, а холодный старт планируется только после загрузки
+		// Shell: до этого у навигации ещё нет готового окна. Повторный Loaded после
+		// пересборки Shell при смене языка ничего не делает — старт планируется один раз.
+		var roleLanding = _services.GetRequiredService<RoleLandingRouter>();
+
+		shell.Loaded += (_, _) => roleLanding.ScheduleStartup();
 
 		// Координатор офлайн-записи поднимает очередь после загрузки сессии: восстанавливает
 		// строки, бывшие в полёте, чистит старые отказы и просит первый прогон. Запуск идёт

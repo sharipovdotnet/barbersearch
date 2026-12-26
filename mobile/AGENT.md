@@ -26,11 +26,13 @@ its history and the read-only closed requests.
 
 An administrator opens the moderation queues and the support inbox from the phone (§5): reviews,
 photos, profiles awaiting verification and requests to become a professional, and answers, closes
-or reopens customer support requests in «Обращения».
+or reopens customer support requests in «Обращения». An administrator lands on the admin hub at
+app launch and after sign-in.
 
 The professional cabinet is on the phone for a barber: one screen with four sections — client
 bookings, the weekly schedule, the places of work and the public card — switched by its own fixed
-bottom tab bar and opened from «Профиль».
+bottom tab bar and opened from «Профиль»; a barber also lands there at app launch and after
+sign-in, while a customer stays on «Поиск».
 The barber statistics page is a child page over that cabinet, entered from its header; the admin
 statistics section stays on the web. The web also keeps the professional surface that is not a phone job:
 importing old bookings and the notification and Telegram settings. The rest of the admin section —
@@ -1100,6 +1102,20 @@ base addresses, `ProductionEndpoints` the production one.
   with `Shell.TabBarIsVisible="False"`, so the back gesture returns to the hub and the entry
   keeps its place. A barber stays a customer in the other tabs; the cabinet adds a working
   surface, it does not replace «Записи» or «Мои отзывы».
+
+- **Masters and administrators start on their working screen; customers start on «Поиск».** A
+  role account more often opens the app for work than as a client, so a cold start with a restored
+  session and a cached `Barber` or `Admin` profile opens `//profile/barber-cabinet` or
+  `//profile/admin`, and a fresh sign-in or quick-sign-in unlock lands the same way from
+  `GET api/users/me`; without a usable cached profile (offline after a quick-sign-in unlock, for
+  example) it stays on the current screen instead of landing. `RoleLandingPlanner` and
+  `RoleLandingRoutes` in Core own the rule; the cold-start decision reads only the local profile
+  cache, so it is instant and works offline, and it runs on `Shell.Loaded`. After a session starts,
+  navigation happens only while the current location is exactly the «Профиль» tab root. On a cold
+  start a customer, an unknown role or no cached profile stays on «Поиск»; a push-notification tap
+  keeps its own target, and resuming from the background or rebuilding Shell on a language change
+  does not re-run the landing. The landing is only the initial screen: the account keeps its
+  customer tabs, and «Профиль» stays reachable.
 
 - **One screen with four sections, not four pages.** `BarberCabinetPage` owns the header — title
   22, subtitle, a 44×44 bell with the unread badge — a fixed four-tab bar at the bottom and the

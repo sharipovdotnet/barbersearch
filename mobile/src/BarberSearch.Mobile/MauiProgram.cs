@@ -22,6 +22,7 @@ using BarberSearch.Mobile.Core.Legal;
 using BarberSearch.Mobile.Core.Localization;
 using BarberSearch.Mobile.Core.Location;
 using BarberSearch.Mobile.Core.Media;
+using BarberSearch.Mobile.Core.Navigation;
 using BarberSearch.Mobile.Core.Offline;
 using BarberSearch.Mobile.Core.Push;
 using BarberSearch.Mobile.Core.Search;
@@ -216,6 +217,12 @@ public static partial class MauiProgram
         // Единственный переход по нажатию на напоминание: и холодный старт, и тёплый
         // складывают цель сюда, а Shell забирает её, когда уже существует.
         builder.Services.AddSingleton<NotificationTapRouter>();
+
+        // Стартовый экран по роли: мастеру — кабинет, администратору — администрирование,
+        // клиенту — «Поиск». Планировщик и роутер синглтоны: планировщик общий на приложение,
+        // а роутер подписан на начало сессии и переживает пересборку Shell при смене языка.
+        builder.Services.AddSingleton<RoleLandingPlanner>();
+        builder.Services.AddSingleton<RoleLandingRouter>();
 
 #if ANDROID
         // Провайдер и разрешение — устройство, а не аккаунт: один экземпляр на приложение.
