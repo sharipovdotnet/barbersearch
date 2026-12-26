@@ -529,15 +529,17 @@ public static partial class MauiProgram
         builder.Services.AddTransient<AdminSupportRequestsViewModel>();
         builder.Services.AddTransient<AdminSupportRequestViewModel>();
 
-        // Кабинет мастера — один экран с четырьмя разделами: оболочка проверяет сессию,
+        // Кабинет мастера — один экран с пятью разделами: оболочка проверяет сессию,
         // роль и профиль, а разделы живут внутри страницы. Экран открывается из «Профиля»
         // и живёт один визит: состояние прошлого захода (чужие записи, чужие часы) хранить
         // нечего. Разделы — такие же transient: их создаёт страница из контейнера.
         builder.Services.AddTransient<BarberCabinetViewModel>();
+        builder.Services.AddTransient<BarberHomeViewModel>();
         builder.Services.AddTransient<BarberBookingsViewModel>();
         builder.Services.AddTransient<BarberScheduleViewModel>();
         builder.Services.AddTransient<BarberSalonsViewModel>();
         builder.Services.AddTransient<BarberCabinetProfileViewModel>();
+        builder.Services.AddTransient<BarberHomeView>();
         builder.Services.AddTransient<BarberBookingsSectionView>();
         builder.Services.AddTransient<BarberScheduleView>();
         builder.Services.AddTransient<BarberSalonsView>();

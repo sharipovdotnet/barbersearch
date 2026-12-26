@@ -20,17 +20,12 @@ namespace BarberSearch.Mobile.Pages;
 /// <para>
 /// Строка ведёт в «Записи» кабинета и не может открыть конкретный визит: отдельного
 /// <c>GET api/bookings/{id}</c> нет, а список уже содержит его. Поэтому перед закрытием
-/// страница просит кабинет показать раздел с индексом 0 — кабинет применяет просьбу на
-/// возврате, когда снова активирует раздел.
+/// страница просит кабинет показать раздел <see cref="BarberCabinetSections.Bookings"/> —
+/// кабинет применяет просьбу на возврате, когда снова активирует раздел.
 /// </para>
 /// </remarks>
 public partial class BarberNotificationsPage : ContentPage, IQueryAttributable
 {
-    /// <summary>
-    /// Индекс раздела «Записи» в списке разделов кабинета.
-    /// </summary>
-    private const int BookingsSectionIndex = 0;
-
     private readonly BarberNotificationsViewModel _viewModel;
 
     private BarberCabinetPage? _owner;
@@ -165,7 +160,7 @@ public partial class BarberNotificationsPage : ContentPage, IQueryAttributable
     /// <param name="e">Событие без данных.</param>
     private async void OnOpenRequested(object? sender, EventArgs e)
     {
-        _owner?.RequestSectionAfterPop(BookingsSectionIndex);
+        _owner?.RequestSectionAfterPop(BarberCabinetSections.Bookings);
 
         await Shell.Current.GoToAsync("..");
     }

@@ -16,8 +16,8 @@ namespace BarberSearch.Mobile.Pages;
 /// чтобы кнопка «Открыть записи» могла попросить у кабинета нужный раздел перед возвратом.
 /// </para>
 /// <para>
-/// Экран — страница поверх кабинета, а не пятый раздел: кабинет остаётся
-/// четырёхсекционным, а возврат оставляет выбранный раздел на месте. Поэтому
+/// Экран — страница поверх кабинета, а не шестой раздел: кабинет остаётся
+/// пятисекционным, а возврат оставляет выбранный раздел на месте. Поэтому
 /// <c>Shell.TabBarIsVisible="False"</c>, а системный back просто снимает страницу.
 /// </para>
 /// <para>
@@ -38,11 +38,6 @@ namespace BarberSearch.Mobile.Pages;
 /// </remarks>
 public partial class BarberStatisticsPage : ContentPage, IQueryAttributable
 {
-    /// <summary>
-    /// Индекс раздела «Записи» в списке разделов кабинета.
-    /// </summary>
-    private const int BookingsSectionIndex = 0;
-
     /// <summary>
     /// Период кнопки пустого состояния: к нему возвращает «30 дней».
     /// </summary>
@@ -361,7 +356,7 @@ public partial class BarberStatisticsPage : ContentPage, IQueryAttributable
     /// <param name="e">Аргументы нажатия.</param>
     private async void OnOpenBookingsClicked(object? sender, EventArgs e)
     {
-        _owner?.RequestSectionAfterPop(BookingsSectionIndex);
+        _owner?.RequestSectionAfterPop(BarberCabinetSections.Bookings);
 
         await Shell.Current.GoToAsync("..");
     }

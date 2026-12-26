@@ -12,7 +12,7 @@
     Title="{loc:Translate Key='Кабинет мастера'}">
 
     <!--
-        Кабинет — один экран с четырьмя разделами, а не пятая вкладка Shell: роль мастера
+        Кабинет — один экран с пятью разделами, а не пятая вкладка Shell: роль мастера
         редкая, и вкладка занимала бы место у всех. Разделы — ContentView, которые
         страница создаёт из DI и переключает через IsVisible; они лежат в одной ячейке
         сетки, поэтому переключение не толкает шапку и не пересобирает разметку.
@@ -104,8 +104,8 @@
 
                 <!--
                     Статистика: тот же lucide chart-no-axes-column, что в вебе, в строке
-                    действий шапки. Отдельная страница поверх кабинета, а не пятая вкладка:
-                    на 320 pt четыре доли уже оставляют подписям место, а возврат сюда
+                    действий шапки. Отдельная страница поверх кабинета, а не шестая вкладка:
+                    на 320 pt пять долей уже оставляют подписям место, а возврат сюда
                     оставляет кабинет и выбранный раздел на месте. Видимость та же, что у
                     колокольчика: без профиля мастера читать нечего.
                 -->
@@ -187,7 +187,7 @@
                 <Label
                     FontSize="12"
                     LineBreakMode="WordWrap"
-                    Text="{loc:Translate Key='Записи клиентов: подтверждение, завершение и заметки.'}"
+                    Text="{loc:Translate Key='Записи, расписание, салоны и профиль — в одном месте.'}"
                     TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
             </VerticalStackLayout>
         </Grid>
@@ -487,7 +487,7 @@
         </Grid>
 
         <!--
-            Нижняя панель вкладок: четыре равные доли на всю ширину экрана, как TabBar
+            Нижняя панель вкладок: пять равных долей на всю ширину экрана, как TabBar
             AppShell. Фон — фон страницы, сверху hairline Border; панель живёт в последней
             строке и не скроллится с содержимым. Ячейки создаёт BuildTabs из списка разделов,
             а цвет выбранной вкладки задают состояния Selected/Unselected в CabinetTab.
@@ -522,7 +522,7 @@
                 HeightRequest="1" />
             <Grid
                 Grid.Row="1"
-                ColumnDefinitions="*,*,*,*"
+                ColumnDefinitions="*,*,*,*,*"
                 HeightRequest="56">
                 <VerticalStackLayout
                     Grid.Column="0"
@@ -583,6 +583,25 @@
                 </VerticalStackLayout>
                 <VerticalStackLayout
                     Grid.Column="3"
+                    HorizontalOptions="Center"
+                    InputTransparent="True"
+                    Spacing="4"
+                    VerticalOptions="Center">
+                    <Border
+                        BackgroundColor="{AppThemeBinding Light={StaticResource Muted}, Dark={StaticResource MutedDark}}"
+                        HeightRequest="28"
+                        Stroke="Transparent"
+                        StrokeShape="RoundRectangle 14"
+                        WidthRequest="48" />
+                    <Border
+                        BackgroundColor="{AppThemeBinding Light={StaticResource Muted}, Dark={StaticResource MutedDark}}"
+                        HeightRequest="8"
+                        Stroke="Transparent"
+                        StrokeShape="RoundRectangle 4"
+                        WidthRequest="32" />
+                </VerticalStackLayout>
+                <VerticalStackLayout
+                    Grid.Column="4"
                     HorizontalOptions="Center"
                     InputTransparent="True"
                     Spacing="4"
