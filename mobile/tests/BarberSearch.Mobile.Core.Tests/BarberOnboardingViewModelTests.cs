@@ -30,6 +30,8 @@ public sealed class BarberOnboardingViewModelTests
 
     private const string ValidPhone = "+79991234567";
 
+    private static readonly TimeSpan TestTimeout = TimeSpan.FromSeconds(10);
+
     /// <summary>
     /// Подсказка города с подписью, отличной от имени: поле обязано взять <c>City</c>, а не
     /// <c>Display</c> — сервер сравнивает город салона точно.
@@ -283,6 +285,9 @@ public sealed class BarberOnboardingViewModelTests
     public async Task SubmitAsync_RefreshFailure_ShowsRetryStateWithoutRecreatingProfile()
     {
         var harness = new Harness();
+        var sessionEnded = 0;
+
+        harness.Session.SessionEnded += (_, _) => Interlocked.Increment(ref sessionEnded);
 
         await harness.PrepareFormAsync();
 
@@ -305,12 +310,23 @@ public sealed class BarberOnboardingViewModelTests
         Assert.False(viewModel.ShowForm);
         Assert.False(viewModel.IsSessionExpired);
         Assert.True(viewModel.HasCreatedProfile);
+
+        // Временный сбой не стирает пару: следующий запрос сможет обменять её снова.
+        Assert.Equal(0, sessionEnded);
+        Assert.True(harness.Session.IsAuthenticated);
+        Assert.Equal("old-access", harness.Session.AccessToken);
+        Assert.Equal("old-refresh", harness.Session.RefreshToken);
+        Assert.Equal("old-refresh", harness.Store.Tokens?.RefreshToken);
+        Assert.Single(harness.Auth.RefreshRequests);
     }
 
     [Fact]
     public async Task RetrySession_AfterTemporaryFailure_OpensSalonStep()
     {
         var harness = new Harness();
+        var sessionEnded = 0;
+
+        harness.Session.SessionEnded += (_, _) => Interlocked.Increment(ref sessionEnded);
 
         await harness.PrepareFormAsync();
 
@@ -334,12 +350,77 @@ public sealed class BarberOnboardingViewModelTests
         Assert.False(viewModel.CanRetrySession);
         Assert.Equal(2, harness.Auth.RefreshRequests.Count);
         Assert.Single(harness.Profile.CreateRequests);
+
+        // Финальный токен — результат успешного повторного обмена, а не первого сбоя.
+        Assert.Equal(0, sessionEnded);
+        Assert.Equal("new-access", harness.Session.AccessToken);
+        Assert.Equal("new-refresh", harness.Session.RefreshToken);
+        Assert.Equal("new-refresh", harness.Store.Tokens?.RefreshToken);
+        Assert.Equal(["old-refresh", "old-refresh"], harness.Auth.RefreshRequests);
+    }
+
+    [Theory]
+    [InlineData(429)]
+    [InlineData(500)]
+    [InlineData(503)]
+    public async Task SubmitAsync_TemporaryRefreshFailure_KeepsSessionAndRetrySucceeds(int statusCode)
+    {
+        var harness = new Harness();
+        var sessionEnded = 0;
+
+        harness.Session.SessionEnded += (_, _) => Interlocked.Increment(ref sessionEnded);
+
+        await harness.PrepareFormAsync();
+
+        harness.Auth.Refresh = _ => Task.FromException<TokenResponse>(
+            new BarberSearchApiException(
+                (HttpStatusCode)statusCode,
+                "Request failed.",
+                [],
+                new Dictionary<string, string[]>()));
+
+        var viewModel = harness.ViewModel;
+
+        viewModel.DisplayName = "Тимур";
+        viewModel.ExperienceYears = "8";
+
+        await viewModel.SubmitCommand.ExecuteAsync(null);
+
+        Assert.Single(harness.Profile.CreateRequests);
+        Assert.True(viewModel.IsSessionRefreshFailed);
+        Assert.False(viewModel.IsSessionExpired);
+        Assert.True(viewModel.CanRetrySession);
+        Assert.Equal(0, sessionEnded);
+        Assert.True(harness.Session.IsAuthenticated);
+        Assert.Equal("old-access", harness.Session.AccessToken);
+        Assert.Equal("old-refresh", harness.Session.RefreshToken);
+        Assert.Equal("old-refresh", harness.Store.Tokens?.RefreshToken);
+
+        // После временной ошибки повтор идёт через тот же обмен и приносит собственную пару.
+        harness.Auth.Refresh = _ => Task.FromResult(
+            BarberCabinetData.Tokens("retry-access", "retry-refresh"));
+
+        await viewModel.RetrySessionCommand.ExecuteAsync(null);
+
+        Assert.False(viewModel.IsSessionRefreshFailed);
+        Assert.False(viewModel.IsSessionExpired);
+        Assert.True(viewModel.IsSalonStep);
+        Assert.Equal(0, sessionEnded);
+        Assert.Equal("retry-access", harness.Session.AccessToken);
+        Assert.Equal("retry-refresh", harness.Session.RefreshToken);
+        Assert.Equal("retry-refresh", harness.Store.Tokens?.RefreshToken);
+        Assert.Equal(["old-refresh", "old-refresh"], harness.Auth.RefreshRequests);
+        Assert.Equal(1, harness.Auth.MaxConcurrentRefreshCalls);
+        Assert.Single(harness.Profile.CreateRequests);
     }
 
     [Fact]
     public async Task SubmitAsync_RefreshUnauthorized_ShowsSignInState()
     {
         var harness = new Harness();
+        var sessionEnded = 0;
+
+        harness.Session.SessionEnded += (_, _) => Interlocked.Increment(ref sessionEnded);
 
         await harness.PrepareFormAsync();
 
@@ -358,6 +439,154 @@ public sealed class BarberOnboardingViewModelTests
         Assert.False(viewModel.CanRetrySession);
         Assert.False(viewModel.ShowForm);
         Assert.False(viewModel.IsSessionRefreshFailed);
+        Assert.Single(harness.Profile.CreateRequests);
+
+        // 401 от refresh завершает сессию один раз: пара и хранилище очищены, профиль
+        // повторно не создаётся.
+        Assert.Equal(1, sessionEnded);
+        Assert.False(harness.Session.IsAuthenticated);
+        Assert.Null(harness.Session.AccessToken);
+        Assert.Null(harness.Session.RefreshToken);
+        Assert.Null(harness.Store.Tokens);
+        Assert.Single(harness.Auth.RefreshRequests);
+    }
+
+    [Fact]
+    public async Task SubmitAsync_WhenHandlerRefreshIsInFlight_WaitsAndPerformsOwnSequentialExchange()
+    {
+        var firstRefreshStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseFirstRefresh = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var harness = new Harness();
+        var sessionEnded = 0;
+
+        harness.Session.SessionEnded += (_, _) => Interlocked.Increment(ref sessionEnded);
+
+        await harness.PrepareFormAsync();
+
+        harness.Auth.Refresh = async refreshToken =>
+        {
+            if (refreshToken == "old-refresh")
+            {
+                firstRefreshStarted.TrySetResult();
+                await releaseFirstRefresh.Task.ConfigureAwait(false);
+
+                return BarberCabinetData.Tokens("handler-access", "handler-refresh");
+            }
+
+            return BarberCabinetData.Tokens("onboarding-access", "onboarding-refresh");
+        };
+
+        var terminal = new ScriptedHandler(request =>
+            request.Headers.Authorization?.Parameter == "old-access"
+                ? new HttpResponseMessage(HttpStatusCode.Unauthorized)
+                : new HttpResponseMessage(HttpStatusCode.OK));
+
+        using var client = CreateHandlerClient(harness, terminal);
+
+        // Обработчик получает 401 со старым access-токеном и держит общий обмен на затворе.
+        var handlerRequest = client.GetAsync("api/auth/me");
+
+        await firstRefreshStarted.Task.WaitAsync(TestTimeout);
+
+        var viewModel = harness.ViewModel;
+
+        viewModel.DisplayName = "Тимур";
+        viewModel.ExperienceYears = "8";
+
+        // Профиль создаётся (201), а обязательный обмен онбординга не стартует параллельно:
+        // он ждёт уже идущий обмен обработчика.
+        var submit = viewModel.SubmitCommand.ExecuteAsync(null);
+
+        try
+        {
+            Assert.True(viewModel.IsRefreshingSession);
+            Assert.Equal(["old-refresh"], harness.Auth.RefreshRequests);
+            Assert.Equal(1, harness.Auth.ActiveRefreshCalls);
+            Assert.Equal(1, harness.Auth.MaxConcurrentRefreshCalls);
+
+            releaseFirstRefresh.SetResult();
+
+            using var handlerResponse = await handlerRequest.WaitAsync(TestTimeout);
+
+            await submit.WaitAsync(TestTimeout);
+
+            Assert.Equal(HttpStatusCode.OK, handlerResponse.StatusCode);
+
+            // Обмены последовательные: обработчик предъявил старую пару, онбординг — уже
+            // ротированную им. Финальный токен — результат собственного обмена онбординга.
+            Assert.Equal(["old-refresh", "handler-refresh"], harness.Auth.RefreshRequests);
+            Assert.Equal(1, harness.Auth.MaxConcurrentRefreshCalls);
+            Assert.Equal(0, harness.Auth.ActiveRefreshCalls);
+            Assert.All(
+                harness.Auth.RefreshCancellationTokens,
+                token => Assert.Equal(CancellationToken.None, token));
+            Assert.Equal("onboarding-access", harness.Session.AccessToken);
+            Assert.Equal("onboarding-refresh", harness.Session.RefreshToken);
+            Assert.Equal("onboarding-refresh", harness.Store.Tokens?.RefreshToken);
+
+            Assert.True(viewModel.HasCreatedProfile);
+            Assert.True(viewModel.IsSalonStep);
+            Assert.False(viewModel.IsRefreshingSession);
+            Assert.False(viewModel.IsSessionExpired);
+            Assert.False(viewModel.IsSessionRefreshFailed);
+            Assert.Equal(0, sessionEnded);
+            Assert.Single(harness.Profile.CreateRequests);
+        }
+        finally
+        {
+            // Неудачная проверка не должна оставлять обмен навсегда висеть на затворе.
+            releaseFirstRefresh.TrySetResult();
+        }
+    }
+
+    [Fact]
+    public async Task SubmitAsync_AfterCompletedHandlerRefresh_StillPerformsOwnExchange()
+    {
+        var harness = new Harness();
+        var sessionEnded = 0;
+
+        harness.Session.SessionEnded += (_, _) => Interlocked.Increment(ref sessionEnded);
+
+        await harness.PrepareFormAsync();
+
+        harness.Auth.Refresh = refreshToken => Task.FromResult(refreshToken == "old-refresh"
+            ? BarberCabinetData.Tokens("handler-access", "handler-refresh")
+            : BarberCabinetData.Tokens("onboarding-access", "onboarding-refresh"));
+
+        var terminal = new ScriptedHandler(request =>
+            request.Headers.Authorization?.Parameter == "old-access"
+                ? new HttpResponseMessage(HttpStatusCode.Unauthorized)
+                : new HttpResponseMessage(HttpStatusCode.OK));
+
+        using var client = CreateHandlerClient(harness, terminal);
+
+        using (var handlerResponse = await client.GetAsync("api/auth/me").WaitAsync(TestTimeout))
+        {
+            Assert.Equal(HttpStatusCode.OK, handlerResponse.StatusCode);
+        }
+
+        // Обмен обработчика уже завершён до создания профиля.
+        Assert.Equal(["old-refresh"], harness.Auth.RefreshRequests);
+        Assert.Equal("handler-access", harness.Session.AccessToken);
+
+        var viewModel = harness.ViewModel;
+
+        viewModel.DisplayName = "Тимур";
+        viewModel.ExperienceYears = "8";
+
+        await viewModel.SubmitCommand.ExecuteAsync(null);
+
+        // Чужой успешный обмен не поглощает обязательный обмен онбординга: тот идёт
+        // следом и приносит собственный токен.
+        Assert.Equal(["old-refresh", "handler-refresh"], harness.Auth.RefreshRequests);
+        Assert.Equal("onboarding-access", harness.Session.AccessToken);
+        Assert.Equal("onboarding-refresh", harness.Session.RefreshToken);
+        Assert.Equal("onboarding-refresh", harness.Store.Tokens?.RefreshToken);
+        Assert.Equal(1, harness.Auth.MaxConcurrentRefreshCalls);
+        Assert.Equal(0, sessionEnded);
+        Assert.True(viewModel.HasCreatedProfile);
+        Assert.True(viewModel.IsSalonStep);
+        Assert.False(viewModel.IsRefreshingSession);
         Assert.Single(harness.Profile.CreateRequests);
     }
 
@@ -619,6 +848,35 @@ public sealed class BarberOnboardingViewModelTests
     }
 
     /// <summary>
+    /// Собирает настоящую цепочку <see cref="HttpClient"/> → <see cref="AuthenticatedHttpHandler"/>
+    /// → сценарный последний обработчик поверх сессии и координатора онбординга.
+    /// </summary>
+    /// <param name="harness">Онбординг с сессией и общим координатором.</param>
+    /// <param name="terminal">Последний обработчик, отвечающий по сценарию.</param>
+    /// <returns>Клиент с тем же координатором, что и у онбординга.</returns>
+    private static HttpClient CreateHandlerClient(Harness harness, HttpMessageHandler terminal)
+    {
+        var handler = new AuthenticatedHttpHandler(harness.Coordinator, harness.Session)
+        {
+            InnerHandler = terminal,
+        };
+
+        return new HttpClient(handler) { BaseAddress = new Uri("http://localhost:5243/") };
+    }
+
+    /// <summary>
+    /// Последний обработчик цепочки: отвечает по сценарию теста.
+    /// </summary>
+    /// <param name="respond">Ответ на отправленный запрос.</param>
+    private sealed class ScriptedHandler(Func<HttpRequestMessage, HttpResponseMessage> respond) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request,
+            CancellationToken cancellationToken) =>
+            Task.FromResult(respond(request));
+    }
+
+    /// <summary>
     /// Собранный онбординг: подменённые клиенты, сессия с парой и пауза каталога.
     /// </summary>
     private sealed class Harness
@@ -630,13 +888,14 @@ public sealed class BarberOnboardingViewModelTests
         {
             Store.Tokens = new StoredTokens("old-access", "old-refresh");
             Session = new TokenSession(Store);
+            Coordinator = new TokenRefreshCoordinator(Auth, Session);
             CitySuggestions = new CitySuggestions(Search, static (_, _) => Task.CompletedTask);
 
             ViewModel = new BarberOnboardingViewModel(
                 Profile,
                 Requests,
-                Auth,
                 Session,
+                Coordinator,
                 Search,
                 CitySuggestions,
                 delay ?? (static (_, _) => Task.CompletedTask),
@@ -657,6 +916,8 @@ public sealed class BarberOnboardingViewModelTests
         public FakeTokenStore Store { get; } = new();
 
         public TokenSession Session { get; }
+
+        public TokenRefreshCoordinator Coordinator { get; }
 
         public BarberOnboardingViewModel ViewModel { get; }
 

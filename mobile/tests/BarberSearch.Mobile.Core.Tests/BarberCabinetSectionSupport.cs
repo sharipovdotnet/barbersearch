@@ -1137,18 +1137,81 @@ internal sealed class FakeBarberRequestsApi : IBarberRequestsApi
 /// </summary>
 internal sealed class FakeAuthApi : IAuthApi
 {
+    /// <summary>
+    /// Защищает списки запросов и счётчики: обмены могут идти из разных потоков.
+    /// </summary>
+    private readonly object _refreshSync = new();
+
+    private int _activeRefreshCalls;
+
+    private int _maxConcurrentRefreshCalls;
+
     public Func<string, Task<TokenResponse>> Refresh { get; set; } =
         static _ => Task.FromResult(BarberCabinetData.Tokens());
 
     public List<string> RefreshRequests { get; } = [];
 
+    /// <summary>
+    /// Токены отмены, с которыми приходили обмены: координатор обязан передавать
+    /// <see cref="CancellationToken.None"/>, чтобы отмена вызывающего не рвала общий обмен.
+    /// </summary>
+    public List<CancellationToken> RefreshCancellationTokens { get; } = [];
+
+    /// <summary>
+    /// Сколько обменов выполняется прямо сейчас.
+    /// </summary>
+    public int ActiveRefreshCalls
+    {
+        get
+        {
+            lock (_refreshSync)
+            {
+                return _activeRefreshCalls;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Наибольшее число одновременно выполнявшихся обменов за тест.
+    /// </summary>
+    public int MaxConcurrentRefreshCalls
+    {
+        get
+        {
+            lock (_refreshSync)
+            {
+                return _maxConcurrentRefreshCalls;
+            }
+        }
+    }
+
     public async Task<TokenResponse> RefreshAsync(
         string refreshToken,
         CancellationToken cancellationToken = default)
     {
-        RefreshRequests.Add(refreshToken);
+        lock (_refreshSync)
+        {
+            RefreshRequests.Add(refreshToken);
+            RefreshCancellationTokens.Add(cancellationToken);
+            _activeRefreshCalls++;
 
-        return await Refresh(refreshToken);
+            if (_activeRefreshCalls > _maxConcurrentRefreshCalls)
+            {
+                _maxConcurrentRefreshCalls = _activeRefreshCalls;
+            }
+        }
+
+        try
+        {
+            return await Refresh(refreshToken);
+        }
+        finally
+        {
+            lock (_refreshSync)
+            {
+                _activeRefreshCalls--;
+            }
+        }
     }
 
     public Task<Guid> RegisterAsync(

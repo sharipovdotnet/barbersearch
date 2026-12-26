@@ -1,7 +1,5 @@
 using System.Net;
 using System.Net.Http.Headers;
-using BarberSearch.Mobile.Core.Api;
-using BarberSearch.Mobile.Core.Api.Auth;
 
 namespace BarberSearch.Mobile.Core.Auth;
 
@@ -15,38 +13,42 @@ namespace BarberSearch.Mobile.Core.Auth;
 /// к серверу не появляется.
 /// </para>
 /// <para>
-/// Refresh строго один на все параллельные <c>401</c>: сервер ротирует refresh при каждом
-/// обмене, и два одновременных обмена предъявили бы один и тот же токен — второй запрос
-/// получил бы <c>auth.refresh.reused</c> и сервер отозвал бы всю цепочку. Поэтому обмен
-/// идёт под <see cref="SemaphoreSlim"/>, а после ожидания пара перепроверяется: возможно,
-/// её уже обновил соседний запрос.
+/// Refresh строго один на все параллельные <c>401</c> во всём приложении: сервер ротирует
+/// refresh при каждом обмене, и два одновременных обмена предъявили бы один и тот же токен —
+/// второй запрос получил бы <c>auth.refresh.reused</c>, и сервер отозвал бы всю цепочку.
+/// Обменом управляет общий для приложения <see cref="TokenRefreshCoordinator"/>, а не сам
+/// обработчик: у каждого типизированного клиента свой экземпляр обработчика, поэтому
+/// собственный семафор одного экземпляра не защищал бы от соседнего клиента. После ожидания
+/// пара перепроверяется: возможно, её уже обновил соседний запрос.
 /// </para>
 /// <para>
-/// Отказ сервера (<c>401</c>) — единственный повод стирать сессию. <c>429</c>, <c>5xx</c>
-/// и обрыв сети — временные: токен жив, и через минуту тот же запрос пройдёт.
+/// На <c>401</c> обработчик просит координатор обновить пару и повторяет запрос ровно один раз
+/// с актуальным токеном. Второй <c>401</c> уходит наружу без нового обмена. Повтор возможен
+/// только в пределах той же идентичности сессии: после выхода или входа другим аккаунтом
+/// запрос не уходит с чужим токеном.
+/// </para>
+/// <para>
+/// Отказ сервера (<c>401</c>) на refresh — единственный повод стирать сессию; это делает
+/// координатор. <c>429</c>, <c>5xx</c> и обрыв сети — временные: токен жив, и через минуту
+/// тот же запрос пройдёт.
 /// </para>
 /// </remarks>
 public sealed class AuthenticatedHttpHandler : DelegatingHandler
 {
-    private readonly IAuthApi _authApi;
+    private readonly TokenRefreshCoordinator _refreshCoordinator;
     private readonly TokenSession _session;
 
     /// <summary>
-    /// Один обмен на все запросы, получившие <c>401</c> одновременно.
+    /// Создаёт обработчик поверх сессии и общего координатора refresh.
     /// </summary>
-    private readonly SemaphoreSlim _refreshLock = new(1, 1);
-
-    /// <summary>
-    /// Создаёт обработчик поверх сессии.
-    /// </summary>
-    /// <param name="authApi">Клиент refresh; намеренно без этого обработчика в цепочке.</param>
-    /// <param name="session">Сессия, из которой берётся и в которую пишется пара.</param>
-    public AuthenticatedHttpHandler(IAuthApi authApi, TokenSession session)
+    /// <param name="refreshCoordinator">Общий для приложения координатор refresh.</param>
+    /// <param name="session">Сессия, из которой берётся токен для заголовка.</param>
+    public AuthenticatedHttpHandler(TokenRefreshCoordinator refreshCoordinator, TokenSession session)
     {
-        ArgumentNullException.ThrowIfNull(authApi);
+        ArgumentNullException.ThrowIfNull(refreshCoordinator);
         ArgumentNullException.ThrowIfNull(session);
 
-        _authApi = authApi;
+        _refreshCoordinator = refreshCoordinator;
         _session = session;
     }
 
@@ -64,13 +66,13 @@ public sealed class AuthenticatedHttpHandler : DelegatingHandler
 
         await _session.EnsureLoadedAsync(cancellationToken).ConfigureAwait(false);
 
-        // Токен, с которым ушёл запрос: по нему видно, обновил ли пару соседний запрос,
-        // пока этот ждал свою очередь на refresh.
-        var tokenUsed = _session.AccessToken;
+        // Снимок до отправки: по нему потом видно, не обновил ли пару соседний запрос,
+        // пока этот ждал свою очередь на refresh, и не сменилась ли идентичность сессии.
+        var used = _session.Snapshot();
 
-        if (tokenUsed is not null)
+        if (used.AccessToken is not null)
         {
-            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", tokenUsed);
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", used.AccessToken);
         }
 
         // Тело приходится запомнить до отправки: повтору нужен новый HttpRequestMessage,
@@ -81,82 +83,35 @@ public sealed class AuthenticatedHttpHandler : DelegatingHandler
 
         var response = await base.SendAsync(request, cancellationToken).ConfigureAwait(false);
 
-        if (response.StatusCode != HttpStatusCode.Unauthorized || tokenUsed is null)
+        if (response.StatusCode != HttpStatusCode.Unauthorized || used.AccessToken is null)
         {
             return response;
         }
 
-        if (!await TryRefreshAsync(tokenUsed, cancellationToken).ConfigureAwait(false))
+        var outcome = await _refreshCoordinator
+            .RefreshIfStaleAsync(used, cancellationToken)
+            .ConfigureAwait(false);
+
+        if (outcome != TokenRefreshOutcome.Refreshed)
+        {
+            return response;
+        }
+
+        // Пока шёл обмен, сессия могла завершиться или войти другим аккаунтом: повтор
+        // с чужим токеном недопустим, наружу уходит исходный 401.
+        var current = _session.Snapshot();
+
+        if (current.SessionGeneration != used.SessionGeneration || current.AccessToken is null)
         {
             return response;
         }
 
         var retry = Clone(request, content);
-        retry.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _session.AccessToken);
+        retry.Headers.Authorization = new AuthenticationHeaderValue("Bearer", current.AccessToken);
 
         response.Dispose();
 
         return await base.SendAsync(retry, cancellationToken).ConfigureAwait(false);
-    }
-
-    /// <summary>
-    /// Обменивает refresh на новую пару, если её ещё не обновил другой запрос.
-    /// </summary>
-    /// <param name="tokenUsed">Токен, с которым ушёл получивший <c>401</c> запрос.</param>
-    /// <param name="cancellationToken">Токен отмены.</param>
-    /// <returns><c>true</c>, если в сессии есть пара новее использованной.</returns>
-    private async Task<bool> TryRefreshAsync(string tokenUsed, CancellationToken cancellationToken)
-    {
-        await _refreshLock.WaitAsync(cancellationToken).ConfigureAwait(false);
-
-        try
-        {
-            if (_session.AccessToken != tokenUsed && _session.AccessToken is not null)
-            {
-                // Пока запрос ждал, пару обновил соседний: второй обмен предъявил бы
-                // уже ротированный refresh и сервер отозвал бы цепочку.
-                return true;
-            }
-
-            var refreshToken = _session.RefreshToken;
-
-            if (refreshToken is null)
-            {
-                return false;
-            }
-
-            try
-            {
-                var tokens = await _authApi.RefreshAsync(refreshToken, cancellationToken).ConfigureAwait(false);
-
-                await _session.ApplyAsync(tokens, cancellationToken).ConfigureAwait(false);
-
-                return true;
-            }
-            catch (BarberSearchApiException exception) when (exception.StatusCode == HttpStatusCode.Unauthorized)
-            {
-                // Токен мёртв: повтор не поможет, сессию надо начинать заново. Очистка
-                // намеренно не отменяется вместе с запросом (CancellationToken.None):
-                // отменённый refresh оставил бы мёртвую пару в хранилище навсегда.
-                await _session.ClearAsync(CancellationToken.None).ConfigureAwait(false);
-
-                return false;
-            }
-            catch (BarberSearchApiException)
-            {
-                // 429 и 5xx: сервер не отказал в токене, просто не смог ответить сейчас.
-                return false;
-            }
-            catch (HttpRequestException)
-            {
-                // Сеть: refresh не дошёл, токен не предъявлен, цепочка цела.
-                return false;
-            }
-        }
-        finally
-        {
-            _refreshLock.Release();
-        }
     }
 
     /// <summary>

@@ -196,7 +196,8 @@ public sealed class AuthenticatedHttpHandlerTests
 
     private static HttpClient CreateClient(TokenSession session, IAuthApi authApi, HttpMessageHandler terminal)
     {
-        var handler = new AuthenticatedHttpHandler(authApi, session) { InnerHandler = terminal };
+        var coordinator = new TokenRefreshCoordinator(authApi, session);
+        var handler = new AuthenticatedHttpHandler(coordinator, session) { InnerHandler = terminal };
 
         return new HttpClient(handler) { BaseAddress = new Uri("http://localhost:5243/") };
     }

@@ -7,7 +7,6 @@ using BarberSearch.Contracts.BarberRequests;
 using BarberSearch.Domain.BarberProfiles.Enums;
 using BarberSearch.Domain.BarberRequests;
 using BarberSearch.Mobile.Core.Api;
-using BarberSearch.Mobile.Core.Api.Auth;
 using BarberSearch.Mobile.Core.Api.Barber;
 using BarberSearch.Mobile.Core.Api.BarberRequests;
 using BarberSearch.Mobile.Core.Auth;
@@ -31,8 +30,9 @@ namespace BarberSearch.Mobile.Core.ViewModels.Barber;
 /// <para>
 /// <c>barber_profile_id</c> живёт в claim access-токена. После <c>201</c> старый токен честно
 /// отвечает <c>null</c>, поэтому сразу после создания пара токенов обновляется
-/// (<see cref="IAuthApi.RefreshAsync"/> + <see cref="TokenSession.ApplyAsync"/>): без этого
-/// кабинет остался бы «без профиля» до повторного входа. Провал обновления — не повод
+/// через общий <see cref="TokenRefreshCoordinator"/> — single-flight обмен на приложение, тот же,
+/// что используют HTTP-обработчик и остальные клиенты: без этого кабинет остался бы «без
+/// профиля» до повторного входа. Провал обновления — не повод
 /// создавать профиль заново: <c>POST</c> уже прошёл, и экран предлагает только повторить
 /// продление или войти снова.
 /// </para>
@@ -90,7 +90,7 @@ public sealed partial class BarberOnboardingViewModel : ObservableObject
 
     private readonly IBarberProfileApi _profileApi;
     private readonly IBarberRequestsApi _requestsApi;
-    private readonly IAuthApi _authApi;
+    private readonly TokenRefreshCoordinator _refreshCoordinator;
     private readonly TokenSession _session;
     private readonly IBarberSearchApi _searchApi;
     private readonly Func<TimeSpan, CancellationToken, Task> _delay;
@@ -118,8 +118,8 @@ public sealed partial class BarberOnboardingViewModel : ObservableObject
     /// </summary>
     /// <param name="profileApi">Создание профиля и привязка первого салона.</param>
     /// <param name="requestsApi">Чтение своей заявки для предзаполнения.</param>
-    /// <param name="authApi">Продление пары токенов после создания профиля.</param>
     /// <param name="session">Сессия приложения: владелец пары токенов.</param>
+    /// <param name="refreshCoordinator">Общий single-flight обмен пары токенов.</param>
     /// <param name="searchApi">Публичный каталог салонов для шага «место приёма».</param>
     /// <param name="citySuggestions">
     /// Подсказки города — тот же общий класс, что у фильтра «Поиск» и формы салона: шаг
@@ -134,8 +134,8 @@ public sealed partial class BarberOnboardingViewModel : ObservableObject
     public BarberOnboardingViewModel(
         IBarberProfileApi profileApi,
         IBarberRequestsApi requestsApi,
-        IAuthApi authApi,
         TokenSession session,
+        TokenRefreshCoordinator refreshCoordinator,
         IBarberSearchApi searchApi,
         CitySuggestions citySuggestions,
         AutoRetryLoop? readAutoRetry = null,
@@ -143,8 +143,8 @@ public sealed partial class BarberOnboardingViewModel : ObservableObject
         : this(
             profileApi,
             requestsApi,
-            authApi,
             session,
+            refreshCoordinator,
             searchApi,
             citySuggestions,
             static (delay, cancellationToken) => Task.Delay(delay, cancellationToken),
@@ -158,8 +158,8 @@ public sealed partial class BarberOnboardingViewModel : ObservableObject
     /// </summary>
     /// <param name="profileApi">Создание профиля и привязка первого салона.</param>
     /// <param name="requestsApi">Чтение своей заявки для предзаполнения.</param>
-    /// <param name="authApi">Продление пары токенов после создания профиля.</param>
     /// <param name="session">Сессия приложения: владелец пары токенов.</param>
+    /// <param name="refreshCoordinator">Общий single-flight обмен пары токенов.</param>
     /// <param name="searchApi">Публичный каталог салонов.</param>
     /// <param name="citySuggestions">Подсказки города под полем «Город».</param>
     /// <param name="delay">Пауза перед запросом каталога.</param>
@@ -168,8 +168,8 @@ public sealed partial class BarberOnboardingViewModel : ObservableObject
     internal BarberOnboardingViewModel(
         IBarberProfileApi profileApi,
         IBarberRequestsApi requestsApi,
-        IAuthApi authApi,
         TokenSession session,
+        TokenRefreshCoordinator refreshCoordinator,
         IBarberSearchApi searchApi,
         CitySuggestions citySuggestions,
         Func<TimeSpan, CancellationToken, Task> delay,
@@ -178,15 +178,15 @@ public sealed partial class BarberOnboardingViewModel : ObservableObject
     {
         ArgumentNullException.ThrowIfNull(profileApi);
         ArgumentNullException.ThrowIfNull(requestsApi);
-        ArgumentNullException.ThrowIfNull(authApi);
         ArgumentNullException.ThrowIfNull(session);
+        ArgumentNullException.ThrowIfNull(refreshCoordinator);
         ArgumentNullException.ThrowIfNull(searchApi);
         ArgumentNullException.ThrowIfNull(citySuggestions);
         ArgumentNullException.ThrowIfNull(delay);
 
         _profileApi = profileApi;
         _requestsApi = requestsApi;
-        _authApi = authApi;
+        _refreshCoordinator = refreshCoordinator;
         _session = session;
         _searchApi = searchApi;
         CitySuggestions = citySuggestions;
@@ -1098,28 +1098,39 @@ public sealed partial class BarberOnboardingViewModel : ObservableObject
                 return;
             }
 
-            var tokens = await _authApi.RefreshAsync(refreshToken, cancellationToken);
+            var outcome = await _refreshCoordinator.RefreshAsync(cancellationToken);
 
-            await _session.ApplyAsync(tokens, cancellationToken);
-
-            IsRefreshingSession = false;
-
-            if (goToSalonStep && _profileId != Guid.Empty)
+            switch (outcome)
             {
-                IsSalonStep = true;
+                case TokenRefreshOutcome.Refreshed:
+                    IsRefreshingSession = false;
+
+                    if (goToSalonStep && _profileId != Guid.Empty)
+                    {
+                        IsSalonStep = true;
+                    }
+                    else
+                    {
+                        // Идентификатор неизвестен (409) — предложить салон нечем, сразу в кабинет.
+                        StopAutoRetry();
+                        CabinetRequested?.Invoke(this, EventArgs.Empty);
+                    }
+
+                    break;
+
+                case TokenRefreshOutcome.Unauthorized:
+                case TokenRefreshOutcome.NoSession:
+                case TokenRefreshOutcome.SessionChanged:
+                    // На 401 координатор уже очистил сессию и поднял SessionEnded один раз.
+                    IsRefreshingSession = false;
+                    IsSessionExpired = true;
+                    break;
+
+                case TokenRefreshOutcome.TemporaryFailure:
+                    IsRefreshingSession = false;
+                    IsSessionRefreshFailed = true;
+                    break;
             }
-            else
-            {
-                // Идентификатор неизвестен (409) — предложить салон нечем, сразу в кабинет.
-                StopAutoRetry();
-                CabinetRequested?.Invoke(this, EventArgs.Empty);
-            }
-        }
-        catch (BarberSearchApiException exception)
-            when (exception.StatusCode == HttpStatusCode.Unauthorized)
-        {
-            IsRefreshingSession = false;
-            IsSessionExpired = true;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
