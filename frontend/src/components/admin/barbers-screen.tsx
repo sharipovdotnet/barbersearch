@@ -2,10 +2,10 @@ import { useEffect, useRef, useState } from 'react'
 import { Inbox, Search, TriangleAlert, Users, X } from 'lucide-react'
 
 import { AdminSignInGate } from '@/components/admin/admin-gate'
+import { AdminDetailDialog } from '@/components/admin/admin-detail-dialog'
 import { AdminPageHeader } from '@/components/admin/admin-page-header'
 import {
   BarberDetail,
-  BarberDetailPlaceholder,
   BarberDetailState,
 } from '@/components/admin/barber-detail'
 import { BarberList } from '@/components/admin/barber-list'
@@ -15,7 +15,6 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { useAdminBarber } from '@/hooks/use-admin-barber'
 import { useAdminBarberList } from '@/hooks/use-admin-barber-list'
 import { useAutoRefresh } from '@/hooks/use-auto-refresh'
-import { useMediaQuery } from '@/hooks/use-media-query'
 import { t, useI18n } from '@/i18n'
 import {
   ADMIN_BARBER_SEARCH_MAX_LENGTH,
@@ -52,6 +51,9 @@ const FILTERS: readonly AdminBarberStatusFilter[] = [
   'hidden',
 ]
 
+/** Карточке нужна ширина под фото, две колонки контекста и кнопки действий. */
+const DETAIL_DIALOG_CLASS = 'sm:max-w-3xl lg:max-w-4xl'
+
 type PendingAction = {
   kind: AdminBarberAction
   barberId: string
@@ -72,9 +74,9 @@ type Announcement = {
 /**
  * Экран «Барберы»: очередь проверки, поиск по имени и email, карточка профиля.
  *
- * Сетка — split-view на широком экране; на телефоне список и карточка сменяют
- * друг друга, а выбранный профиль и фильтр живут в адресе, поэтому перезагрузка
- * не теряет контекст и карточка не остаётся от чужой выборки.
+ * Список занимает всю ширину на всех экранах, а карточка открывается поверх него
+ * модальным диалогом. Выбранный профиль и фильтр живут в адресе, поэтому
+ * перезагрузка не теряет контекст, а карточка не остаётся от чужой выборки.
  *
  * Поиск отправляется с задержкой: сервер ищет по подстроке, и запрос на каждую
  * букву только грел бы лимит. Счётчиков на фильтрах нет — API не отдаёт общее число.
@@ -105,8 +107,9 @@ export function BarbersScreen({
 
   const list = useAdminBarberList({ status, search })
   const detail = useAdminBarber(barberId)
-  const isWide = useMediaQuery('(min-width: 1024px)')
   const headingRef = useRef<HTMLHeadingElement | null>(null)
+  // Строка, открывшая диалог: на неё возвращается фокус после закрытия.
+  const triggerRef = useRef<HTMLElement | null>(null)
 
   const [pendingAction, setPendingAction] = useState<PendingAction>(null)
   const [actionFailure, setActionFailure] = useState<{
@@ -164,33 +167,10 @@ export function BarbersScreen({
     appliedSearch.current = search
 
     if (barberId !== null) {
+      triggerRef.current = null
       navigate(barbersPath(null, status), { replace: true })
     }
   }, [search, barberId, status])
-
-  // На широком экране первая строка открывается сразу: пустая правая колонка
-  // выглядит как ошибка загрузки.
-  useEffect(() => {
-    if (
-      !isWide ||
-      barberId ||
-      list.status !== 'ready' ||
-      list.items.length === 0
-    ) {
-      return
-    }
-
-    navigate(barbersPath(list.items[0].id, status), { replace: true })
-  }, [isWide, barberId, list.status, list.items, status])
-
-  // На телефоне карточка заменяет список — переход должен начинаться сверху.
-  useEffect(() => {
-    if (!barberId || isWide) {
-      return
-    }
-
-    window.scrollTo({ top: 0 })
-  }, [barberId, isWide])
 
   function handleFilterChange(next: AdminBarberStatusFilter) {
     if (next === status) {
@@ -203,12 +183,17 @@ export function BarbersScreen({
     setSearch('')
 
     // Фильтр — часть выборки, а карточка прошлой выборки в неё не входит: переход
-    // в адрес без id закрывает её, а на широком экране автовыбор откроет первую
-    // строку нового фильтра.
+    // в адрес без id закрывает её.
+    triggerRef.current = null
     navigate(barbersPath(null, next))
   }
 
   function handleSelect(id: string) {
+    // Запоминаем строку-триггер: после закрытия диалога фокус вернётся на неё,
+    // а не в <body> (при прямом заходе — на заголовок страницы).
+    const active = document.activeElement
+    triggerRef.current =
+      active instanceof HTMLElement && active !== document.body ? active : null
     setActionFailure(null)
     setPhotoFailure(null)
     navigate(barbersPath(id, status))
@@ -363,24 +348,30 @@ export function BarbersScreen({
     })
   }
 
-  function handleBack() {
+  function handleClose() {
     navigate(barbersPath(null, status))
-
-    // Фокус возвращается на заголовок, а не в <body>: на телефоне списка ещё нет,
-    // пока страница не перерисовалась.
-    window.requestAnimationFrame(() => {
-      window.requestAnimationFrame(() => headingRef.current?.focus())
-    })
   }
 
   const trimmedSearch = searchInput.trim()
-  // Большой пустой блок — состояние «ничего не выбрано»: когда карточка открыта,
-  // он дублировал бы подпись пустой страницы и показывал два пустых состояния сразу.
-  const isEmpty =
-    list.status === 'ready' && list.items.length === 0 && barberId === null
-  const isMobileDetail = !isWide && barberId !== null
-  const showGrid =
-    list.status === 'ready' && (list.items.length > 0 || barberId !== null)
+  const isEmpty = list.status === 'ready' && list.items.length === 0
+  const announcementBar = announcement ? (
+    <AnnouncementBar
+      announcement={announcement}
+      isPending={pendingAction !== null}
+      onUndo={() => {
+        void handleUndo(announcement)
+      }}
+      onDismiss={() => setAnnouncement(null)}
+    />
+  ) : null
+  // Ошибка тихого обновления списка видна и с открытой карточкой: фон под
+  // модалкой инертен, поэтому тот же alert рендерится внутри диалога.
+  const refreshAlert =
+    list.refreshError === null ? null : (
+      <p role="alert" className="text-sm text-destructive">
+        {list.refreshError}
+      </p>
+    )
 
   if (list.requiresSignIn || requiresSignIn) {
     return (
@@ -399,126 +390,82 @@ export function BarbersScreen({
 
   return (
     <div className="space-y-5">
-      {isMobileDetail && (
-        <h1 ref={headingRef} tabIndex={-1} className="sr-only">
-          {t('Мастера')}
-        </h1>
-      )}
+      <AdminPageHeader
+        title={t('Мастера')}
+        description={t(
+          'Подтвердите профиль, присвойте грейд или уберите мастера из поиска. Пока профиль не подтверждён, он не появляется в выдаче.'
+        )}
+        headingRef={headingRef}
+        updatedAt={list.updatedAt}
+        isRefreshing={list.isRefreshing}
+        refreshDisabled={list.status === 'loading'}
+        onRefresh={list.refresh}
+      />
 
-      {!isMobileDetail && (
-        <AdminPageHeader
-          title={t('Мастера')}
-          description={t(
-            'Подтвердите профиль, присвойте грейд или уберите мастера из поиска. Пока профиль не подтверждён, он не появляется в выдаче.'
-          )}
-          headingRef={headingRef}
-          updatedAt={list.updatedAt}
-          isRefreshing={list.isRefreshing}
-          refreshDisabled={list.status === 'loading'}
-          onRefresh={list.refresh}
-        />
-      )}
+      {barberId === null && refreshAlert}
 
-      {list.refreshError && (
-        <p role="alert" className="text-sm text-destructive">
-          {list.refreshError}
-        </p>
-      )}
+      {barberId === null && announcementBar}
 
-      {announcement && (
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div
-          role="status"
-          className="flex flex-wrap items-start justify-between gap-2 rounded-lg border bg-muted/50 px-3 py-2 text-sm"
+          role="group"
+          aria-label={t('Каких мастеров показать')}
+          className="inline-flex items-center gap-0.5 self-start rounded-lg bg-muted p-0.5"
         >
-          <p className="min-w-0 flex-1">{announcement.text}</p>
-          <div className="flex items-center gap-1">
-            {announcement.undo && (
-              <Button
-                variant="outline"
-                size="sm"
-                className="h-11 sm:h-7"
-                disabled={pendingAction !== null}
-                onClick={() => {
-                  void handleUndo(announcement)
-                }}
+          {FILTERS.map((item) => {
+            const isSelected = item === status
+
+            return (
+              <button
+                key={item}
+                type="button"
+                aria-pressed={isSelected}
+                onClick={() => handleFilterChange(item)}
+                className={cn(
+                  'inline-flex h-11 items-center rounded-md px-3 text-sm transition-colors outline-none focus-visible:ring-3 focus-visible:ring-ring/50 sm:h-7',
+                  isSelected
+                    ? 'bg-background font-medium text-foreground shadow-sm ring-1 ring-foreground/10'
+                    : 'text-muted-foreground hover:text-foreground'
+                )}
               >
-                {announcement.undo.label}
-              </Button>
-            )}
+                {t(ADMIN_BARBER_STATUS_LABELS[item])}
+              </button>
+            )
+          })}
+        </div>
+
+        <div className="relative w-full sm:max-w-xs">
+          <label htmlFor="barbers-search" className="sr-only">
+            {t('Поиск по имени или email')}
+          </label>
+          <Search
+            className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
+            aria-hidden
+          />
+          <Input
+            id="barbers-search"
+            type="search"
+            value={searchInput}
+            maxLength={ADMIN_BARBER_SEARCH_MAX_LENGTH}
+            placeholder={t('Имя или email')}
+            className="h-11 pr-9 pl-8 sm:h-8"
+            onChange={(event) => setSearchInput(event.target.value)}
+          />
+          {searchInput !== '' && (
             <button
               type="button"
-              aria-label={t('Скрыть сообщение')}
-              className="rounded-md p-1 text-muted-foreground transition-colors hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
-              onClick={() => setAnnouncement(null)}
+              aria-label={t('Очистить поиск')}
+              className="absolute top-1/2 right-1.5 -translate-y-1/2 rounded-md p-1 text-muted-foreground transition-colors hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
+              onClick={() => {
+                setSearchInput('')
+                setSearch('')
+              }}
             >
               <X className="size-3.5" aria-hidden />
             </button>
-          </div>
+          )}
         </div>
-      )}
-
-      {!isMobileDetail && (
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div
-            role="group"
-            aria-label={t('Каких мастеров показать')}
-            className="inline-flex items-center gap-0.5 self-start rounded-lg bg-muted p-0.5"
-          >
-            {FILTERS.map((item) => {
-              const isSelected = item === status
-
-              return (
-                <button
-                  key={item}
-                  type="button"
-                  aria-pressed={isSelected}
-                  onClick={() => handleFilterChange(item)}
-                  className={cn(
-                    'inline-flex h-11 items-center rounded-md px-3 text-sm transition-colors outline-none focus-visible:ring-3 focus-visible:ring-ring/50 sm:h-7',
-                    isSelected
-                      ? 'bg-background font-medium text-foreground shadow-sm ring-1 ring-foreground/10'
-                      : 'text-muted-foreground hover:text-foreground'
-                  )}
-                >
-                  {t(ADMIN_BARBER_STATUS_LABELS[item])}
-                </button>
-              )
-            })}
-          </div>
-
-          <div className="relative w-full sm:max-w-xs">
-            <label htmlFor="barbers-search" className="sr-only">
-              {t('Поиск по имени или email')}
-            </label>
-            <Search
-              className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
-              aria-hidden
-            />
-            <Input
-              id="barbers-search"
-              type="search"
-              value={searchInput}
-              maxLength={ADMIN_BARBER_SEARCH_MAX_LENGTH}
-              placeholder={t('Имя или email')}
-              className="h-11 pr-9 pl-8 sm:h-8"
-              onChange={(event) => setSearchInput(event.target.value)}
-            />
-            {searchInput !== '' && (
-              <button
-                type="button"
-                aria-label={t('Очистить поиск')}
-                className="absolute top-1/2 right-1.5 -translate-y-1/2 rounded-md p-1 text-muted-foreground transition-colors hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
-                onClick={() => {
-                  setSearchInput('')
-                  setSearch('')
-                }}
-              >
-                <X className="size-3.5" aria-hidden />
-              </button>
-            )}
-          </div>
-        </div>
-      )}
+      </div>
 
       <p role="status" className="sr-only">
         {list.status === 'ready'
@@ -543,94 +490,150 @@ export function BarbersScreen({
         />
       )}
 
-      {showGrid && (
-        <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_22rem] lg:items-start">
-          <div
-            className={cn('min-w-0', barberId ? 'hidden lg:block' : 'block')}
-          >
-            {list.items.length > 0 ? (
-              <BarberList
-                items={list.items}
-                status={status}
-                selectedId={barberId}
-                offset={list.offset}
-                pageIndex={list.pageIndex}
-                hasPrev={list.hasPrev}
-                hasNext={list.hasNext}
-                isLoadingPage={list.isLoadingPage}
-                pageError={list.pageError}
-                focusTargetRef={headingRef}
-                onSelect={handleSelect}
-                onPrev={list.goPrev}
-                onNext={list.goNext}
-              />
-            ) : (
-              <p className="text-sm text-muted-foreground">
-                {t('В загруженной странице нет мастеров.')}
-              </p>
-            )}
-          </div>
+      {list.status === 'ready' && list.items.length > 0 && (
+        <BarberList
+          items={list.items}
+          status={status}
+          selectedId={barberId}
+          offset={list.offset}
+          pageIndex={list.pageIndex}
+          hasPrev={list.hasPrev}
+          hasNext={list.hasNext}
+          isLoadingPage={list.isLoadingPage}
+          pageError={list.pageError}
+          focusTargetRef={headingRef}
+          onSelect={handleSelect}
+          onPrev={list.goPrev}
+          onNext={list.goNext}
+        />
+      )}
 
-          <div
-            className={cn('min-w-0', barberId ? 'block' : 'hidden lg:block')}
-          >
-            {barber ? (
-              <BarberDetail
-                barber={barber}
-                pendingAction={currentPendingAction}
-                actionError={actionError}
-                onVerify={() => {
-                  void runAction('verify', barber)
-                }}
-                onUnverify={() => {
-                  void runAction('unverify', barber)
-                }}
-                onChangeGrade={(grade) => {
-                  void runAction('grade', barber, grade)
-                }}
-                onHide={() => {
-                  void runAction('hide', barber)
-                }}
-                onShow={() => {
-                  void runAction('show', barber)
-                }}
-                pendingPhotoId={pendingPhotoId}
-                photoError={photoError}
-                onBlockPhoto={(photoId) => {
-                  void runPhotoAction('block', photoId)
-                }}
-                onUnblockPhoto={(photoId) => {
-                  void runPhotoAction('unblock', photoId)
-                }}
-                onBlockAvatar={() => {
-                  void runAction('blockAvatar', {
-                    id: barber.id,
-                    displayName: barber.displayName,
-                    userId: barber.userId,
-                  })
-                }}
-                onUnblockAvatar={() => {
-                  void runAction('unblockAvatar', {
-                    id: barber.id,
-                    displayName: barber.displayName,
-                    userId: barber.userId,
-                  })
-                }}
-                onBack={handleBack}
-              />
-            ) : barberId ? (
+      {barberId !== null && (
+        <AdminDetailDialog
+          title={t('Мастер')}
+          onClose={handleClose}
+          finalFocus={() => {
+            const trigger = triggerRef.current
+
+            return trigger !== null && trigger.isConnected
+              ? trigger
+              : headingRef.current
+          }}
+          className={DETAIL_DIALOG_CLASS}
+        >
+          {(refreshAlert !== null || announcementBar !== null) && (
+            <div className="space-y-3 pt-4 pr-10 pl-4 sm:pt-5 sm:pr-12 sm:pl-5">
+              {refreshAlert}
+              {announcementBar}
+            </div>
+          )}
+
+          {barber ? (
+            <BarberDetail
+              barber={barber}
+              pendingAction={currentPendingAction}
+              actionError={actionError}
+              onVerify={() => {
+                void runAction('verify', barber)
+              }}
+              onUnverify={() => {
+                void runAction('unverify', barber)
+              }}
+              onChangeGrade={(grade) => {
+                void runAction('grade', barber, grade)
+              }}
+              onHide={() => {
+                void runAction('hide', barber)
+              }}
+              onShow={() => {
+                void runAction('show', barber)
+              }}
+              pendingPhotoId={pendingPhotoId}
+              photoError={photoError}
+              onBlockPhoto={(photoId) => {
+                void runPhotoAction('block', photoId)
+              }}
+              onUnblockPhoto={(photoId) => {
+                void runPhotoAction('unblock', photoId)
+              }}
+              onBlockAvatar={() => {
+                void runAction('blockAvatar', {
+                  id: barber.id,
+                  displayName: barber.displayName,
+                  userId: barber.userId,
+                })
+              }}
+              onUnblockAvatar={() => {
+                void runAction('unblockAvatar', {
+                  id: barber.id,
+                  displayName: barber.displayName,
+                  userId: barber.userId,
+                })
+              }}
+            />
+          ) : (
+            <div className="p-4 sm:p-5">
               <BarberDetailState
                 status={detail.status}
                 error={detail.error}
                 onRetry={detail.reload}
-                onBack={handleBack}
+                onBack={handleClose}
               />
-            ) : (
-              <BarberDetailPlaceholder />
-            )}
-          </div>
-        </div>
+            </div>
+          )}
+        </AdminDetailDialog>
       )}
+    </div>
+  )
+}
+
+/**
+ * Объявление о результате действия и отмена.
+ *
+ * Пока карточка открыта, фон недоступен, поэтому тот же блок рендерится вверху
+ * её содержимого: иначе «Вернуть» было бы не нажать. Одновременно блок живёт
+ * только в одном месте — в диалоге или в списке.
+ */
+function AnnouncementBar({
+  announcement,
+  isPending,
+  onUndo,
+  onDismiss,
+}: {
+  announcement: Announcement
+  isPending: boolean
+  onUndo: () => void
+  onDismiss: () => void
+}) {
+  const { t } = useI18n()
+
+  return (
+    <div
+      role="status"
+      className="flex flex-wrap items-start justify-between gap-2 rounded-lg border bg-muted/50 px-3 py-2 text-sm"
+    >
+      <p className="min-w-0 flex-1">{announcement.text}</p>
+      <div className="flex items-center gap-1">
+        {announcement.undo && (
+          <Button
+            variant="outline"
+            size="sm"
+            className="h-11 sm:h-7"
+            disabled={isPending}
+            onClick={onUndo}
+          >
+            {announcement.undo.label}
+          </Button>
+        )}
+        <button
+          type="button"
+          aria-label={t('Скрыть сообщение')}
+          className="rounded-md p-1 text-muted-foreground transition-colors hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
+          onClick={onDismiss}
+        >
+          <X className="size-3.5" aria-hidden />
+        </button>
+      </div>
     </div>
   )
 }

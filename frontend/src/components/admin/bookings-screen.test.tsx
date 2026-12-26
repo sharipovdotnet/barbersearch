@@ -1,22 +1,43 @@
-import { act, render, screen, waitFor, within } from '@testing-library/react'
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { BookingsScreen } from '@/components/admin/bookings-screen'
 import { AUTO_REFRESH_INTERVAL_MS } from '@/hooks/use-auto-refresh'
 import type { AdminBooking } from '@/lib/admin-bookings'
+import { parseAdminPath } from '@/lib/admin-path'
+import { useLocation } from '@/lib/router'
 import { problemDetails, unauthorized } from '@/test/msw/handlers'
 import { server } from '@/test/msw/server'
 import { stubImageLoading } from '@/test/image'
 
 /**
- * Экран броней: список, фильтры и состояния.
+ * jsdom не умеет открывать новую вкладку и печатает «Not implemented: navigation»
+ * на непрехваченный Ctrl/Cmd-клик по ссылке. Гасим только такой переход:
+ * проверяем обработчик строки, а не браузерную навигацию.
+ */
+function preventModifiedClickNavigation(event: MouseEvent) {
+  if (event.ctrlKey || event.metaKey) {
+    event.preventDefault()
+  }
+}
+
+/**
+ * Экран броней: список, фильтры, модальная карточка и состояния.
  *
  * Сеть — только MSW на границе HTTP. Проверяем обещания, которые не видит
  * unit-тест транспорта: строки списка, смену фильтра (новая первая страница),
- * ошибку следующей страницы без стирания строк и пустые состояния. Русская
- * копия сравнивается целиком.
+ * ошибку следующей страницы без стирания строк, пустые состояния, открытие
+ * карточки по строке и по прямому адресу, возврат фокуса и вложенный диалог
+ * правки цены. Русская копия сравнивается целиком.
  */
 
 const BOOKING: AdminBooking = {
@@ -70,8 +91,39 @@ function mockList(
   return requests
 }
 
+/** Подменяет карточку брони: прямой заход и открытие строки читают её отдельно. */
+function mockDetail(booking: AdminBooking = BOOKING) {
+  server.use(
+    http.get('/api/v1/admin/bookings/:bookingId', () =>
+      HttpResponse.json(booking)
+    )
+  )
+}
+
+/** Повторяет разбор адреса из `AdminPage`: экран получает id брони из пути. */
+function BookingsRoute() {
+  const location = useLocation()
+  const index = location.indexOf('?')
+  const pathname = index === -1 ? location : location.slice(0, index)
+  const search = index === -1 ? '' : location.slice(index)
+  const route = parseAdminPath(pathname, search)
+
+  return route.kind === 'bookings' ? (
+    <BookingsScreen bookingId={route.bookingId} />
+  ) : null
+}
+
+function openAt(address: string) {
+  window.history.replaceState(null, '', address)
+}
+
+function renderScreen(address = '/admin/bookings') {
+  openAt(address)
+  return render(<BookingsRoute />)
+}
+
 /**
- * Ширина колонки списка в jsdom.
+ * Ширина списка в jsdom.
  *
  * `ResizeObserver` в jsdom нет, поэтому таблица броней не включается сама:
  * тест подменяет наблюдатель и сам сообщает измеренную ширину. Возвращает
@@ -106,13 +158,19 @@ function stubListWidth(width: number): () => void {
 }
 
 describe('BookingsScreen', () => {
+  beforeEach(() => {
+    document.addEventListener('click', preventModifiedClickNavigation)
+  })
+
   afterEach(() => {
+    document.removeEventListener('click', preventModifiedClickNavigation)
     vi.useRealTimers()
+    window.history.replaceState(null, '', '/')
   })
   it('показывает заголовок, подпись, строки и ссылку на карточку', async () => {
     mockList([BOOKING])
 
-    render(<BookingsScreen bookingId={null} />)
+    renderScreen()
 
     expect(
       screen.getByRole('heading', { name: 'Брони', level: 1 })
@@ -152,7 +210,7 @@ describe('BookingsScreen', () => {
       },
     ])
 
-    const { container } = render(<BookingsScreen bookingId={null} />)
+    const { container } = renderScreen()
 
     const list = await screen.findByRole('list', { name: 'Список броней' })
 
@@ -175,7 +233,7 @@ describe('BookingsScreen', () => {
   it('без фото показывает инициалы клиента и барбера', async () => {
     mockList([BOOKING])
 
-    render(<BookingsScreen bookingId={null} />)
+    renderScreen()
 
     const list = await screen.findByRole('list', { name: 'Список броней' })
 
@@ -184,11 +242,11 @@ describe('BookingsScreen', () => {
     expect(list.querySelector('[data-slot="avatar-image"]')).toBeNull()
   })
 
-  it('в широкой колонке показывает таблицу с ценами и статусами', async () => {
+  it('в широком списке показывает таблицу с ценами и статусами', async () => {
     mockList([BOOKING])
     const notify = stubListWidth(600)
 
-    render(<BookingsScreen bookingId={null} />)
+    renderScreen()
 
     await screen.findByRole('list', { name: 'Список броней' })
     notify()
@@ -219,7 +277,7 @@ describe('BookingsScreen', () => {
     ])
     const notify = stubListWidth(600)
 
-    render(<BookingsScreen bookingId={null} />)
+    renderScreen()
 
     await screen.findByRole('list', { name: 'Список броней' })
     notify()
@@ -233,11 +291,11 @@ describe('BookingsScreen', () => {
     })
   })
 
-  it('в узкой колонке оставляет карточки вместо таблицы', async () => {
+  it('в узком списке оставляет карточки вместо таблицы', async () => {
     mockList([BOOKING])
     const notify = stubListWidth(420)
 
-    render(<BookingsScreen bookingId={null} />)
+    renderScreen()
 
     await screen.findByRole('list', { name: 'Список броней' })
     notify()
@@ -263,7 +321,7 @@ describe('BookingsScreen', () => {
       },
     ])
 
-    render(<BookingsScreen bookingId={null} />)
+    renderScreen()
 
     const list = await screen.findByRole('list', { name: 'Список броней' })
 
@@ -271,36 +329,364 @@ describe('BookingsScreen', () => {
     expect(within(list).getByText('+79991112233')).toBeInTheDocument()
   })
 
-  it('выбранная строка помечена aria-current, а карточка открывается по id', async () => {
+  it('выбранная строка помечена aria-current, а карточка открывается в диалоге', async () => {
     mockList([BOOKING])
-    server.use(
-      http.get('/api/v1/admin/bookings/:bookingId', () =>
-        HttpResponse.json(BOOKING)
-      )
+    mockDetail()
+
+    renderScreen(`/admin/bookings/${BOOKING.id}`)
+
+    // Список остаётся в DOM под модальным диалогом, но Base UI прячет фон
+    // от скринридера — поэтому ищем его с `hidden: true`.
+    const list = await screen.findByRole('list', {
+      name: 'Список броней',
+      hidden: true,
+    })
+    const link = within(list).getByRole('link', { hidden: true })
+
+    expect(link).toHaveAttribute('aria-current', 'page')
+    expect(link).toHaveAttribute('href', `/admin/bookings/${BOOKING.id}`)
+
+    const dialog = await screen.findByRole('dialog', { name: 'Бронь' })
+
+    const detail = await within(dialog).findByRole('region', {
+      name: 'Бронь',
+    })
+
+    expect(
+      within(detail).getByRole('heading', { name: 'Бронь', level: 2 })
+    ).toBeInTheDocument()
+    expect(within(dialog).getByText('Ирина Волкова')).toBeInTheDocument()
+  })
+
+  it('строка открывает диалог, «Закрыть» и Escape убирают id и возвращают фокус на строку', async () => {
+    const user = userEvent.setup()
+    mockList([BOOKING])
+    mockDetail()
+
+    renderScreen()
+
+    const list = await screen.findByRole('list', { name: 'Список броней' })
+    const row = within(list).getByRole('link', { name: /Ирина Волкова/ })
+
+    expect(row).toHaveAttribute('href', `/admin/bookings/${BOOKING.id}`)
+
+    await user.click(row)
+
+    const firstDialog = await screen.findByRole('dialog', { name: 'Бронь' })
+
+    expect(window.location.pathname).toBe(`/admin/bookings/${BOOKING.id}`)
+    await within(firstDialog).findByRole('region', { name: 'Бронь' })
+
+    await user.click(
+      within(firstDialog).getByRole('button', { name: 'Закрыть' })
     )
 
-    render(<BookingsScreen bookingId={BOOKING.id} />)
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    })
+    expect(window.location.pathname).toBe('/admin/bookings')
+    await waitFor(() => {
+      expect(row).toHaveFocus()
+    })
+
+    // Второе открытие закрываем с клавиатуры: результат тот же.
+    await user.click(row)
+
+    const secondDialog = await screen.findByRole('dialog', { name: 'Бронь' })
+
+    await within(secondDialog).findByRole('region', { name: 'Бронь' })
+    expect(window.location.pathname).toBe(`/admin/bookings/${BOOKING.id}`)
+
+    await user.keyboard('{Escape}')
+
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    })
+    expect(window.location.pathname).toBe('/admin/bookings')
+    await waitFor(() => {
+      expect(row).toHaveFocus()
+    })
+  })
+
+  it('клик с модификатором по строке не открывает диалог, а обычный открывает', async () => {
+    const user = userEvent.setup()
+
+    mockList([BOOKING])
+    mockDetail()
+    renderScreen()
+
+    const list = await screen.findByRole('list', { name: 'Список броней' })
+    const row = within(list).getByRole('link', { name: /Ирина Волкова/ })
+
+    await user.keyboard('{Control>}')
+    await user.click(row)
+    await user.keyboard('{/Control}')
+    await user.keyboard('{Meta>}')
+    await user.click(row)
+    await user.keyboard('{/Meta}')
+
+    expect(window.location.pathname).toBe('/admin/bookings')
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(row).toHaveAttribute('href', `/admin/bookings/${BOOKING.id}`)
+
+    await user.click(row)
+
+    expect(
+      await screen.findByRole('dialog', { name: 'Бронь' })
+    ).toBeInTheDocument()
+    expect(window.location.pathname).toBe(`/admin/bookings/${BOOKING.id}`)
+  })
+
+  it('закрытие диалога не сбрасывает поиск и фильтр статуса', async () => {
+    const user = userEvent.setup()
+    const requests = mockList([BOOKING])
+
+    mockDetail()
+    renderScreen()
+
+    await screen.findByRole('list', { name: 'Список броней' })
+    await user.selectOptions(
+      screen.getByRole('combobox', { name: 'Статус' }),
+      'Confirmed'
+    )
+    await user.type(
+      screen.getByRole('searchbox', { name: 'Клиент или номер брони' }),
+      'e2e-bookings'
+    )
+    await waitFor(
+      () => {
+        expect(requests.at(-1)?.get('search')).toBe('e2e-bookings')
+      },
+      { timeout: 2000 }
+    )
 
     const list = await screen.findByRole('list', { name: 'Список броней' })
 
-    expect(within(list).getByRole('link')).toHaveAttribute(
-      'aria-current',
-      'page'
+    await user.click(
+      within(list).getByRole('link', { name: /Ирина Волкова/ })
     )
 
-    const detail = await screen.findByRole('heading', {
-      name: 'Бронь',
-      level: 2,
+    const dialog = await screen.findByRole('dialog', { name: 'Бронь' })
+
+    await user.click(within(dialog).getByRole('button', { name: 'Закрыть' }))
+
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    })
+    expect(screen.getByRole('combobox', { name: 'Статус' })).toHaveValue(
+      'Confirmed'
+    )
+    expect(
+      screen.getByRole('searchbox', { name: 'Клиент или номер брони' })
+    ).toHaveValue('e2e-bookings')
+  })
+
+  it('прямой заход открывает диалог: загрузка и карточка рендерятся внутри него', async () => {
+    const user = userEvent.setup()
+    let releaseDetail: (() => void) | undefined
+    const detailGate = new Promise<void>((resolve) => {
+      releaseDetail = resolve
     })
 
-    expect(detail).toBeInTheDocument()
+    mockList([BOOKING])
+    server.use(
+      http.get('/api/v1/admin/bookings/:bookingId', async () => {
+        await detailGate
+
+        return HttpResponse.json(BOOKING)
+      })
+    )
+
+    renderScreen(`/admin/bookings/${BOOKING.id}`)
+
+    // Диалог появляется сразу по id из пути, ещё до ответа карточки.
+    const dialog = await screen.findByRole('dialog', { name: 'Бронь' })
+
+    expect(within(dialog).getByRole('status')).toHaveTextContent(
+      'Загружаем бронь…'
+    )
+    expect(
+      within(dialog).queryByRole('region', { name: 'Бронь' })
+    ).not.toBeInTheDocument()
+
+    // Список остаётся в DOM под модальным диалогом.
+    expect(
+      await screen.findByRole('list', {
+        name: 'Список броней',
+        hidden: true,
+      })
+    ).toBeInTheDocument()
+
+    releaseDetail?.()
+
+    const detail = await within(dialog).findByRole('region', {
+      name: 'Бронь',
+    })
+
+    expect(
+      within(detail).getByRole('heading', { name: 'Бронь', level: 2 })
+    ).toBeInTheDocument()
+    expect(within(dialog).getByText('Ирина Волкова')).toBeInTheDocument()
+
+    // Без строки-триггера закрытие возвращает фокус на заголовок страницы.
+    const pageHeading = screen.getByRole('heading', {
+      name: 'Брони',
+      level: 1,
+      hidden: true,
+    })
+
+    await user.click(within(dialog).getByRole('button', { name: 'Закрыть' }))
+
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    })
+    expect(window.location.pathname).toBe('/admin/bookings')
+    await waitFor(() => {
+      expect(pageHeading).toHaveFocus()
+    })
+  })
+
+  it('404 на карточке показывает «Бронь не найдена.» внутри диалога и возвращает к списку', async () => {
+    const user = userEvent.setup()
+
+    mockList([])
+    server.use(
+      http.get('/api/v1/admin/bookings/:bookingId', () =>
+        HttpResponse.json(
+          problemDetails(404, { errorCodes: ['admin.bookings.notFound'] }),
+          { status: 404 }
+        )
+      )
+    )
+
+    renderScreen(`/admin/bookings/${BOOKING.id}`)
+
+    const dialog = await screen.findByRole('dialog', { name: 'Бронь' })
+
+    expect(
+      await within(dialog).findByText('Бронь не найдена.')
+    ).toBeInTheDocument()
+    expect(
+      within(dialog).getByText(
+        'Возможно, ссылка устарела. Вернитесь к списку — он покажет актуальные брони.'
+      )
+    ).toBeInTheDocument()
+
+    await user.click(within(dialog).getByRole('button', { name: 'К списку' }))
+
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    })
+    expect(window.location.pathname).toBe('/admin/bookings')
+    expect(await screen.findByText('Броней нет')).toBeInTheDocument()
+  })
+
+  it('ошибка карточки показывается внутри диалога, «Повторить» перечитывает её', async () => {
+    const user = userEvent.setup()
+    let failed = false
+
+    mockList([BOOKING])
+    server.use(
+      http.get('/api/v1/admin/bookings/:bookingId', () => {
+        if (!failed) {
+          failed = true
+
+          return HttpResponse.json(problemDetails(500), { status: 500 })
+        }
+
+        return HttpResponse.json(BOOKING)
+      })
+    )
+
+    renderScreen(`/admin/bookings/${BOOKING.id}`)
+
+    const dialog = await screen.findByRole('dialog', { name: 'Бронь' })
+
+    expect(
+      await within(dialog).findByText('Не удалось загрузить бронь')
+    ).toBeInTheDocument()
+    expect(within(dialog).getByRole('alert')).toHaveTextContent(
+      'Не удалось загрузить бронь.'
+    )
+    expect(
+      await screen.findByRole('list', {
+        name: 'Список броней',
+        hidden: true,
+      })
+    ).toBeInTheDocument()
+
+    await user.click(within(dialog).getByRole('button', { name: 'Повторить' }))
+
+    expect(
+      await within(dialog).findByRole('region', { name: 'Бронь' })
+    ).toBeInTheDocument()
+    expect(
+      within(dialog).queryByText('Не удалось загрузить бронь')
+    ).not.toBeInTheDocument()
+  })
+
+  it('правка цены открывается поверх карточки и возвращает результат в карточку', async () => {
+    const user = userEvent.setup()
+    const calls: string[] = []
+
+    mockList([BOOKING])
+    mockDetail()
+    server.use(
+      http.put('/api/v1/bookings/:bookingId/price', async ({ request }) => {
+        calls.push(await request.text())
+
+        return new HttpResponse(null, { status: 204 })
+      })
+    )
+
+    renderScreen(`/admin/bookings/${BOOKING.id}`)
+
+    const detailDialog = await screen.findByRole('dialog', { name: 'Бронь' })
+
+    await within(detailDialog).findByRole('region', { name: 'Бронь' })
+    await user.click(
+      within(detailDialog).getByRole('button', {
+        name: 'Изменить цену визита',
+      })
+    )
+
+    // Вложенный диалог ищется по своему доступному имени: у внешней карточки
+    // имя другое, и оба role="dialog" остаются в дереве.
+    const priceDialog = await screen.findByRole('dialog', {
+      name: 'Изменить цену визита',
+    })
+    // Пока вложенный диалог открыт, внешняя карточка скрыта из дерева доступности.
+    expect(
+      screen.queryByRole('dialog', { name: 'Бронь' })
+    ).not.toBeInTheDocument()
+    const input = within(priceDialog).getByLabelText('Цена, ₽')
+
+    await user.clear(input)
+    await user.type(input, '2500')
+    await user.click(
+      within(priceDialog).getByRole('button', { name: 'Сохранить' })
+    )
+
+    expect(await within(detailDialog).findByRole('status')).toHaveTextContent(
+      'Цена визита обновлена.'
+    )
+    expect(calls).toStrictEqual([JSON.stringify({ price: 2500 })])
+    await waitFor(() => {
+      expect(
+        screen.queryByRole('dialog', { name: 'Изменить цену визита' })
+      ).not.toBeInTheDocument()
+    })
+    // Внешняя карточка осталась открытой и доступной после закрытия вложенной.
+    expect(
+      screen.getByRole('dialog', { name: 'Бронь' })
+    ).toBeInTheDocument()
   })
 
   it('смена статуса начинает первую страницу и не сбрасывает поиск', async () => {
     const user = userEvent.setup()
     const requests = mockList([BOOKING])
 
-    render(<BookingsScreen bookingId={null} />)
+    renderScreen()
 
     await screen.findByRole('list', { name: 'Список броней' })
 
@@ -328,7 +714,7 @@ describe('BookingsScreen', () => {
     const user = userEvent.setup()
     const requests = mockList([BOOKING])
 
-    render(<BookingsScreen bookingId={null} />)
+    renderScreen()
 
     await screen.findByRole('list', { name: 'Список броней' })
 
@@ -352,7 +738,7 @@ describe('BookingsScreen', () => {
     const user = userEvent.setup()
     const requests = mockList([BOOKING])
 
-    render(<BookingsScreen bookingId={null} />)
+    renderScreen()
 
     await screen.findByRole('list', { name: 'Список броней' })
 
@@ -376,7 +762,7 @@ describe('BookingsScreen', () => {
   it('без фильтров пустой ответ показывает «Броней нет»', async () => {
     mockList([])
 
-    render(<BookingsScreen bookingId={null} />)
+    renderScreen()
 
     expect(await screen.findByText('Броней нет')).toBeInTheDocument()
   })
@@ -385,7 +771,7 @@ describe('BookingsScreen', () => {
     const user = userEvent.setup()
 
     mockList([])
-    render(<BookingsScreen bookingId={null} />)
+    renderScreen()
 
     await screen.findByText('Броней нет')
 
@@ -410,7 +796,7 @@ describe('BookingsScreen', () => {
       )
     )
 
-    render(<BookingsScreen bookingId={null} />)
+    renderScreen()
 
     expect(
       await screen.findByText('Раздел доступен только администратору.')
@@ -422,7 +808,7 @@ describe('BookingsScreen', () => {
   it('401 внутри экрана показывает гейт входа', async () => {
     server.use(http.get('/api/v1/admin/bookings', () => unauthorized()))
 
-    render(<BookingsScreen bookingId={null} />)
+    renderScreen()
 
     expect(
       await screen.findByText('Вход для администраторов')
@@ -450,7 +836,7 @@ describe('BookingsScreen', () => {
       })
     )
 
-    render(<BookingsScreen bookingId={null} />)
+    renderScreen()
 
     const list = await screen.findByRole('list', { name: 'Список броней' })
 
@@ -472,7 +858,7 @@ describe('BookingsScreen', () => {
   it('в списке нет действий и лишних кнопок', async () => {
     mockList([BOOKING])
 
-    render(<BookingsScreen bookingId={null} />)
+    renderScreen()
 
     const list = await screen.findByRole('list', { name: 'Список броней' })
 
@@ -489,11 +875,68 @@ describe('BookingsScreen', () => {
     }
   })
 
+  it('ошибка тихого обновления списка при открытой карточке показывается в диалоге, а после закрытия — в списке', async () => {
+    vi.useFakeTimers()
+
+    mockList([BOOKING])
+    mockDetail()
+    renderScreen(`/admin/bookings/${BOOKING.id}`)
+
+    // Первая загрузка списка и карточки; эффект автообновления подписывается
+    // на интервал только при готовом списке.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0)
+    })
+
+    const dialog = screen.getByRole('dialog', { name: 'Бронь' })
+
+    expect(
+      within(dialog).getByRole('region', { name: 'Бронь' })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole('list', { name: 'Список броней', hidden: true })
+    ).toBeInTheDocument()
+
+    // Следующие тихие обновления списка падают: строки остаются, а ошибка
+    // должна быть видна внутри инертного фона — то есть в диалоге.
+    server.use(
+      http.get('/api/v1/admin/bookings', () =>
+        HttpResponse.json(problemDetails(500), { status: 500 })
+      )
+    )
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(AUTO_REFRESH_INTERVAL_MS)
+    })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0)
+    })
+
+    const alert = within(dialog).getByRole('alert')
+
+    expect(alert).toHaveTextContent('Не удалось загрузить брони.')
+    // Фон под модалкой скрыт от скринридера, поэтому проверяем весь DOM:
+    // второго экземпляра того же alert быть не должно.
+    expect(screen.getAllByRole('alert', { hidden: true })).toStrictEqual([alert])
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Закрыть' }))
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0)
+    })
+
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Не удалось загрузить брони.'
+    )
+    expect(screen.getAllByRole('alert', { hidden: true })).toHaveLength(1)
+  })
+
   it('через период опроса перечитывает список сам', async () => {
     vi.useFakeTimers()
     const requests = mockList([BOOKING])
 
-    render(<BookingsScreen bookingId={null} />)
+    renderScreen()
 
     await act(async () => {
       await vi.advanceTimersByTimeAsync(0)
@@ -523,7 +966,7 @@ describe('BookingsScreen', () => {
       })
     )
 
-    render(<BookingsScreen bookingId={BOOKING.id} />)
+    renderScreen(`/admin/bookings/${BOOKING.id}`)
 
     await act(async () => {
       await vi.advanceTimersByTimeAsync(0)

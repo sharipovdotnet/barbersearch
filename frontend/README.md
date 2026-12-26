@@ -88,7 +88,7 @@ translate the same source differently, or (`--strict`) when Russian UI text bypa
 | `/admin/barber-requests` | «Стать барбером» queue: pending requests oldest first, `?status=all` for every request newest first |
 | `/admin/barber-requests/{id}` | one request: applicant, answers, submission/review dates and the rejection reason; approve (with the session warning) or reject with a required reason |
 | `/admin/catalogue` | catalogue of services, specializations and salons (tab in `?tab=services\|specializations\|salons`, `services` by default): full dictionaries including hidden rows, status filter (salons add «На проверке»), search, hide/return, salon approve/reject |
-| `/admin/bookings` | booking support list: customer email or exact booking id search, status filter, paged table/cards, split-view detail |
+| `/admin/bookings` | booking support list: customer email or exact booking id search, status filter, paged table/cards, detail opened from a row in a modal dialog |
 | `/admin/bookings/{id}` | one booking: time in the salon zone, customer, barber, service, salon, notes; cancel or mark a no-show |
 | `/admin/audit` | read-only change journal: filters by entity type, author email and UTC dates, paged list with an expandable diff |
 
@@ -1513,23 +1513,30 @@ Files: `src/lib/legal.ts` (paths, cookie registry, operator details),
 ## Admin reviews
 
 - `src/pages/admin-page.tsx` — route parsing, role gates, shell.
-- `src/components/admin/` — rail, tabs, queue, detail, rules dialog, states.
+- `src/components/admin/` — rail, tabs, queue, `admin-detail-dialog.tsx` modal shell, detail,
+  rules dialog, states.
 - `src/lib/admin-reviews.ts` — `GET /api/admin/reviews`, `GET /api/admin/reviews/{id}`,
   `POST/DELETE /api/reviews/{id}/publication`.
 - `src/lib/admin-path.ts` — `/admin` paths and the selected review in the URL.
+
+All five admin detail routes (reviews, barbers, users, barber requests, bookings) open the record
+in `src/components/admin/admin-detail-dialog.tsx` — a Base UI modal dialog over the list at every
+width. The record id stays in the URL, so a direct link or reload opens the dialog; closing removes
+the id and returns focus to the triggering row (or to the page `h1` after a direct load).
 
 The screen never shows a total count (the API does not provide one), never edits the client's
 text, and never offers bulk publication. The queue is paged twenty rows at a time through the
 shared pager instead of growing: the tab (`pending`/`published`) is its own server list, so
 switching tabs starts from the first page, «Назад» uses the in-memory page and a next-page error
-keeps the rows. The range is «21–40» without «из N». The selected review lives in the URL and is
-not reset by a page change; on a narrow screen the list stays on its page when the detail card
-opens and closes. The «Обновить» toolbar keeps its quiet refresh (`isRefreshing`, `refreshError`,
+keeps the rows. The range is «21–40» without «из N». The selected review id lives in the URL, so
+reload, a direct link and Back/Forward keep the detail addressable. While the dialog is open the
+list behind it is inert, so paging happens after the dialog closes; closing removes the id.
+The «Обновить» toolbar keeps its quiet refresh (`isRefreshing`, `refreshError`,
 «Обновлено в HH:MM») without clearing the queue.
 
 ## Admin barbers
 
-- `src/components/admin/barbers-screen.tsx` — filter, debounced search, split view, states.
+- `src/components/admin/barbers-screen.tsx` — filter, debounced search, modal detail, states.
 - `src/components/admin/barber-list.tsx`, `barber-detail.tsx` — table/cards and the card with
   contacts, the readiness checklist and the actions.
 - `src/lib/admin-barbers.ts` — `GET /api/admin/barbers[?status&search]`,
@@ -1540,10 +1547,12 @@ The list is paged twenty rows at a time through the shared pager; the status fil
 debounced search are part of the server request, so changing either starts from the first page and
 drops the cached pages. The filter is in the URL (`?status=`), together with the card, so a reload
 keeps the pair and the card can never show a profile from another filter: switching the filter
-navigates to the list without an id (the first row of the new filter opens on a wide screen), and
-an applied search drops the previous selection the same way. Actions update the affected row
-locally (or remove it when it no longer matches the filter) and then re-sync quietly; the selected
-barber in the URL is not reset by a page change, and the mobile split keeps the list on its page.
+navigates to the list without an id, and an applied search drops the previous selection the same
+way. Actions update the affected row
+locally (or remove it when it no longer matches the filter) and then re-sync quietly. The selected
+barber id lives in the URL, so reload, a direct link and Back/Forward keep the card addressable.
+The card opens in a modal dialog over the full-width list; while it is open the list is inert, so
+paging happens after it closes. Closing removes the id and returns focus to the row.
 
 «Скрыть из поиска» reuses the existing activation flag — there is no separate hidden state in
 the domain. Confirming a hidden profile is rejected by the domain, so the button explains that
@@ -1564,8 +1573,10 @@ re-read. The raw URL stays visible to the admin so the frame can be restored.
 
 `/admin/users` lists the users through `GET /api/admin/users` with status and role filters and a
 debounced name/email search, twenty rows per page through the same shared pager. Filters and search
-start from the first page; the selected user lives in the URL so paging does not close the card,
-and the mobile split keeps the list on its page. Role change, block/unblock and email/phone
+start from the first page. The selected user id lives in the URL, so reload, a direct link and
+Back/Forward keep the card addressable. The card is a modal dialog over the full-width list: the
+list is inert while it is open, so paging happens after it closes, and closing removes the id and
+returns focus to the row. Role change, block/unblock and email/phone
 confirmation update the row locally (or remove it when it leaves the active filter) before the
 quiet re-sync. The screen never shows a total count, because the API does not return one.
 
@@ -1674,19 +1685,20 @@ customer quotes in a ticket. The rail gained the sixth item before «Журна�
   `src/hooks/use-admin-booking.ts` — the detail by id with `loading/ready/notFound/error` and
   `reload()`.
 - `src/components/admin/bookings-screen.tsx`, `booking-detail.tsx` — the list with its filters and
-  the split-view card; `src/lib/admin-path.ts` — the `bookings` route, `bookingsPath()`,
+  the modal detail card; `src/lib/admin-path.ts` — the `bookings` route, `bookingsPath()`,
   `isBookingId()`.
 
 What it shows:
 
-- The list is a `<table>` from `lg` («Время», «Клиент», «Барбер», «Услуга», «Статус», «Цена») and
-  cards below it, with a link from each row to the detail. The time is rendered in the **salon's**
+- The list is a `<table>` when the list column is at least 596 px wide («Время», «Клиент»,
+  «Барбер», «Услуга», «Статус», «Цена») and cards below that; `useElementWidth` measures the
+  column, not the window. Each row has a link to the detail. The time is rendered in the **salon's**
   `timeZoneId`, not the browser's. The page has no horizontal scroll at 320 px.
 - Filters: a `type="search"` field for the customer email or the exact booking id (debounced by
   300 ms, capped at 100 characters), a native status select with six options («Все статусы»,
   «Ждёт подтверждения», «Подтверждена», «Завершена», «Отменена», «Неявка»), and «Сбросить фильтры»
   when at least one filter is off its default. Any change starts a new first page.
-- The detail is a split-view panel on desktop and a full-screen card on mobile: status badge, start
+- The detail opens in a modal dialog over the list at every width: status badge, start
   and end in the salon zone, price, the customer's name, email (plain text, not `mailto:`) and
   phone, the barber, the service, the salon with its city, address and time zone, both notes,
   `createdAt` and the booking id.

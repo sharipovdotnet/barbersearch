@@ -1,4 +1,4 @@
-import { useRef, type KeyboardEvent, type RefObject } from 'react'
+import type { RefObject } from 'react'
 
 import { ListPager } from '@/components/list-pager'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
@@ -11,20 +11,24 @@ import {
   type AdminUserRole,
   type AdminUserRow,
 } from '@/lib/admin-users'
+import { usersPath } from '@/lib/admin-path'
 import { formatShortDateTime, getInitials } from '@/lib/format'
 import { avatarImageSource } from '@/lib/media'
 import { formatPageRange } from '@/lib/paging'
 import type { PhotoModerationStatus } from '@/lib/photo-moderation'
+import { isPlainClick } from '@/lib/router'
 import { cn } from '@/lib/utils'
 
 /**
- * Список пользователей: плотные строки-кнопки с roving tabindex.
+ * Список пользователей: плотные строки-ссылки на карточку.
  *
  * Счётчика «всего» нет: API отдаёт только страницу, поэтому в подписи «Показано N»,
  * а не выдуманное общее число. Строка на широком экране укладывается в одну линию,
- * а при нехватке места метаданные переносятся под имя — так список читается и в узкой
- * колонке split-view, и на телефоне. Перелистывание — общий `ListPager`: диапазон
- * без выдуманного «из N».
+ * а при нехватке места метаданные переносятся под имя — так список читается на
+ * любой ширине. Ссылка остаётся настоящей: средний клик и «открыть в новой
+ * вкладке» работают, а сам экран открывает карточку модальным диалогом по
+ * обычному клику. Перелистывание — общий `ListPager`: диапазон без выдуманного
+ * «из N».
  */
 export function UserList({
   items,
@@ -36,7 +40,6 @@ export function UserList({
   isLoadingPage,
   pageError,
   focusTargetRef,
-  detailPanelId,
   onSelect,
   onPrev,
   onNext,
@@ -50,58 +53,11 @@ export function UserList({
   isLoadingPage: boolean
   pageError: string | null
   focusTargetRef: RefObject<HTMLElement | null>
-  /** `id` панели карточки, если она отрисована в этом вьюпорте; иначе `null`. */
-  detailPanelId: string | null
   onSelect: (userId: string) => void
   onPrev: () => void
   onNext: () => void
 }) {
-  const rowRefs = useRef(new Map<string, HTMLButtonElement>())
   const { t } = useI18n()
-
-  const selectedIndex = items.findIndex((user) => user.id === selectedId)
-  const tabbableIndex = selectedIndex >= 0 ? selectedIndex : 0
-
-  function handleKeyDown(
-    event: KeyboardEvent<HTMLButtonElement>,
-    index: number
-  ) {
-    if (
-      event.key !== 'ArrowDown' &&
-      event.key !== 'ArrowUp' &&
-      event.key !== 'Home' &&
-      event.key !== 'End'
-    ) {
-      return
-    }
-
-    event.preventDefault()
-
-    let nextIndex = index
-
-    if (event.key === 'ArrowDown') {
-      nextIndex = Math.min(items.length - 1, index + 1)
-    } else if (event.key === 'ArrowUp') {
-      nextIndex = Math.max(0, index - 1)
-    } else if (event.key === 'Home') {
-      nextIndex = 0
-    } else {
-      nextIndex = items.length - 1
-    }
-
-    const target = items[nextIndex]
-
-    if (!target || target.id === selectedId) {
-      return
-    }
-
-    onSelect(target.id)
-
-    // Фокус переезжает вместе с выбором: стрелки ходят по строкам, Tab — нет.
-    window.requestAnimationFrame(() => {
-      rowRefs.current.get(target.id)?.focus()
-    })
-  }
 
   return (
     <section aria-label={t('Пользователи')} className="space-y-3">
@@ -111,7 +67,7 @@ export function UserList({
       </div>
 
       <ul className="overflow-hidden rounded-xl bg-card ring-1 ring-foreground/10">
-        {items.map((user, index) => {
+        {items.map((user) => {
           const isSelected = user.id === selectedId
           const lastLoginAt =
             user.lastLoginAt === null
@@ -123,20 +79,20 @@ export function UserList({
           // из-за чего имя расходилось с экраном (WCAG 2.5.3).
           return (
             <li key={user.id}>
-              <button
-                ref={(element) => {
-                  if (element) {
-                    rowRefs.current.set(user.id, element)
-                  } else {
-                    rowRefs.current.delete(user.id)
+              <a
+                href={usersPath(user.id)}
+                aria-current={isSelected ? 'page' : undefined}
+                onClick={(event) => {
+                  if (!isPlainClick(event)) {
+                    return
                   }
+
+                  event.preventDefault()
+                  // Safari и тач не фокусируют ссылку кликом: ставим фокус
+                  // сами, чтобы экран запомнил строку-триггер для возврата.
+                  event.currentTarget.focus({ preventScroll: true })
+                  onSelect(user.id)
                 }}
-                type="button"
-                aria-current={isSelected ? 'true' : undefined}
-                aria-controls={detailPanelId ?? undefined}
-                tabIndex={index === tabbableIndex ? 0 : -1}
-                onClick={() => onSelect(user.id)}
-                onKeyDown={(event) => handleKeyDown(event, index)}
                 className={cn(
                   'flex min-h-16 w-full flex-wrap items-center gap-x-3 gap-y-1.5 border-l-2 px-3 py-2.5 text-left transition-colors outline-none focus-visible:ring-3 focus-visible:ring-ring/50',
                   isSelected
@@ -163,7 +119,7 @@ export function UserList({
                     </span>
                   )}
                 </span>
-              </button>
+              </a>
             </li>
           )
         })}

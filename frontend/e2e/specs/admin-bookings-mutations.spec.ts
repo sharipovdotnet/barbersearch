@@ -41,6 +41,7 @@ test.describe('админка: брони, действия', () => {
     await adminBookings.openBooking(BOOKINGS.cancelId)
 
     await expect(adminBookings.detailStatus('Ждёт подтверждения')).toBeVisible()
+    await expect(adminBookings.dialog).toBeVisible()
 
     await adminBookings.actionButton('Отменить бронь').click()
 
@@ -64,6 +65,9 @@ test.describe('админка: брони, действия', () => {
     // Список перечитан после действия: строка в поиске по id уже «Отменена».
     await expect(adminBookings.rowOf(BOOKINGS.cancelId)).toContainText('Отменена')
 
+    // Фон под модалкой инертен: сначала закрываем карточку, потом работаем с фильтрами.
+    await adminBookings.closeBooking()
+
     // Было 18 Pending, одну отменили — осталось 17; поиск по email сохранился.
     await adminBookings.searchFor(BOOKINGS.email)
     await adminBookings.selectStatus('Pending', BOOKINGS.email)
@@ -82,6 +86,7 @@ test.describe('админка: брони, действия', () => {
     await adminBookings.openBooking(BOOKINGS.noShowId)
 
     await expect(adminBookings.detailStatus('Подтверждена')).toBeVisible()
+    await expect(adminBookings.dialog).toBeVisible()
 
     // Начало визита в прошлом (2026-09-12 UTC), поэтому действие доступно.
     await adminBookings.actionButton('Отметить неявку').click()

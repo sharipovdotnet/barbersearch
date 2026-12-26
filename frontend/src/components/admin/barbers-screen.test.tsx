@@ -1,8 +1,7 @@
-import { StrictMode } from 'react'
-import { act, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { BarbersScreen } from '@/components/admin/barbers-screen'
 import { AUTO_REFRESH_INTERVAL_MS } from '@/hooks/use-auto-refresh'
@@ -10,14 +9,15 @@ import type { AdminBarber, AdminBarberDetail } from '@/lib/admin-barbers'
 import { parseAdminPath } from '@/lib/admin-path'
 import type { PortfolioPhoto } from '@/lib/portfolio-photos'
 import { useLocation } from '@/lib/router'
+import { noContent, problemDetails } from '@/test/msw/handlers'
 import { server } from '@/test/msw/server'
 
 /**
- * Экран барберов: выбранная карточка принадлежит текущему фильтру.
+ * Экран барберов: список всегда на месте, карточка — в модальном диалоге.
  *
- * Сеть — только MSW на границе HTTP. Сценарий из баг-репорта: на широком экране
- * очередь сразу открывает первую строку, а смена фильтра не должна оставлять
- * в карточке профиль прошлой выборки. Русская копия и id профилей — тестовые.
+ * Сеть — только MSW на границе HTTP. Сценарии: выбор строки кладёт id в путь,
+ * прямое открытие показывает карточку, закрытие убирает id и возвращает фокус,
+ * а объявление с отменой остаётся доступным, пока фон недоступен.
  */
 
 const VERIFIED: AdminBarber = {
@@ -84,23 +84,10 @@ function toDetail(row: AdminBarber): AdminBarberDetail {
   }
 }
 
-/** `matchMedia` отвечает «широкий экран»: список сразу открывает первую строку. */
-function stubWideScreen(): void {
-  vi.stubGlobal('matchMedia', (query: string) => ({
-    matches: true,
-    media: query,
-    onchange: null,
-    addListener: () => {},
-    removeListener: () => {},
-    addEventListener: () => {},
-    removeEventListener: () => {},
-    dispatchEvent: () => false,
-  }))
-}
-
 /** Ответы списка по `status`/`search` и карточки по id; запросы пишутся для отладки. */
-function mockAdminBarbers(): URLSearchParams[] {
-  const requests: URLSearchParams[] = []
+function mockAdminBarbers() {
+  const listRequests: URLSearchParams[] = []
+  const detailRequests: string[] = []
 
   server.use(
     http.get('/api/v1/admin/barbers', ({ request }) => {
@@ -108,7 +95,7 @@ function mockAdminBarbers(): URLSearchParams[] {
       const status = params.get('status')
       const search = (params.get('search') ?? '').toLowerCase()
 
-      requests.push(params)
+      listRequests.push(params)
 
       const matching = ROWS.filter((row) => {
         if (status === 'pending' && row.isVerified) {
@@ -128,13 +115,18 @@ function mockAdminBarbers(): URLSearchParams[] {
       return HttpResponse.json({ items: matching, nextCursor: null })
     }),
     http.get('/api/v1/admin/barbers/:id', ({ params }) => {
-      const row = ROWS.find((item) => item.id === params.id)
+      const id = String(params.id)
+      const row = ROWS.find((item) => item.id === id)
 
-      return row ? HttpResponse.json(toDetail(row)) : new HttpResponse(null, { status: 404 })
+      detailRequests.push(id)
+
+      return row
+        ? HttpResponse.json(toDetail(row))
+        : new HttpResponse(null, { status: 404 })
     })
   )
 
-  return requests
+  return { listRequests, detailRequests }
 }
 
 /** Повторяет разбор адреса из `AdminPage`: экран получает фильтр и id из URL. */
@@ -152,110 +144,451 @@ function AdminBarbersRoute() {
 
 function openAt(address: string) {
   window.history.replaceState(null, '', address)
-  stubWideScreen()
+}
+
+function renderScreen() {
+  return render(<AdminBarbersRoute />)
+}
+
+/** Ссылка строки в таблице: на десктопе она одна на барбера, на телефоне — карточка. */
+async function findTableRow(name: RegExp) {
+  const table = await screen.findByRole('table')
+
+  return within(table).findByRole('link', { name })
 }
 
 describe('BarbersScreen', () => {
-  beforeEach(() => {
-    mockAdminBarbers()
-  })
-
   afterEach(() => {
     vi.useRealTimers()
   })
 
-  it('смена фильтра не оставляет карточку барбера из прошлой выборки', async () => {
-    const user = userEvent.setup()
+  it('список виден на всю ширину, карточка сама не открывается', async () => {
+    const { detailRequests } = mockAdminBarbers()
 
     openAt('/admin/barbers?status=all')
-    render(
-      <StrictMode>
-        <AdminBarbersRoute />
-      </StrictMode>
-    )
+    renderScreen()
 
-    // На широком экране первая строка фильтра «Все» открыта автоматически.
     expect(
-      await screen.findByRole('region', { name: VERIFIED.displayName })
+      await screen.findByRole('heading', { name: 'Мастера', level: 1 })
     ).toBeInTheDocument()
-    await waitFor(() => {
-      expect(window.location.pathname).toBe(`/admin/barbers/${VERIFIED.id}`)
+
+    const row = await findTableRow(/Артём Соколов/)
+
+    expect(row).toHaveAttribute(
+      'href',
+      `/admin/barbers/${VERIFIED.id}?status=all`
+    )
+    // Имя строки собирается из видимых ячеек, а не только из имени в ссылке.
+    expect(row).toHaveAccessibleName(/Арт-директор/)
+    expect(row).toHaveAccessibleName(/29 отзывов/)
+    expect(row).toHaveAccessibleName(/Подтверждён/)
+
+    // Даём эффектам шанс сработать после загрузки списка.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20))
     })
 
-    await user.click(screen.getByRole('button', { name: 'Скрытые' }))
-
-    // «Скрытых» в фикстурах нет: карточка прошлого фильтра не должна остаться.
-    expect(await screen.findByText('Скрытых профилей нет')).toBeInTheDocument()
-    await waitFor(() => {
-      expect(window.location.pathname).toBe('/admin/barbers')
-    })
-    expect(window.location.search).toBe('?status=hidden')
-    expect(
-      screen.queryByRole('region', { name: VERIFIED.displayName })
-    ).not.toBeInTheDocument()
-    expect(
-      screen.queryByText('В загруженной странице нет мастеров.')
-    ).not.toBeInTheDocument()
+    expect(window.location.pathname).toBe('/admin/barbers')
+    expect(window.location.search).toBe('?status=all')
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(screen.queryByText('Выберите мастера')).not.toBeInTheDocument()
+    expect(detailRequests).toStrictEqual([])
   })
 
-  it('смена фильтра открывает первую строку нового фильтра', async () => {
+  it('строка открывает диалог, «Закрыть» и Escape убирают id и возвращают фокус', async () => {
     const user = userEvent.setup()
+    const { detailRequests } = mockAdminBarbers()
 
-    openAt('/admin/barbers')
-    render(
-      <StrictMode>
-        <AdminBarbersRoute />
-      </StrictMode>
+    openAt('/admin/barbers?status=all')
+    renderScreen()
+
+    const row = await findTableRow(/Артём Соколов/)
+
+    await user.click(row)
+
+    const dialog = await screen.findByRole('dialog', { name: 'Мастер' })
+    const detail = await within(dialog).findByRole('region', {
+      name: VERIFIED.displayName,
+    })
+
+    expect(
+      within(detail).getByRole('heading', {
+        name: VERIFIED.displayName,
+        level: 2,
+      })
+    ).toBeInTheDocument()
+    expect(window.location.pathname).toBe(`/admin/barbers/${VERIFIED.id}`)
+    expect(window.location.search).toBe('?status=all')
+    expect(detailRequests).toContain(VERIFIED.id)
+    expect(row).toHaveAttribute('aria-current', 'true')
+    // Список остаётся в DOM под диалогом, но скрыт от скринридера.
+    expect(
+      screen.getByRole('heading', { name: 'Мастера', level: 1, hidden: true })
+    ).toBeInTheDocument()
+
+    await user.click(within(dialog).getByRole('button', { name: 'Закрыть' }))
+
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    })
+    expect(window.location.pathname).toBe('/admin/barbers')
+    expect(window.location.search).toBe('?status=all')
+    await waitFor(() => {
+      expect(row).toHaveFocus()
+    })
+
+    // Второе открытие закрываем с клавиатуры: результат тот же.
+    await user.click(row)
+
+    await screen.findByRole('dialog', { name: 'Мастер' })
+    expect(window.location.pathname).toBe(`/admin/barbers/${VERIFIED.id}`)
+
+    await user.keyboard('{Escape}')
+
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    })
+    expect(window.location.pathname).toBe('/admin/barbers')
+    expect(window.location.search).toBe('?status=all')
+    await waitFor(() => {
+      expect(row).toHaveFocus()
+    })
+  })
+
+  it('прямой заход открывает диалог: загрузка внутри него, закрытие возвращает фокус на заголовок', async () => {
+    const user = userEvent.setup()
+    let releaseDetail: (() => void) | undefined
+    const detailGate = new Promise<void>((resolve) => {
+      releaseDetail = resolve
+    })
+
+    mockAdminBarbers()
+    server.use(
+      http.get('/api/v1/admin/barbers/:id', async () => {
+        await detailGate
+
+        return HttpResponse.json(toDetail(VERIFIED))
+      })
     )
 
+    openAt(`/admin/barbers/${VERIFIED.id}?status=all`)
+    renderScreen()
+
+    // Диалог появляется сразу по id из пути, ещё до ответа карточки.
+    const dialog = await screen.findByRole('dialog', { name: 'Мастер' })
+
+    expect(within(dialog).getByRole('status')).toHaveTextContent(
+      'Загружаем профиль мастера…'
+    )
     expect(
-      await screen.findByRole('region', { name: PENDING.displayName })
+      within(dialog).queryByRole('heading', {
+        name: VERIFIED.displayName,
+        level: 2,
+      })
+    ).not.toBeInTheDocument()
+    expect(
+      await screen.findByRole('heading', {
+        name: 'Мастера',
+        level: 1,
+        hidden: true,
+      })
     ).toBeInTheDocument()
 
-    await user.click(screen.getByRole('button', { name: 'Все' }))
+    releaseDetail?.()
 
-    expect(
-      await screen.findByRole('region', { name: VERIFIED.displayName })
-    ).toBeInTheDocument()
-    await waitFor(() => {
-      expect(window.location.pathname).toBe(`/admin/barbers/${VERIFIED.id}`)
+    const detail = await within(dialog).findByRole('region', {
+      name: VERIFIED.displayName,
     })
+
+    expect(
+      within(detail).getByRole('heading', {
+        name: VERIFIED.displayName,
+        level: 2,
+      })
+    ).toBeInTheDocument()
+    // Возврат к списку теперь только у диалога: своей кнопки «Назад» в карточке нет.
+    expect(
+      within(detail).queryByRole('button', { name: 'Назад' })
+    ).not.toBeInTheDocument()
+    expect(document.getElementById('barber-detail')).not.toBeNull()
+
+    // Без строки-триггера закрытие возвращает фокус на заголовок страницы.
+    const pageHeading = screen.getByRole('heading', {
+      name: 'Мастера',
+      level: 1,
+      hidden: true,
+    })
+
+    await user.click(within(dialog).getByRole('button', { name: 'Закрыть' }))
+
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    })
+    expect(window.location.pathname).toBe('/admin/barbers')
+    expect(window.location.search).toBe('?status=all')
+    await waitFor(() => {
+      expect(pageHeading).toHaveFocus()
+    })
+  })
+
+  it('неизвестный профиль: «не найден» внутри диалога, «К списку» закрывает его', async () => {
+    const user = userEvent.setup()
+    const unknownId = '9e800000-0000-4000-8000-000000000099'
+
+    mockAdminBarbers()
+    openAt(`/admin/barbers/${unknownId}?status=all`)
+    renderScreen()
+
+    const dialog = await screen.findByRole('dialog', { name: 'Мастер' })
+
+    expect(
+      await within(dialog).findByText('Профиль не найден')
+    ).toBeInTheDocument()
+
+    await user.click(within(dialog).getByRole('button', { name: 'К списку' }))
+
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    })
+    expect(window.location.pathname).toBe('/admin/barbers')
     expect(window.location.search).toBe('?status=all')
   })
 
-  it('применённый поиск не оставляет карточку из прошлой выборки', async () => {
-    const user = userEvent.setup()
+  it('профиль вне загруженной страницы читается по прямому id', async () => {
+    mockAdminBarbers()
+    openAt(`/admin/barbers/${VERIFIED.id}`)
+    renderScreen()
 
-    openAt('/admin/barbers?status=all')
-    render(
-      <StrictMode>
-        <AdminBarbersRoute />
-      </StrictMode>
-    )
+    const dialog = await screen.findByRole('dialog', { name: 'Мастер' })
 
     expect(
-      await screen.findByRole('region', { name: VERIFIED.displayName })
+      await within(dialog).findByRole('region', {
+        name: VERIFIED.displayName,
+      })
     ).toBeInTheDocument()
+    // Очередь «На проверке» не содержит подтверждённый профиль, но карточка
+    // открыта по id из пути и не зависит от загруженной страницы списка.
+    expect(
+      (await screen.findAllByRole('link', {
+        name: /Иван Петров/,
+        hidden: true,
+      })).length
+    ).toBeGreaterThan(0)
+    expect(
+      screen.queryAllByRole('link', {
+        name: /Артём Соколов/,
+        hidden: true,
+      })
+    ).toHaveLength(0)
+  })
+
+  it('ошибка загрузки карточки показывается внутри диалога, «Повторить» перечитывает её', async () => {
+    const user = userEvent.setup()
+    let failed = false
+
+    mockAdminBarbers()
+    server.use(
+      http.get('/api/v1/admin/barbers/:id', () => {
+        if (!failed) {
+          failed = true
+
+          return HttpResponse.json(problemDetails(500), { status: 500 })
+        }
+
+        return HttpResponse.json(toDetail(VERIFIED))
+      })
+    )
+
+    openAt(`/admin/barbers/${VERIFIED.id}?status=all`)
+    renderScreen()
+
+    const dialog = await screen.findByRole('dialog', { name: 'Мастер' })
+
+    expect(
+      await within(dialog).findByText('Не удалось загрузить профиль')
+    ).toBeInTheDocument()
+    expect(within(dialog).getByRole('alert')).toBeInTheDocument()
+
+    await user.click(within(dialog).getByRole('button', { name: 'Повторить' }))
+
+    expect(
+      await within(dialog).findByRole('heading', {
+        name: VERIFIED.displayName,
+        level: 2,
+      })
+    ).toBeInTheDocument()
+    expect(
+      within(dialog).queryByText('Не удалось загрузить профиль')
+    ).not.toBeInTheDocument()
+  })
+
+  it('смена фильтра меняет выборку и не оставляет открытую карточку', async () => {
+    const user = userEvent.setup()
+    const { detailRequests } = mockAdminBarbers()
+
+    openAt('/admin/barbers?status=all')
+    renderScreen()
+
+    expect(await findTableRow(/Артём Соколов/)).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Скрытые' }))
+
+    expect(await screen.findByText('Скрытых профилей нет')).toBeInTheDocument()
+    expect(window.location.pathname).toBe('/admin/barbers')
+    expect(window.location.search).toBe('?status=hidden')
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(
+      screen.queryByText('В загруженной странице нет мастеров.')
+    ).not.toBeInTheDocument()
+    expect(detailRequests).toStrictEqual([])
+  })
+
+  it('применённый поиск сужает список и не открывает карточку', async () => {
+    const user = userEvent.setup()
+    const { detailRequests } = mockAdminBarbers()
+
+    openAt('/admin/barbers?status=all')
+    renderScreen()
+
+    expect(await findTableRow(/Артём Соколов/)).toBeInTheDocument()
 
     await user.type(
       screen.getByRole('searchbox', { name: 'Поиск по имени или email' }),
       'Иван'
     )
 
-    expect(
-      await screen.findByRole(
-        'region',
-        { name: PENDING.displayName },
-        { timeout: 2000 }
-      )
-    ).toBeInTheDocument()
     await waitFor(() => {
-      expect(window.location.pathname).toBe(`/admin/barbers/${PENDING.id}`)
+      expect(
+        screen.queryAllByRole('link', { name: /Артём Соколов/ })
+      ).toHaveLength(0)
+      expect(
+        screen.getAllByRole('link', { name: /Иван Петров/ }).length
+      ).toBeGreaterThan(0)
     })
+    expect(window.location.pathname).toBe('/admin/barbers')
     expect(window.location.search).toBe('?status=all')
-    expect(
-      screen.queryByRole('region', { name: VERIFIED.displayName })
-    ).not.toBeInTheDocument()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(detailRequests).toStrictEqual([])
+  })
+
+  it('смена фильтра и применённый поиск закрывают открытую карточку через путь', async () => {
+    mockAdminBarbers()
+    openAt(`/admin/barbers/${VERIFIED.id}?status=all`)
+    const view = renderScreen()
+
+    await screen.findByRole('dialog', { name: 'Мастер' })
+
+    // Пока диалог открыт, фон недоступен; сценарий проверяет путь экрана, когда
+    // выборка меняется под открытой карточкой (например, отложенный поиск).
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Скрытые', hidden: true })
+    )
+
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    })
+    expect(window.location.pathname).toBe('/admin/barbers')
+    expect(window.location.search).toBe('?status=hidden')
+    view.unmount()
+
+    mockAdminBarbers()
+    openAt(`/admin/barbers/${VERIFIED.id}?status=all`)
+    renderScreen()
+
+    const dialog = await screen.findByRole('dialog', { name: 'Мастер' })
+
+    await within(dialog).findByRole('heading', {
+      name: VERIFIED.displayName,
+      level: 2,
+    })
+
+    fireEvent.change(
+      screen.getByRole('searchbox', {
+        name: 'Поиск по имени или email',
+        hidden: true,
+      }),
+      { target: { value: 'Иван' } }
+    )
+
+    await waitFor(
+      () => {
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+      },
+      { timeout: 2000 }
+    )
+    expect(window.location.pathname).toBe('/admin/barbers')
+    expect(window.location.search).toBe('?status=all')
+    expect(await findTableRow(/Иван Петров/)).toBeInTheDocument()
+  })
+
+  it('объявление и отмена доступны внутри открытого диалога', async () => {
+    const user = userEvent.setup()
+    let isVerified = false
+    let verifyCalls = 0
+    let unverifyCalls = 0
+
+    mockAdminBarbers()
+    server.use(
+      http.get('/api/v1/admin/barbers/:id', ({ params }) => {
+        const row = ROWS.find((item) => item.id === params.id)
+
+        if (!row) {
+          return new HttpResponse(null, { status: 404 })
+        }
+
+        return HttpResponse.json({
+          ...toDetail(row),
+          isVerified: row.id === PENDING.id ? isVerified : row.isVerified,
+        })
+      }),
+      http.post('/api/v1/barber-profiles/:id/verification', () => {
+        verifyCalls += 1
+        isVerified = true
+
+        return noContent()
+      }),
+      http.delete('/api/v1/barber-profiles/:id/verification', () => {
+        unverifyCalls += 1
+        isVerified = false
+
+        return noContent()
+      })
+    )
+
+    openAt(`/admin/barbers/${PENDING.id}?status=all`)
+    renderScreen()
+
+    const dialog = await screen.findByRole('dialog', { name: 'Мастер' })
+    const detail = await within(dialog).findByRole('region', {
+      name: PENDING.displayName,
+    })
+
+    await user.click(
+      within(detail).getByRole('button', { name: 'Подтвердить' })
+    )
+
+    const announcement = await within(dialog).findByRole('status')
+
+    expect(announcement).toHaveTextContent(
+      'Профиль «Иван Петров» подтверждён и появился в поиске.'
+    )
+    expect(verifyCalls).toBe(1)
+
+    const undo = within(announcement).getByRole('button', {
+      name: 'Снять подтверждение',
+    })
+
+    await waitFor(() => {
+      expect(undo).toBeEnabled()
+    })
+    await user.click(undo)
+
+    await waitFor(() => {
+      expect(unverifyCalls).toBe(1)
+    })
+    expect(await within(dialog).findByRole('status')).toHaveTextContent(
+      'Подтверждение снято: профиль «Иван Петров» больше не в поиске.'
+    )
   })
 
   it('блокировка фото: alertdialog, вызов и бейдж «Скрыто администратором»', async () => {
@@ -263,6 +596,7 @@ describe('BarbersScreen', () => {
     let isBlocked = false
     let blockCalls = 0
 
+    mockAdminBarbers()
     server.use(
       http.get('/api/v1/admin/barbers/:id', ({ params }) => {
         const row = ROWS.find((item) => item.id === params.id)
@@ -285,38 +619,39 @@ describe('BarbersScreen', () => {
       )
     )
 
-    openAt('/admin/barbers?status=all')
-    render(
-      <StrictMode>
-        <AdminBarbersRoute />
-      </StrictMode>
-    )
+    openAt(`/admin/barbers/${VERIFIED.id}?status=all`)
+    renderScreen()
 
-    expect(await screen.findByText('Опубликовано')).toBeInTheDocument()
+    const dialog = await screen.findByRole('dialog', { name: 'Мастер' })
+
+    expect(await within(dialog).findByText('Опубликовано')).toBeInTheDocument()
 
     await user.click(
-      screen.getByRole('button', { name: 'Скрыть: Стрижка' })
+      within(dialog).getByRole('button', { name: 'Скрыть: Стрижка' })
     )
 
-    const dialog = screen.getByRole('alertdialog')
+    const confirm = screen.getByRole('alertdialog')
 
     expect(
-      within(dialog).getByText(
+      within(confirm).getByText(
         'Фото исчезнет с публичной карточки. Мастер не сможет вернуть его сам.'
       )
     ).toBeInTheDocument()
 
-    await user.click(within(dialog).getByRole('button', { name: 'Скрыть' }))
+    await user.click(within(confirm).getByRole('button', { name: 'Скрыть' }))
 
-    expect(await screen.findByText('Скрыто администратором')).toBeInTheDocument()
+    expect(
+      await within(dialog).findByText('Скрыто администратором')
+    ).toBeInTheDocument()
     expect(blockCalls).toBe(1)
     expect(
-      screen.getByRole('button', { name: 'Разблокировать: Стрижка' })
+      within(dialog).getByRole('button', { name: 'Разблокировать: Стрижка' })
     ).toBeInTheDocument()
 
-    const announcement = screen.getByText(
+    const announcement = await within(dialog).findByText(
       'Фото скрыто: его больше нет на публичной карточке.'
     )
+
     expect(announcement.closest('[role="status"]')).not.toBeNull()
   })
 
@@ -329,6 +664,7 @@ describe('BarbersScreen', () => {
     let blockCalls = 0
     let requestedUserId = ''
 
+    mockAdminBarbers()
     server.use(
       http.get('/api/v1/admin/barbers/:id', ({ params }) => {
         const row = ROWS.find((item) => item.id === params.id)
@@ -350,14 +686,11 @@ describe('BarbersScreen', () => {
       })
     )
 
-    openAt('/admin/barbers?status=all')
-    render(
-      <StrictMode>
-        <AdminBarbersRoute />
-      </StrictMode>
-    )
+    openAt(`/admin/barbers/${VERIFIED.id}?status=all`)
+    renderScreen()
 
-    const card = await screen.findByRole('region', {
+    const dialog = await screen.findByRole('dialog', { name: 'Мастер' })
+    const card = await within(dialog).findByRole('region', {
       name: VERIFIED.displayName,
     })
 
@@ -365,10 +698,10 @@ describe('BarbersScreen', () => {
       within(card).getByRole('button', { name: 'Скрыть фото' })
     )
 
-    const dialog = screen.getByRole('alertdialog')
+    const confirm = screen.getByRole('alertdialog')
 
     await user.click(
-      within(dialog).getByRole('button', { name: 'Скрыть фото' })
+      within(confirm).getByRole('button', { name: 'Скрыть фото' })
     )
 
     await waitFor(() => {
@@ -381,34 +714,92 @@ describe('BarbersScreen', () => {
       within(card).getByRole('button', { name: 'Вернуть фото' })
     ).toBeInTheDocument()
 
-    const announcement = screen.getByText(
+    const announcement = await within(dialog).findByText(
       'Фото скрыто: его больше нет в публичных местах.'
     )
+
     expect(announcement.closest('[role="status"]')).not.toBeNull()
   })
 
-  it('через период опроса перечитывает очередь и карточку', async () => {
+  it('ошибка тихого обновления списка при открытой карточке показывается в диалоге, а после закрытия — в списке', async () => {
     vi.useFakeTimers()
-    const requests = mockAdminBarbers()
 
-    openAt('/admin/barbers?status=all')
-    render(
-      <StrictMode>
-        <AdminBarbersRoute />
-      </StrictMode>
-    )
+    mockAdminBarbers()
+    openAt(`/admin/barbers/${PENDING.id}`)
+    renderScreen()
 
+    // Первая загрузка списка и карточки; эффект автообновления подписывается
+    // на интервал только при готовом списке.
     await act(async () => {
       await vi.advanceTimersByTimeAsync(0)
     })
-    const initial = requests.length
 
-    expect(initial).toBeGreaterThanOrEqual(1)
+    const dialog = screen.getByRole('dialog', { name: 'Мастер' })
+
+    expect(
+      within(dialog).getByRole('region', { name: PENDING.displayName })
+    ).toBeInTheDocument()
+    expect(screen.getByRole('table', { hidden: true })).toBeInTheDocument()
+
+    // Следующие тихие обновления списка падают: строки остаются, а ошибка
+    // должна быть видна внутри инертного фона — то есть в диалоге.
+    server.use(
+      http.get('/api/v1/admin/barbers', () =>
+        HttpResponse.json(problemDetails(500), { status: 500 })
+      )
+    )
 
     await act(async () => {
       await vi.advanceTimersByTimeAsync(AUTO_REFRESH_INTERVAL_MS)
     })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0)
+    })
 
-    expect(requests).toHaveLength(initial + 1)
+    const alert = within(dialog).getByRole('alert')
+
+    expect(alert).toHaveTextContent('Не удалось загрузить мастеров.')
+    // Фон под модалкой скрыт от скринридера, поэтому проверяем весь DOM:
+    // второго экземпляра того же alert быть не должно.
+    expect(screen.getAllByRole('alert', { hidden: true })).toStrictEqual([alert])
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Закрыть' }))
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0)
+    })
+
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Не удалось загрузить мастеров.'
+    )
+    expect(screen.getAllByRole('alert', { hidden: true })).toHaveLength(1)
+  })
+
+  it('через период опроса перечитывает очередь и открытую карточку', async () => {
+    vi.useFakeTimers()
+    const { listRequests, detailRequests } = mockAdminBarbers()
+
+    openAt(`/admin/barbers/${VERIFIED.id}?status=all`)
+    renderScreen()
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0)
+    })
+    const initialList = listRequests.length
+    const initialDetail = detailRequests.length
+
+    expect(initialList).toBeGreaterThanOrEqual(1)
+    expect(initialDetail).toBeGreaterThanOrEqual(1)
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(AUTO_REFRESH_INTERVAL_MS)
+    })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0)
+    })
+
+    expect(listRequests).toHaveLength(initialList + 1)
+    expect(detailRequests.length).toBeGreaterThan(initialDetail)
   })
 })

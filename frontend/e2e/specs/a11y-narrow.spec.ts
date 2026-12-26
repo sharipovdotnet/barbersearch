@@ -30,8 +30,10 @@ import { VerifyEmailPage } from '../pages/verify-email-page'
 /**
  * axe на 320 px: узкий экран рендерит другую ветку разметки.
  *
- * На телефоне очередь и список пользователей живут без панели детали, поэтому
- * `aria-controls` проверяется именно здесь: ссылка не должна вести в пустоту.
+ * Админский список остаётся на месте, а карточка открывается поверх него модальным
+ * диалогом: здесь проверяются и список, и сам диалог — в том числе на
+ * горизонтальный скролл. Строки админских списков — ссылки, `aria-controls` у них
+ * больше нет, а деталь живёт в диалоге.
  * Проект `narrow-320` (320×800) запускает этот файл вместе с `pager-320.spec.ts`.
  */
 test.describe('axe: 320 px, публичный профиль', () => {
@@ -485,30 +487,53 @@ test.describe('axe: 320 px, уведомления барбера', () => {
   })
 })
 
-test.describe('axe: 320 px, админка без выбранной строки', () => {
+test.describe('axe: 320 px, админка: списки и модальные карточки', () => {
   test.use({ storageState: storageStatePath('admin') })
 
-  test('очередь отзывов: без панели детали', async ({ page }) => {
+  test('очередь отзывов: список и карточка в диалоге', async ({ page }) => {
     const adminReviews = new AdminReviewsPage(page)
 
     await adminReviews.goto()
     await expect(adminReviews.heading).toBeVisible()
     await expect(adminReviews.tab('На модерации')).toBeVisible()
     await expect(adminReviews.rows.first()).toBeVisible()
+    await expect(adminReviews.dialog).toHaveCount(0)
 
     await expectNoBlockingViolations(
       page,
       '/admin/reviews @320',
       test.info()
     )
+
+    await adminReviews.rows.first().click()
+    await expect(adminReviews.dialog).toBeVisible()
+    await expect(adminReviews.detail).toBeVisible()
+
+    const overflow = await page.evaluate(
+      () =>
+        document.documentElement.scrollWidth -
+        document.documentElement.clientWidth
+    )
+
+    expect(overflow, 'карточка отзыва на 320 не расширяет страницу').toBeLessThanOrEqual(
+      0
+    )
+
+    await expectNoBlockingViolations(
+      page,
+      '/admin/reviews + карточка @320',
+      test.info(),
+      '[role="dialog"]'
+    )
   })
 
-  test('пользователи: без панели детали', async ({ page }) => {
+  test('пользователи: список и карточка в диалоге', async ({ page }) => {
     const adminUsers = new AdminUsersPage(page)
 
     await adminUsers.goto()
     await adminUsers.waitForFirstPage()
     await expect(adminUsers.heading).toBeVisible()
+    await expect(adminUsers.dialog).toHaveCount(0)
 
     // Аватар 24 px и бейдж «Фото скрыто» не должны выдавливать имя из строки:
     // карточный список не расширяет страницу (§15).
@@ -521,9 +546,31 @@ test.describe('axe: 320 px, админка без выбранной строк�
     expect(overflow).toBeLessThanOrEqual(0)
 
     await expectNoBlockingViolations(page, '/admin/users @320', test.info())
+
+    await adminUsers.rows.first().click()
+    await expect(adminUsers.dialog).toBeVisible()
+    await expect(adminUsers.detail).toBeVisible()
+
+    const dialogOverflow = await page.evaluate(
+      () =>
+        document.documentElement.scrollWidth -
+        document.documentElement.clientWidth
+    )
+
+    expect(
+      dialogOverflow,
+      'карточка пользователя на 320 не расширяет страницу'
+    ).toBeLessThanOrEqual(0)
+
+    await expectNoBlockingViolations(
+      page,
+      '/admin/users + карточка @320',
+      test.info(),
+      '[role="dialog"]'
+    )
   })
 
-  test('барберы: карточки, без горизонтального скролла', async ({ page }) => {
+  test('барберы: карточки и карточка мастера в диалоге', async ({ page }) => {
     await page.goto('/admin/barbers')
     await expect(
       page.getByRole('heading', { name: 'Мастера', level: 1 })
@@ -549,6 +596,28 @@ test.describe('axe: 320 px, админка без выбранной строк�
     expect(overflow).toBeLessThanOrEqual(0)
 
     await expectNoBlockingViolations(page, '/admin/barbers @320', test.info())
+
+    await rows.first().getByRole('link').click()
+    await expect(page.getByRole('dialog', { name: 'Мастер' })).toBeVisible()
+    await expect(page.locator('#barber-detail')).toBeVisible()
+
+    const dialogOverflow = await page.evaluate(
+      () =>
+        document.documentElement.scrollWidth -
+        document.documentElement.clientWidth
+    )
+
+    expect(
+      dialogOverflow,
+      'карточка мастера на 320 не расширяет страницу'
+    ).toBeLessThanOrEqual(0)
+
+    await expectNoBlockingViolations(
+      page,
+      '/admin/barbers + карточка @320',
+      test.info(),
+      '[role="dialog"]'
+    )
   })
 
   test('каталог: салоны карточками, без горизонтального скролла', async ({ page }) => {
@@ -632,7 +701,7 @@ test.describe('axe: 320 px, админка без выбранной строк�
     )
   })
 
-  test('брони: поиск по клиенту, карточки без горизонтального скролла', async ({
+  test('брони: поиск по клиенту и карточка брони в диалоге', async ({
     page,
   }) => {
     const adminBookings = new AdminBookingsPage(page)
@@ -655,6 +724,28 @@ test.describe('axe: 320 px, админка без выбранной строк�
     expect(overflow).toBeLessThanOrEqual(0)
 
     await expectNoBlockingViolations(page, '/admin/bookings @320', test.info())
+
+    await adminBookings.openBooking(fixtures.adminBookings.latestId)
+    await expect(adminBookings.dialog).toBeVisible()
+    await expect(adminBookings.detail).toBeVisible()
+
+    const dialogOverflow = await page.evaluate(
+      () =>
+        document.documentElement.scrollWidth -
+        document.documentElement.clientWidth
+    )
+
+    expect(
+      dialogOverflow,
+      'карточка брони на 320 не расширяет страницу'
+    ).toBeLessThanOrEqual(0)
+
+    await expectNoBlockingViolations(
+      page,
+      '/admin/bookings + карточка @320',
+      test.info(),
+      '[role="dialog"]'
+    )
   })
 
   test('сводка: блоки одним столбцом, без горизонтального скролла', async ({

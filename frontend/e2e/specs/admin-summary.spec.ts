@@ -55,10 +55,14 @@ test.describe('админка: сводка', () => {
   }) => {
     await page.goto('/admin')
 
-    // `/admin` уводит на очередь отзывов и сразу выбирает первую строку — URL
-    // получает id. Важно, что это не сводка.
-    await expect(page).toHaveURL(/\/admin\/reviews(?:\/|$)/)
+    // `/admin` уводит на очередь отзывов, но карточку сам не открывает: URL
+    // остаётся без id. Важно, что это не сводка.
+    await expect(page).toHaveURL(/\/admin\/reviews$/)
     await expect(page.getByRole('heading', { name: 'Отзывы', level: 1 })).toBeVisible()
+
+    const reviews = new AdminReviewsPage(page)
+
+    await expect(reviews.dialog).toHaveCount(0)
   })
 
   test('счётчики совпадают с разделами', async ({ page }) => {
@@ -77,14 +81,14 @@ test.describe('админка: сводка', () => {
     ).toBeVisible()
 
     // Отзывы: вкладка «На модерации» — ровно столько строк, сколько в сводке.
-    // На широком экране split-view сам открывает первую карточку и добавляет её id
-    // в адрес, поэтому проверяем раздел, а не точный URL без карточки.
+    // Карточка сама не открывается, поэтому адрес — только раздел.
     await summary.queueLink.click()
 
     const reviews = new AdminReviewsPage(page)
 
-    await expect(page).toHaveURL(/\/admin\/reviews(?:\/|$)/)
+    await expect(page).toHaveURL(/\/admin\/reviews$/)
     await expect(reviews.rows).toHaveCount(pendingReviews)
+    await expect(reviews.dialog).toHaveCount(0)
 
     // Барберы: очередь «На проверке» открыта по умолчанию и показывает профиль.
     // На узком экране таблица скрыта, а карточки видны, поэтому берём видимую ветку.
@@ -194,7 +198,8 @@ test.describe('админка: сводка', () => {
     await summary.oldestReviewLink.click()
 
     await expect(page).toHaveURL(queuePath)
-    await expect(page.locator('#review-detail')).toBeVisible()
+    await expect(reviews.dialog).toBeVisible()
+    await expect(reviews.detail).toBeVisible()
 
     await page.goBack()
 

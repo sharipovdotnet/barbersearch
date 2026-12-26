@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import { Inbox, Search, TriangleAlert, X } from 'lucide-react'
 
+import { AdminDetailDialog } from '@/components/admin/admin-detail-dialog'
 import { AdminSignInGate } from '@/components/admin/admin-gate'
 import { AdminPageHeader } from '@/components/admin/admin-page-header'
 import {
   BookingDetail,
-  BookingDetailPlaceholder,
   BookingDetailState,
 } from '@/components/admin/booking-detail'
 import { BookingStatusBadge } from '@/components/booking-status-badge'
@@ -18,7 +18,6 @@ import { useAdminBooking } from '@/hooks/use-admin-booking'
 import { useAdminBookingsList } from '@/hooks/use-admin-bookings-list'
 import { useAutoRefresh } from '@/hooks/use-auto-refresh'
 import { useElementWidth } from '@/hooks/use-element-width'
-import { useMediaQuery } from '@/hooks/use-media-query'
 import { useI18n } from '@/i18n'
 import {
   ADMIN_BOOKING_STATUS_FILTERS,
@@ -36,13 +35,13 @@ import { bookingStatusLabel, bookingStatusStyle } from '@/lib/booking-status'
 import { formatPrice, getInitials } from '@/lib/format'
 import { avatarImageSource } from '@/lib/media'
 import { formatPageRange } from '@/lib/paging'
-import { navigate } from '@/lib/router'
+import { isPlainClick, navigate } from '@/lib/router'
 import { cn } from '@/lib/utils'
 
 /**
- * Минимальная ширина колонки списка для таблицы.
+ * Минимальная ширина списка для таблицы.
  *
- * Сумма ширин её колонок — 596 px. В узкой колонке split-view шесть колонок не
+ * Сумма ширин её колонок — 596 px. В более узком списке шесть колонок не
  * помещаются: слова ломаются посередине, а плашка статуса наезжает на цену,
  * поэтому ниже порога список показывает карточки вместо таблицы. Клиент и
  * барбер шире остальных на 28 px: перед именем стоит аватар 24 px с отступом.
@@ -54,9 +53,9 @@ const BOOKINGS_TABLE_MIN_WIDTH = 596
  *
  * Поиск (email клиента или точный id брони) и фильтр статуса живут в состоянии
  * React и не попадают в URL: email — PII, ему не место в истории браузера и логах
- * прокси. В адресе остаётся только id брони. На широком экране список и карточка
- * стоят рядом, на телефоне карточка заменяет список целиком. Таблица показывается
- * только там, где колонка списка достаточно широка (`BOOKINGS_TABLE_MIN_WIDTH`),
+ * прокси. В адресе остаётся только id брони. Список занимает всю ширину на любом
+ * экране, а карточка открывается поверх него модальным диалогом. Таблица
+ * показывается только там, где список достаточно широк (`BOOKINGS_TABLE_MIN_WIDTH`),
  * иначе список идёт карточками — они переживают любую ширину.
  *
  * Счётчиков «всего» нет: API отдаёт курсорную страницу без общего числа.
@@ -105,30 +104,26 @@ export function BookingsScreen({ bookingId }: { bookingId: string | null }) {
     },
   })
 
-  const isWide = useMediaQuery('(min-width: 1024px)')
-  // Таблица живёт по ширине колонки, а не окна: в split-view ей достаётся
-  // разное место в зависимости от рейла, карточки справа и скроллбара.
+  // Таблица живёт по ширине списка, а не окна: место под него задают рейл,
+  // отступы страницы и системный скроллбар.
   const { ref: listRef, width: listWidth } = useElementWidth<HTMLDivElement>()
-  const showTable =
-    listWidth !== null && listWidth >= BOOKINGS_TABLE_MIN_WIDTH
+  const showTable = listWidth !== null && listWidth >= BOOKINGS_TABLE_MIN_WIDTH
   const headingRef = useRef<HTMLHeadingElement | null>(null)
   const detailHeadingRef = useRef<HTMLHeadingElement | null>(null)
-
-  // На телефоне карточка заменяет список — переход должен начинаться сверху.
-  useEffect(() => {
-    if (!bookingId || isWide) {
-      return
-    }
-
-    window.scrollTo({ top: 0 })
-  }, [bookingId, isWide])
+  // Строка, открывшая диалог: на неё возвращается фокус после закрытия.
+  const triggerRef = useRef<HTMLElement | null>(null)
 
   const isFiltered = statusFilter !== 'all' || search !== ''
   const isFirstLoad = list.status === 'loading'
   const isEmpty = list.status === 'ready' && list.items.length === 0
-  const isMobileDetail = !isWide && bookingId !== null
-  const showGrid =
-    list.status === 'ready' && (list.items.length > 0 || bookingId !== null)
+  // Ошибка тихого обновления списка видна и с открытой карточкой: фон под
+  // модалкой инертен, поэтому тот же alert рендерится внутри диалога.
+  const refreshAlert =
+    list.refreshError === null ? null : (
+      <p role="alert" className="text-sm text-destructive">
+        {list.refreshError}
+      </p>
+    )
 
   function resetFilters() {
     setStatusFilter('all')
@@ -137,17 +132,16 @@ export function BookingsScreen({ bookingId }: { bookingId: string | null }) {
   }
 
   function handleSelect(id: string) {
+    // Запоминаем строку-триггер: после закрытия диалога фокус вернётся на неё,
+    // а не в <body> (при прямом заходе — на заголовок страницы).
+    const active = document.activeElement
+    triggerRef.current =
+      active instanceof HTMLElement && active !== document.body ? active : null
     navigate(bookingsPath(id))
   }
 
-  function handleBack() {
+  function handleClose() {
     navigate(bookingsPath())
-
-    // Фокус возвращается на заголовок, а не в <body>: на телефоне списка ещё нет,
-    // пока страница не перерисовалась.
-    window.requestAnimationFrame(() => {
-      window.requestAnimationFrame(() => headingRef.current?.focus())
-    })
   }
 
   function handleActionReload() {
@@ -172,110 +166,94 @@ export function BookingsScreen({ bookingId }: { bookingId: string | null }) {
 
   return (
     <div className="space-y-5">
-      {isMobileDetail && (
-        <h1 ref={headingRef} tabIndex={-1} className="sr-only">
-          {t('Брони')}
-        </h1>
-      )}
+      <AdminPageHeader
+        title={t('Брони')}
+        description={t('Все записи клиентов. Время показано в поясе салона.')}
+        headingRef={headingRef}
+        updatedAt={list.updatedAt}
+        isRefreshing={list.isRefreshing}
+        refreshDisabled={list.isLoadingPage || list.status === 'loading'}
+        onRefresh={list.refresh}
+      />
 
-      {!isMobileDetail && (
-        <AdminPageHeader
-          title={t('Брони')}
-          description={t('Все записи клиентов. Время показано в поясе салона.')}
-          headingRef={headingRef}
-          updatedAt={list.updatedAt}
-          isRefreshing={list.isRefreshing}
-          refreshDisabled={list.isLoadingPage || list.status === 'loading'}
-          onRefresh={list.refresh}
-        />
-      )}
-
-      {!isMobileDetail && (
-        <div className="space-y-3 rounded-xl border p-3 sm:p-4">
-          <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_12rem]">
-            <div className="flex min-w-0 flex-col justify-end gap-1">
-              <label htmlFor="bookings-search" className="text-sm font-medium">
-                {t('Клиент или номер брони')}
-              </label>
-              <div className="relative">
-                <Search
-                  className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
-                  aria-hidden
-                />
-                <Input
-                  id="bookings-search"
-                  type="search"
-                  value={searchInput}
-                  maxLength={ADMIN_BOOKINGS_SEARCH_MAX_LENGTH}
-                  placeholder={t('email клиента или id брони')}
-                  className="h-11 pr-11 pl-8"
-                  onChange={(event) => setSearchInput(event.target.value)}
-                />
-                {searchInput !== '' && (
-                  <button
-                    type="button"
-                    aria-label={t('Очистить поиск')}
-                    className="absolute top-1/2 right-1 inline-flex size-11 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground transition-colors hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none sm:right-1.5 sm:size-auto sm:p-1"
-                    onClick={() => {
-                      setSearchInput('')
-                      setSearch('')
-                    }}
-                  >
-                    <X className="size-3.5" aria-hidden />
-                  </button>
-                )}
-              </div>
-            </div>
-
-            <div className="flex min-w-0 flex-col justify-end gap-1">
-              <label htmlFor="bookings-status" className="text-sm font-medium">
-                {t('Статус')}
-              </label>
-              <select
-                id="bookings-status"
-                value={statusFilter}
-                onChange={(event) => {
-                  setStatusFilter(
-                    event.target.value as AdminBookingStatusFilter
-                  )
-                }}
-                className="h-11 w-full rounded-lg border border-input bg-transparent px-2.5 text-sm transition-colors outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
-              >
-                {ADMIN_BOOKING_STATUS_FILTERS.map((value) => (
-                  <option key={value} value={value}>
-                    {t(ADMIN_BOOKING_STATUS_FILTER_LABELS[value])}
-                  </option>
-                ))}
-              </select>
+      <div className="space-y-3 rounded-xl border p-3 sm:p-4">
+        <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_12rem]">
+          <div className="flex min-w-0 flex-col justify-end gap-1">
+            <label htmlFor="bookings-search" className="text-sm font-medium">
+              {t('Клиент или номер брони')}
+            </label>
+            <div className="relative">
+              <Search
+                className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
+                aria-hidden
+              />
+              <Input
+                id="bookings-search"
+                type="search"
+                value={searchInput}
+                maxLength={ADMIN_BOOKINGS_SEARCH_MAX_LENGTH}
+                placeholder={t('email клиента или id брони')}
+                className="h-11 pr-11 pl-8"
+                onChange={(event) => setSearchInput(event.target.value)}
+              />
+              {searchInput !== '' && (
+                <button
+                  type="button"
+                  aria-label={t('Очистить поиск')}
+                  className="absolute top-1/2 right-1 inline-flex size-11 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground transition-colors hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none sm:right-1.5 sm:size-auto sm:p-1"
+                  onClick={() => {
+                    setSearchInput('')
+                    setSearch('')
+                  }}
+                >
+                  <X className="size-3.5" aria-hidden />
+                </button>
+              )}
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <p className="text-xs text-muted-foreground">
-              {t(
-                'Поиск по email клиента или точному номеру брони. Фильтры не попадают в адрес страницы.'
-              )}
-            </p>
-            {isFiltered && (
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                className="h-11 sm:h-8"
-                onClick={resetFilters}
-              >
-                {t('Сбросить фильтры')}
-              </Button>
-            )}
+          <div className="flex min-w-0 flex-col justify-end gap-1">
+            <label htmlFor="bookings-status" className="text-sm font-medium">
+              {t('Статус')}
+            </label>
+            <select
+              id="bookings-status"
+              value={statusFilter}
+              onChange={(event) => {
+                setStatusFilter(event.target.value as AdminBookingStatusFilter)
+              }}
+              className="h-11 w-full rounded-lg border border-input bg-transparent px-2.5 text-sm transition-colors outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
+            >
+              {ADMIN_BOOKING_STATUS_FILTERS.map((value) => (
+                <option key={value} value={value}>
+                  {t(ADMIN_BOOKING_STATUS_FILTER_LABELS[value])}
+                </option>
+              ))}
+            </select>
           </div>
         </div>
-      )}
 
-      {list.refreshError && (
-        <p role="alert" className="text-sm text-destructive">
-          {list.refreshError}
-        </p>
-      )}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-xs text-muted-foreground">
+            {t(
+              'Поиск по email клиента или точному номеру брони. Фильтры не попадают в адрес страницы.'
+            )}
+          </p>
+          {isFiltered && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="h-11 sm:h-8"
+              onClick={resetFilters}
+            >
+              {t('Сбросить фильтры')}
+            </Button>
+          )}
+        </div>
+      </div>
+
+      {bookingId === null && refreshAlert}
 
       <div aria-busy={isFirstLoad || list.isLoadingPage}>
         {isFirstLoad && <BookingsSkeleton />}
@@ -287,86 +265,94 @@ export function BookingsScreen({ bookingId }: { bookingId: string | null }) {
           />
         )}
 
-        {showGrid && (
-          <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_20rem] lg:items-start">
-            <div
-              ref={listRef}
-              className={cn('min-w-0', bookingId ? 'hidden lg:block' : 'block')}
-            >
-              {list.items.length > 0 ? (
-                <div className="space-y-3">
-                  {showTable ? (
-                    <BookingsTable
-                      items={list.items}
-                      selectedId={bookingId}
-                      onSelect={handleSelect}
-                    />
-                  ) : (
-                    <BookingCards
-                      items={list.items}
-                      selectedId={bookingId}
-                      onSelect={handleSelect}
-                    />
-                  )}
-
-                  <ListPager
-                    label={t('Страницы броней')}
-                    rangeLabel={formatPageRange(list.offset, list.items.length)}
-                    hasPrev={list.hasPrev}
-                    hasNext={list.hasNext}
-                    isLoading={list.isLoadingPage}
-                    error={list.pageError}
-                    onPrev={list.goPrev}
-                    onNext={list.goNext}
-                    pageIndex={list.pageIndex}
-                    focusTargetRef={headingRef}
-                  />
-                </div>
-              ) : (
-                <BookingsEmpty isFiltered={isFiltered} />
-              )}
-            </div>
-
-            <div className={cn('min-w-0', bookingId ? 'block' : 'hidden lg:block')}>
-              {detail.booking ? (
-                <BookingDetail
-                  booking={detail.booking}
-                  headingRef={detailHeadingRef}
-                  onReload={handleActionReload}
-                  onBack={handleBack}
-                  onRequiresSignIn={() => setRequiresSignIn(true)}
-                  onActingChange={setIsActing}
-                />
-              ) : bookingId ? (
-                <BookingDetailState
-                  status={detail.status}
-                  error={detail.error}
-                  onRetry={detail.reload}
-                  onBack={handleBack}
+        {list.status === 'ready' && list.items.length > 0 && (
+          <div ref={listRef} className="min-w-0">
+            <div className="space-y-3">
+              {showTable ? (
+                <BookingsTable
+                  items={list.items}
+                  selectedId={bookingId}
+                  onSelect={handleSelect}
                 />
               ) : (
-                <BookingDetailPlaceholder />
+                <BookingCards
+                  items={list.items}
+                  selectedId={bookingId}
+                  onSelect={handleSelect}
+                />
               )}
+
+              <ListPager
+                label={t('Страницы броней')}
+                rangeLabel={formatPageRange(list.offset, list.items.length)}
+                hasPrev={list.hasPrev}
+                hasNext={list.hasNext}
+                isLoading={list.isLoadingPage}
+                error={list.pageError}
+                onPrev={list.goPrev}
+                onNext={list.goNext}
+                pageIndex={list.pageIndex}
+                focusTargetRef={headingRef}
+              />
             </div>
           </div>
         )}
 
-        {isEmpty && bookingId === null && (
-          <BookingsEmpty isFiltered={isFiltered} />
-        )}
+        {isEmpty && <BookingsEmpty isFiltered={isFiltered} />}
       </div>
+
+      {bookingId !== null && (
+        <AdminDetailDialog
+          title={t('Бронь')}
+          onClose={handleClose}
+          finalFocus={() => {
+            const trigger = triggerRef.current
+
+            return trigger !== null && trigger.isConnected
+              ? trigger
+              : headingRef.current
+          }}
+        >
+          {refreshAlert !== null && (
+            // Справа место под крестик диалога: он лежит поверх содержимого.
+            <div className="pt-4 pr-12 pl-4 sm:pt-5 sm:pr-14 sm:pl-5">
+              {refreshAlert}
+            </div>
+          )}
+
+          {detail.booking ? (
+            <BookingDetail
+              key={detail.booking.id}
+              booking={detail.booking}
+              headingRef={detailHeadingRef}
+              onReload={handleActionReload}
+              onRequiresSignIn={() => setRequiresSignIn(true)}
+              onActingChange={setIsActing}
+            />
+          ) : (
+            <div className="p-4 sm:p-5">
+              <BookingDetailState
+                status={detail.status}
+                error={detail.error}
+                onRetry={detail.reload}
+                onBack={handleClose}
+              />
+            </div>
+          )}
+        </AdminDetailDialog>
+      )}
     </div>
   )
 }
 
 /**
- * Таблица для широкой колонки списка: время — ссылка на карточку, статус словом.
+ * Таблица для достаточно широкого списка: время — ссылка на карточку, статус словом.
  *
- * `table-fixed` и переносы вместо горизонтального скролла: в split-view колонка
- * списка узкая, и длинный email не должен растягивать страницу. Ширины колонок
- * заданы явно: поровну делить нельзя — плашка статуса не помещается в 90 px и
- * вылезает на цену. Время, статус и цена получают ровно нужное, остальное делят
- * клиент, барбер и услуга; цена прижата вправо и не переносится.
+ * `table-fixed` и переносы вместо горизонтального скролла: даже в полной ширине
+ * длинный email не должен растягивать страницу. Ширины колонок заданы явно:
+ * поровну делить нельзя — плашка статуса не помещается в 90 px и вылезает на
+ * цену. Время, статус и цена получают ровно нужное, остальное делят клиент,
+ * барбер и услуга; цена прижата вправо и не переносится.
  */
 function BookingsTable({
   items,
@@ -424,7 +410,14 @@ function BookingsTable({
                   aria-current={isSelected ? 'page' : undefined}
                   className="inline-block rounded-md py-1 font-medium break-words underline-offset-4 hover:underline focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
                   onClick={(event) => {
+                    if (!isPlainClick(event)) {
+                      return
+                    }
+
                     event.preventDefault()
+                    // Safari и тач не фокусируют ссылку кликом: ставим фокус
+                    // сами, чтобы экран запомнил строку-триггер для возврата.
+                    event.currentTarget.focus({ preventScroll: true })
                     onSelect(booking.id)
                   }}
                 >
@@ -530,7 +523,14 @@ function BookingCards({
                   aria-current={isSelected ? 'page' : undefined}
                   className="inline-flex min-h-11 items-center rounded-md font-medium break-words underline-offset-4 hover:underline focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
                   onClick={(event) => {
+                    if (!isPlainClick(event)) {
+                      return
+                    }
+
                     event.preventDefault()
+                    // Safari и тач не фокусируют ссылку кликом: ставим фокус
+                    // сами, чтобы экран запомнил строку-триггер для возврата.
+                    event.currentTarget.focus({ preventScroll: true })
                     onSelect(booking.id)
                   }}
                 >

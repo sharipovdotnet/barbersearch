@@ -58,12 +58,41 @@ test.describe('заявка «Стать барбером»', () => {
       await expect(row).toHaveCount(1)
       await row.click()
 
+      const detailDialog = adminPage.getByRole('dialog', { name: 'Заявка' })
+
+      await expect(detailDialog).toBeVisible()
+
       const detail = adminPage.getByRole('region', {
         name: REQUEST.displayName,
       })
 
       await expect(detail).toBeVisible()
       await expect(detail).toContainText(REQUEST.city)
+
+      // 320 px: открытая карточка заявки — модальный диалог; проверяем, что он
+      // не даёт горизонтального скролла и проходит axe в этой ширине.
+      await adminPage.setViewportSize({ width: 320, height: 800 })
+      await expect(detailDialog).toBeVisible()
+      await expect(detail).toBeVisible()
+
+      const overflow = await adminPage.evaluate(
+        () =>
+          document.documentElement.scrollWidth -
+          document.documentElement.clientWidth
+      )
+
+      expect(
+        overflow,
+        'карточка заявки на 320 px не даёт горизонтального скролла'
+      ).toBeLessThanOrEqual(0)
+
+      await expectNoBlockingViolations(
+        adminPage,
+        '/admin/barber-requests + карточка @320',
+        testInfo,
+        '[role="dialog"]'
+      )
+      await adminPage.setViewportSize({ width: 1280, height: 900 })
 
       await detail.getByRole('button', { name: 'Отклонить' }).click()
 
@@ -72,18 +101,20 @@ test.describe('заявка «Стать барбером»', () => {
       await expect(dialog).toBeVisible()
       await expect(dialog).toContainText('Отклонить заявку?')
 
-      // Карточка и подтверждение — та же ветка разметки, что у очереди: сканируем
-      // их здесь, пока заявка существует и диалог открыт.
+      // Поверх карточки открыт `alertdialog`: карточка под ним инертна, поэтому
+      // скан идёт по активному подтверждению; карточка проверяется отдельно
+      // (на 320 выше и на 1280 после закрытия диалога).
       await expectNoBlockingViolations(
         adminPage,
         '/admin/barber-requests + диалог',
-        testInfo
+        testInfo,
+        '[role="alertdialog"]'
       )
 
       await dialog.getByLabel('Причина отказа').fill(REQUEST.rejectionReason)
       await dialog.getByRole('button', { name: 'Отклонить' }).click()
 
-      await expect(adminPage.getByRole('status')).toContainText('отклонена')
+      await expect(detailDialog.getByRole('status')).toContainText('отклонена')
       // Очередь перечитана: разобранная заявка в неё больше не входит.
       await expect(
         adminPage.getByText('В загруженной странице нет заявок.')
@@ -92,7 +123,8 @@ test.describe('заявка «Стать барбером»', () => {
       await expectNoBlockingViolations(
         adminPage,
         '/admin/barber-requests',
-        testInfo
+        testInfo,
+        '[role="dialog"]'
       )
     } finally {
       await adminContext.close()

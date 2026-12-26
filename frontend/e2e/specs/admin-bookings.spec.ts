@@ -5,7 +5,7 @@ import { AdminBookingsPage } from '../pages/admin-bookings-page'
 
 /**
  * `/admin/bookings` — чтение: рейл, поиск, фильтр статуса, пейджер, карточка
- * и отсутствие лишних действий.
+ * в модальном диалоге и отсутствие лишних действий.
  *
  * Фикстуры (`seed.sql`, секция 5.7): у клиента `e2e-bookings@…` 24 брони на
  * 2026-09-12 UTC — две страницы общего пейджера (20 + 4) и все пять статусов.
@@ -94,7 +94,7 @@ test.describe('админка: брони', () => {
     await expect(firstRow).not.toContainText('20:30')
   })
 
-  test('карточка: клиент, барбер, услуга, салон и время; «Назад» возвращает список', async ({
+  test('карточка: клиент, барбер, услуга, салон и время; закрытие возвращает список', async ({
     page,
   }) => {
     const adminBookings = new AdminBookingsPage(page)
@@ -103,10 +103,16 @@ test.describe('админка: брони', () => {
     await adminBookings.searchFor(BOOKINGS.email)
     await adminBookings.waitForRows(BOOKINGS.pageSize)
 
+    // Auto-open нет: список показывает строки и не открывает карточку сам.
+    await expect(adminBookings.dialog).toHaveCount(0)
+    await expect(adminBookings.detailHeading).toHaveCount(0)
+
     await adminBookings.openBooking(BOOKINGS.latestId)
 
     await expect(page).toHaveURL(`/admin/bookings/${BOOKINGS.latestId}`)
-    // Выбранная строка помечена `aria-current`: список и карточка — один выбор.
+    // Карточка открывается модальным диалогом «Бронь»; выбранная строка помечена
+    // `aria-current`, но остаётся в инертном списке под модалкой.
+    await expect(adminBookings.dialog).toBeVisible()
     await expect(adminBookings.selectedLink).toHaveCount(1)
 
     const detail = adminBookings.detail
@@ -121,12 +127,85 @@ test.describe('админка: брони', () => {
     // Номер брони — текстом, без кнопки копирования.
     await expect(detail).toContainText(BOOKINGS.latestId)
 
-    // Кнопка «Назад» в браузере, а не ссылка экрана: адрес списка не теряется.
-    await page.goBack()
+    // Список остаётся отрисованным под модалкой.
+    await expect(adminBookings.rows).toHaveCount(BOOKINGS.pageSize)
 
+    // Крестик диалога, а не ссылка экрана: адрес списка не теряется.
+    await adminBookings.closeBooking()
+
+    await expect(adminBookings.dialog).toHaveCount(0)
     await expect(page).toHaveURL(/\/admin\/bookings$/)
     await expect(adminBookings.detailHeading).toHaveCount(0)
+    await expect(adminBookings.selectedLink).toHaveCount(0)
     await adminBookings.waitForRows(BOOKINGS.pageSize)
+    await expect(
+      adminBookings.rowLink(BOOKINGS.latestId),
+      'фокус вернулся на строку-триггер'
+    ).toBeFocused()
+  })
+
+  test('прямая ссылка открывает диалог; Escape закрывает и возвращает фокус на заголовок', async ({
+    page,
+  }) => {
+    const adminBookings = new AdminBookingsPage(page)
+
+    await page.goto(`/admin/bookings/${BOOKINGS.latestId}`)
+
+    await expect(adminBookings.dialog).toBeVisible()
+    await expect(adminBookings.detailHeading).toBeVisible()
+    await expect(page).toHaveURL(`/admin/bookings/${BOOKINGS.latestId}`)
+
+    await page.keyboard.press('Escape')
+
+    await expect(adminBookings.dialog).toHaveCount(0)
+    await expect(page).toHaveURL(/\/admin\/bookings$/)
+    await expect(
+      adminBookings.heading,
+      'без строки-триггера фокус уходит на заголовок страницы'
+    ).toBeFocused()
+  })
+
+  test('вложенные диалоги цены и подтверждения закрываются обратно в карточку', async ({
+    page,
+  }) => {
+    const adminBookings = new AdminBookingsPage(page)
+
+    await adminBookings.goto()
+    await adminBookings.searchFor(BOOKINGS.untouchedId)
+    await adminBookings.waitForRows(1)
+    await adminBookings.openBooking(BOOKINGS.untouchedId)
+
+    await expect(adminBookings.detailStatus('Подтверждена')).toBeVisible()
+
+    // Правка цены — вложенный диалог со своим именем, а не подтверждение.
+    await adminBookings.actionButton('Изменить цену визита').click()
+
+    const price = adminBookings.priceDialog
+
+    await expect(price).toBeVisible()
+    await expect(price).toContainText('Изменить цену визита')
+
+    await price.getByRole('button', { name: 'Отмена', exact: true }).click()
+
+    await expect(price).toHaveCount(0)
+    await expect(adminBookings.dialog).toBeVisible()
+    await expect(adminBookings.detailStatus('Подтверждена')).toBeVisible()
+
+    // Подтверждение отмены — `alertdialog` поверх карточки.
+    await adminBookings.actionButton('Отменить бронь').click()
+
+    const confirm = adminBookings.confirmDialog
+
+    await expect(confirm).toBeVisible()
+    await expect(confirm).toContainText('Отменить бронь?')
+
+    await confirm
+      .getByRole('button', { name: 'Оставить как есть', exact: true })
+      .click()
+
+    await expect(confirm).toHaveCount(0)
+    await expect(adminBookings.dialog).toBeVisible()
+    await expect(adminBookings.detailStatus('Подтверждена')).toBeVisible()
   })
 
   test('фильтр статуса не сбрасывает поиск: Pending — 18 строк, NoShow — одна', async ({

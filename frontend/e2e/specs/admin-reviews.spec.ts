@@ -51,27 +51,92 @@ test.describe('админка: отзывы', () => {
     await expect(page.getByRole('button', { name: 'Показать ещё' })).toHaveCount(0)
   })
 
-  test('выбранный отзыв остаётся в URL при смене страницы', async ({ page }) => {
+  test('список не открывает карточку сам; строка-ссылка открывает диалог и возвращает фокус', async ({
+    page,
+  }) => {
     const adminReviews = new AdminReviewsPage(page)
 
-    // На узком экране карточка заменяет список: пагинатор недоступен.
-    test.skip(
-      (page.viewportSize()?.width ?? 0) < 1024,
-      'нужен широкий экран: список и карточка видны одновременно'
+    await adminReviews.goto('published')
+    await adminReviews.waitForFirstPage()
+
+    // Без auto-open: на обычном списке нет ни диалога, ни детали, ни выбора.
+    await expect(adminReviews.dialog).toHaveCount(0)
+    await expect(adminReviews.detail).toHaveCount(0)
+    await expect(adminReviews.selectedRow).toHaveCount(0)
+
+    const firstRow = adminReviews.rows.first()
+    const href = await firstRow.getAttribute('href')
+    const reviewId = await adminReviews.reviewId(firstRow)
+
+    expect(href, 'строка ведёт на отзыв в своей вкладке').toMatch(
+      /^\/admin\/reviews\/[0-9a-f-]{36}\?tab=published$/
     )
+
+    // Строка в фокусе до открытия: закрытие обязано вернуть фокус именно на неё.
+    await firstRow.focus()
+    await page.keyboard.press('Enter')
+
+    await expect(page).toHaveURL(
+      new RegExp(`/admin/reviews/${reviewId}\\?tab=published$`)
+    )
+    await expect(adminReviews.dialog).toBeVisible()
+    await expect(adminReviews.detail).toBeVisible()
+    await expect(adminReviews.selectedRow).toHaveCount(1)
+    await expect(adminReviews.selectedRow).toHaveAttribute('href', href ?? '')
+
+    await adminReviews.closeDialog()
+
+    await expect(page).toHaveURL(/\/admin\/reviews\?tab=published$/)
+    await expect(adminReviews.selectedRow).toHaveCount(0)
+    await expect(firstRow, 'фокус вернулся на строку-триггер').toBeFocused()
+  })
+
+  test('Escape закрывает карточку и сохраняет вкладку в адресе', async ({ page }) => {
+    const adminReviews = new AdminReviewsPage(page)
 
     await adminReviews.goto('published')
     await adminReviews.waitForFirstPage()
 
     await adminReviews.rows.first().click()
-    await expect(page).toHaveURL(/\/admin\/reviews\/[0-9a-f-]+/)
-    const selectedUrl = page.url()
+    await expect(adminReviews.dialog).toBeVisible()
+    await expect(adminReviews.detail).toBeVisible()
+    await expect(page).toHaveURL(
+      /\/admin\/reviews\/[0-9a-f-]{36}\?tab=published$/
+    )
 
-    await adminReviews.pager.clickNext()
-    const bounds = await adminReviews.pager.expectRangeFrom(21)
+    await page.keyboard.press('Escape')
 
-    expect(bounds.from).toBe(21)
-    expect(page.url(), 'выбор в URL не сбрасывается').toBe(selectedUrl)
+    await expect(adminReviews.dialog).toHaveCount(0)
+    await expect(adminReviews.selectedRow).toHaveCount(0)
+    await expect(page).toHaveURL(/\/admin\/reviews\?tab=published$/)
+  })
+
+  test('прямая ссылка открывает карточку; закрытие возвращает фокус на заголовок', async ({
+    page,
+  }) => {
+    const adminReviews = new AdminReviewsPage(page)
+
+    await adminReviews.goto('published')
+    await adminReviews.waitForFirstPage()
+
+    const reviewId = await adminReviews.reviewId(adminReviews.rows.first())
+
+    await page.goto(`/admin/reviews/${reviewId}?tab=published`)
+
+    await expect(adminReviews.dialog).toBeVisible()
+    await expect(adminReviews.detail).toBeVisible()
+    await expect(adminReviews.selectedRow).toHaveAttribute(
+      'aria-current',
+      'true'
+    )
+
+    await adminReviews.closeDialog()
+
+    await expect(page).toHaveURL(/\/admin\/reviews\?tab=published$/)
+    await expect(
+      adminReviews.heading,
+      'без строки-триггера фокус уходит на заголовок страницы'
+    ).toBeFocused()
   })
 
   test('«Обновить» не сбрасывает страницу и не показывает скелетон', async ({ page }) => {
@@ -98,31 +163,31 @@ test.describe('админка: отзывы', () => {
   test('смена вкладки не открывает отзыв из прошлой очереди', async ({ page }) => {
     const adminReviews = new AdminReviewsPage(page)
 
-    // На узком экране карточка не открывается автоматически: проверять нечего.
-    test.skip(
-      (page.viewportSize()?.width ?? 0) < 1024,
-      'нужен широкий экран: первая карточка открывается сразу'
-    )
-
     await adminReviews.goto()
     await expect(adminReviews.rows.first()).toBeVisible()
-    await expect(adminReviews.selectedRow).toHaveCount(1)
+    // На обычном списке карточка не выбирается сама.
+    await expect(adminReviews.dialog).toHaveCount(0)
 
-    // Очередь модерации открывает свой первый отзыв.
-    const pendingId = await adminReviews.reviewId(adminReviews.selectedRow)
-    await expect(page).toHaveURL(new RegExp(`/admin/reviews/${pendingId}`))
+    const pendingRow = adminReviews.rows.first()
+    const pendingId = await adminReviews.reviewId(pendingRow)
+
+    await pendingRow.click()
+    await expect(page).toHaveURL(new RegExp(`/admin/reviews/${pendingId}$`))
+    await expect(adminReviews.dialog).toBeVisible()
+
+    // Вкладки под модалкой инертны: сначала закрываем карточку.
+    await page.keyboard.press('Escape')
+    await expect(adminReviews.dialog).toHaveCount(0)
 
     await adminReviews.openTab('Опубликованные')
     await adminReviews.waitForFirstPage()
 
-    // Карточка и адрес переключаются на первый отзыв опубликованной вкладки,
-    // а не остаются на строке из очереди модерации (регрессия «чужого» отзыва).
-    const publishedId = await adminReviews.reviewId(adminReviews.rows.first())
-
-    await expect(adminReviews.selectedRow).toHaveCount(1)
-    expect(await adminReviews.reviewId(adminReviews.selectedRow)).toBe(publishedId)
-    await expect(page).toHaveURL(
-      new RegExp(`/admin/reviews/${publishedId}\\?tab=published`)
+    // Ни auto-открытия, ни выбора из прошлой очереди: адрес — только вкладка.
+    await expect(adminReviews.dialog).toHaveCount(0)
+    await expect(adminReviews.selectedRow).toHaveCount(0)
+    await expect(page).toHaveURL(/\/admin\/reviews\?tab=published$/)
+    await expect(page, 'id прошлой очереди не переехал во вкладку').not.toHaveURL(
+      new RegExp(pendingId)
     )
   })
 
@@ -136,10 +201,14 @@ test.describe('админка: отзывы', () => {
     const bounds = await adminReviews.pager.expectRangeFrom(21)
 
     await adminReviews.rows.first().click()
-    await expect(page).toHaveURL(/\/admin\/reviews\/[0-9a-f-]+/)
+    await expect(adminReviews.dialog).toBeVisible()
+    await expect(page).toHaveURL(
+      /\/admin\/reviews\/[0-9a-f-]{36}\?tab=published$/
+    )
 
     await page.goBack()
 
+    await expect(adminReviews.dialog).toHaveCount(0)
     const afterBack = await adminReviews.pager.expectRangeFrom(21)
     expect(afterBack).toEqual(bounds)
   })

@@ -1,17 +1,23 @@
-import { useEffect, useRef, type KeyboardEvent, type RefObject } from 'react'
+import type { RefObject } from 'react'
 import { Star } from 'lucide-react'
 
 import { ListPager } from '@/components/list-pager'
 import { useI18n } from '@/i18n'
 import type { AdminReview } from '@/lib/admin-reviews'
-import type { AdminTab } from '@/lib/admin-path'
+import { reviewsPath, type AdminTab } from '@/lib/admin-path'
 import { formatShortDay, formatShortName, formatWaitingSince } from '@/lib/format'
 import { formatPageRange } from '@/lib/paging'
+import { isPlainClick } from '@/lib/router'
 import { cn } from '@/lib/utils'
 
 const WARNING_AFTER_MS = 48 * 60 * 60 * 1000
 
-/** Строка очереди: оценка, имя клиента и сколько отзыв ждёт решения. */
+/**
+ * Строка очереди: оценка, имя клиента и сколько отзыв ждёт решения.
+ *
+ * Строка — настоящая ссылка на адрес отзыва: средний клик и «открыть в новой
+ * вкладке» работают, а обычный клик перехватывается для перехода без перезагрузки.
+ */
 export function ReviewQueue({
   items,
   selectedId,
@@ -24,8 +30,6 @@ export function ReviewQueue({
   isLoadingPage,
   pageError,
   focusTargetRef,
-  focusRequest,
-  detailPanelId,
   onSelect,
   onPrev,
   onNext,
@@ -43,79 +47,17 @@ export function ReviewQueue({
   pageError: string | null
   /** Заголовок списка: туда возвращается фокус после смены страницы. */
   focusTargetRef: RefObject<HTMLElement | null>
-  focusRequest: { id: string | null } | null
-  /** `id` панели детали, если она отрисована в этом вьюпорте; иначе `null`. */
-  detailPanelId: string | null
   onSelect: (reviewId: string) => void
   onPrev: () => void
   onNext: () => void
 }) {
-  const listRef = useRef<HTMLElement | null>(null)
-  const rowRefs = useRef(new Map<string, HTMLButtonElement>())
   const { t } = useI18n()
-
-  const selectedIndex = items.findIndex((review) => review.id === selectedId)
-  const tabbableIndex = selectedIndex >= 0 ? selectedIndex : 0
-
-  // После действия фокус уходит на следующую строку, а не в <body>.
-  useEffect(() => {
-    if (!focusRequest) {
-      return
-    }
-
-    if (focusRequest.id) {
-      rowRefs.current.get(focusRequest.id)?.focus()
-    } else {
-      listRef.current?.focus()
-    }
-  }, [focusRequest])
-
-  function handleKeyDown(
-    event: KeyboardEvent<HTMLButtonElement>,
-    index: number
-  ) {
-    if (
-      event.key !== 'ArrowDown' &&
-      event.key !== 'ArrowUp' &&
-      event.key !== 'Home' &&
-      event.key !== 'End'
-    ) {
-      return
-    }
-
-    event.preventDefault()
-
-    let nextIndex = index
-
-    if (event.key === 'ArrowDown') {
-      nextIndex = Math.min(items.length - 1, index + 1)
-    } else if (event.key === 'ArrowUp') {
-      nextIndex = Math.max(0, index - 1)
-    } else if (event.key === 'Home') {
-      nextIndex = 0
-    } else {
-      nextIndex = items.length - 1
-    }
-
-    const target = items[nextIndex]
-
-    if (!target || target.id === selectedId) {
-      return
-    }
-
-    onSelect(target.id)
-    window.requestAnimationFrame(() => {
-      rowRefs.current.get(target.id)?.focus()
-    })
-  }
 
   return (
     <section
-      ref={listRef}
       id="reviews-list"
       aria-label={t('Очередь отзывов')}
-      tabIndex={-1}
-      className="space-y-2 outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+      className="space-y-2"
     >
       <div className="flex items-center justify-between gap-2 px-1 text-xs text-muted-foreground">
         <span>
@@ -127,7 +69,7 @@ export function ReviewQueue({
       </div>
 
       <ul className="overflow-hidden rounded-xl bg-card ring-1 ring-foreground/10">
-        {items.map((review, index) => {
+        {items.map((review) => {
           const isSelected = review.id === selectedId
           const isOverdue =
             tab === 'pending' &&
@@ -145,21 +87,21 @@ export function ReviewQueue({
 
           return (
             <li key={review.id}>
-              <button
-                ref={(element) => {
-                  if (element) {
-                    rowRefs.current.set(review.id, element)
-                  } else {
-                    rowRefs.current.delete(review.id)
-                  }
-                }}
-                type="button"
+              <a
+                href={reviewsPath(tab, review.id)}
                 aria-current={isSelected ? 'true' : undefined}
-                aria-controls={detailPanelId ?? undefined}
                 aria-labelledby={`${rowId}-rating ${rowId}-name ${rowId}-meta`}
-                tabIndex={index === tabbableIndex ? 0 : -1}
-                onClick={() => onSelect(review.id)}
-                onKeyDown={(event) => handleKeyDown(event, index)}
+                onClick={(event) => {
+                  if (!isPlainClick(event)) {
+                    return
+                  }
+
+                  event.preventDefault()
+                  // Safari и тач не фокусируют ссылку кликом: ставим фокус
+                  // сами, чтобы экран запомнил строку-триггер для возврата.
+                  event.currentTarget.focus({ preventScroll: true })
+                  onSelect(review.id)
+                }}
                 className={cn(
                   'flex min-h-16 w-full items-center gap-3 border-l-2 px-3 py-2.5 text-left transition-colors outline-none focus-visible:ring-3 focus-visible:ring-ring/50',
                   isSelected
@@ -197,7 +139,7 @@ export function ReviewQueue({
                     {secondaryText}
                   </span>
                 </span>
-              </button>
+              </a>
             </li>
           )
         })}

@@ -1,5 +1,5 @@
 import { useRef, useState, type ReactNode } from 'react'
-import { ArrowLeft, CheckCircle2, Circle, Loader2, Star } from 'lucide-react'
+import { CheckCircle2, Circle, Loader2, Star } from 'lucide-react'
 
 import { AvatarModeration } from '@/components/admin/avatar-moderation'
 import { PhotoRejectionDialog } from '@/components/admin/photo-rejection-dialog'
@@ -64,7 +64,6 @@ export function BarberDetail({
   onUnblockPhoto,
   onBlockAvatar,
   onUnblockAvatar,
-  onBack,
 }: {
   barber: AdminBarberDetail
   pendingAction: AdminBarberAction | null
@@ -80,7 +79,6 @@ export function BarberDetail({
   onUnblockPhoto: (photoId: string) => void
   onBlockAvatar: () => void
   onUnblockAvatar: () => void
-  onBack: () => void
 }) {
   const { t } = useI18n()
   const avatarPending =
@@ -93,20 +91,12 @@ export function BarberDetail({
       id="barber-detail"
       aria-labelledby="barber-detail-title"
       aria-busy={pendingAction !== null}
-      className="overflow-hidden rounded-xl bg-card ring-1 ring-foreground/10"
+      className="min-w-0"
     >
       <div className="space-y-5 p-4 sm:p-5">
-        <div className="flex items-center justify-between gap-3">
-          <Button
-            variant="ghost"
-            size="sm"
-            className="h-11 sm:h-7 lg:hidden"
-            onClick={onBack}
-          >
-            <ArrowLeft data-icon="inline-start" aria-hidden />
-            {t('Назад')}
-          </Button>
-          <BarberStatusBadge barber={barber} className="ml-auto" />
+        {/* Справа место под крестик диалога: он лежит поверх содержимого. */}
+        <div className="flex justify-end pr-8">
+          <BarberStatusBadge barber={barber} />
         </div>
 
         <AvatarModeration
@@ -942,28 +932,7 @@ function ReadinessChecklist({ barber }: { barber: AdminBarberDetail }) {
   )
 }
 
-/** Заглушка правой колонки, пока барбер не выбран. */
-export function BarberDetailPlaceholder() {
-  const { t } = useI18n()
-
-  return (
-    <div className="flex min-h-64 flex-col items-center justify-center gap-3 rounded-xl border border-dashed px-6 py-10 text-center">
-      <div className="flex size-10 items-center justify-center rounded-full bg-muted">
-        <Star className="size-4 text-muted-foreground" aria-hidden />
-      </div>
-      <div className="space-y-1">
-        <p className="font-medium">{t('Выберите мастера')}</p>
-        <p className="mx-auto max-w-sm text-sm text-muted-foreground">
-          {t(
-            'Слева список: откройте строку, чтобы увидеть контакты и готовность профиля.'
-          )}
-        </p>
-      </div>
-    </div>
-  )
-}
-
-/** Состояние правой колонки: загрузка, ошибка или потерянный профиль. */
+/** Состояние карточки в диалоге: загрузка, ошибка или потерянный профиль. */
 export function BarberDetailState({
   status,
   error,

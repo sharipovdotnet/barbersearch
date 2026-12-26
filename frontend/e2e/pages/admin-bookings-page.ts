@@ -19,7 +19,11 @@ export type AdminBookingsStatus =
  * экране. Локатор `rows` берёт видимую ветку, поэтому один спек работает и в
  * `desktop-chromium`, и в `mobile-chromium`. Строка опознаётся по `href` ссылки:
  * id брони уже стоит в адресе карточки, поэтому `data-*`-хук в разметке не нужен.
- * Когда на телефоне открыта карточка, список скрыт — `rows` остаётся пустым.
+ * Карточка открывается модальным диалогом «Бронь» поверх списка на любой ширине:
+ * список остаётся в DOM и CSS-видим, но пока диалог открыт, он инертен. Поэтому
+ * фильтры и пейджер доступны только после `closeBooking()`. Обычная загрузка
+ * списка карточку не открывает: она появляется только по выбору строки или из
+ * прямого адреса с id.
  *
  * Фильтры (поиск, статус) живут в состоянии React и в URL не попадают: в адресе
  * остаётся только id брони. Поэтому каждый помощник ждёт настоящий ответ списка
@@ -90,6 +94,11 @@ export class AdminBookingsPage {
     return this.page.locator('a[href^="/admin/bookings/"][aria-current="page"]')
   }
 
+  /** Модальный диалог карточки: Base UI `role="dialog"` с именем «Бронь». */
+  get dialog(): Locator {
+    return this.page.getByRole('dialog', { name: 'Бронь' })
+  }
+
   get detail(): Locator {
     return this.page.locator('#booking-detail')
   }
@@ -108,7 +117,7 @@ export class AdminBookingsPage {
     return this.detail.getByText(label, { exact: true })
   }
 
-  /** Кнопки действий карточки. Диалог подтверждения порталится, поэтому не мешает. */
+  /** Кнопки действий карточки: подтверждение живёт отдельным `alertdialog`. */
   actionButton(
     name: 'Отменить бронь' | 'Отметить неявку' | 'Изменить цену визита'
   ): Locator {
@@ -119,9 +128,12 @@ export class AdminBookingsPage {
     return this.page.getByRole('alertdialog')
   }
 
-  /** Диалог правки цены визита: обычный `dialog`, а не подтверждение. */
+  /**
+   * Диалог правки цены визита: вложенный `dialog` с собственным именем, а не
+   * подтверждение. Без имени локатор поймал бы и внешний диалог «Бронь».
+   */
   get priceDialog(): Locator {
-    return this.page.getByRole('dialog')
+    return this.page.getByRole('dialog', { name: 'Изменить цену визита' })
   }
 
   /** Поле «Цена, ₽» внутри диалога цены. */
@@ -187,6 +199,17 @@ export class AdminBookingsPage {
     await response
 
     await expect(this.detailHeading).toBeVisible()
+  }
+
+  /**
+   * Закрывает карточку крестиком «Бронь» и ждёт, пока диалог исчезнет.
+   *
+   * Нужен перед взаимодействием с поиском, статусом и пейджером: фон под
+   * модалкой инертен, поэтому без закрытия клики по фильтрам не проходят.
+   */
+  async closeBooking(): Promise<void> {
+    await this.dialog.getByRole('button', { name: 'Закрыть', exact: true }).click()
+    await expect(this.dialog).toHaveCount(0)
   }
 
   /** «Показать ещё» у броней быть не может: список листается общим пейджером. */

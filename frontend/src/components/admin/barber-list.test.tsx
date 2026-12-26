@@ -1,9 +1,29 @@
-import { render, screen, waitFor } from '@testing-library/react'
-import { describe, expect, it } from 'vitest'
+import { render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { BarberIdentity } from '@/components/admin/barber-list'
+import { BarberIdentity, BarberList } from '@/components/admin/barber-list'
 import type { AdminBarber } from '@/lib/admin-barbers'
 import { stubImageLoading } from '@/test/image'
+
+/**
+ * jsdom не умеет открывать новую вкладку и печатает «Not implemented: navigation»
+ * на непрехваченный Ctrl/Cmd-клик по ссылке. Гасим только такой переход:
+ * проверяем обработчик строки, а не браузерную навигацию.
+ */
+function preventModifiedClickNavigation(event: MouseEvent) {
+  if (event.ctrlKey || event.metaKey) {
+    event.preventDefault()
+  }
+}
+
+beforeEach(() => {
+  document.addEventListener('click', preventModifiedClickNavigation)
+})
+
+afterEach(() => {
+  document.removeEventListener('click', preventModifiedClickNavigation)
+})
 
 /**
  * Строка барбера: фото владельца профиля, инициалы без фото и бейдж
@@ -29,6 +49,103 @@ const BARBER: AdminBarber = {
   createdAt: '2026-09-28T15:12:00+00:00',
   updatedAt: '2026-11-02T10:53:00+00:00',
 }
+
+function renderBarberList(onSelect: (barberId: string) => void) {
+  return render(
+    <BarberList
+      items={[BARBER]}
+      status="all"
+      selectedId={null}
+      offset={0}
+      pageIndex={0}
+      hasPrev={false}
+      hasNext={false}
+      isLoadingPage={false}
+      pageError={null}
+      focusTargetRef={{ current: null }}
+      onSelect={onSelect}
+      onPrev={() => {}}
+      onNext={() => {}}
+    />
+  )
+}
+
+describe('BarberList: строки-ссылки', () => {
+  it('ссылка строки таблицы выбирает один раз, а клик с модификатором — нет', async () => {
+    const user = userEvent.setup()
+    const onSelect = vi.fn()
+
+    renderBarberList(onSelect)
+
+    const table = screen.getByRole('table')
+    const rowLink = within(table).getByRole('link', {
+      name: /Артём Соколов/,
+    })
+
+    await user.keyboard('{Control>}')
+    await user.click(rowLink)
+    await user.keyboard('{/Control}')
+    await user.keyboard('{Meta>}')
+    await user.click(rowLink)
+    await user.keyboard('{/Meta}')
+
+    expect(onSelect).not.toHaveBeenCalled()
+
+    await user.click(rowLink)
+
+    expect(onSelect).toHaveBeenCalledTimes(1)
+    expect(onSelect).toHaveBeenCalledWith(BARBER.id)
+    expect(rowLink).toHaveFocus()
+  })
+
+  it('клик по ячейке вне ссылки выбирает строку один раз и фокусирует её ссылку', async () => {
+    const user = userEvent.setup()
+    const onSelect = vi.fn()
+
+    renderBarberList(onSelect)
+
+    const table = screen.getByRole('table')
+    const rowLink = within(table).getByRole('link', {
+      name: /Артём Соколов/,
+    })
+    const grade = within(table).getByText('Арт-директор')
+
+    await user.keyboard('{Control>}')
+    await user.click(grade)
+    await user.keyboard('{/Control}')
+
+    expect(onSelect).not.toHaveBeenCalled()
+
+    await user.click(grade)
+
+    expect(onSelect).toHaveBeenCalledTimes(1)
+    expect(onSelect).toHaveBeenCalledWith(BARBER.id)
+    expect(rowLink).toHaveFocus()
+  })
+
+  it('ссылка мобильной карточки: модификатор не выбирает, обычный клик выбирает', async () => {
+    const user = userEvent.setup()
+    const onSelect = vi.fn()
+
+    renderBarberList(onSelect)
+
+    const cardLink = within(screen.getByRole('list')).getByRole('link', {
+      name: /Артём Соколов/,
+    })
+
+    await user.keyboard('{Control>}')
+    await user.click(cardLink)
+    await user.keyboard('{/Control}')
+
+    expect(onSelect).not.toHaveBeenCalled()
+
+    await user.click(cardLink)
+
+    expect(onSelect).toHaveBeenCalledTimes(1)
+    expect(onSelect).toHaveBeenCalledWith(BARBER.id)
+    expect(cardLink).toHaveFocus()
+  })
+})
 
 describe('BarberIdentity: аватар', () => {
   it('показывает изображение, когда у владельца есть фото', async () => {

@@ -11,6 +11,7 @@ import { ADMIN_BARBER_REQUEST_STATUS_LABELS } from '@/lib/admin-barber-requests'
 import { barberRequestsPath, type AdminBarberRequestFilter } from '@/lib/admin-path'
 import { formatDateTime } from '@/lib/format'
 import { formatPageRange } from '@/lib/paging'
+import { isPlainClick } from '@/lib/router'
 import { cn } from '@/lib/utils'
 
 /**
@@ -76,7 +77,14 @@ export function BarberRequestList({
                   isSelected ? 'bg-muted/60' : 'hover:bg-muted/30'
                 )}
                 onClick={(event) => {
+                  if (!isPlainClick(event)) {
+                    return
+                  }
+
                   event.preventDefault()
+                  // Safari и тач не фокусируют ссылку кликом: ставим фокус
+                  // сами, чтобы экран запомнил строку-триггер для возврата.
+                  event.currentTarget.focus({ preventScroll: true })
                   onSelect(request.id)
                 }}
               >

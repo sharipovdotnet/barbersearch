@@ -242,6 +242,10 @@ test.describe('аватар кабинета: мутации', () => {
 
       await adminPage.goto(`/admin/users/${fixtures.mutationsUserId}`)
 
+      await expect(
+        adminPage.getByRole('dialog', { name: 'Пользователь' })
+      ).toBeVisible()
+
       const detail = adminPage.locator('#user-detail')
 
       await expect(detail).toBeVisible()
@@ -422,8 +426,12 @@ test.describe('аватар кабинета: мутации', () => {
 
       await adminPage.goto(`/admin/users/${MUTATIONS_USER_ID}`)
 
+      const userDialog = adminPage.getByRole('dialog', {
+        name: 'Пользователь',
+      })
       const detail = adminPage.locator('#user-detail')
 
+      await expect(userDialog).toBeVisible()
       await expect(detail).toBeVisible()
       await expect(detail.locator('[data-slot="avatar-image"]')).toHaveAttribute(
         'src',
@@ -436,6 +444,15 @@ test.describe('аватар кабинета: мутации', () => {
         detail.getByText('На проверке', { exact: true })
       ).toHaveCount(0)
 
+      // Карточка с одобренным кадром — активный слой до открытия подтверждения:
+      // проверяем её здесь, пока `alertdialog` ещё нет.
+      await expectNoBlockingViolations(
+        adminPage,
+        '/admin/users/{id} + карточка с фото @1280',
+        test.info(),
+        '[role="dialog"]'
+      )
+
       await detail.getByRole('button', { name: HIDE_PHOTO }).click()
 
       const confirm = adminPage.getByRole('alertdialog', {
@@ -447,11 +464,13 @@ test.describe('аватар кабинета: мутации', () => {
         'Фото исчезнет из шапки, поиска, карточек и списков броней. Аккаунт останется активным, вернуть фото можно здесь же.'
       )
 
-      // Новый `alertdialog` — отдельный слой: axe проверяет его имя и описание.
+      // Карточка под открытым `alertdialog` инертна и `aria-hidden`, поэтому
+      // её hover-состояния — уже фон сцены. Активный слой — подтверждение.
       await expectNoBlockingViolations(
         adminPage,
         '/admin/users/{id} + диалог «Скрыть фото?» @1280',
-        test.info()
+        test.info(),
+        '[role="alertdialog"]'
       )
 
       await confirm
@@ -465,7 +484,7 @@ test.describe('аватар кабинета: мутации', () => {
         detail.getByRole('button', { name: SHOW_PHOTO })
       ).toBeVisible()
       await expect(
-        adminPage
+        userDialog
           .getByRole('status')
           .filter({ hasText: 'Фото скрыто: его больше нет в публичных местах.' })
       ).toBeVisible()
@@ -575,7 +594,7 @@ test.describe('аватар кабинета: мутации', () => {
         .fill('e2e-mutations@barbersearch.test')
 
       const row = adminPage
-        .locator('section[aria-label="Пользователи"] li > button')
+        .locator('section[aria-label="Пользователи"] li > a')
         .filter({ hasText: 'e2e-mutations@barbersearch.test' })
 
       await expect(row).toHaveCount(1)
@@ -617,8 +636,12 @@ test.describe('аватар кабинета: мутации', () => {
 
       await adminPage.goto(`/admin/users/${MUTATIONS_USER_ID}`)
 
+      const userDialog = adminPage.getByRole('dialog', {
+        name: 'Пользователь',
+      })
       const detail = adminPage.locator('#user-detail')
 
+      await expect(userDialog).toBeVisible()
       await expect(
         detail.getByText('Фото скрыто', { exact: true })
       ).toBeVisible()
@@ -631,7 +654,7 @@ test.describe('аватар кабинета: мутации', () => {
       await detail.getByRole('button', { name: SHOW_PHOTO }).click()
 
       await expect(
-        adminPage
+        userDialog
           .getByRole('status')
           .filter({ hasText: 'Фото снова видно всем.' })
       ).toBeVisible()
