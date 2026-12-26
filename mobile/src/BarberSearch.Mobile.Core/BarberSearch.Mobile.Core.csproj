@@ -7,6 +7,8 @@
 
   <ItemGroup>
     <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.0" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="10.0.0" />
+    <PackageReference Include="Microsoft.Extensions.Http" Version="10.0.0" />
     <!--
       Локальные базы этапа 4 открываются только через SQLCipher: три файла (кэш, очередь,
       канонический слой) шифруются целиком. Microsoft.Data.Sqlite.Core не тянет нативный

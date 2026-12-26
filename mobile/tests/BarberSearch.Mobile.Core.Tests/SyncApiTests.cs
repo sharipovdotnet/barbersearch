@@ -186,7 +186,8 @@ public sealed class SyncApiTests
         var store = new FakeTokenStore();
         using var session = new TokenSession(store);
         var terminal = new StubHandler(HttpStatusCode.OK, EmptyPage());
-        var handler = new AuthenticatedHttpHandler(new NoopAuthApi(), session)
+        var coordinator = new TokenRefreshCoordinator(new NoopAuthApi(), session);
+        var handler = new AuthenticatedHttpHandler(coordinator, session)
         {
             InnerHandler = terminal,
         };

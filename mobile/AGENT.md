@@ -177,6 +177,24 @@ base addresses, `ProductionEndpoints` the production one.
   was visible, whether the sign-out event reached the page or whether the process survived, and it
   costs no request: `/me` stays one read per identity for the life of the ViewModel, the lists keep
   their existing schedule, and a 403 is never the trigger.
+- **One token refresh per app, not per handler.** `TokenRefreshCoordinator` is the only code that
+  calls `IAuthApi.RefreshAsync` and applies the result; the app registers it as a DI singleton,
+  while each typed `HttpClient` keeps its own `AuthenticatedHttpHandler` (a `DelegatingHandler` has
+  one `InnerHandler` and cannot be shared). At most one `/auth/refresh` is in flight for a session
+  across all typed clients, all handler instances and the barber onboarding. A handler records the
+  pair its request left with and, on `401`, asks the coordinator to refresh only if that pair is
+  stale: after waiting it re-checks, uses a pair another operation already rotated without a second
+  exchange, and repeats the request exactly once — a second `401` starts no third exchange. A `401`
+  from the refresh ends the session exactly once — `TokenSession.TryClearAsync` with
+  `CancellationToken.None` clears the pair and raises one `SessionEnded`; `429`, `5xx`, network
+  failures and caller cancellation do not. Cancelling one caller stops only its wait, not the
+  shared exchange, which still applies its result or clears on `401`. An exchange result is applied
+  only if the session still holds the presented pair (`PairVersion` and `SessionGeneration`), so a
+  logout or account switch while it is in flight is never resurrected; rotation raises no
+  `SessionStarted` and does not move `SessionGeneration`.
+  Onboarding after `201` uses the coordinator's forced mode, which waits out an exchange already in
+  flight and then performs its own. There is still no proactive refresh or TTL handling: expiry is
+  noticed only on `401`.
 - **«Позвонить» sits after «Перенести» and shows whenever the master has a phone.** The row takes
   `barberPhoneNumber` from the client's own `GET api/bookings`: it is the master's work phone
   (`barber_profiles.phone_number`), the same number as the public barber card, not the personal
@@ -1217,8 +1235,13 @@ base addresses, `ProductionEndpoints` the production one.
   api/barber-profiles` answers `201` with the new id, but the access token in hand was issued
   before the profile existed and its `barber_profile_id` claim is empty: without a refresh the
   cabinet would keep saying «Профиль ещё не создан» until the next sign-in. The screen therefore
-  calls `IAuthApi.RefreshAsync` and `TokenSession.ApplyAsync` right after `201`, and only then
-  offers the first salon. `409 barberProfile.create.alreadyExists` counts as success — a second
+  calls `TokenRefreshCoordinator.RefreshAsync` right after `201` — the forced mode of the shared
+  coordinator behind `AuthenticatedHttpHandler` — and only then offers the first salon. It waits
+  out any exchange already in flight and then performs its own, so onboarding never races an
+  `AuthenticatedHttpHandler` refresh and the final pair was issued after the profile existed. A
+  `401` from that exchange ends the session through the coordinator — one clear, one `SessionEnded`
+  — instead of only setting the form state; a temporary failure keeps the session.
+  `409 barberProfile.create.alreadyExists` counts as success — a second
   device or a retry after a timeout won the race — but the id is unknown, so the salon step is
   skipped and the cabinet is opened directly. A failed refresh is no reason to create the
   profile again: the `POST` already happened, so the screen offers three session states —

@@ -73,10 +73,12 @@ controller serves the browser web app.
 The pair is stored by `ITokenStore` (Core) as one JSON value; the app implements it with
 `SecureStorage` (`SecureStorageTokenStore`), and the Android backup rules exclude the encrypted
 preferences file so a restored install cannot resurrect an undecryptable pair. `TokenSession` keeps
-the pair in memory, and `AuthenticatedHttpHandler` adds `Authorization: Bearer`, refreshes once on
-a single `401` (single-flight, so two requests never rotate the same refresh token) and repeats the
-request once. A refused refresh ends the session. The Profile tab holds the sign-in form while
-there is no session, and email with “Выйти” after it.
+the pair in memory, and `AuthenticatedHttpHandler` adds `Authorization: Bearer`, refreshes on a
+single `401` and repeats the request once. The refresh runs through the DI singleton
+`TokenRefreshCoordinator`, so at most one `/auth/refresh` is in flight across all typed clients,
+handler instances and onboarding; a request whose pair was already rotated retries with the newer
+pair instead of exchanging again. A refused refresh ends the session. The Profile tab holds the
+sign-in form while there is no session, and email with “Выйти” after it.
 
 ## Search
 
@@ -444,7 +446,8 @@ Writes:
   characters), `POST api/salons/{id}/barbers` and `DELETE api/salons/{id}/barbers/{barberProfileId}`
   — «Мастера салона»; the owner cannot be detached (`409 salon.barbers.owner`).
 - `POST api/auth/refresh` — the pair is rotated right after the profile is created, because the
-  access token has no `barber_profile_id` claim yet.
+  access token has no `barber_profile_id` claim yet; onboarding goes through the shared
+  `TokenRefreshCoordinator` and forces its own exchange after any exchange already in flight.
 
 ### The bell and its badge
 

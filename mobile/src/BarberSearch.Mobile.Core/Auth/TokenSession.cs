@@ -17,6 +17,12 @@ namespace BarberSearch.Mobile.Core.Auth;
 /// про MAUI не знает, поэтому событие не пытается переключиться на UI-поток — это делает
 /// подписчик на стороне приложения.
 /// </para>
+/// <para>
+/// Пара, поколение идентичности и версия пары живут в одном неизменяемом состоянии, поэтому
+/// <see cref="Snapshot"/> согласован. Условные <see cref="TryApplyRefreshAsync"/> и
+/// <see cref="TryClearAsync"/> проверяют и меняют состояние под тем же замком, что и выход:
+/// запоздалый refresh не может вернуть пару после выхода или подменить пару другого аккаунта.
+/// </para>
 /// </remarks>
 public sealed class TokenSession : IDisposable
 {
@@ -24,19 +30,28 @@ public sealed class TokenSession : IDisposable
     private readonly ISessionDataCleaner? _dataCleaner;
 
     /// <summary>
-    /// Сериализует ленивую загрузку и записи: два запроса, стартовавших одновременно, не должны
-    /// прочитать хранилище дважды и не должны затереть только что записанную пару.
+    /// Сериализует ленивую загрузку, записи и очистку: два запроса, стартовавших одновременно,
+    /// не должны прочитать хранилище дважды, затереть только что записанную пару или вернуть
+    /// запоздалый refresh поверх выхода.
     /// </summary>
     private readonly SemaphoreSlim _stateLock = new(1, 1);
 
-    private StoredTokens? _tokens;
-    private bool _isLoaded;
+    /// <summary>
+    /// Неизменяемое состояние сессии; заменяется целиком под <see cref="_stateLock"/>.
+    /// Свойства читают его одним <c>Volatile.Read</c>, чтобы пара, поколение и версия пары
+    /// были согласованы между собой.
+    /// </summary>
+    private State _state = new(null, false, 0, 0);
 
     /// <summary>
-    /// Поколение идентичности сессии: меняется только на переходах «пара появилась» и
-    /// «пара исчезла», а не на ротации пары.
+    /// Согласованное состояние: текущая пара, признак загрузки, поколение идентичности
+    /// и версия пары.
     /// </summary>
-    private int _sessionGeneration;
+    /// <param name="Tokens">Пара токенов или <c>null</c>, если сессии нет.</param>
+    /// <param name="IsLoaded">Хранилище уже прочитано или состояние явно изменено.</param>
+    /// <param name="Generation">Поколение идентичности сессии.</param>
+    /// <param name="PairVersion">Версия пары: растёт при каждой записи и очистке пары.</param>
+    private sealed record State(StoredTokens? Tokens, bool IsLoaded, int Generation, long PairVersion);
 
     /// <summary>
     /// Создаёт сессию над хранилищем.
@@ -69,7 +84,7 @@ public sealed class TokenSession : IDisposable
     /// <remarks>
     /// <para>
     /// Поднимается только на переходе «не вошли» → «вошли», то есть при входе и регистрации,
-    /// но не при продлении пары: <c>AuthenticatedHttpHandler</c> применяет новую пару на
+    /// но не при продлении пары: <see cref="TokenRefreshCoordinator"/> применяет новую пару на
     /// каждом refresh, и событие на каждый refresh заставляло бы клиентов заново
     /// регистрировать устройство по несколько раз за сессию.
     /// </para>
@@ -88,7 +103,7 @@ public sealed class TokenSession : IDisposable
     /// До <see cref="EnsureLoadedAsync"/> свойство отражает только состояние в памяти; экран
     /// сначала ждёт загрузку, иначе на старте он на мгновение показал бы форму входа.
     /// </remarks>
-    public bool IsAuthenticated => _tokens is not null;
+    public bool IsAuthenticated => Volatile.Read(ref _state).Tokens is not null;
 
     /// <summary>
     /// Проверяет сессию, при необходимости прочитав её из хранилища.
@@ -110,22 +125,41 @@ public sealed class TokenSession : IDisposable
     /// <summary>
     /// Текущий access-токен или <c>null</c>, если сессии нет.
     /// </summary>
-    public string? AccessToken => _tokens?.AccessToken;
+    public string? AccessToken => Volatile.Read(ref _state).Tokens?.AccessToken;
 
     /// <summary>
     /// Текущий refresh-токен или <c>null</c>, если сессии нет.
     /// </summary>
-    public string? RefreshToken => _tokens?.RefreshToken;
+    public string? RefreshToken => Volatile.Read(ref _state).Tokens?.RefreshToken;
 
     /// <summary>
     /// Поколение идентичности сессии: меняется только когда пара появляется или исчезает.
     /// </summary>
     /// <remarks>
-    /// Ротация пары (<c>AuthenticatedHttpHandler</c>) поколение не двигает: это тот же
-    /// пользователь. Поколение живёт в памяти процесса: после перезапуска ViewModel'и
-    /// создаются заново, и сравнивать нечего.
+    /// Ротация пары (<see cref="TokenRefreshCoordinator"/> через <see cref="TryApplyRefreshAsync"/>)
+    /// поколение не двигает: это тот же пользователь. Поколение живёт в памяти процесса: после
+    /// перезапуска ViewModel'и создаются заново, и сравнивать нечего.
     /// </remarks>
-    public int SessionGeneration => Volatile.Read(ref _sessionGeneration);
+    public int SessionGeneration => Volatile.Read(ref _state).Generation;
+
+    /// <summary>
+    /// Возвращает согласованный снимок текущего состояния сессии: пару, поколение и версию пары.
+    /// </summary>
+    /// <remarks>
+    /// Все четыре значения читаются из одного неизменяемого состояния, поэтому снимок не может
+    /// смешать пару одного момента с поколением или версией другого.
+    /// </remarks>
+    /// <returns>Снимок сессии на момент вызова.</returns>
+    public TokenSessionSnapshot Snapshot()
+    {
+        var state = Volatile.Read(ref _state);
+
+        return new TokenSessionSnapshot(
+            state.Tokens?.AccessToken,
+            state.Tokens?.RefreshToken,
+            state.Generation,
+            state.PairVersion);
+    }
 
     /// <summary>
     /// Читает пару из хранилища ровно один раз.
@@ -137,7 +171,7 @@ public sealed class TokenSession : IDisposable
     /// <param name="cancellationToken">Токен отмены.</param>
     public async Task EnsureLoadedAsync(CancellationToken cancellationToken = default)
     {
-        if (_isLoaded)
+        if (Volatile.Read(ref _state).IsLoaded)
         {
             return;
         }
@@ -146,13 +180,16 @@ public sealed class TokenSession : IDisposable
 
         try
         {
-            if (_isLoaded)
+            var state = Volatile.Read(ref _state);
+
+            if (state.IsLoaded)
             {
                 return;
             }
 
-            _tokens = await _tokenStore.ReadAsync(cancellationToken).ConfigureAwait(false);
-            _isLoaded = true;
+            var tokens = await _tokenStore.ReadAsync(cancellationToken).ConfigureAwait(false);
+
+            Volatile.Write(ref _state, new State(tokens, true, state.Generation, state.PairVersion));
         }
         finally
         {
@@ -165,7 +202,10 @@ public sealed class TokenSession : IDisposable
     /// </summary>
     /// <remarks>
     /// Память обновляется до записи: сессия уже действует, и сбой хранилища не должен
-    /// оставлять приложение в состоянии «токены есть, но непонятно где».
+    /// оставлять приложение в состоянии «токены есть, но непонятно где». Состояние и хранилище
+    /// меняются под одним замком: выход не может вклиниться между ними и оставить в хранилище
+    /// пару, которой уже нет в памяти. Применение безусловное; для refresh координатор использует
+    /// <see cref="TryApplyRefreshAsync"/>.
     /// </remarks>
     /// <param name="tokens">Ответ <c>login</c> или <c>refresh</c>.</param>
     /// <param name="cancellationToken">Токен отмены.</param>
@@ -190,22 +230,24 @@ public sealed class TokenSession : IDisposable
 
         try
         {
-            wasAuthenticated = _tokens is not null;
+            var state = Volatile.Read(ref _state);
 
-            if (!wasAuthenticated)
-            {
-                Interlocked.Increment(ref _sessionGeneration);
-            }
+            wasAuthenticated = state.Tokens is not null;
 
-            _tokens = stored;
-            _isLoaded = true;
+            Volatile.Write(
+                ref _state,
+                new State(
+                    stored,
+                    true,
+                    wasAuthenticated ? state.Generation : state.Generation + 1,
+                    state.PairVersion + 1));
+
+            await _tokenStore.SaveAsync(stored, cancellationToken).ConfigureAwait(false);
         }
         finally
         {
             _stateLock.Release();
         }
-
-        await _tokenStore.SaveAsync(stored, cancellationToken).ConfigureAwait(false);
 
         if (!wasAuthenticated)
         {
@@ -235,15 +277,17 @@ public sealed class TokenSession : IDisposable
 
         try
         {
-            wasAuthenticated = _tokens is not null;
+            var state = Volatile.Read(ref _state);
 
-            if (!wasAuthenticated)
-            {
-                Interlocked.Increment(ref _sessionGeneration);
-            }
+            wasAuthenticated = state.Tokens is not null;
 
-            _tokens = tokens;
-            _isLoaded = true;
+            Volatile.Write(
+                ref _state,
+                new State(
+                    tokens,
+                    true,
+                    wasAuthenticated ? state.Generation : state.Generation + 1,
+                    state.PairVersion + 1));
         }
         finally
         {
@@ -265,6 +309,10 @@ public sealed class TokenSession : IDisposable
     /// с прошлого запуска, когда загрузка ещё не успела произойти.
     /// </para>
     /// <para>
+    /// Очистка безусловная; очистку, привязанную к предъявленной паре, делает
+    /// <see cref="TryClearAsync"/>.
+    /// </para>
+    /// <para>
     /// После хранилища пары стирается пользовательский локальный кэш, если передан очиститель.
     /// Очистка не отменяется вместе с сессией и её сбой не отменяет <see cref="SessionEnded"/>:
     /// пользовательские данные не должны пережить выход, а сам кэш — вспомогательная копия.
@@ -279,23 +327,154 @@ public sealed class TokenSession : IDisposable
 
         try
         {
-            wasAuthenticated = _tokens is not null;
+            var state = Volatile.Read(ref _state);
 
-            if (wasAuthenticated)
-            {
-                Interlocked.Increment(ref _sessionGeneration);
-            }
+            wasAuthenticated = state.Tokens is not null;
 
-            _tokens = null;
-            _isLoaded = true;
+            Volatile.Write(
+                ref _state,
+                new State(
+                    null,
+                    true,
+                    wasAuthenticated ? state.Generation + 1 : state.Generation,
+                    state.PairVersion + 1));
+
+            await _tokenStore.ClearAsync(cancellationToken).ConfigureAwait(false);
         }
         finally
         {
             _stateLock.Release();
         }
 
-        await _tokenStore.ClearAsync(cancellationToken).ConfigureAwait(false);
+        await FinishClearAsync(wasAuthenticated).ConfigureAwait(false);
+    }
 
+    /// <summary>
+    /// Применяет пару, выданную refresh, только если сессия всё ещё содержит ту же пару
+    /// (ожидаемый снимок) и поколение. Ротация не двигает <see cref="SessionGeneration"/>
+    /// и не поднимает события.
+    /// </summary>
+    /// <remarks>
+    /// Проверка и запись идут под тем же замком, что и <see cref="ClearAsync"/>: выход или вход
+    /// другого аккаунта после предъявления пары серверу не может быть перекрыт запоздалым
+    /// ответом refresh.
+    /// </remarks>
+    /// <param name="expected">Снимок, с которым refresh ушёл на сервер.</param>
+    /// <param name="tokens">Ответ сервера на refresh.</param>
+    /// <param name="cancellationToken">Токен отмены.</param>
+    /// <returns>
+    /// <c>true</c>, если пара применена; <c>false</c>, если сессия уже держит другую пару.
+    /// </returns>
+    /// <exception cref="ArgumentNullException">
+    /// <paramref name="tokens"/> равен <c>null</c>.
+    /// </exception>
+    /// <exception cref="InvalidOperationException">
+    /// Сервер вернул access-токен без refresh: продолжать с половиной пары нельзя.
+    /// </exception>
+    public async Task<bool> TryApplyRefreshAsync(
+        TokenSessionSnapshot expected,
+        TokenResponse tokens,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(tokens);
+
+        if (string.IsNullOrWhiteSpace(tokens.RefreshToken))
+        {
+            throw new InvalidOperationException("The API returned an access token without a refresh token.");
+        }
+
+        var stored = new StoredTokens(tokens.AccessToken, tokens.RefreshToken);
+
+        await _stateLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+
+        try
+        {
+            var state = Volatile.Read(ref _state);
+
+            if (!Matches(state, expected))
+            {
+                return false;
+            }
+
+            Volatile.Write(
+                ref _state,
+                new State(stored, true, state.Generation, state.PairVersion + 1));
+
+            await _tokenStore.SaveAsync(stored, cancellationToken).ConfigureAwait(false);
+
+            return true;
+        }
+        finally
+        {
+            _stateLock.Release();
+        }
+    }
+
+    /// <summary>
+    /// Очищает сессию, только если она всё ещё та же пара/поколение, что предъявлялась в refresh.
+    /// Возвращает <c>true</c>, если очистка выполнена (и <see cref="SessionEnded"/> поднят как
+    /// в <see cref="ClearAsync"/>).
+    /// </summary>
+    /// <remarks>
+    /// Условная очистка не даёт запоздалому <c>401</c> завершить сессию, которая уже сменилась:
+    /// проверка и запись идут под тем же замком, что и <see cref="ClearAsync"/>, поэтому
+    /// <see cref="SessionEnded"/> поднимается ровно один раз для той пары, которая была предъявлена.
+    /// </remarks>
+    /// <param name="expected">Снимок пары, предъявленной серверу.</param>
+    /// <param name="cancellationToken">Токен отмены; при <c>401</c> координатор передаёт <c>None</c>.</param>
+    /// <returns>
+    /// <c>true</c>, если сессия очищена; <c>false</c>, если она уже другого поколения или пары.
+    /// </returns>
+    public async Task<bool> TryClearAsync(
+        TokenSessionSnapshot expected,
+        CancellationToken cancellationToken = default)
+    {
+        await _stateLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+
+        try
+        {
+            var state = Volatile.Read(ref _state);
+
+            if (!Matches(state, expected))
+            {
+                return false;
+            }
+
+            Volatile.Write(
+                ref _state,
+                new State(null, true, state.Generation + 1, state.PairVersion + 1));
+
+            await _tokenStore.ClearAsync(cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            _stateLock.Release();
+        }
+
+        await FinishClearAsync(wasAuthenticated: true).ConfigureAwait(false);
+
+        return true;
+    }
+
+    /// <summary>
+    /// Проверяет, что состояние всё ещё держит пару из ожидаемого снимка.
+    /// </summary>
+    private static bool Matches(State state, TokenSessionSnapshot expected) =>
+        state.Tokens is not null
+        && !string.IsNullOrEmpty(expected.RefreshToken)
+        && state.Generation == expected.SessionGeneration
+        && state.PairVersion == expected.PairVersion
+        && string.Equals(state.Tokens.RefreshToken, expected.RefreshToken, StringComparison.Ordinal);
+
+    /// <summary>
+    /// Доводит завершение сессии: чистит пользовательский кэш и поднимает <see cref="SessionEnded"/>.
+    /// </summary>
+    /// <remarks>
+    /// Вызывается после освобождения <see cref="_stateLock"/>: очиститель и подписчики не должны
+    /// выполняться под замком, который сами могут попытаться взять.
+    /// </remarks>
+    private async Task FinishClearAsync(bool wasAuthenticated)
+    {
         if (_dataCleaner is not null)
         {
             try
@@ -326,3 +505,16 @@ public sealed class TokenSession : IDisposable
     /// </remarks>
     public void Dispose() => _stateLock.Dispose();
 }
+
+/// <summary>
+/// Снимок сессии: пара, идентичность и версия пары.
+/// </summary>
+/// <param name="AccessToken">Access-токен на момент снимка или <c>null</c>, если сессии нет.</param>
+/// <param name="RefreshToken">Refresh-токен на момент снимка или <c>null</c>, если сессии нет.</param>
+/// <param name="SessionGeneration">Поколение идентичности сессии на момент снимка.</param>
+/// <param name="PairVersion">Версия пары: растёт при каждой записи и очистке пары.</param>
+public readonly record struct TokenSessionSnapshot(
+    string? AccessToken,
+    string? RefreshToken,
+    int SessionGeneration,
+    long PairVersion);

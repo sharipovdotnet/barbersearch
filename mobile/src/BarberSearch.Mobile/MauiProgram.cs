@@ -167,6 +167,10 @@ public static partial class MauiProgram
             services => services.GetRequiredService<SealedTokenStore>());
         builder.Services.AddSingleton<TokenSession>();
 
+        // Общий обмен refresh — один на приложение: координатор singleton, обработчик transient
+        // на каждую цепочку клиента. Иначе у каждого клиента свой обмен, и сервер отзывает цепочку.
+        builder.Services.AddTokenRefresh();
+
         // Быстрый вход по биометрии: настройки и блоб лежат в приложении, ключ данных — в
         // Keystore/Keychain через порт Core. Сервис синглтон: состояние привязки и счётчик
         // неудач должны быть одни на всё приложение.
@@ -194,8 +198,7 @@ public static partial class MauiProgram
         // право на отзыв даёт ключ устройства), регистрация — с Bearer, пользователя сервер
         // берёт из токена. Один класс PinSignInApi реализует оба порта.
         builder.Services.AddHttpClient<IPinSignInApi, PinSignInApi>(ConfigureHttpClient);
-        builder.Services.AddHttpClient<IPinDeviceApi, PinSignInApi>(ConfigureHttpClient)
-            .AddHttpMessageHandler<AuthenticatedHttpHandler>();
+        builder.Services.AddAuthenticatedHttpClient<IPinDeviceApi, PinSignInApi>(ConfigureHttpClient);
         builder.Services.AddSingleton<PinSignInService>();
 
         // Push настраивается один раз на старте: Android читает push.json и, если он есть,
@@ -235,35 +238,25 @@ public static partial class MauiProgram
         // вызывал бы сам себя, а выход отправлял бы уже отозванный access-токен.
         builder.Services.AddHttpClient<IAuthApi, AuthApi>(ConfigureHttpClient);
 
-        // Обработчик носит Bearer и продлевает пару; клиентов с ним может быть несколько,
-        // но refresh в нём один — через семафор внутри экземпляра.
-        builder.Services.AddTransient<AuthenticatedHttpHandler>();
-
-        builder.Services.AddHttpClient<IAccountApi, AccountApi>(ConfigureHttpClient)
-            .AddHttpMessageHandler<AuthenticatedHttpHandler>();
+        builder.Services.AddAuthenticatedHttpClient<IAccountApi, AccountApi>(ConfigureHttpClient);
 
         // Аватар — тот же аккаунт с Bearer, но отдельная точка внедрения: кабинет зависит
         // от интерфейса аватара, а не от всего клиента аккаунта.
-        builder.Services.AddHttpClient<IAccountAvatarApi, AccountApi>(ConfigureHttpClient)
-            .AddHttpMessageHandler<AuthenticatedHttpHandler>();
+        builder.Services.AddAuthenticatedHttpClient<IAccountAvatarApi, AccountApi>(ConfigureHttpClient);
 
         // Избранное — чтение и две записи с Bearer: список принадлежит владельцу токена,
         // а antiforgery-фильтр пропускает такой запрос без X-CSRF-TOKEN.
-        builder.Services.AddHttpClient<IFavoritesApi, FavoritesApi>(ConfigureHttpClient)
-            .AddHttpMessageHandler<AuthenticatedHttpHandler>();
+        builder.Services.AddAuthenticatedHttpClient<IFavoritesApi, FavoritesApi>(ConfigureHttpClient);
 
         // Бронь — второе чтение/запись с Bearer; публичные карточка и слоты остаются анонимными.
-        builder.Services.AddHttpClient<IBookingsApi, BookingsApi>(ConfigureHttpClient)
-            .AddHttpMessageHandler<AuthenticatedHttpHandler>();
+        builder.Services.AddAuthenticatedHttpClient<IBookingsApi, BookingsApi>(ConfigureHttpClient);
 
         // Отзыв — третья запись с Bearer: автора сервер берёт из токена, мастера — из брони.
-        builder.Services.AddHttpClient<IReviewsApi, ReviewsApi>(ConfigureHttpClient)
-            .AddHttpMessageHandler<AuthenticatedHttpHandler>();
+        builder.Services.AddAuthenticatedHttpClient<IReviewsApi, ReviewsApi>(ConfigureHttpClient);
 
         // Чат поддержки — чтение и запись с Bearer: владельца обращения сервер берёт из
         // токена, а чужое обращение неотличимо от несуществующего и отвечает 404.
-        builder.Services.AddHttpClient<ISupportApi, SupportApi>(ConfigureHttpClient)
-            .AddHttpMessageHandler<AuthenticatedHttpHandler>();
+        builder.Services.AddAuthenticatedHttpClient<ISupportApi, SupportApi>(ConfigureHttpClient);
 
         // Счётчик непрочитанных сообщений поддержки — одно состояние на всё приложение:
         // его читают страницы и платформенные рендереры вкладки, поэтому сервис синглтон,
@@ -272,65 +265,48 @@ public static partial class MauiProgram
 
         // Заявка на роль мастера — чтение и запись с Bearer: роль сервер берёт из токена,
         // а antiforgery-фильтр пропускает такой запрос без X-CSRF-TOKEN.
-        builder.Services.AddHttpClient<IBarberRequestsApi, BarberRequestsApi>(ConfigureHttpClient)
-            .AddHttpMessageHandler<AuthenticatedHttpHandler>();
+        builder.Services.AddAuthenticatedHttpClient<IBarberRequestsApi, BarberRequestsApi>(ConfigureHttpClient);
 
         // Регистрация push-устройства — тоже с Bearer: пользователя сервер берёт из токена.
-        builder.Services.AddHttpClient<IPushApi, PushApi>(ConfigureHttpClient)
-            .AddHttpMessageHandler<AuthenticatedHttpHandler>();
+        builder.Services.AddAuthenticatedHttpClient<IPushApi, PushApi>(ConfigureHttpClient);
 
         // Админская сводка — чтение с Bearer: роль администратора сервер берёт из токена,
         // и без неё ответ 403. Клиент один на все разделы администрирования.
-        builder.Services.AddHttpClient<IAdminSummaryApi, AdminSummaryApi>(ConfigureHttpClient)
-            .AddHttpMessageHandler<AuthenticatedHttpHandler>();
+        builder.Services.AddAuthenticatedHttpClient<IAdminSummaryApi, AdminSummaryApi>(ConfigureHttpClient);
 
         // Очереди модерации — свои клиенты по разделам: у каждого свой набор чтений и решений,
         // а Bearer, роль и 403 у них общие. Сводка остаётся одна: числа считает сервер.
-        builder.Services.AddHttpClient<IAdminReviewsApi, AdminReviewsApi>(ConfigureHttpClient)
-            .AddHttpMessageHandler<AuthenticatedHttpHandler>();
-        builder.Services.AddHttpClient<IAdminPhotosApi, AdminPhotosApi>(ConfigureHttpClient)
-            .AddHttpMessageHandler<AuthenticatedHttpHandler>();
-        builder.Services.AddHttpClient<IAdminMastersApi, AdminMastersApi>(ConfigureHttpClient)
-            .AddHttpMessageHandler<AuthenticatedHttpHandler>();
-        builder.Services.AddHttpClient<IAdminRequestsApi, AdminRequestsApi>(ConfigureHttpClient)
-            .AddHttpMessageHandler<AuthenticatedHttpHandler>();
+        builder.Services.AddAuthenticatedHttpClient<IAdminReviewsApi, AdminReviewsApi>(ConfigureHttpClient);
+        builder.Services.AddAuthenticatedHttpClient<IAdminPhotosApi, AdminPhotosApi>(ConfigureHttpClient);
+        builder.Services.AddAuthenticatedHttpClient<IAdminMastersApi, AdminMastersApi>(ConfigureHttpClient);
+        builder.Services.AddAuthenticatedHttpClient<IAdminRequestsApi, AdminRequestsApi>(ConfigureHttpClient);
 
         // Очередь обращений в поддержку — чтение и записи с Bearer: роль администратора
         // сервер берёт из токена, поэтому клиент и мастер получают 403, а аноним — 401.
-        builder.Services.AddHttpClient<IAdminSupportApi, AdminSupportApi>(ConfigureHttpClient)
-            .AddHttpMessageHandler<AuthenticatedHttpHandler>();
+        builder.Services.AddAuthenticatedHttpClient<IAdminSupportApi, AdminSupportApi>(ConfigureHttpClient);
 
         // Превью модерации: раздача media отдаёт неодобренный кадр только администратору,
         // поэтому байты читает приложение, а не загрузчик картинок платформы без заголовков.
-        builder.Services.AddHttpClient<IAdminMediaApi, AdminMediaApi>(ConfigureHttpClient)
-            .AddHttpMessageHandler<AuthenticatedHttpHandler>();
+        builder.Services.AddAuthenticatedHttpClient<IAdminMediaApi, AdminMediaApi>(ConfigureHttpClient);
 
         // Кабинет мастера — шесть клиентов по разделам: записи и действия над ними, форма
         // записи клиента, расписание, карточка с прайсом, инбокс и статистика. Роль и профиль
         // мастер сервер берёт из токена, поэтому все шесть идут с Bearer и без X-CSRF-TOKEN.
-        builder.Services.AddHttpClient<IBarberBookingsApi, BarberBookingsApi>(ConfigureHttpClient)
-            .AddHttpMessageHandler<AuthenticatedHttpHandler>();
-        builder.Services.AddHttpClient<IBarberClientsApi, BarberClientsApi>(ConfigureHttpClient)
-            .AddHttpMessageHandler<AuthenticatedHttpHandler>();
-        builder.Services.AddHttpClient<IBarberScheduleApi, BarberScheduleApi>(ConfigureHttpClient)
-            .AddHttpMessageHandler<AuthenticatedHttpHandler>();
-        builder.Services.AddHttpClient<IBarberProfileApi, BarberProfileApi>(ConfigureHttpClient)
-            .AddHttpMessageHandler<AuthenticatedHttpHandler>();
-        builder.Services.AddHttpClient<IBarberNotificationsApi, BarberNotificationsApi>(ConfigureHttpClient)
-            .AddHttpMessageHandler<AuthenticatedHttpHandler>();
+        builder.Services.AddAuthenticatedHttpClient<IBarberBookingsApi, BarberBookingsApi>(ConfigureHttpClient);
+        builder.Services.AddAuthenticatedHttpClient<IBarberClientsApi, BarberClientsApi>(ConfigureHttpClient);
+        builder.Services.AddAuthenticatedHttpClient<IBarberScheduleApi, BarberScheduleApi>(ConfigureHttpClient);
+        builder.Services.AddAuthenticatedHttpClient<IBarberProfileApi, BarberProfileApi>(ConfigureHttpClient);
+        builder.Services.AddAuthenticatedHttpClient<IBarberNotificationsApi, BarberNotificationsApi>(ConfigureHttpClient);
 
         // Статистика — чтение с Bearer: профиль мастера сервер берёт из claim, а id в пути
         // не передаётся, поэтому чужую статистику прочитать нечем.
-        builder.Services.AddHttpClient<IBarberStatisticsApi, BarberStatisticsApi>(ConfigureHttpClient)
-            .AddHttpMessageHandler<AuthenticatedHttpHandler>();
+        builder.Services.AddAuthenticatedHttpClient<IBarberStatisticsApi, BarberStatisticsApi>(ConfigureHttpClient);
 
         // Создание своего салона и подсказки адреса — тоже кабинет с Bearer: профиль барбера
         // сервер берёт из токена, поэтому X-CSRF-TOKEN не нужен, а создать место можно только
         // владельцу. Города подсказываются анонимным клиентом «Поиска» и остаются как есть.
-        builder.Services.AddHttpClient<ISalonsApi, SalonsApi>(ConfigureHttpClient)
-            .AddHttpMessageHandler<AuthenticatedHttpHandler>();
-        builder.Services.AddHttpClient<IAddressesApi, AddressesApi>(ConfigureHttpClient)
-            .AddHttpMessageHandler<AuthenticatedHttpHandler>();
+        builder.Services.AddAuthenticatedHttpClient<ISalonsApi, SalonsApi>(ConfigureHttpClient);
+        builder.Services.AddAuthenticatedHttpClient<IAddressesApi, AddressesApi>(ConfigureHttpClient);
 
         builder.Services.AddHttpClient<IBarberSearchApi, BarberSearchApi>(ConfigureHttpClient);
 
@@ -432,8 +408,7 @@ public static partial class MauiProgram
         builder.Services.AddSingleton<ISyncStore>(static services => new SqliteSyncStore(
             services.GetRequiredService<ISqliteConnectionFactory>(),
             services.GetRequiredService<TimeProvider>()));
-        builder.Services.AddHttpClient<ISyncApi, SyncApi>(ConfigureHttpClient)
-            .AddHttpMessageHandler<AuthenticatedHttpHandler>();
+        builder.Services.AddAuthenticatedHttpClient<ISyncApi, SyncApi>(ConfigureHttpClient);
         builder.Services.AddSingleton<SyncEvents>();
         builder.Services.AddSingleton<ISyncEvents>(
             static services => services.GetRequiredService<SyncEvents>());
