@@ -90,7 +90,7 @@ public partial class AppShell : Shell
 			BarberRequestPage.Route,
 			new PageRouteFactory<BarberRequestPage>(services));
 
-		// Кабинет мастера — один экран с четырьмя разделами, тоже поверх стека «Профиля»:
+		// Кабинет мастера — один экран с пятью разделами, тоже поверх стека «Профиля»:
 		// маршрут у кабинета один, а разделы переключаются внутри страницы. Дочерние экраны
 		// кабинета открываются поверх него и закрываются возвратом, поэтому кабинет
 		// перечитывает /me и активирует свой раздел на Pop.
@@ -113,8 +113,8 @@ public partial class AppShell : Shell
 			BarberCabinetRoutes.Notifications,
 			new PageRouteFactory<BarberNotificationsPage>(services));
 
-		// Статистика — дочерняя страница кабинета, а не пятый раздел: шапка открывает её
-		// иконкой, и на 320 pt кабинет по-прежнему остаётся экраном с четырьмя разделами.
+		// Статистика — дочерняя страница кабинета, а не шестой раздел: шапка открывает её
+		// иконкой, и на 320 pt кабинет по-прежнему остаётся экраном с пятью разделами.
 		Routing.RegisterRoute(
 			BarberCabinetRoutes.Statistics,
 			new PageRouteFactory<BarberStatisticsPage>(services));

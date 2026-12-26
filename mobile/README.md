@@ -6,8 +6,9 @@ The app is the **client** half of the product: search for a barber, the public c
 grid, booking, the customer's bookings, favourites, the «Сообщения» hub with its «Поддержка»
 chat and an unread badge on the Messages tab, and — on Android — push reminders about a
 confirmed visit. An administrator also gets the moderation queues
-on the phone (see «Admin queues» below), and a barber gets the cabinet — bookings, schedule, salons
-and the public card (see «Кабинет мастера» below). The web keeps the professional surface that is
+on the phone (see «Admin queues» below), and a barber gets the cabinet — five sections starting
+with «Главная», then bookings, schedule, salons and the public card (see «Кабинет мастера» below).
+The web keeps the professional surface that is
 not a phone job: importing old bookings, managing its barbers, and the notification settings; the
 rest of the admin section stays there too.
 
@@ -339,11 +340,12 @@ values follow the same rule — “professional”, never “barber” or “mas
 
 ## «Кабинет мастера» (the barber cabinet)
 
-The barber's working screen: the selected day's bookings, the weekly schedule, the salons where the
-person works and the public card — one screen with four sections switched by its own fixed bottom
-tab bar, opened from «Профиль» and pushed over its stack with the Shell tab and navigation bars
-hidden (the role is rare, so it is not a fifth tab). The
-barber statistics page is a child page over that cabinet, opened from its header; the admin
+The barber's working screen: «Главная» first — today's summary, the next client and two quick
+actions — then the selected day's bookings, the weekly schedule, the salons where the person works
+and the public card. It is one screen with five sections switched by its own fixed bottom tab bar,
+opened from «Профиль» and pushed over its stack with the Shell tab and navigation bars hidden (the
+role is rare, so it is not a fifth tab). A barber landing in the cabinet opens «Главная», the first
+section. The barber statistics page is a child page over that cabinet, opened from its header; the admin
 statistics section stays on the web. The web cabinet is the reference for structure, states and wording; the mobile
 adaptations are recorded in `AGENT.md` §5.
 
@@ -357,7 +359,8 @@ adaptations are recorded in `AGENT.md` §5.
   navigated elsewhere is not pulled away. Without a usable cached profile (offline after a
   quick-sign-in unlock, for example) it stays on the current screen — «Профиль» at sign-in —
   instead of landing. A push-notification tap keeps its own target, and a background resume or
-  the Shell rebuild after a language change does not run the landing again.
+  the Shell rebuild after a language change does not run the landing again. The cabinet itself
+  always opens on its first section, «Главная».
 - `GET api/users/me` answers `role: "Barber"` → a «Кабинет мастера» card-row in «Профиль», under
   the person card, with «Записи клиентов, расписание и прайс».
 - The row is drawn for a barber without a profile too: the cabinet explains that the profile is
@@ -373,6 +376,7 @@ adaptations are recorded in `AGENT.md` §5.
 
 | Section | What it does |
 |---|---|
+| «Главная» | The first and default section, the cabinet's landing screen: a greeting built from the profile's display name, the current date, a pending-review notice until the profile is verified, today's summary and next client (the same rules as the «Записи» day feed, on the device's local date), the empty-day text and an error state with «Повторить» and auto-retry. Two quick actions: «Записать клиента» opens the create-booking page with the bookings section as its owner; «Открыть записи» switches to «Записи». No offline cache; the 30-second timer refreshes the summary silently. |
 | «Записи» | Two segments, «Записи» and «История». «Записи» is a date-driven schedule: the selected device day's bookings, built from the loaded upcoming pages (and, for today, the past first page), with the day header, summary, free windows, next client and actions. A horizontal strip of up to 14 date cards (capped at today+90, so it is shorter near the horizon; 58 pt wide, at least 84 pt tall, an uppercase month label, the day, the weekday and a dot for days with loaded bookings) scrolls the selected card into view. A native «Календарь» picker in the segment row accepts today through today+90 inclusive, and a calendar date outside the strip shifts the window so it is roughly the third card (never before today). The selected date survives a switch to «История» and back; past dates live only in «История», and a day rollover clamps the selection to the new today. Confirm, complete, no-show, cancel with a reason, reschedule, note and price; «Записать клиента» is offered by the schedule but not by «История»; a client's phone is a `tel:` link. The date strip, day header and «Записать клиента» stay fixed above the scrolled list. The schedule re-reads itself every 30 seconds and re-covers the strip, while «История» keeps its pager and re-reads its first page when opened. Its reads (activation, auto-refresh, pull-to-refresh, retry, date selection and History paging) are serialized, and a silent refresh keeps the loaded tail pages while the cursor chain is unchanged. Upcoming bookings are loaded in ascending `startAt` pages until they cover the strip and the selected day (at most 20 pages), with no server API change. When coverage is incomplete (the 20-page cap, a repeated cursor, a failed page or offline cache holding only the first page), the day shows «Не удалось загрузить ещё записи.» instead of «Ближайших записей нет.». In «История» a failed next page keeps the rows and shows the reason; «Дальше» retries it. |
 | «Расписание» | The weekly template per salon, Monday to Sunday (working day or day off, hours), «Заполнить будни», one `PUT` for the whole week, the `409` conflict panel with the affected visits and «Всё равно сохранить», date exceptions and time offs. |
 | «Салоны» | The profile's attachments with their moderation status, the primary salon («Сделать основным»), a public-catalog search for a new place, «Создать салон» for the barber's own place (the web's five place-kind radio cards with their hints, catalogue flag, name, city/address with suggestions, country, time zone, coordinates, phone, website), and, for the owner, «Изменить данные» (address, time zone and contacts in one form, with the same city/address suggestions as «Создать салон», sent as the web's two `PUT`s), «Часы работы» (a separate page with the seven-day week — day off and start/end times per day, a weekday 10:00–20:00 template when the hours are not set, one `PUT` for the whole week behind a «Сохранить» pinned to the bottom, the web's message naming the barbers whose schedules fall outside the new frame, and «Сбросить часы» behind a native confirmation) and «Мастера салона» (a name-or-email search from three characters — 100 maximum, 300 ms debounce — with «Добавить» on each candidate above the roster, then the attached barbers under «Работают в салоне», the owner badge and «Открепить» for everyone but the owner, after a native confirmation). The hours button is shown only when the server sends `workingHours` at all, like the web card (an explicit `null` still counts as sent — it means "not set"; only a missing field is an old server). Cards also keep call and map. «Создать салон» and «Добавить салон» stay fixed above the list while it scrolls. |
@@ -1413,7 +1417,7 @@ errors), payload parsing and the «Записи» route, and the «Профил�
 denied/unavailable texts and the no-hint rule for a transient failure — 47 new cases. The
 booking-creation event adds two payload-routing cases (a `booking.created` tap opens «Записи»,
 with or without `bookingId`), and the barber confirmation, cancellation and reschedule events add
-three more. The cabinet slice adds the gate and the four section ViewModels, the seven child
+three more. The cabinet slice adds the gate and the five section ViewModels, the seven child
 screens' ViewModels and the five cabinet API clients. The
 specialization-grouping slice adds the catalogue order over the API one, the preserved API order
 inside a category, omitted empty categories, the six Russian and English category titles, and the

@@ -29,10 +29,11 @@ photos, profiles awaiting verification and requests to become a professional, an
 or reopens customer support requests in «Обращения». An administrator lands on the admin hub at
 app launch and after sign-in.
 
-The professional cabinet is on the phone for a barber: one screen with four sections — client
-bookings, the weekly schedule, the places of work and the public card — switched by its own fixed
-bottom tab bar and opened from «Профиль»; a barber also lands there at app launch and after
-sign-in, while a customer stays on «Поиск».
+The professional cabinet is on the phone for a barber: one screen with five sections — «Главная»
+(today's summary, the next client and two quick actions), client bookings, the weekly schedule, the
+places of work and the public card — switched by its own fixed bottom tab bar and opened from
+«Профиль»; a barber also lands there at app launch and after sign-in, so the cabinet opens on its
+landing screen «Главная», while a customer stays on «Поиск».
 The barber statistics page is a child page over that cabinet, entered from its header; the admin
 statistics section stays on the web. The web also keeps the professional surface that is not a phone job:
 importing old bookings and the notification and Telegram settings. The rest of the admin section —
@@ -1117,12 +1118,13 @@ base addresses, `ProductionEndpoints` the production one.
   does not re-run the landing. The landing is only the initial screen: the account keeps its
   customer tabs, and «Профиль» stays reachable.
 
-- **One screen with four sections, not four pages.** `BarberCabinetPage` owns the header — title
-  22, subtitle, a 44×44 bell with the unread badge — a fixed four-tab bar at the bottom and the
+- **One screen with five sections, not five pages.** `BarberCabinetPage` owns the header — title
+  22, subtitle, a 44×44 bell with the unread badge — a fixed five-tab bar at the bottom and the
   section area. The sections are `ContentView`s with their own `BindingContext`
-  (`BarberBookingsView`, `BarberScheduleView`, `BarberSalonsView`, `BarberProfileView`), listed
-  once in the page with their tab title, lucide icon and a DI factory; the tabs are built from that
-  list, so a section is one line and the four cells keep equal width. They implement one contract,
+  (`BarberHomeView`, `BarberBookingsView`, `BarberScheduleView`, `BarberSalonsView`,
+  `BarberProfileView`), listed once in the page with their tab title, lucide icon and a DI factory;
+  the tabs are built from that list, so a section is one line and the five cells keep equal width.
+  They implement one contract,
   `IBarberCabinetSection` — `Initialize(profileId)` once, `ActivateAsync` when shown and after
   every return from a child screen, `Deactivate` when hidden — because a `ContentView` has no
   page lifecycle of its own. Instances are resolved from DI on the first ready gate, not in the
@@ -1130,18 +1132,56 @@ base addresses, `ProductionEndpoints` the production one.
   bell and the scroll position of the other sections are not rebuilt. Shell routes exist only
   for the screens that open over the cabinet — the create-booking form, reschedule, note,
   onboarding, notifications, statistics, the profile editor and the service editor — because
-  those need their own back-stack entry and route parameters; four section routes would each
+  those need their own back-stack entry and route parameters; five section routes would each
   repeat the header and the tab bar, and would put a "destination" where the person sees a tab.
   `Deactivate` is called before every push: Shell does not raise `OnDisappearing` for a push,
   and a retry loop would otherwise keep polling under the child page; a `Pop` re-reads `/me` and
   reactivates the section, because the child screen may have changed what it shows.
 
-- **The cabinet's four sections sit on a fixed bottom tab bar, not a top segment strip or four
+- **«Главная» is the first section and the cabinet's landing screen.** The barber's phone is opened
+  for work, so the cabinet opens on today rather than on a list: the
+  section sits at index 0 of `_sections` and the shared `BarberCabinetSections` constants
+  (`Home = 0`, `Bookings = 1`, `Schedule = 2`, `Salons = 3`, `Profile = 4`, `Count = 5`) keep that
+  order in one place, and the notifications and statistics pages use
+  `BarberCabinetSections.Bookings` instead of a literal `0`. A barber already lands on
+  `barber-cabinet` at launch and after sign-in (`RoleLandingRoutes`), and the page's `_activeIndex`
+  starts at 0, so «Главная» is the first thing they see. It shows a greeting built from the
+  profile's `DisplayName` (the generic «Здравствуйте» until the name is known), the device-local
+  date, a pending-review notice while `!IsVerified`, today's summary from
+  `BarberCabinetText.Summary`, the next client or the empty-day text, and an error card with
+  «Повторить». It reads exactly what it shows: one
+  `IBarberBookingsApi.GetAsync("upcoming", null, 20)` page and
+  `IBarberProfileApi.GetOwnAsync(profileId)` concurrently. Today's summary mirrors the «Записи»
+  day feed — `Pending`/`Confirmed` bookings whose start falls on today's DEVICE-local date,
+  deduplicated and ordered by start — so the visit count, revenue and next client never disagree
+  with the section on the same screen. The profile read decorates the summary, it does not gate
+  it: a failure keeps the previous name — the generic «Здравствуйте» until a name is known — and
+  the previous verification state, and never becomes an error, while only the bookings read can
+  fail the section because without it there is nothing to show. A retryable failure arms its
+  `AutoRetryLoop` (with «Пробуем снова…») only while the section is active; the first load shows
+  a spinner, a day without visits says «На сегодня записей нет.», and after a failed first load
+  «Повторить» retries immediately. There is no offline cache for Home: the day is read live, and
+  a stale summary would be worse than none.
+  The two quick actions are wide native buttons: «Записать клиента» opens the existing
+  create-booking page with the bookings section's ViewModel as its `owner` — the hidden «Записи»
+  view is created first so the created visit has someone to announce itself to — and «Открыть
+  записи» switches the cabinet to Bookings. The page's existing 30-second timer now refreshes
+  whichever of Home and Bookings is active (and still stops for the cancel/no-show prompt), and
+  the first-load skeleton has five cells instead of four so the real bar appears in place. The
+  section adds no colour, font or package: the new `BarberHomeView` and `BarberHomeViewModel`
+  (both transient in `MauiProgram`) use the existing tokens and helpers, and the only other new
+  member is the `Controls/CabinetIcons.House` lucide `house` mark for the tab. Localization adds
+  five keys — «Главная» → Home, «Здравствуйте, {0}», «Здравствуйте»,
+  «Не удалось загрузить главную.» and the generic cabinet subtitle «Записи, расписание, салоны и
+  профиль — в одном месте.». The `IBarberCabinetSection` contract is unchanged. Tests add 15 cases
+  (4694 total); the Android build is 0 warnings / 0 errors.
+
+- **The cabinet's five sections sit on a fixed bottom tab bar, not a top segment strip or five
   Shell tabs.** The web cabinet keeps its navigation above the content, but on a phone that row
   sits at the top edge, out of thumb reach, while the cabinet is the barber's working screen
-  between clients; the four targets therefore live where the app's own AppShell tab bar is (§8.3).
+  between clients; the five targets therefore live where the app's own AppShell tab bar is (§8.3).
   The cabinet also stays one `barber-cabinet` route pushed over «Профиль» with the Shell tab bar
-  hidden: four Shell destinations would repeat the header, the 44×44 bell and the statistics mark
+  hidden: five Shell destinations would repeat the header, the 44×44 bell and the statistics mark
   and would turn a section into a top-level destination — the same trade as not making the cabinet
   a fifth tab (above). The bar is its own full-width last row on the page background, with a 1 pt
   hairline in the `Border` colour; each cell is 56 pt tall and the whole cell is the target, with
@@ -1150,12 +1190,13 @@ base addresses, `ProductionEndpoints` the production one.
   `Primary` on a `PrimarySoft` pill, the unselected ones in `MutedForeground`, through
   `AppThemeBinding` and the `Selected`/`Unselected` visual states of the new
   `Controls/CabinetTab`, so a theme change repaints the bar without rebuilding it. The marks are
-  the web nav's own `calendar-check` for «Записи», `calendar-clock` for «Расписание», `map-pin`
-  for «Салоны» and `user-round` for «Профиль» (`Controls/CabinetIcons`). A section is still one
+  the web nav's own `house` for «Главная», `calendar-check` for «Записи», `calendar-clock` for
+  «Расписание», `map-pin` for «Салоны» and `user-round` for «Профиль»
+  (`Controls/CabinetIcons`). A section is still one
   entry in the page's list — label, icon and DI factory — and the tabs are built from it. Sections
   are still resolved from DI on first open and keep the `IBarberCabinetSection` lifecycle and their
   timers; the bar is shown only when `IsReady`, and the first-load skeleton occupies the same last
-  row (hairline plus four 56 pt cells), so the real bar appears in place.
+  row (hairline plus five 56 pt cells), so the real bar appears in place.
   `SafeAreaEdges="Container"` on the root grid keeps the bar above the Android navigation bar and
   the iOS home indicator. A transparent native `Button` fills the cell under the painted layer:
   the whole cell stays the target and the button is the one node in the accessible tree, with
@@ -1179,14 +1220,14 @@ base addresses, `ProductionEndpoints` the production one.
   This is a recorded mobile-only adaptation of the web header.
 
 - **The barber statistics page is a child page over the cabinet, entered by a header icon, not a
-  fifth tab.** The 44×44 lucide `chart-no-axes-column` mark (`Controls/ChartMark`, three vertical
+  sixth tab.** The 44×44 lucide `chart-no-axes-column` mark (`Controls/ChartMark`, three vertical
   bars on a 24 canvas at stroke 2) sits in the cabinet header to the left of the bell and is drawn
   only when `BarberProfileId` is set; it pushes `barber-statistics` over the cabinet with the
   cabinet page (`owner`) and the profile id (`barberProfileId`) as route objects
   (`BarberCabinetRoutes.Statistics`, registered in `AppShell` next to notifications;
   `BarberStatisticsPage`/`BarberStatisticsViewModel` transient, the client on
-  `AuthenticatedHttpHandler`). A fifth tab was the obvious alternative and is wrong on a
-  phone: at 320 pt five equal shares cramp the labels, while the four sections are the daily
+  `AuthenticatedHttpHandler`). A sixth tab was the obvious alternative and is wrong on a
+  phone: at 320 pt six equal shares cramp the labels, while the five sections are the daily
   working surface and statistics is a read-only report over it.
   The page is deliberately not the web's: it reads
   `GET api/v1/barber/statistics?from=yyyy-MM-dd&to=yyyy-MM-dd&compare=true|false`, a

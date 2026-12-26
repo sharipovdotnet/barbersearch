@@ -10,14 +10,14 @@ namespace BarberSearch.Mobile.Pages;
 
 /// <summary>
 /// Кабинет мастера: шапка с выходом в «Мой кабинет», статистикой и колокольчиком,
-/// четыре раздела и гейт сессии.
+/// пять разделов и гейт сессии.
 /// </summary>
 /// <remarks>
 /// <para>
 /// Кабинет — не вкладка, а экран поверх стека «Профиля»: роль мастера редкая, и пятая
 /// вкладка занимала бы место у всех остальных. Разделы переключаются внутри страницы,
-/// поэтому маршрут у кабинета один, а у четырёх разделов — один общий <c>ContentView</c>
-/// вместо четырёх страниц: разделу не нужен свой жизненный цикл, его сообщает страница.
+/// поэтому маршрут у кабинета один, а у пяти разделов — один общий <c>ContentView</c>
+/// вместо пяти страниц: разделу не нужен свой жизненный цикл, его сообщает страница.
 /// </para>
 /// <para>
 /// Список разделов — единственное место, куда добавляется раздел: запись пары
@@ -25,7 +25,7 @@ namespace BarberSearch.Mobile.Pages;
 /// строятся из того же списка, поэтому новый раздел появляется одной строкой. Экземпляр
 /// создаётся из DI лениво — при первом открытии раздела — и живёт до конца страницы:
 /// переключение уже созданного раздела — это только <c>IsVisible</c>. Так гейт не раздувает
-/// UI-поток четырьмя XAML-деревьями сразу: видимый раздел один, остальные появляются,
+/// UI-поток пятью XAML-деревьями сразу: видимый раздел один, остальные появляются,
 /// когда их выберут.
 /// </para>
 /// <para>
@@ -38,17 +38,18 @@ namespace BarberSearch.Mobile.Pages;
 /// </para>
 /// <para>
 /// Таймеры живут здесь, потому что время — платформенная сущность MAUI. Тридцатисекундный
-/// таймер тихо перечитывает «Записи» и только их: он молчит, пока раздел не активен, пока
-/// страница не видна, пока идёт мутация и пока на экране диалог причины отмены. Минутный
-/// таймер обновляет счётчик непрочитанных; его сбой тихий по построению ViewModel.
+/// таймер тихо перечитывает «Главную» или «Записи» — тот раздел, который сейчас активен:
+/// он молчит, пока активен другой раздел, пока страница не видна, пока гейт не готов, пока
+/// идёт мутация и пока на экране диалог причины отмены. Минутный таймер обновляет счётчик
+/// непрочитанных; его сбой тихий по построению ViewModel.
 /// </para>
 /// </remarks>
 public partial class BarberCabinetPage : ContentPage
 {
     /// <summary>
-    /// Интервал тихого обновления «Записей».
+    /// Интервал тихого обновления «Главной» и «Записей».
     /// </summary>
-    private const int BookingsAutoRefreshSeconds = 30;
+    private const int SectionsAutoRefreshSeconds = 30;
 
     /// <summary>
     /// Интервал обновления счётчика непрочитанных.
@@ -56,9 +57,14 @@ public partial class BarberCabinetPage : ContentPage
     private const int UnreadRefreshSeconds = 60;
 
     /// <summary>
-    /// Индекс раздела «Записи»: только он обновляется по таймеру.
+    /// Индекс раздела «Главная»: он обновляется по таймеру.
     /// </summary>
-    private const int BookingsSectionIndex = 0;
+    private const int HomeSectionIndex = BarberCabinetSections.Home;
+
+    /// <summary>
+    /// Индекс раздела «Записи»: он обновляется по таймеру.
+    /// </summary>
+    private const int BookingsSectionIndex = BarberCabinetSections.Bookings;
 
     private readonly BarberCabinetViewModel _viewModel;
     private readonly SectionEntry[] _sections;
@@ -74,7 +80,7 @@ public partial class BarberCabinetPage : ContentPage
     private int _sectionLoadingVersion;
     private bool _isShellNavigatedSubscribed;
     private Window? _window;
-    private IDispatcherTimer? _bookingsTimer;
+    private IDispatcherTimer? _sectionsTimer;
     private IDispatcherTimer? _unreadTimer;
 
     /// <summary>
@@ -92,13 +98,19 @@ public partial class BarberCabinetPage : ContentPage
         _viewModel = viewModel;
 
         // Одна запись — один раздел: подпись вкладки, её lucide-контур и фабрика
-        // содержимого. Список — единственное место, куда добавляется раздел: «Салоны» и
+        // содержимого. Порядок обязан совпадать с BarberCabinetSections: вкладки нижней
+        // панели строятся из этого списка, а дочерние экраны просят раздел по индексу.
+        // Список — единственное место, куда добавляется раздел: «Главная», «Салоны» и
         // «Профиль» разрешаются из DI так же, как «Записи» и «Расписание», а не собираются
         // здесь.
         // Имя раздела совпадает с Core-перечислением BarberBookingsView (вид списка),
         // поэтому тип взят через псевдоним — это разные сущности.
         _sections =
         [
+            new SectionEntry(
+                "Главная",
+                CabinetIcons.House,
+                () => CreateHomeView(services)),
             new SectionEntry(
                 "Записи",
                 CabinetIcons.CalendarCheck,
@@ -114,7 +126,7 @@ public partial class BarberCabinetPage : ContentPage
                 () => services.GetRequiredService<BarberProfileView>()),
         ];
 
-        _sectionViews = new List<ContentView?>(_sections.Length);
+        _sectionViews = new List<ContentView?>(BarberCabinetSections.Count);
 
         for (var index = 0; index < _sections.Length; index++)
         {
@@ -139,6 +151,12 @@ public partial class BarberCabinetPage : ContentPage
     /// </summary>
     private BarberBookingsSectionView? BookingsSection =>
         _sectionViews[BookingsSectionIndex] as BarberBookingsSectionView;
+
+    /// <summary>
+    /// Раздел «Главная»: ему принадлежит таймер тихого обновления сводки.
+    /// </summary>
+    private BarberHomeView? HomeSection =>
+        _sectionViews[HomeSectionIndex] as BarberHomeView;
 
     /// <summary>
     /// Появление страницы: гейт, затем первый раздел.
@@ -344,7 +362,7 @@ public partial class BarberCabinetPage : ContentPage
     /// <para>
     /// Метод можно звать после каждого перечитывания <c>/me</c> и при каждом переключении:
     /// для уже созданного раздела повторный вызов ничего не создаёт. Невидимые разделы здесь
-    /// не трогаются — иначе гейт снова раздувал бы все четыре XAML-дерева на UI-потоке.
+    /// не трогаются — иначе гейт снова раздувал бы все пять XAML-деревьев на UI-потоке.
     /// </para>
     /// <para>
     /// Привязка идёт только при смене профиля: контракт раздела обещает идемпотентность, но
@@ -372,7 +390,7 @@ public partial class BarberCabinetPage : ContentPage
     /// <remarks>
     /// <para>
     /// Раздел поднимается из DI при первом открытии: его <c>ContentView</c> — это XAML-дерево
-    /// в сотни строк, и создание всех четырёх на гейте (около 2,5 тыс. строк XAML) заметно
+    /// в сотни строк, и создание всех пяти на гейте (тысячи строк XAML) заметно
     /// блокировало UI-поток, хотя виден ровно один раздел. Поэтому невидимый раздел создаётся
     /// только когда его выберут, а в <see cref="SectionsHost"/> лежит столько разделов,
     /// сколько человек уже открыл.
@@ -554,7 +572,7 @@ public partial class BarberCabinetPage : ContentPage
     /// </summary>
     private void StartTimers()
     {
-        _bookingsTimer ??= CreateBookingsTimer();
+        _sectionsTimer ??= CreateSectionsTimer();
         _unreadTimer ??= CreateUnreadTimer();
 
         UpdateTimers();
@@ -565,7 +583,7 @@ public partial class BarberCabinetPage : ContentPage
     /// </summary>
     private void StopTimers()
     {
-        _bookingsTimer?.Stop();
+        _sectionsTimer?.Stop();
         _unreadTimer?.Stop();
     }
 
@@ -574,15 +592,15 @@ public partial class BarberCabinetPage : ContentPage
     /// </summary>
     private void UpdateTimers()
     {
-        if (_bookingsTimer is { } bookingTimer)
+        if (_sectionsTimer is { } sectionsTimer)
         {
-            if (ShouldAutoRefreshBookings())
+            if (ShouldAutoRefreshSections())
             {
-                bookingTimer.Start();
+                sectionsTimer.Start();
             }
             else
             {
-                bookingTimer.Stop();
+                sectionsTimer.Stop();
             }
         }
 
@@ -600,25 +618,26 @@ public partial class BarberCabinetPage : ContentPage
     }
 
     /// <summary>
-    /// Тихое обновление «Записей» уместно: раздел активен, страница видна и нет диалога.
+    /// Тихое обновление раздела уместно: активна «Главная» или «Записи», страница видна,
+    /// гейт готов и нет диалога причины отмены.
     /// </summary>
     /// <returns><c>true</c>, если таймер может тикать.</returns>
-    private bool ShouldAutoRefreshBookings() =>
+    private bool ShouldAutoRefreshSections() =>
         _isVisible
         && _viewModel.IsReady
-        && _activeIndex == BookingsSectionIndex
-        && BookingsSection is { IsPromptOpen: false };
+        && (_activeIndex == HomeSectionIndex || _activeIndex == BookingsSectionIndex)
+        && BookingsSection is not { IsPromptOpen: true };
 
     /// <summary>
-    /// Создаёт таймер тихого обновления «Записей».
+    /// Создаёт таймер тихого обновления «Главной» и «Записей».
     /// </summary>
     /// <returns>Таймер с тридцатисекундным интервалом.</returns>
-    private IDispatcherTimer CreateBookingsTimer()
+    private IDispatcherTimer CreateSectionsTimer()
     {
         var timer = Dispatcher.CreateTimer();
 
-        timer.Interval = TimeSpan.FromSeconds(BookingsAutoRefreshSeconds);
-        timer.Tick += OnBookingsTimerTick;
+        timer.Interval = TimeSpan.FromSeconds(SectionsAutoRefreshSeconds);
+        timer.Tick += OnSectionsTimerTick;
 
         return timer;
     }
@@ -638,15 +657,32 @@ public partial class BarberCabinetPage : ContentPage
     }
 
     /// <summary>
-    /// Тихо перечитывает «Записи» — но только когда это разрешено состоянием экрана.
+    /// Тихо перечитывает активный раздел — «Главную» или «Записи» — но только когда это
+    /// разрешено состоянием экрана.
     /// </summary>
     /// <remarks>
-    /// Время пересчитывается до запроса: «Завершить» и «Неявка» появляются после начала
-    /// визита, и тик — единственный момент, когда это видно без действия человека.
+    /// У «Записей» время пересчитывается до запроса: «Завершить» и «Неявка» появляются после
+    /// начала визита, и тик — единственный момент, когда это видно без действия человека.
+    /// «Главная» просто перечитывает сегодняшнюю сводку.
     /// </remarks>
-    private async void OnBookingsTimerTick(object? sender, EventArgs e)
+    private async void OnSectionsTimerTick(object? sender, EventArgs e)
     {
-        if (!ShouldAutoRefreshBookings() || BookingsSection?.ViewModel is not { } bookings)
+        if (!ShouldAutoRefreshSections())
+        {
+            return;
+        }
+
+        if (_activeIndex == HomeSectionIndex)
+        {
+            if (HomeSection?.ViewModel is { } home)
+            {
+                await home.AutoRefreshAsync();
+            }
+
+            return;
+        }
+
+        if (BookingsSection?.ViewModel is not { } bookings)
         {
             return;
         }
@@ -758,7 +794,7 @@ public partial class BarberCabinetPage : ContentPage
     /// <remarks>
     /// <para>
     /// Статистика — страница поверх кабинета: вход — иконка в шапке слева от колокольчика,
-    /// поэтому кабинет остаётся экраном с четырьмя разделами. Профиль нужен странице,
+    /// поэтому кабинет остаётся экраном с пятью разделами. Профиль нужен странице,
     /// чтобы прочитать статистику: собственного <c>/me</c> у неё нет.
     /// </para>
     /// <para>
@@ -982,6 +1018,78 @@ public partial class BarberCabinetPage : ContentPage
         await _viewModel.RefreshUnreadAsync();
 
         await ActivateActiveAsync();
+    }
+
+    /// <summary>
+    /// Создаёт раздел «Главная» и подписывается на его два действия: форму записи
+    /// клиента и переход к «Записям».
+    /// </summary>
+    /// <remarks>
+    /// Подписка живёт столько же, сколько раздел: он создаётся один раз и до конца
+    /// страницы, поэтому отписка не нужна — событие уходит вместе с экземпляром.
+    /// </remarks>
+    /// <param name="services">Контейнер, из которого резолвится раздел.</param>
+    /// <returns>Раздел «Главная».</returns>
+    private BarberHomeView CreateHomeView(IServiceProvider services)
+    {
+        var view = services.GetRequiredService<BarberHomeView>();
+
+        view.CreateBookingRequested += OnHomeCreateBookingRequested;
+        view.OpenBookingsRequested += OnHomeOpenBookingsRequested;
+
+        return view;
+    }
+
+    /// <summary>
+    /// Переключает кабинет на раздел «Записи» по кнопке «Открыть записи» на «Главной».
+    /// </summary>
+    /// <remarks>
+    /// Раздел уже создан или будет создан обычным путём переключения; владелец формы здесь
+    /// не нужен, потому что форма не открывается. Возврат на «Главную» снова активирует её
+    /// и перечитает сводку.
+    /// </remarks>
+    /// <param name="sender">Раздел «Главная».</param>
+    /// <param name="e">Аргументы события раздела.</param>
+    private async void OnHomeOpenBookingsRequested(object? sender, EventArgs e) =>
+        await SelectSectionAsync(BookingsSectionIndex);
+
+    /// <summary>
+    /// Открывает форму записи клиента по кнопке «Записать клиента» на «Главной» и передаёт
+    /// ей владельца — раздел «Записи» кабинета.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Раздел «Записи» создаётся до перехода, даже если человек ещё не открывал его:
+    /// форма объявляет созданную запись владельцу, и без раздела результат потерялся бы.
+    /// Владелец остаётся скрытым: на время формы кабинет гаснет, а на возврате видимой
+    /// снова становится активная «Главная».
+    /// </para>
+    /// <para>
+    /// Если владельца получить нельзя, форма не открывается: без него она закрылась бы
+    /// сразу, а запись некуда было бы объявить. Страница гаснет до перехода по той же
+    /// причине, что и у остальных дочерних экранов: Shell не поднимает
+    /// <c>OnDisappearing</c> при push, и таймеры иначе тикали бы под чужой страницей.
+    /// </para>
+    /// </remarks>
+    /// <param name="sender">Раздел «Главная».</param>
+    /// <param name="e">Аргументы события раздела.</param>
+    private async void OnHomeCreateBookingRequested(object? sender, EventArgs e)
+    {
+        EnsureSectionView(BookingsSectionIndex);
+
+        if (BookingsSection?.ViewModel is not { } bookings)
+        {
+            return;
+        }
+
+        SuspendActivity();
+
+        await Shell.Current.GoToAsync(
+            BarberCabinetRoutes.CreateBooking,
+            new Dictionary<string, object>
+            {
+                ["owner"] = bookings,
+            });
     }
 
     /// <summary>
