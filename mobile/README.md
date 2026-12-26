@@ -349,6 +349,15 @@ adaptations are recorded in `AGENT.md` §5.
 
 ### Getting there
 
+- A barber lands in the cabinet on launch: a cold start with a restored session reads the local
+  profile cache (instant, works offline) and a `role: "Barber"` opens `//profile/barber-cabinet`
+  instead of «Поиск»; a customer, an unknown role or a missing cached profile stays on «Поиск».
+  A fresh sign-in or a quick-sign-in unlock reads the role from `GET api/users/me` and lands the
+  same way, but only while the app is still on the «Профиль» tab root — someone who has already
+  navigated elsewhere is not pulled away. Without a usable cached profile (offline after a
+  quick-sign-in unlock, for example) it stays on the current screen — «Профиль» at sign-in —
+  instead of landing. A push-notification tap keeps its own target, and a background resume or
+  the Shell rebuild after a language change does not run the landing again.
 - `GET api/users/me` answers `role: "Barber"` → a «Кабинет мастера» card-row in «Профиль», under
   the person card, with «Записи клиентов, расписание и прайс».
 - The row is drawn for a barber without a profile too: the cabinet explains that the profile is
@@ -511,12 +520,17 @@ section, the catalogue, salons, users, bookings and the audit log stay on the we
 records why).
 
 The entry is a row in the «Профиль» hub, visible only when `GET api/users/me` answers
-`role: "Admin"`, with a red badge that sums the pending queues of `GET api/admin/summary`. The hub
-behind it is one list of four sections — the web's rail and its «Сводка» screen merged, because a
-phone shows the numbers once, not twice — and every row states its queue in words as well as in
-the badge. The hub re-reads the snapshot on every appearance and on pull-to-refresh; there is no
-timer, because a queue only changes when somebody decides, and coming back from a section is that
-moment.
+`role: "Admin"`, with a red badge that sums the pending queues of `GET api/admin/summary`. An
+administrator lands on this hub on launch by the same rule: a cold start with a restored session
+and a cached `role: "Admin"` profile opens `//profile/admin`, and after sign-in the role from
+`GET api/users/me` does the same, only while the app is still on the «Профиль» tab root; if that
+profile cannot be read (offline after a quick-sign-in unlock, for example), the app stays on the
+current screen instead of landing. A push tap, a background resume and a language rebuild are
+left alone, and a customer keeps landing on «Поиск». The hub behind it is one list of four
+sections — the web's rail and its «Сводка» screen merged, because a phone shows the numbers once,
+not twice — and every row states its queue in words as well as in the badge. The hub re-reads the
+snapshot on every appearance and on pull-to-refresh; there is no timer, because a queue only changes
+when somebody decides, and coming back from a section is that moment.
 
 | Screen | Route | Reads | Decisions |
 |---|---|---|---|

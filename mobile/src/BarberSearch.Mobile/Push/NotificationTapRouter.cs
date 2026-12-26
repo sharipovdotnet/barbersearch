@@ -25,9 +25,28 @@ public sealed class NotificationTapRouter
     private string? _pendingRoute;
 
     /// <summary>
+    /// <c>1</c> — маршрут уведомления уже приходил в этом процессе.
+    /// </summary>
+    private int _hasReceivedRoute;
+
+    /// <summary>
     /// Есть ли отложенный переход.
     /// </summary>
     public bool HasPending => Volatile.Read(ref _pendingRoute) is not null;
+
+    /// <summary>
+    /// Приходил ли маршрут уведомления в этом процессе хотя бы раз.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Признак не сбрасывается, когда <see cref="FlushAsync"/> забирает отложенный переход:
+    /// стартовый роутер ролей проверяет его после планирования, когда нажатие уже могло
+    /// выполниться, и всё равно не должен переводить приложение на рабочий экран поверх
+    /// уведомления. Тёплое нажатие тоже считается, хотя стартовый экран планируется один раз
+    /// за процесс: после него признак уже ни на что не влияет.
+    /// </para>
+    /// </remarks>
+    public bool HasReceivedRoute => Volatile.Read(ref _hasReceivedRoute) != 0;
 
     /// <summary>
     /// Разбирает extras intent'а и запоминает цель перехода.
@@ -45,6 +64,7 @@ public sealed class NotificationTapRouter
         }
 
         Volatile.Write(ref _pendingRoute, payload.Route);
+        Volatile.Write(ref _hasReceivedRoute, 1);
     }
 
     /// <summary>
