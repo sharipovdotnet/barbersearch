@@ -1,5 +1,12 @@
 import { StrictMode } from 'react'
-import { act, render, screen, waitFor, within } from '@testing-library/react'
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -938,15 +945,24 @@ describe('ReviewsScreen', () => {
   })
 
   it('ошибка тихого обновления списка при открытой карточке показывается в диалоге, а после закрытия — в списке', async () => {
-    const user = userEvent.setup()
+    vi.useFakeTimers()
 
     mockAdminReviews()
     openAt(`/admin/reviews/${PENDING.id}`)
     renderScreen()
 
-    const dialog = await screen.findByRole('dialog', { name: 'Отзыв' })
+    // Первая загрузка списка и карточки; эффект автообновления подписывается
+    // на интервал только при готовом списке.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0)
+    })
 
-    await within(dialog).findByText(PENDING_TEXT)
+    const dialog = screen.getByRole('dialog', { name: 'Отзыв' })
+
+    expect(within(dialog).getByText(PENDING_TEXT)).toBeInTheDocument()
+    expect(
+      screen.getByRole('link', { name: /Дмитрий К\./, hidden: true })
+    ).toBeInTheDocument()
 
     // Следующие тихие обновления списка падают: строки остаются, а ошибка
     // должна быть видна внутри инертного фона — то есть в диалоге.
@@ -956,22 +972,27 @@ describe('ReviewsScreen', () => {
       )
     )
 
-    act(() => {
-      document.dispatchEvent(new Event('visibilitychange'))
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(AUTO_REFRESH_INTERVAL_MS)
+    })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0)
     })
 
-    const alert = await within(dialog).findByRole('alert')
+    const alert = within(dialog).getByRole('alert')
 
     expect(alert).toHaveTextContent('Не удалось загрузить отзывы.')
     // Фон под модалкой скрыт от скринридера, поэтому проверяем весь DOM:
     // второго экземпляра того же alert быть не должно.
     expect(screen.getAllByRole('alert', { hidden: true })).toStrictEqual([alert])
 
-    await user.click(within(dialog).getByRole('button', { name: 'Закрыть' }))
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Закрыть' }))
 
-    await waitFor(() => {
-      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0)
     })
+
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     expect(screen.getByRole('alert')).toHaveTextContent(
       'Не удалось загрузить отзывы.'
     )

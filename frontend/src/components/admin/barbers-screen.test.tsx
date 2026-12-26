@@ -722,15 +722,24 @@ describe('BarbersScreen', () => {
   })
 
   it('ошибка тихого обновления списка при открытой карточке показывается в диалоге, а после закрытия — в списке', async () => {
-    const user = userEvent.setup()
+    vi.useFakeTimers()
 
     mockAdminBarbers()
     openAt(`/admin/barbers/${PENDING.id}`)
     renderScreen()
 
-    const dialog = await screen.findByRole('dialog', { name: 'Мастер' })
+    // Первая загрузка списка и карточки; эффект автообновления подписывается
+    // на интервал только при готовом списке.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0)
+    })
 
-    await within(dialog).findByRole('region', { name: PENDING.displayName })
+    const dialog = screen.getByRole('dialog', { name: 'Мастер' })
+
+    expect(
+      within(dialog).getByRole('region', { name: PENDING.displayName })
+    ).toBeInTheDocument()
+    expect(screen.getByRole('table', { hidden: true })).toBeInTheDocument()
 
     // Следующие тихие обновления списка падают: строки остаются, а ошибка
     // должна быть видна внутри инертного фона — то есть в диалоге.
@@ -740,22 +749,27 @@ describe('BarbersScreen', () => {
       )
     )
 
-    act(() => {
-      document.dispatchEvent(new Event('visibilitychange'))
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(AUTO_REFRESH_INTERVAL_MS)
+    })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0)
     })
 
-    const alert = await within(dialog).findByRole('alert')
+    const alert = within(dialog).getByRole('alert')
 
     expect(alert).toHaveTextContent('Не удалось загрузить мастеров.')
     // Фон под модалкой скрыт от скринридера, поэтому проверяем весь DOM:
     // второго экземпляра того же alert быть не должно.
     expect(screen.getAllByRole('alert', { hidden: true })).toStrictEqual([alert])
 
-    await user.click(within(dialog).getByRole('button', { name: 'Закрыть' }))
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Закрыть' }))
 
-    await waitFor(() => {
-      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0)
     })
+
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     expect(screen.getByRole('alert')).toHaveTextContent(
       'Не удалось загрузить мастеров.'
     )

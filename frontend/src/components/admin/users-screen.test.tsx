@@ -635,20 +635,24 @@ describe('UsersScreen: автообновление списка', () => {
   })
 
   it('ошибка тихого обновления списка при открытой карточке показывается в диалоге, а после закрытия — в списке', async () => {
-    const user = userEvent.setup()
+    vi.useFakeTimers()
 
     mockUsers()
     openAt(`/admin/users/${USER_ID}`)
     renderScreen()
 
-    const dialog = await screen.findByRole('dialog', {
-      name: 'Пользователь',
-    })
+    // Первая загрузка списка и карточки; эффект автообновления подписывается
+    // на интервал только при готовом списке.
+    await tick(0)
 
-    await within(dialog).findByRole('heading', {
-      name: 'Анна Иванова',
-      level: 2,
-    })
+    const dialog = screen.getByRole('dialog', { name: 'Пользователь' })
+
+    expect(
+      within(dialog).getByRole('heading', { name: 'Анна Иванова', level: 2 })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole('link', { name: /Анна Иванова/, hidden: true })
+    ).toBeInTheDocument()
 
     // Следующие тихие обновления списка падают: строки остаются, а ошибка
     // должна быть видна внутри инертного фона — то есть в диалоге.
@@ -658,22 +662,20 @@ describe('UsersScreen: автообновление списка', () => {
       )
     )
 
-    act(() => {
-      document.dispatchEvent(new Event('visibilitychange'))
-    })
+    await tick()
+    await tick(0)
 
-    const alert = await within(dialog).findByRole('alert')
+    const alert = within(dialog).getByRole('alert')
 
     expect(alert).toHaveTextContent('Не удалось загрузить пользователей.')
     // Фон под модалкой скрыт от скринридера, поэтому проверяем весь DOM:
     // второго экземпляра того же alert быть не должно.
     expect(screen.getAllByRole('alert', { hidden: true })).toStrictEqual([alert])
 
-    await user.click(within(dialog).getByRole('button', { name: 'Закрыть' }))
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Закрыть' }))
+    await tick(0)
 
-    await waitFor(() => {
-      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
-    })
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     expect(screen.getByRole('alert')).toHaveTextContent(
       'Не удалось загрузить пользователей.'
     )
