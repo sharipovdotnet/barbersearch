@@ -7,6 +7,7 @@
     xmlns:loc="clr-namespace:BarberSearch.Mobile.Localization"
     xmlns:vm="clr-namespace:BarberSearch.Mobile.Core.ViewModels;assembly=BarberSearch.Mobile.Core"
     x:DataType="vm:BarberCardViewModel"
+    Shell.TabBarIsVisible="False"
     Title="{loc:Translate Key='Мастер'}">
 
     <Grid>
