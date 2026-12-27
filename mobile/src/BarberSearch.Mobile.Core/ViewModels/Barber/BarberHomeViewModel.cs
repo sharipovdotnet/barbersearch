@@ -36,6 +36,13 @@ namespace BarberSearch.Mobile.Core.ViewModels.Barber;
 /// идентификатора останавливает повтор, отменяет и обесценивает чтения прошлого профиля и
 /// стирает показанное, чтобы чужая сводка не мелькнула на новом экране.
 /// </para>
+/// <para>
+/// После первого успешного чтения «Главная» всегда показывает полный шаблон дашборда:
+/// карточка «Сегодня» и блок «Требуют внимания» не скрываются, а пустые позиции
+/// заполняются нулями и дружелюбными заглушками. Поэтому <see cref="ShowDaySummary"/> и
+/// <see cref="ShowAttention"/> совпадают с <see cref="ShowContent"/>, а на дне без записей
+/// показываются «Свободный день», «0 визитов» и место ближайшего клиента.
+/// </para>
 /// </remarks>
 public sealed partial class BarberHomeViewModel : ObservableObject, IBarberCabinetSection
 {
@@ -116,13 +123,14 @@ public sealed partial class BarberHomeViewModel : ObservableObject, IBarberCabin
     public string TodayDateText => SalonClock.FormatDateCapitalized(DeviceTodayNow());
 
     /// <summary>
-    /// Пустой день: «На сегодня записей нет.».
+    /// Статус пустого героя: «Свободный день». Стоит на месте подписи карточки визита,
+    /// когда на сегодня нет ни одного визита.
     /// </summary>
     [SuppressMessage(
         "Performance",
         "CA1822:Mark members as static",
         Justification = "Свойство связано XAML: статическое свойство сломало бы привязку.")]
-    public string EmptyText => Loc.T("На сегодня записей нет.");
+    public string EmptyText => Loc.T("Свободный день");
 
     /// <summary>
     /// Подсказка пустого дня: «Запишите клиента, если он придёт без записи.».
@@ -132,6 +140,25 @@ public sealed partial class BarberHomeViewModel : ObservableObject, IBarberCabin
         "CA1822:Mark members as static",
         Justification = "Свойство связано XAML: статическое свойство сломало бы привязку.")]
     public string EmptyHintText => Loc.T("Запишите клиента, если он придёт без записи.");
+
+    /// <summary>
+    /// Числовая позиция пустого героя: «0 визитов». Держит шаблон заполненным, пока
+    /// визитов на сегодня нет.
+    /// </summary>
+    [SuppressMessage(
+        "Performance",
+        "CA1822:Mark members as static",
+        Justification = "Свойство связано XAML: статическое свойство сломало бы привязку.")]
+    public string EmptyVisitsText => Loc.Plural(PluralKey.Visits, 0);
+
+    /// <summary>
+    /// Заглушка карточки клиента пустого героя: «Здесь появится ближайший клиент».
+    /// </summary>
+    [SuppressMessage(
+        "Performance",
+        "CA1822:Mark members as static",
+        Justification = "Свойство связано XAML: статическое свойство сломало бы привязку.")]
+    public string EmptyClientText => Loc.T("Здесь появится ближайший клиент");
 
     /// <summary>
     /// Показывать напоминание о проверке: карточка прочитана и ещё не подтверждена.
@@ -197,11 +224,11 @@ public sealed partial class BarberHomeViewModel : ObservableObject, IBarberCabin
         && _unclosedCount == 0;
 
     /// <summary>
-    /// Показывать сводку дня: содержимое есть и есть завершённые, оставшиеся или отменённые
-    /// визиты.
+    /// Показывать сводку дня: совпадает с <see cref="ShowContent"/>. После успешного
+    /// чтения карточка «Сегодня» видна всегда — и в пустой день с нулями, и в день,
+    /// где есть только записи, требующие внимания.
     /// </summary>
-    public bool ShowDaySummary => ShowContent
-        && (_doneCount > 0 || _remainingCount > 0 || _cancelledCount > 0);
+    public bool ShowDaySummary => ShowContent;
 
     /// <summary>
     /// Завершённые визиты дня: «1 визит».
@@ -328,9 +355,37 @@ public sealed partial class BarberHomeViewModel : ObservableObject, IBarberCabin
         : Loc.T("Следующих визитов нет");
 
     /// <summary>
-    /// Показывать блок внимания: есть записи, ждущие подтверждения, или незакрытые визиты.
+    /// Показывать блок внимания: совпадает с <see cref="ShowContent"/>. Блок остаётся на
+    /// экране и без записей, требующих внимания, — тогда внутри стоит заглушка
+    /// <see cref="ShowAttentionPlaceholder"/>.
     /// </summary>
-    public bool ShowAttention => ShowContent && (_pendingCount > 0 || _unclosedCount > 0);
+    public bool ShowAttention => ShowContent;
+
+    /// <summary>
+    /// Показывать заглушку блока внимания: содержимое есть, а ждущих подтверждения и
+    /// незакрытых визитов нет.
+    /// </summary>
+    public bool ShowAttentionPlaceholder => ShowContent
+        && _pendingCount == 0
+        && _unclosedCount == 0;
+
+    /// <summary>
+    /// Заголовок заглушки блока внимания: «Всё под контролем».
+    /// </summary>
+    [SuppressMessage(
+        "Performance",
+        "CA1822:Mark members as static",
+        Justification = "Свойство связано XAML: статическое свойство сломало бы привязку.")]
+    public string AttentionPlaceholderTitle => Loc.T("Всё под контролем");
+
+    /// <summary>
+    /// Текст заглушки блока внимания: «Сейчас нет записей, требующих внимания.».
+    /// </summary>
+    [SuppressMessage(
+        "Performance",
+        "CA1822:Mark members as static",
+        Justification = "Свойство связано XAML: статическое свойство сломало бы привязку.")]
+    public string AttentionPlaceholderText => Loc.T("Сейчас нет записей, требующих внимания.");
 
     /// <summary>
     /// Показывать строку записей, ожидающих подтверждения.
@@ -1033,6 +1088,9 @@ public sealed partial class BarberHomeViewModel : ObservableObject, IBarberCabin
         OnPropertyChanged(nameof(ShowVerificationNotice));
         OnPropertyChanged(nameof(ShowError));
         OnPropertyChanged(nameof(ShowContent));
+        OnPropertyChanged(nameof(EmptyText));
+        OnPropertyChanged(nameof(EmptyVisitsText));
+        OnPropertyChanged(nameof(EmptyClientText));
         OnPropertyChanged(nameof(ShowEmpty));
         OnPropertyChanged(nameof(ShowDaySummary));
         OnPropertyChanged(nameof(DoneVisitsText));
@@ -1059,6 +1117,9 @@ public sealed partial class BarberHomeViewModel : ObservableObject, IBarberCabin
         OnPropertyChanged(nameof(ShowNoUpcoming));
         OnPropertyChanged(nameof(NoUpcomingText));
         OnPropertyChanged(nameof(ShowAttention));
+        OnPropertyChanged(nameof(ShowAttentionPlaceholder));
+        OnPropertyChanged(nameof(AttentionPlaceholderTitle));
+        OnPropertyChanged(nameof(AttentionPlaceholderText));
         OnPropertyChanged(nameof(ShowPendingAttention));
         OnPropertyChanged(nameof(PendingAttentionText));
         OnPropertyChanged(nameof(ShowUnclosedAttention));

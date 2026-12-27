@@ -14,30 +14,34 @@
         Это первая вкладка кабинета и экран, на который мастер попадает при запуске
         приложения (RoleLandingRoutes ведёт в кабинет).
 
-        Вёрстка компактная: вся информация раздела и кнопка «Записать клиента» должны
-        помещаться на обычном телефоне без прокрутки, поэтому отступы, карточка-герой,
-        вложенная карточка следующего визита, сводка «Сегодня» и строки внимания сжаты,
-        а легенда сводки собрана в одну строку на показатель. ScrollView оставлен только
-        как страховка для маленьких экранов и увеличенного системного шрифта: на 411×914 pt
-        при обычном масштабе шрифта прокрутка не нужна.
+        Вёрстка компактная: отступы, карточка-герой, вложенная карточка следующего визита,
+        сводка «Сегодня» и строки внимания сжаты, а легенда сводки собрана в одну строку
+        на показатель. Шаблон пустого дня повторяет ритм настоящего визита, поэтому пустой
+        экран не выглядит короче заполненного. ScrollView оставлен, чтобы содержимое
+        оставалось доступным на маленьких экранах и при увеличенном системном шрифте.
 
         Верхняя карточка-герой называет день (TodayDateText) и держит взаимоисключающие
         состояния: первое чтение, ошибку с повтором, ближайший визит, «на сегодня всё»
         и пустой день. Заголовок-дата виден всегда, поэтому состояния не спорят за одно
         место. Когда герой показывает идущий визит, под клиентом и метой стоит вложенная
         карточка следующего визита (ShowNextVisit): подпись, обратный отсчёт, интервал,
-        клиент и мета. Карточка «Сегодня» показывается только при ShowDaySummary:
-        кольцевая диаграмма денежной сводки и легенда из трёх показателей, без кнопки.
-        Блок «Требуют внимания» — Muted, как в статистике, с двумя строками-целями.
+        клиент и мета. Пустой день (ShowEmpty) — полный компактный шаблон визита: статус
+        «Свободный день» и «0 визитов», декоративное время «—:—», место клиента и
+        подсказка. После загрузки экран всегда показывает полный шаблон: карточка «Сегодня»
+        (ShowDaySummary) — кольцевая диаграмма денежной сводки и легенда из трёх
+        показателей без кнопки, а блок «Требуют внимания» (ShowAttention) — Muted, как
+        в статистике: при отсутствии дел в нём стоит спокойная строка-заглушка
+        (ShowAttentionPlaceholder), а две строки-цели появляются только по своим флагам.
         Карточка-герой не нажимается; переход в «Записи» есть только у строк внимания и
         в нижней панели вкладок кабинета, второго навигационного действия в герое и
         в «Сегодня» нет.
 
         Поверхности: герой — PrimarySoft без рамки (радиус 14), вложенная карточка
         следующего визита — Card с рамкой Border (радиус 10), «Сегодня» — Card с рамкой
-        Border, внимание — Muted с рамкой Border (радиус 10). Других цветов, градиентов
-        и анимаций нет (AGENT.md §8.3). Все подписи переносятся (WordWrap), чтобы
-        длинные русские и английские строки читались на 320 pt.
+        Border, внимание — Muted с рамкой Border (радиус 10), строка-заглушка внимания —
+        Card внутри Muted (радиус 10). Других цветов, градиентов и анимаций нет
+        (AGENT.md §8.3). Все подписи переносятся (WordWrap), чтобы длинные русские
+        и английские строки читались на 320 pt.
 
         Кнопки — нативные Button с минимумом 44 pt из глобального стиля, действие
         «Записать клиента» — 48 pt. Строка внимания повторяет доступную строку кабинета
@@ -258,20 +262,54 @@
                             LineBreakMode="WordWrap"
                             Text="{Binding NoUpcomingText}" />
 
-                        <!-- День пуст: основная строка и подсказка. -->
+                        <!--
+                            Пустой день: полный компактный шаблон визита, чтобы экран выглядел
+                            как обычная сводка, а не как отсутствие данных. Строка статуса как
+                            у настоящего визита: слева «Свободный день», справа «0 визитов»;
+                            крупное время-заглушка «—:—» декоративно и исключено из дерева
+                            доступности; ниже место клиента и подсказка. Видно при ShowEmpty.
+                        -->
                         <VerticalStackLayout
                             IsVisible="{Binding ShowEmpty}"
-                            Spacing="2">
+                            Spacing="6">
+                            <Grid
+                                ColumnDefinitions="*,Auto"
+                                ColumnSpacing="12">
+                                <Label
+                                    FontFamily="GeistMedium"
+                                    FontSize="13"
+                                    LineBreakMode="WordWrap"
+                                    Text="{Binding EmptyText}"
+                                    VerticalTextAlignment="Center" />
+                                <Label
+                                    Grid.Column="1"
+                                    FontSize="12"
+                                    HorizontalTextAlignment="End"
+                                    LineBreakMode="WordWrap"
+                                    Text="{Binding EmptyVisitsText}"
+                                    TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}"
+                                    VerticalTextAlignment="Center" />
+                            </Grid>
                             <Label
-                                FontFamily="GeistMedium"
-                                FontSize="13"
+                                AutomationProperties.ExcludedWithChildren="True"
+                                FontFamily="GeistSemiBold"
+                                FontSize="26"
+                                InputTransparent="True"
                                 LineBreakMode="WordWrap"
-                                Text="{Binding EmptyText}" />
-                            <Label
-                                FontSize="12"
-                                LineBreakMode="WordWrap"
-                                Text="{Binding EmptyHintText}"
+                                Text="—:—"
                                 TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
+                            <VerticalStackLayout Spacing="2">
+                                <Label
+                                    FontFamily="GeistMedium"
+                                    FontSize="15"
+                                    LineBreakMode="WordWrap"
+                                    Text="{Binding EmptyClientText}" />
+                                <Label
+                                    FontSize="12"
+                                    LineBreakMode="WordWrap"
+                                    Text="{Binding EmptyHintText}"
+                                    TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
+                            </VerticalStackLayout>
                         </VerticalStackLayout>
                     </VerticalStackLayout>
                 </VerticalStackLayout>
@@ -279,13 +317,15 @@
 
             <!--
                 Карточка «Сегодня»: кольцевая диаграмма денежной сводки из трёх
-                показателей — «Сделано», «Осталось» и «Отмена». Кольцо рисует
-                DayDonutView (нейтральная дорожка Muted и три сегмента Success, Primary,
-                Destructive); сумма дня стоит в центре кольца и переносится, чтобы не
-                обрезаться на 320 pt. Справа — легенда из трёх однострочных показателей:
-                цветная точка, подпись со счётчиком и сумма справа; на узком экране
-                подпись переносится. Кольцо декоративно и исключено из дерева
-                доступности; легенда и сумма в центре читаются диктором.
+                показателей — «Сделано», «Осталось» и «Отмена». После загрузки видна всегда
+                (ShowDaySummary), в том числе в пустой день: тогда доли равны нулю, в центре
+                «0 ₽», а легенда показывает нули — это и есть желаемое нулевое состояние.
+                Кольцо рисует DayDonutView (нейтральная дорожка Muted и три сегмента
+                Success, Primary, Destructive); сумма дня стоит в центре кольца и
+                переносится, чтобы не обрезаться на 320 pt. Справа — легенда из трёх
+                однострочных показателей: цветная точка, подпись со счётчиком и сумма
+                справа; на узком экране подпись переносится. Кольцо декоративно и исключено
+                из дерева доступности; легенда и сумма в центре читаются диктором.
                 Кнопки в карточке нет: в «Записи» ведут строки «Требуют внимания» и
                 нижняя панель вкладок кабинета.
             -->
@@ -466,10 +506,14 @@
             </Border>
 
             <!--
-                Блок «Требуют внимания»: Muted с рамкой, как блок в статистике. Строки —
-                целиком кнопки: «Ожидают подтверждения» и незакрытые визиты ведут в
-                «Записи». Шеврон «›» — видимый признак перехода. Строка не ниже 48 pt;
-                при увеличенном шрифте текст переносится и строка растёт, а не обрезается.
+                Блок «Требуют внимания»: Muted с рамкой, как блок в статистике. После
+                загрузки виден всегда (ShowAttention). Когда дел нет
+                (ShowAttentionPlaceholder), в нём стоит спокойная строка-заглушка Card:
+                зелёная точка и подпись «Всё под контролем» с пояснением, без шеврона,
+                жеста и перехода. Строки-цели — «Ожидают подтверждения» и незакрытые
+                визиты — появляются только по своим флагам: это целиком кнопки, ведущие
+                в «Записи», с видимым шевроном «›». Строка не ниже 48 pt; при увеличенном
+                шрифте текст переносится и строка растёт, а не обрезается.
             -->
             <Border
                 BackgroundColor="{AppThemeBinding Light={StaticResource Muted}, Dark={StaticResource MutedDark}}"
@@ -483,6 +527,51 @@
                         FontSize="15"
                         LineBreakMode="WordWrap"
                         Text="{loc:Translate Key='Требуют внимания'}" />
+
+                    <!--
+                        Спокойная заглушка, когда дел нет: Card внутри Muted-блока, радиус 10,
+                        та же внутренняя подача. Это информация, а не действие — ни шеврона,
+                        ни Button, ни жеста и перехода здесь нет. Зелёная точка декоративна
+                        и исключена из дерева доступности; заголовок и пояснение читаются
+                        диктором. Видна только при ShowAttentionPlaceholder.
+                    -->
+                    <Border
+                        BackgroundColor="{AppThemeBinding Light={StaticResource Card}, Dark={StaticResource CardDark}}"
+                        IsVisible="{Binding ShowAttentionPlaceholder}"
+                        Padding="12,8"
+                        Stroke="Transparent"
+                        StrokeShape="RoundRectangle 10"
+                        StrokeThickness="0">
+                        <Grid
+                            ColumnDefinitions="Auto,*"
+                            ColumnSpacing="8"
+                            RowDefinitions="Auto,Auto"
+                            RowSpacing="2">
+                            <Border
+                                AutomationProperties.ExcludedWithChildren="True"
+                                BackgroundColor="{AppThemeBinding Light={StaticResource Success}, Dark={StaticResource SuccessDark}}"
+                                HeightRequest="8"
+                                InputTransparent="True"
+                                Stroke="Transparent"
+                                StrokeShape="RoundRectangle 4"
+                                StrokeThickness="0"
+                                VerticalOptions="Center"
+                                WidthRequest="8" />
+                            <Label
+                                Grid.Column="1"
+                                FontFamily="GeistMedium"
+                                FontSize="14"
+                                LineBreakMode="WordWrap"
+                                Text="{Binding AttentionPlaceholderTitle}" />
+                            <Label
+                                Grid.Column="1"
+                                Grid.Row="1"
+                                FontSize="12"
+                                LineBreakMode="WordWrap"
+                                Text="{Binding AttentionPlaceholderText}"
+                                TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
+                        </Grid>
+                    </Border>
 
                     <!--
                         Ожидают подтверждения: строка Card внутри Muted-блока. Прозрачная

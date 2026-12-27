@@ -1164,7 +1164,8 @@ base addresses, `ProductionEndpoints` the production one.
   «Сейчас» label. The hero card holds mutually exclusive
   loading, error and content states; the content shows the in-progress visit or the next one —
   status, remaining or countdown timing, the time range, the client and «service · salon» —
-  otherwise «На сегодня всё» / «Следующих визитов нет», otherwise the empty-day text with its hint.
+  otherwise «На сегодня всё» / «Следующих визитов нет», otherwise the compact empty-day template —
+  «Свободный день», «0 визитов», the decorative time, the client placeholder and the hint.
   When the hero shows an in-progress visit and another visit remains today, a compact nested Card
   panel below the client and meta presents the next visit: the «Следующий визит» / «Next visit»
   label, the countdown, the time range, the client and «service · salon». It is visible only via
@@ -1192,9 +1193,11 @@ base addresses, `ProductionEndpoints` the production one.
   has no Completed, Pending, Confirmed or Cancelled booking (a day with only NoShow stays empty);
   a retryable failure arms its `AutoRetryLoop`
   (with «Пробуем снова…») only while the section is active; the first load shows a spinner, an
-  empty day says «На сегодня записей нет.» with its hint, and after a failed first load «Повторить»
-  retries immediately. There is no offline cache for Home: the day is read live, and a stale day
-  would be worse than none. Home no longer mirrors the «Записи» day feed: it also includes
+  empty day shows the compact visit template — «Свободный день» and «0 визитов» in its status
+  row, a decorative «—:—» time, «Здесь появится ближайший клиент» and the
+  «Запишите клиента, если он придёт без записи.» hint — and after a failed first load
+  «Повторить» retries immediately. There is no offline cache for Home: the day is read live, and a
+  stale day would be worse than none. Home no longer mirrors the «Записи» day feed: it also includes
   Completed visits and attention states the feed does not show.
   The «Записать клиента» button is the primary wide native button at the bottom of the section; it
   opens the existing create-booking page with the bookings section's ViewModel as its `owner` — the
@@ -1212,12 +1215,13 @@ base addresses, `ProductionEndpoints` the production one.
   «Next visit» key, the `Cancellations` plural key and the `PendingBookings` key beside the
   existing Home keys; the legend reuses the existing «Сделано», «Осталось» and «Отмена» labels,
   and «Отмена» keeps its button translation «Cancel». The `IBarberCabinetSection` contract is
-  unchanged. Tests total 4760; the Android
+  unchanged. Tests then totalled 4760; the Android
   build with `-f net10.0-android` is 0 warnings / 0 errors.
 
 - **«Главная» is compacted to fit without scrolling.** The whole day — the date, the hero visit
-  with the nested next-visit card when `ShowNextVisit`, the «Сегодня» summary, both «Требуют
-  внимания» rows and the «Записать клиента» button — is compacted into the content viewport at the
+  with the nested next-visit card when `ShowNextVisit`, the «Сегодня» summary, the «Требуют
+  внимания» block (its two rows when there are pending or unclosed visits, the placeholder
+  otherwise) and the «Записать клиента» button — is compacted into the content viewport at the
   default font scale on the verified 411×914 pt phone; the outer `ScrollView` stays as a fallback
   for small screens and enlarged system fonts. The root stack uses 10 pt spacing and 8 pt bottom
   padding, and the verification notice shrinks to 10×8 padding at 11 pt. The hero card takes 12 pt
@@ -1228,14 +1232,39 @@ base addresses, `ProductionEndpoints` the production one.
   84 pt donut and a 12 pt centre total in a 56 pt label; its legend is now one line per indicator
   — an 8 pt dot, the 12 pt label with its count and the right-aligned 14 pt money — with WordWrap
   so a 320 pt phone wraps instead of clipping. The attention block takes 10 pt padding, 6 pt
-  spacing and a 15 pt title; its rows keep the transparent overlay Button as the single accessible
-  node and stay at least 48 pt without a fixed height, so a large font scale grows them instead of
-  clipping. The CTA stays 48 pt at the end of the flow inside the ScrollView. The change is XAML
-  only: every binding, event handler, state, accessibility attribute and wording is unchanged, and
-  no colour, font family, asset, package or localization key enters the app. On the verified
-  411×914 pt phone at the default font scale, the content (CTA and 8 pt bottom padding included)
-  measures ≈615.6 pt with the next-visit card and ≈537.1 pt without it, inside a 712.8 pt content
-  viewport; at 320 pt the labels wrap and the ScrollView reaches the CTA.
+  spacing and a 15 pt title; its actionable rows keep the transparent overlay Button as the single
+  accessible node and stay at least 48 pt without a fixed height, so a large font scale grows them
+  instead of clipping. The CTA stays 48 pt at the end of the flow inside the ScrollView. That
+  compaction was XAML-only: every binding, event handler, state, accessibility attribute and
+  wording was unchanged then, and no colour, font family, asset, package or localization key
+  entered the app at that point. The measurements below belong to that layout, on the 411×914 pt
+  phone at the default font scale: the content (CTA and 8 pt bottom padding included) measures
+  ≈615.6 pt with the next-visit card and ≈537.1 pt without it, inside a 712.8 pt content viewport;
+  at 320 pt the labels wrap and the ScrollView reaches the CTA. The zero-state empty-hero template
+  and the attention placeholder added later were not remeasured.
+
+- **A loaded «Главная» always shows the full dashboard template, even for a master with no
+  history.** A master without history saw an almost empty Home when the «Сегодня» summary and
+  the «Требуют внимания» block disappeared on a day with no visits, so the loaded Home now keeps
+  the whole template: `ShowDaySummary` and `ShowAttention` equal `ShowContent`, and
+  `ShowAttentionPlaceholder` is true after the content loads when there are no pending or
+  unclosed visits, while `ShowPendingAttention` and `ShowUnclosedAttention` still gate the two
+  actionable rows. Numbers read as zeros — the «Сегодня» donut keeps its ring with a «0 ₽» total
+  and zero legend counts — and empty positions become friendly placeholders: the empty-day hero
+  (`ShowEmpty`) is a compact copy of the visit layout with `EmptyText` = «Свободный день»,
+  `EmptyVisitsText` = «0 визитов», a decorative «—:—» time and
+  `EmptyClientText` = «Здесь появится ближайший клиент». The attention placeholder is
+  `AttentionPlaceholderTitle` = «Всё под контролем» and
+  `AttentionPlaceholderText` = «Сейчас нет записей, требующих внимания.» with a green success
+  dot; it is information, not an action, with no chevron, button, gesture or navigation. The
+  «—:—» time and the success dot are decorative, excluded from the accessibility tree and
+  input-transparent, while the visible labels stay readable. The hero reuses the existing visit
+  structure and tokens and the placeholder is a `Card` inside the existing `Muted` block; no new
+  colour, font family, asset, package or navigation event enters the app. The four new strings
+  above are localization keys; the English catalog adds «Free day», «Your next client will
+  appear here», «All clear» and «No bookings need attention right now.». `EmptyVisitsText` reuses
+  the existing `Visits` plural and `EmptyHintText` is unchanged. Tests total 4761; the Android
+  build with `-f net10.0-android -p:LocalBackend=true` is 0 warnings / 0 errors.
 
 - **The cabinet keeps six sections behind a fixed bottom bar of five primary tabs, not a top
   segment strip or six Shell tabs.** The web cabinet keeps its navigation above the content, but on a phone

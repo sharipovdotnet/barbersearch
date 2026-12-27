@@ -72,6 +72,7 @@ public sealed class BarberHomeViewModelTests
         Assert.Equal(Loc.Plural(PluralKey.Visits, 2), viewModel.RemainingVisitsText);
         Assert.Equal(BarberText.Price(5400m), viewModel.RemainingMoneyText);
         Assert.True(viewModel.ShowAttention);
+        Assert.False(viewModel.ShowAttentionPlaceholder);
         Assert.True(viewModel.ShowPendingAttention);
         Assert.Equal(Loc.Plural(PluralKey.PendingBookings, 2), viewModel.PendingAttentionText);
         Assert.False(viewModel.ShowUnclosedAttention);
@@ -407,12 +408,13 @@ public sealed class BarberHomeViewModelTests
         Assert.True(viewModel.ShowDaySummary);
         Assert.True(viewModel.ShowNoUpcoming);
         Assert.False(viewModel.ShowHeroVisit);
-        Assert.False(viewModel.ShowAttention);
         Assert.Equal("На сегодня всё", viewModel.NoUpcomingText);
         Assert.Equal(Loc.Plural(PluralKey.Visits, 1), viewModel.DoneVisitsText);
         Assert.Equal(BarberText.Price(2400m), viewModel.DoneMoneyText);
         Assert.Equal(Loc.Plural(PluralKey.Visits, 0), viewModel.RemainingVisitsText);
         Assert.Equal(BarberText.Price(0m), viewModel.RemainingMoneyText);
+        Assert.True(viewModel.ShowAttention);
+        Assert.True(viewModel.ShowAttentionPlaceholder);
     }
 
     [Fact]
@@ -431,11 +433,12 @@ public sealed class BarberHomeViewModelTests
 
         Assert.True(viewModel.ShowContent);
         Assert.False(viewModel.ShowEmpty);
-        Assert.False(viewModel.ShowDaySummary);
+        Assert.True(viewModel.ShowDaySummary);
         Assert.False(viewModel.ShowHeroVisit);
         Assert.True(viewModel.ShowNoUpcoming);
         Assert.Equal("Следующих визитов нет", viewModel.NoUpcomingText);
         Assert.True(viewModel.ShowAttention);
+        Assert.False(viewModel.ShowAttentionPlaceholder);
         Assert.True(viewModel.ShowPendingAttention);
         Assert.Equal(Loc.Plural(PluralKey.PendingBookings, 1), viewModel.PendingAttentionText);
         Assert.True(viewModel.ShowUnclosedAttention);
@@ -466,10 +469,11 @@ public sealed class BarberHomeViewModelTests
 
         Assert.True(viewModel.ShowContent);
         Assert.True(viewModel.ShowEmpty);
-        Assert.False(viewModel.ShowDaySummary);
+        Assert.True(viewModel.ShowDaySummary);
         Assert.False(viewModel.ShowNoUpcoming);
         Assert.False(viewModel.ShowHeroVisit);
-        Assert.False(viewModel.ShowAttention);
+        Assert.True(viewModel.ShowAttention);
+        Assert.True(viewModel.ShowAttentionPlaceholder);
         Assert.Equal(Loc.Plural(PluralKey.Cancellations, 0), viewModel.CancelledVisitsText);
         Assert.Equal(BarberText.Price(0m), viewModel.CancelledMoneyText);
         Assert.Equal(BarberText.Price(0m), viewModel.TotalMoneyText);
@@ -516,7 +520,8 @@ public sealed class BarberHomeViewModelTests
         Assert.False(viewModel.ShowEmpty);
         Assert.True(viewModel.ShowDaySummary);
         Assert.True(viewModel.ShowHeroVisit);
-        Assert.False(viewModel.ShowAttention);
+        Assert.True(viewModel.ShowAttention);
+        Assert.True(viewModel.ShowAttentionPlaceholder);
     }
 
     [Fact]
@@ -537,7 +542,8 @@ public sealed class BarberHomeViewModelTests
         Assert.True(viewModel.ShowDaySummary);
         Assert.True(viewModel.ShowNoUpcoming);
         Assert.False(viewModel.ShowHeroVisit);
-        Assert.False(viewModel.ShowAttention);
+        Assert.True(viewModel.ShowAttention);
+        Assert.True(viewModel.ShowAttentionPlaceholder);
         Assert.Equal("Следующих визитов нет", viewModel.NoUpcomingText);
         Assert.Equal(Loc.Plural(PluralKey.Visits, 0), viewModel.DoneVisitsText);
         Assert.Equal(Loc.Plural(PluralKey.Visits, 0), viewModel.RemainingVisitsText);
@@ -563,14 +569,21 @@ public sealed class BarberHomeViewModelTests
         Assert.False(viewModel.ShowError);
         Assert.False(viewModel.IsFirstLoading);
         Assert.Null(viewModel.ErrorMessage);
-        Assert.Equal("На сегодня записей нет.", viewModel.EmptyText);
+        Assert.Equal("Свободный день", viewModel.EmptyText);
         Assert.Equal(
             "Запишите клиента, если он придёт без записи.",
             viewModel.EmptyHintText);
-        Assert.False(viewModel.ShowDaySummary);
+        Assert.Equal(Loc.Plural(PluralKey.Visits, 0), viewModel.EmptyVisitsText);
+        Assert.Equal("Здесь появится ближайший клиент", viewModel.EmptyClientText);
+        Assert.True(viewModel.ShowDaySummary);
         Assert.False(viewModel.ShowHeroVisit);
         Assert.False(viewModel.ShowNoUpcoming);
-        Assert.False(viewModel.ShowAttention);
+        Assert.True(viewModel.ShowAttention);
+        Assert.True(viewModel.ShowAttentionPlaceholder);
+        Assert.Equal("Всё под контролем", viewModel.AttentionPlaceholderTitle);
+        Assert.Equal(
+            "Сейчас нет записей, требующих внимания.",
+            viewModel.AttentionPlaceholderText);
         Assert.False(viewModel.ShowPendingAttention);
         Assert.False(viewModel.ShowUnclosedAttention);
         Assert.Equal(Loc.Plural(PluralKey.Visits, 0), viewModel.DoneVisitsText);
@@ -649,7 +662,8 @@ public sealed class BarberHomeViewModelTests
         Assert.Equal(BarberText.Price(4800m), viewModel.RemainingMoneyText);
         Assert.Equal(Loc.Plural(PluralKey.Visits, 2), viewModel.DoneVisitsText);
         Assert.Equal(BarberText.Price(4800m), viewModel.DoneMoneyText);
-        Assert.False(viewModel.ShowAttention);
+        Assert.True(viewModel.ShowAttention);
+        Assert.True(viewModel.ShowAttentionPlaceholder);
         Assert.True(viewModel.ShowHeroVisit);
         Assert.Equal("Идёт визит", viewModel.HeroStatusText);
         Assert.False(viewModel.ShowEmpty);
@@ -752,6 +766,7 @@ public sealed class BarberHomeViewModelTests
         Assert.False(viewModel.ShowHeroVisit);
         Assert.False(viewModel.ShowNoUpcoming);
         Assert.False(viewModel.ShowAttention);
+        Assert.False(viewModel.ShowAttentionPlaceholder);
         Assert.True(viewModel.IsAutoRetrying);
         Assert.True(viewModel.HomeAutoRetry.IsRunning);
         Assert.Contains(nameof(BarberHomeViewModel.ShowError), names);
@@ -792,6 +807,7 @@ public sealed class BarberHomeViewModelTests
         Assert.False(viewModel.ShowHeroVisit);
         Assert.False(viewModel.ShowNoUpcoming);
         Assert.False(viewModel.ShowAttention);
+        Assert.False(viewModel.ShowAttentionPlaceholder);
         Assert.False(viewModel.ShowError);
 
         gate.SetResult(Page(Future(1, BookingStatus.Confirmed, startMinutes: 20)));
@@ -856,6 +872,8 @@ public sealed class BarberHomeViewModelTests
         Assert.Equal(remainingMoney, viewModel.RemainingMoneyText);
         Assert.True(viewModel.ShowContent);
         Assert.True(viewModel.ShowDaySummary);
+        Assert.True(viewModel.ShowAttention);
+        Assert.True(viewModel.ShowAttentionPlaceholder);
         Assert.True(viewModel.ShowHeroVisit);
         Assert.False(viewModel.ShowError);
         Assert.Null(viewModel.ErrorMessage);
@@ -966,6 +984,7 @@ public sealed class BarberHomeViewModelTests
         Assert.False(viewModel.ShowHeroVisit);
         Assert.False(viewModel.ShowNoUpcoming);
         Assert.False(viewModel.ShowAttention);
+        Assert.False(viewModel.ShowAttentionPlaceholder);
         Assert.False(viewModel.ShowPendingAttention);
         Assert.False(viewModel.ShowUnclosedAttention);
         Assert.False(viewModel.ShowVerificationNotice);
@@ -1036,6 +1055,9 @@ public sealed class BarberHomeViewModelTests
             nameof(BarberHomeViewModel.BarberProfileId),
             nameof(BarberHomeViewModel.ShowEmpty),
             nameof(BarberHomeViewModel.ShowDaySummary),
+            nameof(BarberHomeViewModel.EmptyText),
+            nameof(BarberHomeViewModel.EmptyVisitsText),
+            nameof(BarberHomeViewModel.EmptyClientText),
             nameof(BarberHomeViewModel.DoneVisitsText),
             nameof(BarberHomeViewModel.DoneMoneyText),
             nameof(BarberHomeViewModel.RemainingVisitsText),
@@ -1060,6 +1082,9 @@ public sealed class BarberHomeViewModelTests
             nameof(BarberHomeViewModel.ShowNoUpcoming),
             nameof(BarberHomeViewModel.NoUpcomingText),
             nameof(BarberHomeViewModel.ShowAttention),
+            nameof(BarberHomeViewModel.ShowAttentionPlaceholder),
+            nameof(BarberHomeViewModel.AttentionPlaceholderTitle),
+            nameof(BarberHomeViewModel.AttentionPlaceholderText),
             nameof(BarberHomeViewModel.ShowPendingAttention),
             nameof(BarberHomeViewModel.PendingAttentionText),
             nameof(BarberHomeViewModel.ShowUnclosedAttention),
@@ -1096,6 +1121,9 @@ public sealed class BarberHomeViewModelTests
             nameof(BarberHomeViewModel.ShowContent),
             nameof(BarberHomeViewModel.ShowEmpty),
             nameof(BarberHomeViewModel.ShowDaySummary),
+            nameof(BarberHomeViewModel.EmptyText),
+            nameof(BarberHomeViewModel.EmptyVisitsText),
+            nameof(BarberHomeViewModel.EmptyClientText),
             nameof(BarberHomeViewModel.DoneVisitsText),
             nameof(BarberHomeViewModel.DoneMoneyText),
             nameof(BarberHomeViewModel.RemainingVisitsText),
@@ -1120,6 +1148,9 @@ public sealed class BarberHomeViewModelTests
             nameof(BarberHomeViewModel.ShowNoUpcoming),
             nameof(BarberHomeViewModel.NoUpcomingText),
             nameof(BarberHomeViewModel.ShowAttention),
+            nameof(BarberHomeViewModel.ShowAttentionPlaceholder),
+            nameof(BarberHomeViewModel.AttentionPlaceholderTitle),
+            nameof(BarberHomeViewModel.AttentionPlaceholderText),
             nameof(BarberHomeViewModel.ShowPendingAttention),
             nameof(BarberHomeViewModel.PendingAttentionText),
             nameof(BarberHomeViewModel.ShowUnclosedAttention),
