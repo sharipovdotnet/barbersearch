@@ -93,7 +93,6 @@ public sealed class BarberHomeViewModelTests
         Assert.Equal(
             SalonClock.FormatDateCapitalized(BarberCabinetFixtures.Today),
             viewModel.TodayDateText);
-        Assert.Equal("Здравствуйте, Тимур Мастеров", viewModel.GreetingText);
     }
 
     [Fact]
@@ -671,7 +670,7 @@ public sealed class BarberHomeViewModelTests
     }
 
     [Fact]
-    public async Task ActivateAsync_ProfileFailure_StillBuildsSummaryWithGenericGreeting()
+    public async Task ActivateAsync_ProfileFailure_StillBuildsSummaryWithoutVerificationNotice()
     {
         var harness = new Harness();
 
@@ -691,12 +690,11 @@ public sealed class BarberHomeViewModelTests
         Assert.Equal(Loc.Plural(PluralKey.Visits, 1), viewModel.RemainingVisitsText);
         Assert.Equal(BarberText.Price(2400m), viewModel.RemainingMoneyText);
         Assert.True(viewModel.ShowHeroVisit);
-        Assert.Equal("Здравствуйте", viewModel.GreetingText);
         Assert.False(viewModel.ShowVerificationNotice);
     }
 
     [Fact]
-    public async Task ActivateAsync_ProfileFailure_KeepsPreviousNameAndVerificationState()
+    public async Task ActivateAsync_ProfileFailure_KeepsPreviousVerificationState()
     {
         var harness = new Harness();
 
@@ -710,7 +708,6 @@ public sealed class BarberHomeViewModelTests
 
         var viewModel = harness.ViewModel;
 
-        Assert.Equal("Здравствуйте, Тимур Мастеров", viewModel.GreetingText);
         Assert.True(viewModel.ShowVerificationNotice);
 
         harness.Profile.Own = _ => Task.FromException<BarberProfileResponse>(
@@ -720,29 +717,8 @@ public sealed class BarberHomeViewModelTests
 
         Assert.True(viewModel.ShowContent);
         Assert.False(viewModel.ShowError);
-        Assert.Equal("Здравствуйте, Тимур Мастеров", viewModel.GreetingText);
         Assert.True(viewModel.ShowVerificationNotice);
         Assert.Equal(Loc.Plural(PluralKey.Visits, 1), viewModel.RemainingVisitsText);
-    }
-
-    [Fact]
-    public async Task ActivateAsync_Greeting_UsesProfileNameAndFallsBackOnWhitespace()
-    {
-        var harness = new Harness();
-
-        harness.Profile.Own = _ => Task.FromResult(
-            BarberCabinetData.Profile(displayName: "Тимур Мастеров"));
-
-        await harness.ViewModel.ActivateAsync();
-
-        Assert.Equal("Здравствуйте, Тимур Мастеров", harness.ViewModel.GreetingText);
-
-        harness.Profile.Own = _ => Task.FromResult(
-            BarberCabinetData.Profile(displayName: "   "));
-
-        await harness.ViewModel.ActivateAsync();
-
-        Assert.Equal("Здравствуйте", harness.ViewModel.GreetingText);
     }
 
     [Fact]
@@ -797,7 +773,6 @@ public sealed class BarberHomeViewModelTests
         Assert.False(viewModel.ShowPendingAttention);
         Assert.False(viewModel.ShowUnclosedAttention);
         Assert.False(viewModel.ShowVerificationNotice);
-        Assert.Equal("Здравствуйте", viewModel.GreetingText);
         Assert.Equal(Loc.Plural(PluralKey.Visits, 0), viewModel.DoneVisitsText);
         Assert.Equal(BarberText.Price(0m), viewModel.DoneMoneyText);
         Assert.Equal(Loc.Plural(PluralKey.Visits, 0), viewModel.RemainingVisitsText);
@@ -822,7 +797,6 @@ public sealed class BarberHomeViewModelTests
         await activation;
 
         Assert.False(viewModel.ShowContent);
-        Assert.Equal("Здравствуйте", viewModel.GreetingText);
         Assert.Equal(Loc.Plural(PluralKey.Visits, 0), viewModel.RemainingVisitsText);
 
         harness.Bookings.Page = (scope, _, _, _) => Task.FromResult(scope == "upcoming"
@@ -833,7 +807,6 @@ public sealed class BarberHomeViewModelTests
 
         Assert.True(viewModel.ShowContent);
         Assert.Equal(Loc.Plural(PluralKey.Visits, 1), viewModel.RemainingVisitsText);
-        Assert.Equal("Здравствуйте, Тимур Мастеров", viewModel.GreetingText);
         Assert.True(viewModel.ShowHeroVisit);
     }
 
@@ -903,7 +876,6 @@ public sealed class BarberHomeViewModelTests
         string[] expected =
         [
             nameof(BarberHomeViewModel.TodayDateText),
-            nameof(BarberHomeViewModel.GreetingText),
             nameof(BarberHomeViewModel.ShowVerificationNotice),
             nameof(BarberHomeViewModel.ShowError),
             nameof(BarberHomeViewModel.ShowContent),

@@ -9,8 +9,8 @@ using BarberBookingsSectionView = BarberSearch.Mobile.Views.Barber.BarberBooking
 namespace BarberSearch.Mobile.Pages;
 
 /// <summary>
-/// Кабинет мастера: шапка с заголовком и колокольчиком, шесть разделов, нижняя панель
-/// вкладок и меню «Ещё».
+/// Кабинет мастера: шапка с личностью мастера и колокольчиком, шесть разделов, нижняя
+/// панель вкладок и меню «Ещё».
 /// </summary>
 /// <remarks>
 /// <para>
@@ -990,6 +990,27 @@ public partial class BarberCabinetPage : ContentPage
         }
 
         await SelectSectionAsync(index);
+    }
+
+    /// <summary>
+    /// Нажатие на личность мастера в шапке: переключает кабинет на раздел «Профиль».
+    /// </summary>
+    /// <remarks>
+    /// Новую страницу не открываем: «Профиль» — уже существующий раздел кабинета, и
+    /// <see cref="SelectSectionAsync"/> сам закрывает меню «Ещё», гасит прежний раздел,
+    /// запоминает выбор и активирует «Профиль». До готовности гейта ничего не делаем:
+    /// разделам ещё не из чего строиться.
+    /// </remarks>
+    /// <param name="sender">Прозрачная кнопка шапки.</param>
+    /// <param name="e">Аргументы нажатия.</param>
+    private async void OnIdentityClicked(object? sender, EventArgs e)
+    {
+        if (!_viewModel.IsReady)
+        {
+            return;
+        }
+
+        await SelectSectionAsync(ProfileSectionIndex);
     }
 
     /// <summary>

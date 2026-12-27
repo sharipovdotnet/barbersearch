@@ -13,8 +13,8 @@ using CommunityToolkit.Mvvm.Input;
 namespace BarberSearch.Mobile.Core.ViewModels.Barber;
 
 /// <summary>
-/// Раздел «Главная» кабинета мастера: приветствие, сегодняшний день, карточка визита,
-/// блок внимания и напоминание о проверке профиля.
+/// Раздел «Главная» кабинета мастера: сегодняшний день, карточка визита, блок внимания
+/// и напоминание о проверке профиля.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -26,8 +26,8 @@ namespace BarberSearch.Mobile.Core.ViewModels.Barber;
 /// неполный день на «Главной» выглядел бы фактом, а не дырой.
 /// </para>
 /// <para>
-/// Неудача чтения профиля не ломает день: без имени показывается общее приветствие, а
-/// состояние проверки остаётся прежним. Ошибку показывает только чтение записей: именно без
+/// Неудача чтения профиля не ломает день: карточка нужна только напоминанию о проверке,
+/// а его состояние остаётся прежним. Ошибку показывает только чтение записей: именно без
 /// него разделу нечего показать. Повторяемый сбой записей поднимает
 /// <see cref="AutoRetryLoop"/> только на время, пока раздел активен.
 /// </para>
@@ -57,7 +57,6 @@ public sealed partial class BarberHomeViewModel : ObservableObject, IBarberCabin
     private bool _hasLoaded;
     private bool _hasProfile;
     private bool _isVerified;
-    private string? _displayName;
     private int _doneCount;
     private decimal _doneMoney;
     private int _remainingCount;
@@ -105,13 +104,6 @@ public sealed partial class BarberHomeViewModel : ObservableObject, IBarberCabin
 
     /// <inheritdoc />
     public Guid? BarberProfileId => _profileId == Guid.Empty ? null : _profileId;
-
-    /// <summary>
-    /// Приветствие: «Здравствуйте, Тимур» либо «Здравствуйте», пока имени нет.
-    /// </summary>
-    public string GreetingText => string.IsNullOrWhiteSpace(_displayName)
-        ? Loc.T("Здравствуйте")
-        : Loc.T("Здравствуйте, {0}", _displayName);
 
     /// <summary>
     /// Сегодняшняя дата в поясе устройства: «Воскресенье, 27 декабря».
@@ -367,11 +359,10 @@ public sealed partial class BarberHomeViewModel : ObservableObject, IBarberCabin
         _isLoading = false;
         _hasLoaded = false;
 
-        // Имя и состояние проверки принадлежали прошлому профилю: чужое приветствие и
-        // чужое «Профиль на проверке» на новом экране были бы ложью.
+        // Состояние проверки принадлежало прошлому профилю: чужое «Профиль на проверке»
+        // на новом экране было бы ложью.
         _hasProfile = false;
         _isVerified = false;
-        _displayName = null;
         ResetDay();
         _failureKind = ApiFailureKind.None;
 
@@ -676,7 +667,6 @@ public sealed partial class BarberHomeViewModel : ObservableObject, IBarberCabin
         }
 
         _hasProfile = true;
-        _displayName = profile.DisplayName;
         _isVerified = profile.IsVerified;
     }
 
@@ -937,7 +927,6 @@ public sealed partial class BarberHomeViewModel : ObservableObject, IBarberCabin
     private void NotifyHomeState()
     {
         OnPropertyChanged(nameof(TodayDateText));
-        OnPropertyChanged(nameof(GreetingText));
         OnPropertyChanged(nameof(ShowVerificationNotice));
         OnPropertyChanged(nameof(ShowError));
         OnPropertyChanged(nameof(ShowContent));

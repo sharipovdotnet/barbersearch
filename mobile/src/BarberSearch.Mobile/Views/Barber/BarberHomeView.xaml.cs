@@ -3,8 +3,8 @@ using BarberSearch.Mobile.Core.ViewModels.Barber;
 namespace BarberSearch.Mobile.Views.Barber;
 
 /// <summary>
-/// Раздел «Главная» кабинета мастера: приветствие, ближайший визит, сводка дня,
-/// напоминания и быстрые действия.
+/// Раздел «Главная» кабинета мастера: ближайший визит, сводка дня, напоминания и
+/// быстрые действия.
 /// </summary>
 /// <remarks>
 /// <para>
