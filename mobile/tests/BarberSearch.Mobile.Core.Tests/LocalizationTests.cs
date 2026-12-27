@@ -252,6 +252,19 @@ public sealed class LocalizationTests
     }
 
     [Fact]
+    public void MasterHomeZeroState_English_UsesFriendlyCopy()
+    {
+        using var _ = UseLocale(Locale.En);
+
+        Assert.Equal("Free day", Loc.T("Свободный день"));
+        Assert.Equal("Your next client will appear here", Loc.T("Здесь появится ближайший клиент"));
+        Assert.Equal("All clear", Loc.T("Всё под контролем"));
+        Assert.Equal(
+            "No bookings need attention right now.",
+            Loc.T("Сейчас нет записей, требующих внимания."));
+    }
+
+    [Fact]
     public async Task SetLocale_PersistsChoiceAndRaisesEvent()
     {
         var store = new InMemoryLocaleStore();

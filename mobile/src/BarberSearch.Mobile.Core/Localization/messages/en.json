@@ -1447,5 +1447,10 @@
   "Следующий визит": "Next visit",
   "до конца {0}": "ends in {0}",
   "На сегодня всё": "All done for today",
-  "Следующих визитов нет": "No more visits today"
+  "Следующих визитов нет": "No more visits today",
+
+  "Свободный день": "Free day",
+  "Здесь появится ближайший клиент": "Your next client will appear here",
+  "Всё под контролем": "All clear",
+  "Сейчас нет записей, требующих внимания.": "No bookings need attention right now."
 }
