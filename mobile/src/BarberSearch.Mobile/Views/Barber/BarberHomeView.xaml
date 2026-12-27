@@ -8,76 +8,85 @@
     x:DataType="vm:BarberHomeViewModel">
 
     <!--
-        Раздел «Главная»: приветствие, сегодняшняя сводка и два быстрых действия.
+        Раздел «Главная» кабинета мастера: приветствие, напоминание о проверке,
+        ближайший визит, сводка дня, блок «Требуют внимания» и два быстрых действия.
         Это первая вкладка кабинета и экран, на который мастер попадает при запуске
         приложения (RoleLandingRoutes ведёт в кабинет).
 
-        Карточка «Сегодня» держит все состояния в одном месте и показывает их
-        взаимоисключающе: первое чтение, ошибку с повтором, пустой день и визиты.
-        Так ни одно состояние не толкает остальные и не меняет высоту соседних блоков.
+        Верхняя карточка-герой называет день (TodayDateText) и держит взаимоисключающие
+        состояния: первое чтение, ошибку с повтором, ближайший визит, «на сегодня всё»
+        и пустой день. Заголовок-дата виден всегда, поэтому состояния не спорят за одно
+        место. Карточка «Сегодня» показывается только при ShowDaySummary: две равные
+        плитки «Сделано» и «Осталось» и кнопка «Открыть записи» внизу. Блок «Требуют
+        внимания» — Muted, как в статистике, с двумя строками-целями. Карточка-герой не
+        нажимается: переход в «Записи» есть только у кнопки в «Сегодня» и у строк
+        внимания; второго навигационного действия в герое нет.
 
-        Все тексты переносятся (WordWrap), поэтому приветствие, напоминание о проверке
-        профиля и сводка остаются читаемыми на 320 pt. Анимаций нет.
+        Поверхности: герой — PrimarySoft без рамки (радиус 14), «Сегодня» — Card с рамкой
+        Border, внимание — Muted с рамкой Border (радиус 10). Других цветов, градиентов
+        и анимаций нет (AGENT.md §8.3). Все подписи переносятся (WordWrap), чтобы
+        длинные русские и английские строки читались на 320 pt.
 
-        Кнопки — нативные Button: у основной вид по умолчанию, у вторичной —
-        Secondary/SecondaryForeground из статистики. Подписи видны, поэтому
-        дополнительное описание доступности не нужно: диктор читает сам текст кнопки.
-        Минимум 44 pt задаёт глобальный стиль Button, высота 48 pt — как у действий
-        раздела «Салоны».
+        Кнопки — нативные Button с минимумом 44 pt из глобального стиля, действия —
+        48 pt. Строка внимания повторяет доступную строку кабинета (CabinetMenuRow):
+        прозрачная Button на всю полосу — единственный узел дерева доступности, а
+        видимый слой с текстом и шевроном исключён из дерева и прозрачен для ввода,
+        поэтому диктор читает строку один раз.
     -->
     <ScrollView>
         <VerticalStackLayout
             Padding="0,0,0,24"
             Spacing="16">
 
-            <!-- Приветствие и дата — одна смысловая шапка раздела. -->
-            <VerticalStackLayout Spacing="2">
+            <!--
+                Шапка: приветствие и напоминание о проверке. Приветствие GeistSemiBold 22,
+                переносится на 320 pt; напоминание стоит после него и до карточки-даты.
+            -->
+            <VerticalStackLayout Spacing="8">
                 <Label
                     FontFamily="GeistSemiBold"
                     FontSize="22"
                     LineBreakMode="WordWrap"
                     Text="{Binding GreetingText}" />
-                <Label
-                    FontSize="12"
-                    LineBreakMode="WordWrap"
-                    Text="{Binding TodayDateText}"
-                    TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
+
+                <!--
+                    Напоминание о профиле на проверке приходит из ViewModel: текст готовит
+                    Core, а раздел только показывает его. Плашка Secondary и скрывается,
+                    когда напоминания нет.
+                -->
+                <Border
+                    Padding="12"
+                    BackgroundColor="{AppThemeBinding Light={StaticResource Secondary}, Dark={StaticResource SecondaryDark}}"
+                    IsVisible="{Binding ShowVerificationNotice}"
+                    Stroke="Transparent"
+                    StrokeShape="RoundRectangle 10">
+                    <Label
+                        FontSize="12"
+                        LineBreakMode="WordWrap"
+                        Text="{Binding VerificationNoticeText}"
+                        TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
+                </Border>
             </VerticalStackLayout>
 
             <!--
-                Напоминание о профиле на проверке приходит из ViewModel: текст готовит
-                Core, а раздел только показывает его. Плашка Secondary и скрывается, когда
-                напоминания нет.
-            -->
-            <Border
-                Padding="12"
-                BackgroundColor="{AppThemeBinding Light={StaticResource Secondary}, Dark={StaticResource SecondaryDark}}"
-                IsVisible="{Binding ShowVerificationNotice}"
-                Stroke="Transparent"
-                StrokeShape="RoundRectangle 10">
-                <Label
-                    FontSize="12"
-                    LineBreakMode="WordWrap"
-                    Text="{Binding VerificationNoticeText}"
-                    TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
-            </Border>
-
-            <!--
-                Карточка «Сегодня»: заголовок и четыре взаимоисключающих состояния.
-                Заголовок остаётся видимым всегда, поэтому скелетон, ошибка и сводка
-                занимают одно и то же место.
+                Карточка-герой: заголовок — дата TodayDateText, ниже взаимоисключающие
+                состояния. PrimarySoft без рамки и радиус 14: мягкая подложка отличает
+                ближайший визит от белой карточки «Сегодня» и не спорит с ней.
             -->
             <Border
                 Padding="16"
-                Stroke="{AppThemeBinding Light={StaticResource Border}, Dark={StaticResource BorderDark}}"
-                StrokeShape="RoundRectangle 10"
-                StrokeThickness="1">
+                BackgroundColor="{AppThemeBinding Light={StaticResource PrimarySoft}, Dark={StaticResource PrimarySoftDark}}"
+                Stroke="Transparent"
+                StrokeShape="RoundRectangle 14"
+                StrokeThickness="0">
                 <VerticalStackLayout Spacing="12">
+
+                    <!-- Заголовок карточки: полная дата, например «Воскресенье, 27 декабря». -->
                     <Label
                         FontFamily="GeistSemiBold"
                         FontSize="16"
                         LineBreakMode="WordWrap"
-                        Text="{loc:Translate Key='Сегодня'}" />
+                        Text="{Binding TodayDateText}" />
 
                     <!-- Первое чтение: кружок 20 pt и подпись. -->
                     <HorizontalStackLayout
@@ -92,6 +101,7 @@
                             WidthRequest="20" />
                         <Label
                             FontSize="12"
+                            LineBreakMode="WordWrap"
                             Text="{loc:Translate Key='Загружаем…'}"
                             TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}"
                             VerticalTextAlignment="Center" />
@@ -113,53 +123,303 @@
                         <Button
                             Command="{Binding RetryCommand}"
                             HorizontalOptions="Start"
+                            LineBreakMode="WordWrap"
                             Text="{loc:Translate Key='Повторить'}" />
                     </VerticalStackLayout>
 
-                    <!-- Сводка дня: пустой день либо итог и ближайший клиент. -->
+                    <!-- Содержимое: ближайший визит, «на сегодня всё» либо пустой день. -->
                     <VerticalStackLayout
                         IsVisible="{Binding ShowContent}"
-                        Spacing="8">
-                        <Label
-                            IsVisible="{Binding ShowEmpty}"
-                            LineBreakMode="WordWrap"
-                            Text="{Binding EmptyText}"
-                            TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
+                        Spacing="12">
+
+                        <!--
+                            Ближайший визит: статус слева и тайминг справа, время, клиент,
+                            затем услуга и салон. Время — 30 pt GeistSemiBold и переносится,
+                            поэтому длинная строка не обрезается на 320 pt.
+                        -->
                         <VerticalStackLayout
-                            IsVisible="{Binding HasVisits}"
-                            Spacing="8">
+                            IsVisible="{Binding ShowHeroVisit}"
+                            Spacing="10">
+                            <Grid
+                                ColumnDefinitions="*,Auto"
+                                ColumnSpacing="12">
+                                <Label
+                                    FontFamily="GeistMedium"
+                                    FontSize="14"
+                                    LineBreakMode="WordWrap"
+                                    Text="{Binding HeroStatusText}"
+                                    VerticalTextAlignment="Center" />
+                                <Label
+                                    Grid.Column="1"
+                                    FontSize="12"
+                                    HorizontalTextAlignment="End"
+                                    LineBreakMode="WordWrap"
+                                    Text="{Binding HeroTimingText}"
+                                    TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}"
+                                    VerticalTextAlignment="Center" />
+                            </Grid>
                             <Label
                                 FontFamily="GeistSemiBold"
-                                FontSize="20"
+                                FontSize="30"
                                 LineBreakMode="WordWrap"
-                                Text="{Binding SummaryText}" />
+                                Text="{Binding HeroTimeRangeText}" />
+                            <VerticalStackLayout Spacing="2">
+                                <Label
+                                    FontFamily="GeistMedium"
+                                    FontSize="16"
+                                    LineBreakMode="WordWrap"
+                                    Text="{Binding HeroClientText}" />
+                                <Label
+                                    FontSize="12"
+                                    LineBreakMode="WordWrap"
+                                    Text="{Binding HeroMetaText}"
+                                    TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
+                            </VerticalStackLayout>
+                        </VerticalStackLayout>
+
+                        <!-- Визиты на сегодня закончились, но день не был пустым. -->
+                        <Label
+                            FontFamily="GeistMedium"
+                            FontSize="14"
+                            IsVisible="{Binding ShowNoUpcoming}"
+                            LineBreakMode="WordWrap"
+                            Text="{Binding NoUpcomingText}" />
+
+                        <!-- День пуст: основная строка и подсказка. -->
+                        <VerticalStackLayout
+                            IsVisible="{Binding ShowEmpty}"
+                            Spacing="2">
                             <Label
                                 FontFamily="GeistMedium"
                                 FontSize="14"
-                                IsVisible="{Binding HasNextClient}"
                                 LineBreakMode="WordWrap"
-                                Text="{Binding NextClientText}" />
+                                Text="{Binding EmptyText}" />
+                            <Label
+                                FontSize="12"
+                                LineBreakMode="WordWrap"
+                                Text="{Binding EmptyHintText}"
+                                TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
                         </VerticalStackLayout>
                     </VerticalStackLayout>
                 </VerticalStackLayout>
             </Border>
 
             <!--
-                Быстрые действия: сначала основное — записать клиента, затем переход к
-                «Записям». Оба на всю ширину и 48 pt: длинная русская подпись на 320 pt
-                не делит строку с соседкой. Переходы и передачу владельца «Записей» делает
-                страница кабинета по событиям раздела.
+                Карточка «Сегодня»: две равные плитки — «Сделано» и «Осталось».
+                Деньги — главное число (GeistSemiBold 22), число визитов — вторая строка.
+                Плитки Muted внутри белой карточки с рамкой Border; высота 88 pt, как у
+                плиток статистики, чтобы обе колонки оставались одной высоты.
+                Кнопка «Открыть записи» живёт здесь, а не в карточке-герое.
+            -->
+            <Border
+                BackgroundColor="{AppThemeBinding Light={StaticResource Card}, Dark={StaticResource CardDark}}"
+                IsVisible="{Binding ShowDaySummary}"
+                Padding="16"
+                Stroke="{AppThemeBinding Light={StaticResource Border}, Dark={StaticResource BorderDark}}"
+                StrokeShape="RoundRectangle 10">
+                <VerticalStackLayout Spacing="12">
+                    <Label
+                        FontFamily="GeistSemiBold"
+                        FontSize="16"
+                        LineBreakMode="WordWrap"
+                        Text="{loc:Translate Key='Сегодня'}" />
+
+                    <Grid
+                        ColumnDefinitions="*,*"
+                        ColumnSpacing="10">
+
+                        <!-- Сделано: деньги и визиты. -->
+                        <Border
+                            BackgroundColor="{AppThemeBinding Light={StaticResource Muted}, Dark={StaticResource MutedDark}}"
+                            MinimumHeightRequest="88"
+                            Padding="12"
+                            Stroke="Transparent"
+                            StrokeShape="RoundRectangle 10"
+                            StrokeThickness="0">
+                            <VerticalStackLayout Spacing="2">
+                                <Label
+                                    FontSize="12"
+                                    LineBreakMode="WordWrap"
+                                    Text="{loc:Translate Key='Сделано'}"
+                                    TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
+                                <Label
+                                    FontFamily="GeistSemiBold"
+                                    FontSize="22"
+                                    LineBreakMode="WordWrap"
+                                    Text="{Binding DoneMoneyText}" />
+                                <Label
+                                    FontSize="12"
+                                    LineBreakMode="WordWrap"
+                                    Text="{Binding DoneVisitsText}"
+                                    TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
+                            </VerticalStackLayout>
+                        </Border>
+
+                        <!-- Осталось: деньги и визиты. -->
+                        <Border
+                            Grid.Column="1"
+                            BackgroundColor="{AppThemeBinding Light={StaticResource Muted}, Dark={StaticResource MutedDark}}"
+                            MinimumHeightRequest="88"
+                            Padding="12"
+                            Stroke="Transparent"
+                            StrokeShape="RoundRectangle 10"
+                            StrokeThickness="0">
+                            <VerticalStackLayout Spacing="2">
+                                <Label
+                                    FontSize="12"
+                                    LineBreakMode="WordWrap"
+                                    Text="{loc:Translate Key='Осталось'}"
+                                    TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
+                                <Label
+                                    FontFamily="GeistSemiBold"
+                                    FontSize="22"
+                                    LineBreakMode="WordWrap"
+                                    Text="{Binding RemainingMoneyText}" />
+                                <Label
+                                    FontSize="12"
+                                    LineBreakMode="WordWrap"
+                                    Text="{Binding RemainingVisitsText}"
+                                    TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
+                            </VerticalStackLayout>
+                        </Border>
+                    </Grid>
+
+                    <!-- Полноширинная вторичная кнопка: 48 pt, Secondary/SecondaryForeground. -->
+                    <Button
+                        BackgroundColor="{AppThemeBinding Light={StaticResource Secondary}, Dark={StaticResource SecondaryDark}}"
+                        Clicked="OnOpenBookingsClicked"
+                        HeightRequest="48"
+                        HorizontalOptions="Fill"
+                        LineBreakMode="WordWrap"
+                        Text="{loc:Translate Key='Открыть записи'}"
+                        TextColor="{AppThemeBinding Light={StaticResource SecondaryForeground}, Dark={StaticResource SecondaryForegroundDark}}" />
+                </VerticalStackLayout>
+            </Border>
+
+            <!--
+                Блок «Требуют внимания»: Muted с рамкой, как блок в статистике. Строки —
+                целиком кнопки: «Ожидают подтверждения» и незакрытые визиты ведут в
+                «Записи». Шеврон «›» — видимый признак перехода.
+            -->
+            <Border
+                BackgroundColor="{AppThemeBinding Light={StaticResource Muted}, Dark={StaticResource MutedDark}}"
+                IsVisible="{Binding ShowAttention}"
+                Padding="12"
+                Stroke="{AppThemeBinding Light={StaticResource Border}, Dark={StaticResource BorderDark}}"
+                StrokeShape="RoundRectangle 10">
+                <VerticalStackLayout Spacing="8">
+                    <Label
+                        FontFamily="GeistSemiBold"
+                        FontSize="16"
+                        LineBreakMode="WordWrap"
+                        Text="{loc:Translate Key='Требуют внимания'}" />
+
+                    <!--
+                        Ожидают подтверждения: строка Card внутри Muted-блока. Прозрачная
+                        Button на всю полосу — единственный узел доступности с описанием,
+                        равным тексту строки, и подсказкой «Открыть записи»; видимый слой
+                        с текстом и шевроном исключён из дерева и прозрачен для ввода.
+                    -->
+                    <Border
+                        BackgroundColor="{AppThemeBinding Light={StaticResource Card}, Dark={StaticResource CardDark}}"
+                        IsVisible="{Binding ShowPendingAttention}"
+                        MinimumHeightRequest="48"
+                        Stroke="Transparent"
+                        StrokeShape="RoundRectangle 10"
+                        StrokeThickness="0">
+                        <Grid>
+                            <Button
+                                BackgroundColor="Transparent"
+                                BorderWidth="0"
+                                Clicked="OnOpenBookingsTapped"
+                                CornerRadius="10"
+                                HorizontalOptions="Fill"
+                                Padding="0"
+                                SemanticProperties.Description="{Binding PendingAttentionText}"
+                                SemanticProperties.Hint="{loc:Translate Key='Открыть записи'}"
+                                Text=""
+                                VerticalOptions="Fill" />
+                            <Grid
+                                AutomationProperties.ExcludedWithChildren="True"
+                                ColumnDefinitions="*,Auto"
+                                ColumnSpacing="8"
+                                InputTransparent="True"
+                                Padding="12,8"
+                                VerticalOptions="Center">
+                                <Label
+                                    FontFamily="GeistMedium"
+                                    FontSize="14"
+                                    LineBreakMode="WordWrap"
+                                    Text="{Binding PendingAttentionText}"
+                                    VerticalTextAlignment="Center" />
+                                <Label
+                                    Grid.Column="1"
+                                    FontSize="20"
+                                    LineBreakMode="NoWrap"
+                                    Text="›"
+                                    TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}"
+                                    VerticalTextAlignment="Center" />
+                            </Grid>
+                        </Grid>
+                    </Border>
+
+                    <!-- Незакрытые визиты. -->
+                    <Border
+                        BackgroundColor="{AppThemeBinding Light={StaticResource Card}, Dark={StaticResource CardDark}}"
+                        IsVisible="{Binding ShowUnclosedAttention}"
+                        MinimumHeightRequest="48"
+                        Stroke="Transparent"
+                        StrokeShape="RoundRectangle 10"
+                        StrokeThickness="0">
+                        <Grid>
+                            <Button
+                                BackgroundColor="Transparent"
+                                BorderWidth="0"
+                                Clicked="OnOpenBookingsTapped"
+                                CornerRadius="10"
+                                HorizontalOptions="Fill"
+                                Padding="0"
+                                SemanticProperties.Description="{Binding UnclosedAttentionText}"
+                                SemanticProperties.Hint="{loc:Translate Key='Открыть записи'}"
+                                Text=""
+                                VerticalOptions="Fill" />
+                            <Grid
+                                AutomationProperties.ExcludedWithChildren="True"
+                                ColumnDefinitions="*,Auto"
+                                ColumnSpacing="8"
+                                InputTransparent="True"
+                                Padding="12,8"
+                                VerticalOptions="Center">
+                                <Label
+                                    FontFamily="GeistMedium"
+                                    FontSize="14"
+                                    LineBreakMode="WordWrap"
+                                    Text="{Binding UnclosedAttentionText}"
+                                    VerticalTextAlignment="Center" />
+                                <Label
+                                    Grid.Column="1"
+                                    FontSize="20"
+                                    LineBreakMode="NoWrap"
+                                    Text="›"
+                                    TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}"
+                                    VerticalTextAlignment="Center" />
+                            </Grid>
+                        </Grid>
+                    </Border>
+                </VerticalStackLayout>
+            </Border>
+
+            <!--
+                Основное действие: всегда внизу раздела, на всю ширину, 48 pt.
+                Длинная подпись не делит строку с соседкой; владельца формы и переход
+                делает страница кабинета по событию раздела.
             -->
             <Button
                 Clicked="OnCreateBookingClicked"
                 HeightRequest="48"
+                HorizontalOptions="Fill"
+                LineBreakMode="WordWrap"
                 Text="{loc:Translate Key='Записать клиента'}" />
-            <Button
-                BackgroundColor="{AppThemeBinding Light={StaticResource Secondary}, Dark={StaticResource SecondaryDark}}"
-                Clicked="OnOpenBookingsClicked"
-                HeightRequest="48"
-                Text="{loc:Translate Key='Открыть записи'}"
-                TextColor="{AppThemeBinding Light={StaticResource SecondaryForeground}, Dark={StaticResource SecondaryForegroundDark}}" />
         </VerticalStackLayout>
     </ScrollView>
 

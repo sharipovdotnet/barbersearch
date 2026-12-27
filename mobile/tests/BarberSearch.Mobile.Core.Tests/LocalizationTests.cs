@@ -186,6 +186,29 @@ public sealed class LocalizationTests
         Assert.Equal(expected, Loc.Plural(PluralKey.Attempts, count));
     }
 
+    [Theory]
+    [InlineData(1, "1 запись ждёт подтверждения")]
+    [InlineData(2, "2 записи ждут подтверждения")]
+    [InlineData(5, "5 записей ждут подтверждения")]
+    [InlineData(11, "11 записей ждут подтверждения")]
+    [InlineData(21, "21 запись ждёт подтверждения")]
+    public void Plural_PendingBookings_Russian_UsesThreeForms(int count, string expected)
+    {
+        using var _ = UseLocale(Locale.Ru);
+
+        Assert.Equal(expected, Loc.Plural(PluralKey.PendingBookings, count));
+    }
+
+    [Theory]
+    [InlineData(1, "1 booking awaits confirmation")]
+    [InlineData(2, "2 bookings await confirmation")]
+    public void Plural_PendingBookings_English_UsesSingularAndPlural(int count, string expected)
+    {
+        using var _ = UseLocale(Locale.En);
+
+        Assert.Equal(expected, Loc.Plural(PluralKey.PendingBookings, count));
+    }
+
     [Fact]
     public async Task SetLocale_PersistsChoiceAndRaisesEvent()
     {
@@ -311,7 +334,20 @@ public sealed class LocalizationTests
         using var _ = UseLocale(Locale.En);
 
         Assert.Equal("Sunday, 15 November", SalonClock.FormatDate(new DateOnly(2026, 11, 15)));
+        Assert.Equal(
+            "Sunday, 27 December",
+            SalonClock.FormatDateCapitalized(new DateOnly(2026, 12, 27)));
         Assert.Equal("15 November", SalonClock.FormatDayMonth(new DateOnly(2026, 11, 15)));
+    }
+
+    [Fact]
+    public void SalonClock_CapitalizedDate_Russian_UppercasesFirstLetter()
+    {
+        using var _ = UseLocale(Locale.Ru);
+
+        Assert.Equal(
+            "Воскресенье, 27 декабря",
+            SalonClock.FormatDateCapitalized(new DateOnly(2026, 12, 27)));
     }
 
     [Fact]

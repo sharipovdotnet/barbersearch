@@ -1440,5 +1440,12 @@
   "Успешно": "Succeeded",
   "Конфликтов": "Conflicts",
   "Синхронизация": "Sync",
-  "Не удалось запросить сброс локальных данных. Попробуйте ещё раз.": "Could not request the local data reset. Try again."
+  "Не удалось запросить сброс локальных данных. Попробуйте ещё раз.": "Could not request the local data reset. Try again.",
+
+  "Сделано": "Done",
+  "Осталось": "Remaining",
+  "Идёт визит": "Visit in progress",
+  "до конца {0}": "ends in {0}",
+  "На сегодня всё": "All done for today",
+  "Следующих визитов нет": "No more visits today"
 }

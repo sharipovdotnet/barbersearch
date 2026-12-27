@@ -2,7 +2,6 @@ using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using BarberSearch.Contracts.BarberProfiles.GetBarberProfile;
 using BarberSearch.Contracts.Bookings.Barber;
-using BarberSearch.Contracts.Common;
 using BarberSearch.Domain.Bookings;
 using BarberSearch.Mobile.Core.Api;
 using BarberSearch.Mobile.Core.Api.Barber;
@@ -14,19 +13,20 @@ using CommunityToolkit.Mvvm.Input;
 namespace BarberSearch.Mobile.Core.ViewModels.Barber;
 
 /// <summary>
-/// Раздел «Главная» кабинета мастера: приветствие, сегодняшняя сводка, ближайший клиент
-/// и напоминание о проверке профиля.
+/// Раздел «Главная» кабинета мастера: приветствие, сегодняшний день, карточка визита,
+/// блок внимания и напоминание о проверке профиля.
 /// </summary>
 /// <remarks>
 /// <para>
-/// Раздел намеренно читает ровно столько же, сколько показывает: одну первую страницу
-/// «Ближайших» записей и собственную карточку мастера. Сводка дня повторяет правила ленты
-/// «Записи» (<see cref="BarberBookingsViewModel"/>): только живые записи текущего
-/// календарного дня в поясе устройства, без дублей, по началу визита. Поэтому число и сумма
-/// на «Главной» не расходятся с «Записями» на том же экране.
+/// Сегодняшний день собирается из обоих скоупов записей: завершённые визиты живут только
+/// в «Истории», а просроченные подтверждённые уходят из «Ближайших» после серверного льготного
+/// окна. Поэтому обе ленты читаются параллельно, страницами по 50 записей, с отсечением по
+/// календарной дате устройства и дедупликацией по идентификатору; строка из «Ближайших»
+/// свежее строки из «Истории», как и на «Записях». Сбой любого скоупа проваливает всё чтение:
+/// неполный день на «Главной» выглядел бы фактом, а не дырой.
 /// </para>
 /// <para>
-/// Неудача чтения профиля не ломает сводку: без имени показывается общее приветствие, а
+/// Неудача чтения профиля не ломает день: без имени показывается общее приветствие, а
 /// состояние проверки остаётся прежним. Ошибку показывает только чтение записей: именно без
 /// него разделу нечего показать. Повторяемый сбой записей поднимает
 /// <see cref="AutoRetryLoop"/> только на время, пока раздел активен.
@@ -39,6 +39,11 @@ namespace BarberSearch.Mobile.Core.ViewModels.Barber;
 /// </remarks>
 public sealed partial class BarberHomeViewModel : ObservableObject, IBarberCabinetSection
 {
+    private const int ScopePageSize = 50;
+    private const int MaxPagesPerScope = 20;
+    private const string UpcomingScope = "upcoming";
+    private const string PastScope = "past";
+
     private static string LoadFailedText => Loc.T("Не удалось загрузить главную.");
 
     private readonly IBarberBookingsApi _bookingsApi;
@@ -53,9 +58,18 @@ public sealed partial class BarberHomeViewModel : ObservableObject, IBarberCabin
     private bool _hasProfile;
     private bool _isVerified;
     private string? _displayName;
-    private int _visits;
-    private decimal _revenue;
-    private string? _nextClientText;
+    private int _doneCount;
+    private decimal _doneMoney;
+    private int _remainingCount;
+    private decimal _remainingMoney;
+    private int _pendingCount;
+    private int _unclosedCount;
+    private bool _hasHero;
+    private string _heroStatusText = string.Empty;
+    private string _heroTimingText = string.Empty;
+    private string _heroTimeRangeText = string.Empty;
+    private string _heroClientText = string.Empty;
+    private string _heroMetaText = string.Empty;
     private CancellationTokenSource? _loadCts;
     private int _generation;
     private ApiFailureKind _failureKind;
@@ -63,9 +77,9 @@ public sealed partial class BarberHomeViewModel : ObservableObject, IBarberCabin
     /// <summary>
     /// Создаёт раздел «Главная».
     /// </summary>
-    /// <param name="bookingsApi">Первая страница «Ближайших» записей мастера.</param>
+    /// <param name="bookingsApi">«Ближайшие» и «История» записей мастера.</param>
     /// <param name="profileApi">Собственная карточка мастера: имя и признак проверки.</param>
-    /// <param name="timeProvider">Часы: от них зависят «сегодня» и ближайший клиент.</param>
+    /// <param name="timeProvider">Часы: от них зависят «сегодня», визит и внимание.</param>
     /// <param name="homeRetry">
     /// Цикл повтора чтения записей; <c>null</c> — собственный цикл.
     /// </param>
@@ -98,24 +112,9 @@ public sealed partial class BarberHomeViewModel : ObservableObject, IBarberCabin
         : Loc.T("Здравствуйте, {0}", _displayName);
 
     /// <summary>
-    /// Сегодняшняя дата в поясе устройства: «сб, 15 ноября».
+    /// Сегодняшняя дата в поясе устройства: «Воскресенье, 27 декабря».
     /// </summary>
-    public string TodayDateText => SalonClock.FormatWeekdayDate(DeviceTodayNow());
-
-    /// <summary>
-    /// Сводка дня: «2 визита · 4 800 ₽».
-    /// </summary>
-    public string SummaryText => BarberCabinetText.Summary(_visits, _revenue);
-
-    /// <summary>
-    /// Строка о ближайшем клиенте; <c>null</c>, когда на сегодня его больше нет.
-    /// </summary>
-    public string? NextClientText => _nextClientText;
-
-    /// <summary>
-    /// Есть ближайший клиент.
-    /// </summary>
-    public bool HasNextClient => _nextClientText is not null;
+    public string TodayDateText => SalonClock.FormatDateCapitalized(DeviceTodayNow());
 
     /// <summary>
     /// Пустой день: «На сегодня записей нет.».
@@ -125,6 +124,15 @@ public sealed partial class BarberHomeViewModel : ObservableObject, IBarberCabin
         "CA1822:Mark members as static",
         Justification = "Свойство связано XAML: статическое свойство сломало бы привязку.")]
     public string EmptyText => Loc.T("На сегодня записей нет.");
+
+    /// <summary>
+    /// Подсказка пустого дня: «Запишите клиента, если он придёт без записи.».
+    /// </summary>
+    [SuppressMessage(
+        "Performance",
+        "CA1822:Mark members as static",
+        Justification = "Свойство связано XAML: статическое свойство сломало бы привязку.")]
+    public string EmptyHintText => Loc.T("Запишите клиента, если он придёт без записи.");
 
     /// <summary>
     /// Показывать напоминание о проверке: карточка прочитана и ещё не подтверждена.
@@ -175,14 +183,112 @@ public sealed partial class BarberHomeViewModel : ObservableObject, IBarberCabin
     public bool ShowContent => !IsFirstLoading && _hasLoaded;
 
     /// <summary>
-    /// Показывать пустой день: содержимое есть, а визитов на сегодня нет.
+    /// Показывать пустой день: содержимое есть, а живых записей на сегодня нет.
     /// </summary>
-    public bool ShowEmpty => ShowContent && _visits == 0;
+    /// <remarks>
+    /// Отменённые и неявки не делают день непустым: мастеру нечего делать с записью,
+    /// которой не будет.
+    /// </remarks>
+    public bool ShowEmpty => ShowContent
+        && _doneCount == 0
+        && _remainingCount == 0
+        && _pendingCount == 0
+        && _unclosedCount == 0;
 
     /// <summary>
-    /// Показывать сводку: содержимое есть и визиты на сегодня есть.
+    /// Показывать сводку дня: содержимое есть и есть завершённые или оставшиеся визиты.
     /// </summary>
-    public bool HasVisits => ShowContent && _visits > 0;
+    public bool ShowDaySummary => ShowContent
+        && (_doneCount > 0 || _remainingCount > 0);
+
+    /// <summary>
+    /// Завершённые визиты дня: «1 визит».
+    /// </summary>
+    public string DoneVisitsText => Loc.Plural(PluralKey.Visits, _doneCount);
+
+    /// <summary>
+    /// Сумма завершённых визитов дня: «2 400 ₽».
+    /// </summary>
+    public string DoneMoneyText => BarberText.Price(_doneMoney);
+
+    /// <summary>
+    /// Оставшиеся визиты дня: «2 визита».
+    /// </summary>
+    public string RemainingVisitsText => Loc.Plural(PluralKey.Visits, _remainingCount);
+
+    /// <summary>
+    /// Сумма оставшихся визитов дня: «4 800 ₽».
+    /// </summary>
+    public string RemainingMoneyText => BarberText.Price(_remainingMoney);
+
+    /// <summary>
+    /// Есть текущий или следующий визит: карточка визита показывается.
+    /// </summary>
+    public bool ShowHeroVisit => _hasHero;
+
+    /// <summary>
+    /// Подпись карточки визита: «Идёт визит» или «Следующий клиент».
+    /// </summary>
+    public string HeroStatusText => _heroStatusText;
+
+    /// <summary>
+    /// Время карточки визита: остаток идущего либо отсчёт до следующего.
+    /// </summary>
+    public string HeroTimingText => _heroTimingText;
+
+    /// <summary>
+    /// Интервал визита в поясе салона: «10:00–11:00».
+    /// </summary>
+    public string HeroTimeRangeText => _heroTimeRangeText;
+
+    /// <summary>
+    /// Имя клиента карточки визита; пустое имя заменено на «Клиент».
+    /// </summary>
+    public string HeroClientText => _heroClientText;
+
+    /// <summary>
+    /// Услуга и салон карточки визита: «Стрижка · Klipp».
+    /// </summary>
+    public string HeroMetaText => _heroMetaText;
+
+    /// <summary>
+    /// Показывать строку «следующих визитов нет»: день не пуст, но визитов впереди нет.
+    /// </summary>
+    public bool ShowNoUpcoming => ShowContent && !ShowEmpty && !ShowHeroVisit;
+
+    /// <summary>
+    /// Текст строки без следующих визитов: «На сегодня всё» или «Следующих визитов нет».
+    /// </summary>
+    public string NoUpcomingText => _doneCount > 0
+        && _pendingCount == 0
+        && _unclosedCount == 0
+        ? Loc.T("На сегодня всё")
+        : Loc.T("Следующих визитов нет");
+
+    /// <summary>
+    /// Показывать блок внимания: есть записи, ждущие подтверждения, или незакрытые визиты.
+    /// </summary>
+    public bool ShowAttention => ShowContent && (_pendingCount > 0 || _unclosedCount > 0);
+
+    /// <summary>
+    /// Показывать строку записей, ожидающих подтверждения.
+    /// </summary>
+    public bool ShowPendingAttention => ShowContent && _pendingCount > 0;
+
+    /// <summary>
+    /// Строка записей, ожидающих подтверждения: «2 записи ждут подтверждения».
+    /// </summary>
+    public string PendingAttentionText => Loc.Plural(PluralKey.PendingBookings, _pendingCount);
+
+    /// <summary>
+    /// Показывать строку незакрытых визитов.
+    /// </summary>
+    public bool ShowUnclosedAttention => ShowContent && _unclosedCount > 0;
+
+    /// <summary>
+    /// Строка незакрытых визитов: «1 визит не закрыт».
+    /// </summary>
+    public string UnclosedAttentionText => Loc.Plural(PluralKey.UnclosedVisits, _unclosedCount);
 
     /// <summary>
     /// Цикл повтора записей: тестам нужны состояние и завершение.
@@ -222,9 +328,7 @@ public sealed partial class BarberHomeViewModel : ObservableObject, IBarberCabin
         _hasProfile = false;
         _isVerified = false;
         _displayName = null;
-        _visits = 0;
-        _revenue = 0m;
-        _nextClientText = null;
+        ResetDay();
         _failureKind = ApiFailureKind.None;
 
         IsFirstLoading = false;
@@ -284,7 +388,7 @@ public sealed partial class BarberHomeViewModel : ObservableObject, IBarberCabin
     }
 
     /// <summary>
-    /// Перечитывает записей по кнопке — сразу, без паузы цикла.
+    /// Перечитывает записи по кнопке — сразу, без паузы цикла.
     /// </summary>
     /// <param name="cancellationToken">Токен отмены.</param>
     [RelayCommand]
@@ -301,13 +405,14 @@ public sealed partial class BarberHomeViewModel : ObservableObject, IBarberCabin
     }
 
     /// <summary>
-    /// Читает первую страницу записей и карточку мастера и пересобирает сводку.
+    /// Читает сегодняшний день из обоих скоупов и карточку мастера и пересобирает состояние.
     /// </summary>
     /// <remarks>
     /// <para>
-    /// Оба чтения стартуют вместе: карточка нужна только имени и напоминанию, а сводка
-    /// важнее. Неудача карточки поглощается здесь же — раздел остаётся рабочим, — поэтому
-    /// ошибкой чтения может стать только страница записей.
+    /// Все три чтения стартуют вместе: карточка нужна только имени и напоминанию, а день
+    /// важнее; «Ближайшие» и «История» читаются параллельно, потому что завершённые визиты
+    /// есть только во второй, а просроченные подтверждённые — уже не в первой. Неудача
+    /// карточки поглощается здесь же, поэтому ошибкой чтения может стать только запись.
     /// </para>
     /// <para>
     /// Новая попытка поднимает поколение и отменяет прошлое чтение: ответ прошлого профиля
@@ -338,16 +443,16 @@ public sealed partial class BarberHomeViewModel : ObservableObject, IBarberCabin
             ErrorMessage = null;
         }
 
+        var now = _timeProvider.GetUtcNow();
+        var today = DeviceToday(now);
         var profileTask = ReadProfileAsync(cts.Token);
+        var upcomingTask = ReadTodayAsync(UpcomingScope, ascending: true, today, cts.Token);
+        var pastTask = ReadTodayAsync(PastScope, ascending: false, today, cts.Token);
         var kind = ApiFailureKind.None;
 
         try
         {
-            var page = await _bookingsApi.GetAsync(
-                scope: "upcoming",
-                cursor: null,
-                pageSize: 20,
-                cancellationToken: cts.Token);
+            await Task.WhenAll(upcomingTask, pastTask);
             var profile = await profileTask;
 
             if (generation != _generation)
@@ -356,7 +461,7 @@ public sealed partial class BarberHomeViewModel : ObservableObject, IBarberCabin
             }
 
             ApplyProfile(profile);
-            ApplyDay(page.Items);
+            ApplyDay(pastTask.Result, upcomingTask.Result, today, now);
 
             _hasLoaded = true;
             _failureKind = ApiFailureKind.None;
@@ -418,7 +523,7 @@ public sealed partial class BarberHomeViewModel : ObservableObject, IBarberCabin
     /// Читает собственную карточку мастера, не давая её сбою выйти наружу.
     /// </summary>
     /// <remarks>
-    /// Имя и состояние проверки — украшение сводки, а не условие её показа. Любой сбой здесь
+    /// Имя и состояние проверки — украшение дня, а не условие его показа. Любой сбой здесь
     /// значит лишь «оставить как было»: имя остаётся прежним (или общим), а повторить
     /// чтение можно на следующей активации.
     /// </remarks>
@@ -434,6 +539,85 @@ public sealed partial class BarberHomeViewModel : ObservableObject, IBarberCabin
         {
             return null;
         }
+    }
+
+    /// <summary>
+    /// Читает сегодняшние записи одного скоупа, пока не дойдёт до границы дня.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// «Ближайшие» идут по возрастанию начала, «История» — по убыванию. Поэтому день
+    /// покрыт, когда встретилась запись по другую его сторону или сервер отдал последнюю
+    /// страницу. Пустая страница и повтор курсора обрывают чтение: сервер, который всегда
+    /// отдаёт следующий курсор, не должен держать экран в бесконечном цикле.
+    /// </para>
+    /// <para>
+    /// Размер страницы — 50, предел — 20 страниц на скоуп: заведомо больше любого
+    /// реального дня, но защищает память и сеть от сломанного ответа.
+    /// </para>
+    /// </remarks>
+    /// <param name="scope">Скоуп: <c>upcoming</c> или <c>past</c>.</param>
+    /// <param name="ascending">
+    /// <c>true</c> для «Ближайших» (будущее после сегодняшнего дня), <c>false</c> для
+    /// «Истории» (прошлое после сегодняшнего дня).
+    /// </param>
+    /// <param name="today">Сегодняшняя календарная дата устройства.</param>
+    /// <param name="cancellationToken">Токен отмены чтения.</param>
+    /// <returns>Записи сегодняшнего дня из этого скоупа.</returns>
+    private async Task<List<BarberBookingResponse>> ReadTodayAsync(
+        string scope,
+        bool ascending,
+        DateOnly today,
+        CancellationToken cancellationToken)
+    {
+        var bookings = new List<BarberBookingResponse>();
+        var requestedCursors = new HashSet<string>(StringComparer.Ordinal);
+        string? cursor = null;
+
+        for (var pageNumber = 0; pageNumber < MaxPagesPerScope; pageNumber++)
+        {
+            if (cursor is not null && !requestedCursors.Add(cursor))
+            {
+                break;
+            }
+
+            var page = await _bookingsApi.GetAsync(
+                scope,
+                cursor,
+                ScopePageSize,
+                cancellationToken);
+
+            if (page.Items.Count == 0)
+            {
+                break;
+            }
+
+            var reachedOtherSideOfDay = false;
+
+            foreach (var booking in page.Items)
+            {
+                var day = DeviceDay(booking.StartAt);
+
+                if (day == today)
+                {
+                    bookings.Add(booking);
+                }
+
+                if (ascending ? day > today : day < today)
+                {
+                    reachedOtherSideOfDay = true;
+                }
+            }
+
+            if (reachedOtherSideOfDay || page.NextCursor is null)
+            {
+                break;
+            }
+
+            cursor = page.NextCursor;
+        }
+
+        return bookings;
     }
 
     /// <summary>
@@ -453,47 +637,182 @@ public sealed partial class BarberHomeViewModel : ObservableObject, IBarberCabin
     }
 
     /// <summary>
-    /// Пересобирает сводку дня из первой страницы «Ближайших».
+    /// Собирает сегодняшний день из обоих скоупов и раскладывает записи по смыслу.
     /// </summary>
     /// <remarks>
-    /// Правила те же, что у ленты «Записи»: календарный день в поясе устройства, живые
-    /// статусы, без дублей, порядок по началу визита, затем по идентификатору. Ближайший
-    /// клиент — первая упорядоченная запись, которая ещё не закончилась.
+    /// <para>
+    /// Записи сначала сливаются по идентификатору: «История» кладётся первой, поэтому
+    /// строка из «Ближайших» побеждает — она свежее. Отменённые и неявки не входят ни в
+    /// одно состояние: мастеру нечего делать с записью, которой не будет.
+    /// </para>
+    /// <para>
+    /// Завершённая запись — «Сделано» независимо от времени. Живые <c>Pending</c> и
+    /// <c>Confirmed</c> с концом в будущем — «Осталось», включая идущий сейчас визит.
+    /// <c>Pending</c> с любым концом просит подтверждения, а <c>Confirmed</c> с уже
+    /// прошедшим концом не закрыт; просроченный <c>Pending</c> в «не закрытые» не попадает.
+    /// </para>
     /// </remarks>
-    /// <param name="bookings">Записи первой страницы «Ближайших».</param>
-    private void ApplyDay(IReadOnlyList<BarberBookingResponse> bookings)
+    /// <param name="past">Сегодняшние записи «Истории».</param>
+    /// <param name="upcoming">Сегодняшние записи «Ближайших».</param>
+    /// <param name="today">Сегодняшняя календарная дата устройства.</param>
+    /// <param name="now">Текущий момент чтения.</param>
+    private void ApplyDay(
+        IReadOnlyList<BarberBookingResponse> past,
+        IReadOnlyList<BarberBookingResponse> upcoming,
+        DateOnly today,
+        DateTimeOffset now)
     {
-        var now = _timeProvider.GetUtcNow();
-        var today = DeviceToday(now);
         var byId = new Dictionary<Guid, BarberBookingResponse>();
 
-        foreach (var booking in bookings)
+        CollectToday(byId, past, today);
+        CollectToday(byId, upcoming, today);
+
+        _doneCount = 0;
+        _doneMoney = 0m;
+        _remainingCount = 0;
+        _remainingMoney = 0m;
+        _pendingCount = 0;
+        _unclosedCount = 0;
+
+        var remaining = new List<BarberBookingResponse>();
+
+        foreach (var booking in byId.Values)
         {
-            if (booking.Status is BookingStatus.Pending or BookingStatus.Confirmed
-                && IsDeviceDay(booking.StartAt, today))
+            switch (booking.Status)
             {
-                byId[booking.Id] = booking;
+                case BookingStatus.Completed:
+                    _doneCount++;
+                    _doneMoney += booking.Price;
+                    break;
+                case BookingStatus.Pending:
+                    _pendingCount++;
+
+                    if (booking.EndAt > now)
+                    {
+                        _remainingCount++;
+                        _remainingMoney += booking.Price;
+                        remaining.Add(booking);
+                    }
+
+                    break;
+                case BookingStatus.Confirmed:
+                    if (booking.EndAt > now)
+                    {
+                        _remainingCount++;
+                        _remainingMoney += booking.Price;
+                        remaining.Add(booking);
+                    }
+                    else
+                    {
+                        _unclosedCount++;
+                    }
+
+                    break;
             }
         }
 
-        var ordered = byId.Values
+        ApplyHero(remaining, now);
+    }
+
+    /// <summary>
+    /// Кладёт сегодняшние живые записи скоупа в общий словарь по идентификатору.
+    /// </summary>
+    /// <param name="byId">Словарь дня.</param>
+    /// <param name="bookings">Записи скоупа.</param>
+    /// <param name="today">Сегодняшняя календарная дата устройства.</param>
+    private static void CollectToday(
+        Dictionary<Guid, BarberBookingResponse> byId,
+        IReadOnlyList<BarberBookingResponse> bookings,
+        DateOnly today)
+    {
+        foreach (var booking in bookings)
+        {
+            if (booking.Status is BookingStatus.Cancelled or BookingStatus.NoShow)
+            {
+                continue;
+            }
+
+            if (!IsDeviceDay(booking.StartAt, today))
+            {
+                continue;
+            }
+
+            byId[booking.Id] = booking;
+        }
+    }
+
+    /// <summary>
+    /// Выбирает визит для карточки: идущий сейчас, иначе ближайший будущий.
+    /// </summary>
+    /// <remarks>
+    /// Остальные визиты упорядочены по началу, затем по идентификатору — тем же правилом,
+    /// что и лента «Записи». Идущий визит всегда начинается раньше будущих, поэтому выбор
+    /// одного из них по порядку и есть «сначала идущий, потом ближайший».
+    /// </remarks>
+    /// <param name="remaining">Живые визиты дня.</param>
+    /// <param name="now">Текущий момент чтения.</param>
+    private void ApplyHero(IReadOnlyList<BarberBookingResponse> remaining, DateTimeOffset now)
+    {
+        var ordered = remaining
             .OrderBy(booking => booking.StartAt)
             .ThenBy(
                 booking => booking.Id.ToString("D", CultureInfo.InvariantCulture),
                 StringComparer.Ordinal)
             .ToList();
 
-        var next = ordered.FirstOrDefault(booking => booking.EndAt > now);
+        var hero = ordered.FirstOrDefault(
+            booking => booking.StartAt <= now && now < booking.EndAt)
+            ?? ordered.FirstOrDefault(booking => booking.StartAt > now);
 
-        _visits = ordered.Count;
-        _revenue = ordered.Sum(booking => booking.Price);
-        _nextClientText = next is null
-            ? null
-            : BarberCabinetText.NextClient(
-                next.StartAt,
-                next.EndAt,
-                now,
-                SalonClock.TryResolve(next.Salon.TimeZoneId));
+        if (hero is null)
+        {
+            ClearHero();
+
+            return;
+        }
+
+        var timeZone = SalonClock.TryResolve(hero.Salon.TimeZoneId);
+
+        _hasHero = true;
+        _heroStatusText = BarberCabinetText.HeroStatus(hero.StartAt <= now);
+        _heroTimingText = BarberCabinetText.HeroTiming(
+            hero.StartAt,
+            hero.EndAt,
+            now,
+            timeZone);
+        _heroTimeRangeText = SalonClock.FormatTimeRange(
+            hero.StartAt,
+            hero.EndAt,
+            timeZone);
+        _heroClientText = BarberCabinetText.HeroClient(hero.Customer.DisplayName);
+        _heroMetaText = BarberCabinetText.HeroMeta(hero.Service.Name, hero.Salon.Name);
+    }
+
+    /// <summary>
+    /// Снимает карточку визита: на сегодня впереди никого нет.
+    /// </summary>
+    private void ClearHero()
+    {
+        _hasHero = false;
+        _heroStatusText = string.Empty;
+        _heroTimingText = string.Empty;
+        _heroTimeRangeText = string.Empty;
+        _heroClientText = string.Empty;
+        _heroMetaText = string.Empty;
+    }
+
+    /// <summary>
+    /// Стирает сегодняшний день: счётчики, суммы и карточку визита.
+    /// </summary>
+    private void ResetDay()
+    {
+        _doneCount = 0;
+        _doneMoney = 0m;
+        _remainingCount = 0;
+        _remainingMoney = 0m;
+        _pendingCount = 0;
+        _unclosedCount = 0;
+        ClearHero();
     }
 
     /// <summary>
@@ -560,20 +879,34 @@ public sealed partial class BarberHomeViewModel : ObservableObject, IBarberCabin
         IsAutoRetrying = _homeAutoRetry.IsRunning;
 
     /// <summary>
-    /// Поднимает уведомления обо всём, что зависит от сводки, имени и состояния чтения.
+    /// Поднимает уведомления обо всём, что зависит от дня, имени и состояния чтения.
     /// </summary>
     private void NotifyHomeState()
     {
         OnPropertyChanged(nameof(TodayDateText));
         OnPropertyChanged(nameof(GreetingText));
-        OnPropertyChanged(nameof(SummaryText));
-        OnPropertyChanged(nameof(NextClientText));
-        OnPropertyChanged(nameof(HasNextClient));
         OnPropertyChanged(nameof(ShowVerificationNotice));
         OnPropertyChanged(nameof(ShowError));
         OnPropertyChanged(nameof(ShowContent));
         OnPropertyChanged(nameof(ShowEmpty));
-        OnPropertyChanged(nameof(HasVisits));
+        OnPropertyChanged(nameof(ShowDaySummary));
+        OnPropertyChanged(nameof(DoneVisitsText));
+        OnPropertyChanged(nameof(DoneMoneyText));
+        OnPropertyChanged(nameof(RemainingVisitsText));
+        OnPropertyChanged(nameof(RemainingMoneyText));
+        OnPropertyChanged(nameof(ShowHeroVisit));
+        OnPropertyChanged(nameof(HeroStatusText));
+        OnPropertyChanged(nameof(HeroTimingText));
+        OnPropertyChanged(nameof(HeroTimeRangeText));
+        OnPropertyChanged(nameof(HeroClientText));
+        OnPropertyChanged(nameof(HeroMetaText));
+        OnPropertyChanged(nameof(ShowNoUpcoming));
+        OnPropertyChanged(nameof(NoUpcomingText));
+        OnPropertyChanged(nameof(ShowAttention));
+        OnPropertyChanged(nameof(ShowPendingAttention));
+        OnPropertyChanged(nameof(PendingAttentionText));
+        OnPropertyChanged(nameof(ShowUnclosedAttention));
+        OnPropertyChanged(nameof(UnclosedAttentionText));
     }
 
     /// <summary>
@@ -584,14 +917,19 @@ public sealed partial class BarberHomeViewModel : ObservableObject, IBarberCabin
     /// <summary>
     /// Сегодняшняя дата в поясе устройства.
     /// </summary>
-    private static DateOnly DeviceToday(DateTimeOffset now) =>
-        DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(now, TimeZoneInfo.Local).DateTime);
+    private static DateOnly DeviceToday(DateTimeOffset now) => DeviceDay(now);
+
+    /// <summary>
+    /// Календарная дата момента в поясе устройства.
+    /// </summary>
+    private static DateOnly DeviceDay(DateTimeOffset instant) =>
+        DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(instant, TimeZoneInfo.Local).DateTime);
 
     /// <summary>
     /// Момент попадает в заданную календарную дату устройства.
     /// </summary>
     private static bool IsDeviceDay(DateTimeOffset instant, DateOnly day) =>
-        DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(instant, TimeZoneInfo.Local).DateTime) == day;
+        DeviceDay(instant) == day;
 
     /// <summary>
     /// Первое чтение закончилось: переключаются «содержимое» и «ошибка».

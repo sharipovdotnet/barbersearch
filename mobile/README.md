@@ -7,8 +7,9 @@ grid, booking, the customer's bookings, favourites, the «Сообщения» h
 chat and an unread badge on the Messages tab, and — on Android — push reminders about a
 confirmed visit. An administrator also gets the moderation queues
 on the phone (see «Admin queues» below), and a barber gets the cabinet — six sections starting
-with «Главная», then bookings, statistics, schedule, salons and the public card, with the bottom
-bar's «Ещё» menu reaching the last two and «Мой кабинет» (see «Кабинет мастера» below).
+with «Главная» (the date, the current or next visit, today's «Сделано»/«Осталось» tiles and the
+«Требуют внимания» block), then bookings, statistics, schedule, salons and the public card, with
+the bottom bar's «Ещё» menu reaching the last two and «Мой кабинет» (see «Кабинет мастера» below).
 The web keeps the professional surface that is
 not a phone job: importing old bookings, managing its barbers, and the notification settings; the
 rest of the admin section stays there too.
@@ -341,9 +342,10 @@ values follow the same rule — “professional”, never “barber” or “mas
 
 ## «Кабинет мастера» (the barber cabinet)
 
-The barber's working screen: «Главная» first — today's summary, the next client and two quick
-actions — then the selected day's bookings, statistics, the weekly schedule, the salons where the
-person works and the public card. It is one screen with six sections switched by its own fixed
+The barber's working screen: «Главная» first — the date, the current or next visit, today's
+«Сделано»/«Осталось» tiles and the «Требуют внимания» block — then the selected day's bookings,
+statistics, the weekly schedule, the salons where the person works and the public card. It is one
+screen with six sections switched by its own fixed
 bottom bar of five primary tabs — «Главная», «Записи», «Статистика», «Расписание» and «Ещё» —
 where the «Ещё» menu reaches «Салоны», «Профиль» and the exit to «Мой кабинет». The cabinet is
 opened from «Профиль» and pushed over its stack with the Shell tab and navigation bars hidden (the
@@ -392,7 +394,7 @@ the menu restores them.
 
 | Section | What it does |
 |---|---|
-| «Главная» | The first and default section, the cabinet's landing screen: a greeting built from the profile's display name, the current date, a pending-review notice until the profile is verified, today's summary and next client (the same rules as the «Записи» day feed, on the device's local date), the empty-day text and an error state with «Повторить» and auto-retry. Two quick actions: «Записать клиента» opens the create-booking page with the bookings section as its owner; «Открыть записи» switches to «Записи». No offline cache; the 30-second timer refreshes the summary silently. |
+| «Главная» | The first and default section, the cabinet's landing screen: a greeting built from the profile's display name, a pending-review notice until the profile is verified, and a hero card titled with the full device-local date from `TodayDateText` («Воскресенье, 27 декабря»), with no short date under the greeting and no «Сейчас» label. The hero card holds mutually exclusive loading, error (with «Повторить» and auto-retry) and content states; the content shows the in-progress visit or the next one (status, remaining or countdown timing, time range, client, «service · salon»), otherwise «На сегодня всё» / «Следующих визитов нет», otherwise the empty-day text with its hint. The card is not tappable and has no second navigation action. The «Сегодня» card shows two tiles — «Сделано» (Completed today, sum of prices) and «Осталось» (Pending/Confirmed today with `EndAt` after now, sum of prices) — and «Открыть записи» (moved here from the hero), which switches to «Записи». «Требуют внимания» lists today's Pending bookings awaiting confirmation and today's Confirmed visits whose time has passed but are not closed; both rows open «Записи»; past Pending counts as pending, not as unclosed, and Cancelled/NoShow are ignored. Home reads both `upcoming` and `past` scopes (50 per page, up to 20 pages per scope, deduplicated by id, concurrently); a failure of either scope fails the whole load with the same error and auto-retry, while the profile read stays concurrent and non-fatal. An empty day has no Completed, Pending or Confirmed booking. «Записать клиента» stays at the bottom and opens the create-booking page with the bookings section as its owner; no offline cache, and the 30-second cabinet timer refreshes the day silently. |
 | «Записи» | Two segments, «Записи» and «История». «Записи» is a date-driven schedule: the selected device day's bookings, built from the loaded upcoming pages (and, for today, the past first page), with the day header, summary, free windows, next client and actions. A horizontal strip of up to 14 date cards (capped at today+90, so it is shorter near the horizon; 58 pt wide, at least 84 pt tall, an uppercase month label, the day, the weekday and a dot for days with loaded bookings) scrolls the selected card into view. A native «Календарь» picker in the segment row accepts today through today+90 inclusive, and a calendar date outside the strip shifts the window so it is roughly the third card (never before today). The selected date survives a switch to «История» and back; past dates live only in «История», and a day rollover clamps the selection to the new today. Confirm, complete, no-show, cancel with a reason, reschedule, note and price; «Записать клиента» is offered by the schedule but not by «История»; a client's phone is a `tel:` link. The date strip, day header and «Записать клиента» stay fixed above the scrolled list. The schedule re-reads itself every 30 seconds and re-covers the strip, while «История» keeps its pager and re-reads its first page when opened. Its reads (activation, auto-refresh, pull-to-refresh, retry, date selection and History paging) are serialized, and a silent refresh keeps the loaded tail pages while the cursor chain is unchanged. Upcoming bookings are loaded in ascending `startAt` pages until they cover the strip and the selected day (at most 20 pages), with no server API change. When coverage is incomplete (the 20-page cap, a repeated cursor, a failed page or offline cache holding only the first page), the day shows «Не удалось загрузить ещё записи.» instead of «Ближайших записей нет.». In «История» a failed next page keeps the rows and shows the reason; «Дальше» retries it. |
 | «Статистика» | Read-only statistics for a period: overview tiles, clients, top services, the weekday rhythm and the best day, salons, reviews and «Требуют внимания»; 7/30/90/365-day presets and custom dates up to 366 days, comparison with the previous period, and the «Как считаем» panel. The read retries while the section is active; «Открыть записи» switches to «Записи». The same view is hosted by the retained `barber-statistics` route page. |
 | «Расписание» | The weekly template per salon, Monday to Sunday (working day or day off, hours), «Заполнить будни», one `PUT` for the whole week, the `409` conflict panel with the affected visits and «Всё равно сохранить», date exceptions and time offs. |
@@ -622,8 +624,8 @@ and `booking.rescheduledByCustomer` with the same shape; the master events use
 the client never requires the id. All nine arrive on the Android channel `reminders` /
 «Напоминания», all reuse the «Присылать напоминания» toggle (switching it off unregisters the
 device, so none of them can be delivered); the seven customer events open the «Записи» tab on a
-tap, while either master event opens `barber-cabinet` — its default section, client bookings, not
-the «Записи» tab. The creation and status events are
+tap, while either master event opens `barber-cabinet` — its default section, «Главная», not the
+«Записи» tab. The creation and status events are
 composed on the worker's next tick, so an event can trail the action by up to one tick, and a guest
 booking (no account) gets no customer push — though an administrator's cancellation of one still
 notifies the master. The cancellation text deliberately carries no reason: the customer message

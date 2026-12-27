@@ -30,8 +30,9 @@ or reopens customer support requests in «Обращения». An administrator
 app launch and after sign-in.
 
 The professional cabinet is on the phone for a barber: one screen with six sections — «Главная»
-(today's summary, the next client and two quick actions), client bookings, statistics, the weekly
-schedule, the places of work and the public card. Its own fixed bottom bar has five primary tabs —
+(the date, the current or next visit, today's «Сделано»/«Осталось» tiles and the
+«Требуют внимания» block), client bookings, statistics, the weekly schedule, the places of work
+and the public card. Its own fixed bottom bar has five primary tabs —
 «Главная», «Записи», «Статистика», «Расписание» and «Ещё» — where the «Ещё» menu reaches «Салоны»,
 «Профиль» and the «Мой кабинет» exit. The cabinet is opened from «Профиль»; a barber also lands
 there at app launch and after sign-in, so the cabinet opens on its landing screen «Главная», while
@@ -692,7 +693,7 @@ base addresses, `ProductionEndpoints` the production one.
   a `bookingId`. All eleven texts are composed by the
   server and all eleven reuse the same `reminders` channel and the same «Присылать напоминания»
   switch; the seven customer booking texts open «Записи», the two master texts open `barber-cabinet`
-  (its default section — client bookings), and the two decision texts open `//profile` and
+  (its default section — «Главная»), and the two decision texts open `//profile` and
   `barber-request` respectively. Switching reminders off unregisters the device, so
   while the switch is off the server cannot send any of them — the master events included; a
   separate toggle would need a second registration concept and is out of scope. The creation event
@@ -767,7 +768,7 @@ base addresses, `ProductionEndpoints` the production one.
   only after push is configured. A foreground message is posted locally (`AndroidNotifications`), a
   background one is shown by the system. A tap on any of the seven customer booking events opens the
   «Записи» tab via `//bookings`, a tap on either master event opens `barber-cabinet` instead
-  (its default section — client bookings, not the «Записи» tab), the approval decision opens
+  (its default section — «Главная», not the «Записи» tab), the approval decision opens
   `//profile`, and the rejection decision opens `barber-request`. Cold start reads the extras in
   `MainActivity.OnCreate` **only when
   `savedInstanceState is null`** (a restored process must not jump tabs), warm start in
@@ -1153,36 +1154,45 @@ base addresses, `ProductionEndpoints` the production one.
   `barber-statistics` route page use `BarberCabinetSections.Bookings` instead of a literal `0`.
   A barber already lands on
   `barber-cabinet` at launch and after sign-in (`RoleLandingRoutes`), and the page's `_activeIndex`
-  starts at 0, so «Главная» is the first thing they see. It shows a greeting built from the
-  profile's `DisplayName` (the generic «Здравствуйте» until the name is known), the device-local
-  date, a pending-review notice while `!IsVerified`, today's summary from
-  `BarberCabinetText.Summary`, the next client or the empty-day text, and an error card with
-  «Повторить». It reads exactly what it shows: one
-  `IBarberBookingsApi.GetAsync("upcoming", null, 20)` page and
-  `IBarberProfileApi.GetOwnAsync(profileId)` concurrently. Today's summary mirrors the «Записи»
-  day feed — `Pending`/`Confirmed` bookings whose start falls on today's DEVICE-local date,
-  deduplicated and ordered by start — so the visit count, revenue and next client never disagree
-  with the section on the same screen. The profile read decorates the summary, it does not gate
-  it: a failure keeps the previous name — the generic «Здравствуйте» until a name is known — and
-  the previous verification state, and never becomes an error, while only the bookings read can
-  fail the section because without it there is nothing to show. A retryable failure arms its
-  `AutoRetryLoop` (with «Пробуем снова…») only while the section is active; the first load shows
-  a spinner, a day without visits says «На сегодня записей нет.», and after a failed first load
-  «Повторить» retries immediately. There is no offline cache for Home: the day is read live, and
-  a stale summary would be worse than none.
-  The two quick actions are wide native buttons: «Записать клиента» opens the existing
-  create-booking page with the bookings section's ViewModel as its `owner` — the hidden «Записи»
-  view is created first so the created visit has someone to announce itself to — and «Открыть
-  записи» switches the cabinet to Bookings. The page's existing 30-second timer now refreshes
-  whichever of Home and Bookings is active (and still stops for the cancel/no-show prompt), and
-  the first-load skeleton has five cells instead of four so the real bar appears in place. The
-  section adds no colour, font or package: the new `BarberHomeView` and `BarberHomeViewModel`
-  (both transient in `MauiProgram`) use the existing tokens and helpers, and the only other new
-  member is the `Controls/CabinetIcons.House` lucide `house` mark for the tab. Localization adds
-  five keys — «Главная» → Home, «Здравствуйте, {0}», «Здравствуйте»,
-  «Не удалось загрузить главную.» and the generic cabinet subtitle «Записи, расписание, салоны и
-  профиль — в одном месте.». The `IBarberCabinetSection` contract is unchanged. Tests add 15 cases
-  (4694 total); the Android build is 0 warnings / 0 errors.
+  starts at 0, so «Главная» is the first thing they see. The header is a greeting built from the
+  profile's `DisplayName` (the generic «Здравствуйте» until the name is known) and a pending-review
+  notice while `!IsVerified`. The top hero card is titled with the full device-local date from
+  `TodayDateText` — a capitalised weekday and the date, «Воскресенье, 27 декабря» — and carries no
+  «Сейчас» label; there is no short date under the greeting. The hero card holds mutually exclusive
+  loading, error and content states; the content shows the in-progress visit or the next one —
+  status, remaining or countdown timing, the time range, the client and «service · salon» —
+  otherwise «На сегодня всё» / «Следующих визитов нет», otherwise the empty-day text with its hint.
+  There is no «Ещё сегодня» preview and no second navigation action in the hero; the card itself is
+  not tappable. The «Сегодня» card shows two tiles, «Сделано» (Completed today, the sum of prices)
+  and «Осталось» (Pending/Confirmed today whose `EndAt` is still ahead, the sum of prices), and
+  «Открыть записи», which moved here from the hero and switches the cabinet to Bookings. The
+  «Требуют внимания» block lists today's Pending bookings needing confirmation and today's
+  Confirmed visits whose time has passed but are not closed; both rows lead to «Записи». A past
+  Pending visit counts as pending, not as unclosed; Cancelled and NoShow are ignored. Home reads
+  both `upcoming` and `past` scopes with page size 50, follows cursors up to 20 pages per scope,
+  deduplicates by id (the `upcoming` row wins) and runs the reads concurrently; a failure of either
+  scope fails the whole load, with the same error and auto-retry states. The profile read stays
+  concurrent and non-fatal: a failure keeps the previous name — the generic «Здравствуйте» until a
+  name is known — and the previous verification state, and never becomes an error, while only the
+  bookings reads can fail the section because without them there is nothing to show. An empty day
+  has no Completed, Pending or Confirmed booking; a retryable failure arms its `AutoRetryLoop`
+  (with «Пробуем снова…») only while the section is active; the first load shows a spinner, an
+  empty day says «На сегодня записей нет.» with its hint, and after a failed first load «Повторить»
+  retries immediately. There is no offline cache for Home: the day is read live, and a stale day
+  would be worse than none. Home no longer mirrors the «Записи» day feed: it also includes
+  Completed visits and attention states the feed does not show.
+  The «Записать клиента» button is the primary wide native button at the bottom of the section; it
+  opens the existing create-booking page with the bookings section's ViewModel as its `owner` — the
+  hidden «Записи» view is created first so the created visit has someone to announce itself to. The
+  page's existing 30-second timer now refreshes whichever of Home and Bookings is active silently
+  (and still stops for the cancel/no-show prompt), and the first-load skeleton has five cells
+  instead of four so the real bar appears in place. The section adds no colour, font or package:
+  `BarberHomeView` and `BarberHomeViewModel` (both transient in `MauiProgram`) use the existing
+  tokens and helpers; the hero helpers live in `BarberCabinetText`, the date uses
+  `SalonClock.FormatDateCapitalized`, and the tab keeps the `Controls/CabinetIcons.House` lucide
+  `house` mark. Localization adds the hero and tile labels and the `PendingBookings` plural key
+  beside the existing Home keys. The `IBarberCabinetSection` contract is unchanged. Tests total
+  4722; the Android build with `-p:LocalBackend=true` is 0 warnings / 0 errors.
 
 - **The cabinet keeps six sections behind a fixed bottom bar of five primary tabs, not a top
   segment strip or six Shell tabs.** The web cabinet keeps its navigation above the content, but on a phone

@@ -157,6 +157,11 @@ public sealed class Localization : ILocalization
                 "{0} визита не закрыты",
                 "{0} визитов не закрыты",
                 null),
+            [PluralKey.PendingBookings] = new(
+                "{0} запись ждёт подтверждения",
+                "{0} записи ждут подтверждения",
+                "{0} записей ждут подтверждения",
+                null),
         };
 
     private static readonly Dictionary<PluralKey, PluralForms> EnglishPlurals =
@@ -182,6 +187,11 @@ public sealed class Localization : ILocalization
                 null,
                 null,
                 "{0} visits are not closed"),
+            [PluralKey.PendingBookings] = new(
+                "{0} booking awaits confirmation",
+                null,
+                null,
+                "{0} bookings await confirmation"),
         };
 
     private readonly ILocaleStore _store;
