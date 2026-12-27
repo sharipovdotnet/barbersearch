@@ -26,9 +26,10 @@
         стоит над системной навигацией Android и home indicator iOS.
 
         Панель навигации Shell скрыта: она повторяла заголовок «Кабинет мастера» и
-        держала стрелку «назад» над собственной шапкой. Заголовок страницы остаётся в
-        теле, а выход в «Мой кабинет» — та же точка возврата, что была у стрелки
-        (корень «Профиля»), — теперь строка меню «Ещё». Меню — часть страницы, а не
+        держала стрелку «назад» над собственной шапкой. В шапке теперь личность мастера —
+        аватар с именем и точкой рабочего дня; заголовок страницы остаётся только
+        метаданными ContentPage. Выход в «Мой кабинет» — та же точка возврата, что была у
+        стрелки (корень «Профиля»), — теперь строка меню «Ещё». Меню — часть страницы, а не
         отдельная страница или системный action sheet: нижняя панель остаётся видна, а
         содержимое под меню затемняется.
 
@@ -40,12 +41,19 @@
         SafeAreaEdges="Container">
 
         <!--
-            Шапка: заголовок «Кабинет мастера» с подписью слева и колокольчик с бейджем
-            непрочитанных справа. Панель навигации Shell скрыта, поэтому над шапкой нет ни
-            стрелки «назад», ни дублирующего заголовка. Выход в «Мой кабинет» и статистика
-            больше не живут в шапке: «Мой кабинет» — строка меню «Ещё», статистика — раздел
-            нижней панели. Поэтому шапка — одна строка без пустой полосы действий: подпись
-            занимает всю ширину до колокольчика, а тот остаётся целью 44×44.
+            Шапка: личность мастера слева и колокольчик с бейджем непрочитанных справа.
+            Личность — круглый аватар 44×44 с инициалами или фото и имя рядом; точка в
+            правом нижнем углу аватара зелёная в рабочий день и серая в выходной. Тап по
+            этому блоку открывает раздел «Профиль»: цель ловит прозрачная нативная Button
+            на весь блок (не меньше 44 pt), а видимый слой над ней прозрачен для ввода и
+            исключён из дерева доступности вместе с потомками — так же, как у CabinetTab и
+            CabinetMenuRow, поэтому диктор видит одну кликабельную цель, а имя не читается
+            дважды. Панель навигации Shell скрыта, поэтому над шапкой нет ни стрелки
+            «назад», ни дублирующего заголовка. Выход в «Мой кабинет» и статистика больше не
+            живут в шапке: «Мой кабинет» — строка меню «Ещё», статистика — раздел нижней
+            панели. Поэтому шапка — одна строка без пустой полосы действий: личность
+            занимает всю ширину до колокольчика, а тот остаётся целью 44×44. До готовности
+            гейта личность скрыта.
         -->
         <Grid
             x:Name="HeaderHost"
@@ -54,20 +62,115 @@
             ColumnDefinitions="*,Auto"
             ColumnSpacing="8">
 
-            <VerticalStackLayout
-                Spacing="2"
-                VerticalOptions="Center">
-                <Label
-                    FontFamily="GeistSemiBold"
-                    FontSize="22"
-                    LineBreakMode="WordWrap"
-                    Text="{loc:Translate Key='Кабинет мастера'}" />
-                <Label
-                    FontSize="12"
-                    LineBreakMode="WordWrap"
-                    Text="{loc:Translate Key='Записи, расписание, салоны и профиль — в одном месте.'}"
-                    TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
-            </VerticalStackLayout>
+            <!--
+                Личность мастера целиком — одна цель нажатия высотой не меньше 44 pt.
+                Видимая часть и точка статуса декоративны: ввод идёт в Button под ними, а
+                описание цели — имя и статус дня из BarberHeaderAccessibilityText.
+            -->
+            <Grid
+                Grid.Column="0"
+                IsVisible="{Binding IsReady}"
+                MinimumHeightRequest="44">
+
+                <Button
+                    BackgroundColor="Transparent"
+                    BorderWidth="0"
+                    Clicked="OnIdentityClicked"
+                    CornerRadius="0"
+                    HorizontalOptions="Fill"
+                    MinimumHeightRequest="44"
+                    Padding="0"
+                    SemanticProperties.Description="{Binding BarberHeaderAccessibilityText}"
+                    Text=""
+                    VerticalOptions="Fill" />
+
+                <Grid
+                    AutomationProperties.ExcludedWithChildren="True"
+                    ColumnDefinitions="Auto,*"
+                    ColumnSpacing="12"
+                    InputTransparent="True"
+                    VerticalOptions="Center">
+
+                    <!--
+                        Аватар: круг Muted с инициалами; фото лежит поверх и видно, только
+                        когда у мастера есть адрес. Точка статуса — отдельная круглая
+                        плашка 12×12 с кольцом 2 pt цвета фона страницы, чтобы читаться и
+                        поверх фото: Success в рабочий день, MutedForeground в выходной.
+                        Инициалы остаются под фото и не дают пустому кругу появиться, пока
+                        кадр не прочитан.
+                    -->
+                    <Grid
+                        HeightRequest="44"
+                        WidthRequest="44">
+                        <Border
+                            BackgroundColor="{AppThemeBinding Light={StaticResource Muted}, Dark={StaticResource MutedDark}}"
+                            HeightRequest="44"
+                            Padding="0"
+                            Stroke="Transparent"
+                            StrokeShape="RoundRectangle 22"
+                            StrokeThickness="0"
+                            WidthRequest="44">
+                            <Grid>
+                                <Label
+                                    FontFamily="GeistSemiBold"
+                                    FontSize="18"
+                                    HorizontalOptions="Center"
+                                    Text="{Binding BarberHeaderInitials}"
+                                    VerticalOptions="Center" />
+                                <Image
+                                    Aspect="AspectFill"
+                                    IsVisible="{Binding HasBarberHeaderAvatar}"
+                                    Source="{Binding BarberHeaderAvatarUrl}">
+                                    <Image.Clip>
+                                        <EllipseGeometry
+                                            Center="22,22"
+                                            RadiusX="22"
+                                            RadiusY="22" />
+                                    </Image.Clip>
+                                </Image>
+                            </Grid>
+                        </Border>
+
+                        <Grid
+                            AutomationProperties.ExcludedWithChildren="True"
+                            HeightRequest="12"
+                            HorizontalOptions="End"
+                            InputTransparent="True"
+                            VerticalOptions="End"
+                            WidthRequest="12">
+                            <Border
+                                BackgroundColor="{AppThemeBinding Light={StaticResource Success}, Dark={StaticResource SuccessDark}}"
+                                IsVisible="{Binding IsWorkingDayToday}"
+                                Stroke="{AppThemeBinding Light={StaticResource Background}, Dark={StaticResource BackgroundDark}}"
+                                StrokeShape="RoundRectangle 6"
+                                StrokeThickness="2" />
+                            <Border
+                                BackgroundColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}"
+                                IsVisible="False"
+                                Stroke="{AppThemeBinding Light={StaticResource Background}, Dark={StaticResource BackgroundDark}}"
+                                StrokeShape="RoundRectangle 6"
+                                StrokeThickness="2">
+                                <Border.Triggers>
+                                    <DataTrigger
+                                        Binding="{Binding IsWorkingDayToday}"
+                                        TargetType="Border"
+                                        Value="False">
+                                        <Setter Property="IsVisible" Value="True" />
+                                    </DataTrigger>
+                                </Border.Triggers>
+                            </Border>
+                        </Grid>
+                    </Grid>
+
+                    <Label
+                        Grid.Column="1"
+                        FontFamily="GeistSemiBold"
+                        FontSize="16"
+                        LineBreakMode="WordWrap"
+                        Text="{Binding BarberHeaderName}"
+                        VerticalOptions="Center" />
+                </Grid>
+            </Grid>
 
             <!--
                 Колокольчик: тот же lucide bell, что в шапке кабинета веба. Бейдж —

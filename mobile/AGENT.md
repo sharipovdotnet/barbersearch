@@ -30,8 +30,9 @@ or reopens customer support requests in «Обращения». An administrator
 app launch and after sign-in.
 
 The professional cabinet is on the phone for a barber: one screen with six sections — «Главная»
-(today's summary, the next client and two quick actions), client bookings, statistics, the weekly
-schedule, the places of work and the public card. Its own fixed bottom bar has five primary tabs —
+(the date, the current or next visit, today's donut summary of «Сделано», «Осталось» and
+«Отмена» and the «Требуют внимания» block), client bookings, statistics, the weekly schedule,
+the places of work and the public card. Its own fixed bottom bar has five primary tabs —
 «Главная», «Записи», «Статистика», «Расписание» and «Ещё» — where the «Ещё» menu reaches «Салоны»,
 «Профиль» and the «Мой кабинет» exit. The cabinet is opened from «Профиль»; a barber also lands
 there at app launch and after sign-in, so the cabinet opens on its landing screen «Главная», while
@@ -692,7 +693,7 @@ base addresses, `ProductionEndpoints` the production one.
   a `bookingId`. All eleven texts are composed by the
   server and all eleven reuse the same `reminders` channel and the same «Присылать напоминания»
   switch; the seven customer booking texts open «Записи», the two master texts open `barber-cabinet`
-  (its default section — client bookings), and the two decision texts open `//profile` and
+  (its default section — «Главная»), and the two decision texts open `//profile` and
   `barber-request` respectively. Switching reminders off unregisters the device, so
   while the switch is off the server cannot send any of them — the master events included; a
   separate toggle would need a second registration concept and is out of scope. The creation event
@@ -767,7 +768,7 @@ base addresses, `ProductionEndpoints` the production one.
   only after push is configured. A foreground message is posted locally (`AndroidNotifications`), a
   background one is shown by the system. A tap on any of the seven customer booking events opens the
   «Записи» tab via `//bookings`, a tap on either master event opens `barber-cabinet` instead
-  (its default section — client bookings, not the «Записи» tab), the approval decision opens
+  (its default section — «Главная», not the «Записи» tab), the approval decision opens
   `//profile`, and the rejection decision opens `barber-request`. Cold start reads the extras in
   `MainActivity.OnCreate` **only when
   `savedInstanceState is null`** (a restored process must not jump tabs), warm start in
@@ -1120,9 +1121,10 @@ base addresses, `ProductionEndpoints` the production one.
   does not re-run the landing. The landing is only the initial screen: the account keeps its
   customer tabs, and «Профиль» stays reachable.
 
-- **One screen with six sections, not six pages.** `BarberCabinetPage` owns the header — title
-  22, subtitle and a 44×44 bell with the unread badge — a fixed bottom bar of five primary tabs
-  and the section area. The sections are `ContentView`s with their own `BindingContext`
+- **One screen with six sections, not six pages.** `BarberCabinetPage` owns the header — the
+  master's identity block (avatar, name and working-day dot; see the header bullet below) and a
+  44×44 bell with the unread badge — a fixed bottom bar of five primary tabs and the section
+  area. The sections are `ContentView`s with their own `BindingContext`
   (`BarberHomeView`, `BarberBookingsView`, `BarberStatisticsView`, `BarberScheduleView`,
   `BarberSalonsView`, `BarberProfileView`), listed once in the page with their tab title, lucide
   icon and a DI factory; the first four entries build the bottom tabs, the fifth tab is «Ещё» and
@@ -1153,36 +1155,87 @@ base addresses, `ProductionEndpoints` the production one.
   `barber-statistics` route page use `BarberCabinetSections.Bookings` instead of a literal `0`.
   A barber already lands on
   `barber-cabinet` at launch and after sign-in (`RoleLandingRoutes`), and the page's `_activeIndex`
-  starts at 0, so «Главная» is the first thing they see. It shows a greeting built from the
-  profile's `DisplayName` (the generic «Здравствуйте» until the name is known), the device-local
-  date, a pending-review notice while `!IsVerified`, today's summary from
-  `BarberCabinetText.Summary`, the next client or the empty-day text, and an error card with
-  «Повторить». It reads exactly what it shows: one
-  `IBarberBookingsApi.GetAsync("upcoming", null, 20)` page and
-  `IBarberProfileApi.GetOwnAsync(profileId)` concurrently. Today's summary mirrors the «Записи»
-  day feed — `Pending`/`Confirmed` bookings whose start falls on today's DEVICE-local date,
-  deduplicated and ordered by start — so the visit count, revenue and next client never disagree
-  with the section on the same screen. The profile read decorates the summary, it does not gate
-  it: a failure keeps the previous name — the generic «Здравствуйте» until a name is known — and
-  the previous verification state, and never becomes an error, while only the bookings read can
-  fail the section because without it there is nothing to show. A retryable failure arms its
-  `AutoRetryLoop` (with «Пробуем снова…») only while the section is active; the first load shows
-  a spinner, a day without visits says «На сегодня записей нет.», and after a failed first load
-  «Повторить» retries immediately. There is no offline cache for Home: the day is read live, and
-  a stale summary would be worse than none.
-  The two quick actions are wide native buttons: «Записать клиента» opens the existing
-  create-booking page with the bookings section's ViewModel as its `owner` — the hidden «Записи»
-  view is created first so the created visit has someone to announce itself to — and «Открыть
-  записи» switches the cabinet to Bookings. The page's existing 30-second timer now refreshes
-  whichever of Home and Bookings is active (and still stops for the cancel/no-show prompt), and
-  the first-load skeleton has five cells instead of four so the real bar appears in place. The
-  section adds no colour, font or package: the new `BarberHomeView` and `BarberHomeViewModel`
-  (both transient in `MauiProgram`) use the existing tokens and helpers, and the only other new
-  member is the `Controls/CabinetIcons.House` lucide `house` mark for the tab. Localization adds
-  five keys — «Главная» → Home, «Здравствуйте, {0}», «Здравствуйте»,
-  «Не удалось загрузить главную.» and the generic cabinet subtitle «Записи, расписание, салоны и
-  профиль — в одном месте.». The `IBarberCabinetSection` contract is unchanged. Tests add 15 cases
-  (4694 total); the Android build is 0 warnings / 0 errors.
+  starts at 0, so «Главная» is the first thing they see. There is no greeting and no short date:
+  the master's identity (avatar, name and working-day dot) lives only in the cabinet header. The
+  pending-review notice while `!IsVerified` is the only block above the date hero card, and its
+  whole wrapper is hidden when there is no notice, so it leaves no empty gap; the profile read now
+  only drives that notice. The top hero card is titled with the full device-local date from
+  `TodayDateText` — a capitalised weekday and the date, «Воскресенье, 27 декабря» — and carries no
+  «Сейчас» label. The hero card holds mutually exclusive
+  loading, error and content states; the content shows the in-progress visit or the next one —
+  status, remaining or countdown timing, the time range, the client and «service · salon» —
+  otherwise «На сегодня всё» / «Следующих визитов нет», otherwise the empty-day text with its hint.
+  When the hero shows an in-progress visit and another visit remains today, a compact nested Card
+  panel below the client and meta presents the next visit: the «Следующий визит» / «Next visit»
+  label, the countdown, the time range, the client and «service · salon». It is visible only via
+  `ShowNextVisit`, carries no gesture or navigation, and keeps the hero non-tappable.
+  There is no «Ещё сегодня» preview and no second navigation action in the hero; the card itself is
+  not tappable. The «Сегодня» card shows a donut of today's money: a neutral track and three
+  segments for «Сделано» (Completed today, the sum of prices), «Осталось» (Pending/Confirmed
+  today whose `EndAt` is still ahead, the sum of prices) and «Отмена» (Cancelled today, the sum
+  of prices; NoShow is ignored), split by the three monetary shares, with the total in the
+  middle. A legend beside the ring has three rows — a coloured dot, the label with its count
+  (`Visits` for Done/Remaining, the `Cancellations` plural key for Cancelled) and the money —
+  and wraps on narrow screens instead of truncating. The ring is decorative and excluded from
+  the accessibility tree; the legend and centre total stay readable. The card has no tiles and no
+  button: the removed «Открыть записи» no longer lives in «Сегодня», so reaching Bookings comes
+  only from the «Требуют внимания» rows and the cabinet tab bar. The «Требуют внимания» block
+  lists today's Pending bookings needing confirmation and today's Confirmed visits whose time has
+  passed but are not closed; both rows lead to «Записи». A past
+  Pending visit counts as pending, not as unclosed; Cancelled and NoShow never reach attention.
+  Home reads both `upcoming` and `past` scopes with page size 50, follows cursors up to 20 pages per scope,
+  deduplicates by id (the `upcoming` row wins) and runs the reads concurrently; a failure of either
+  scope fails the whole load, with the same error and auto-retry states. The profile read stays
+  concurrent and non-fatal: it now only drives the verification notice, so a failure keeps the
+  previous verification state and never becomes an error, while only the bookings reads can fail
+  the section because without them there is nothing to show. An empty day
+  has no Completed, Pending, Confirmed or Cancelled booking (a day with only NoShow stays empty);
+  a retryable failure arms its `AutoRetryLoop`
+  (with «Пробуем снова…») only while the section is active; the first load shows a spinner, an
+  empty day says «На сегодня записей нет.» with its hint, and after a failed first load «Повторить»
+  retries immediately. There is no offline cache for Home: the day is read live, and a stale day
+  would be worse than none. Home no longer mirrors the «Записи» day feed: it also includes
+  Completed visits and attention states the feed does not show.
+  The «Записать клиента» button is the primary wide native button at the bottom of the section; it
+  opens the existing create-booking page with the bookings section's ViewModel as its `owner` — the
+  hidden «Записи» view is created first so the created visit has someone to announce itself to. The
+  page's existing 30-second timer now refreshes whichever of Home and Bookings is active silently
+  (and still stops for the cancel/no-show prompt), and the first-load skeleton has five cells
+  instead of four so the real bar appears in place. The section adds no colour, font or package:
+  `BarberHomeView` and `BarberHomeViewModel` (both transient in `MauiProgram`) use the existing
+  tokens and helpers; the hero helpers live in `BarberCabinetText`, the date uses
+  `SalonClock.FormatDateCapitalized`, and the tab keeps the `Controls/CabinetIcons.House` lucide
+  `house` mark. The donut is `Controls/DayDonutView`, a `GraphicsView` with an `IDrawable`; its
+  shares come from `DoneShare`/`RemainingShare`/`CancelledShare`, and its `Success`/`Primary`/
+  `Destructive`/`Muted` tokens (light and dark pairs) arrive by `AppThemeBinding`, so a theme
+  change repaints it without animation. Localization adds the hero labels, the «Следующий визит» →
+  «Next visit» key, the `Cancellations` plural key and the `PendingBookings` key beside the
+  existing Home keys; the legend reuses the existing «Сделано», «Осталось» and «Отмена» labels,
+  and «Отмена» keeps its button translation «Cancel». The `IBarberCabinetSection` contract is
+  unchanged. Tests total 4760; the Android
+  build with `-f net10.0-android` is 0 warnings / 0 errors.
+
+- **«Главная» is compacted to fit without scrolling.** The whole day — the date, the hero visit
+  with the nested next-visit card when `ShowNextVisit`, the «Сегодня» summary, both «Требуют
+  внимания» rows and the «Записать клиента» button — is compacted into the content viewport at the
+  default font scale on the verified 411×914 pt phone; the outer `ScrollView` stays as a fallback
+  for small screens and enlarged system fonts. The root stack uses 10 pt spacing and 8 pt bottom
+  padding, and the verification notice shrinks to 10×8 padding at 11 pt. The hero card takes 12 pt
+  padding with 8 pt inner and 6 pt visit spacing, a 16 pt date, 13 pt status, 26 pt time range,
+  15 pt client and 12 pt meta; the nested next-visit card keeps its bindings and Card surface at
+  10×8 padding, radius 10 and 4 pt inner spacing, with 11 pt label and timing, 16 pt time, 13 pt
+  client and 11 pt meta. The «Сегодня» card takes 12 pt padding and 8 pt spacing, a 15 pt title, an
+  84 pt donut and a 12 pt centre total in a 56 pt label; its legend is now one line per indicator
+  — an 8 pt dot, the 12 pt label with its count and the right-aligned 14 pt money — with WordWrap
+  so a 320 pt phone wraps instead of clipping. The attention block takes 10 pt padding, 6 pt
+  spacing and a 15 pt title; its rows keep the transparent overlay Button as the single accessible
+  node and stay at least 48 pt without a fixed height, so a large font scale grows them instead of
+  clipping. The CTA stays 48 pt at the end of the flow inside the ScrollView. The change is XAML
+  only: every binding, event handler, state, accessibility attribute and wording is unchanged, and
+  no colour, font family, asset, package or localization key enters the app. On the verified
+  411×914 pt phone at the default font scale, the content (CTA and 8 pt bottom padding included)
+  measures ≈615.6 pt with the next-visit card and ≈537.1 pt without it, inside a 712.8 pt content
+  viewport; at 320 pt the labels wrap and the ScrollView reaches the CTA.
 
 - **The cabinet keeps six sections behind a fixed bottom bar of five primary tabs, not a top
   segment strip or six Shell tabs.** The web cabinet keeps its navigation above the content, but on a phone
@@ -1223,18 +1276,45 @@ base addresses, `ProductionEndpoints` the production one.
   visual layer is `InputTransparent` and `ExcludedWithChildren`, so the label is not read twice.
   The bar itself is XAML and MAUI event wiring only.
 
-- **The cabinet hides the Shell navigation bar; its header is the title, subtitle and bell, and
-  «Мой кабинет» is now a row in the More menu, not a header pill.** `Shell.NavBarIsVisible="False"`
-  removes the arrow and the duplicate «Кабинет мастера» title the bar added above the page's own
-  heading, which keeps its title and subtitle. The header is one row: the title and the generic
-  subtitle on the left, the 44×44 bell with its unread badge on the right. The old outlined
-  «Мой кабинет» pill and its `house` mark (`Controls/HomeMark`) and the statistics round action and
-  its mark (`Controls/ChartMark`) are gone; the exit moved into the More menu and statistics became
-  the inline section. Tapping the «Мой кабинет» row stops the cabinet's timers and returns to
-  «Мой кабинет» — the «Профиль» root under the cabinet — with a Shell pop (`GoToAsync("..")`);
-  Android's system back still lands on the same screen. The source string «Мой кабинет» is
-  translated as «My account» in the English catalog (the web wording) and the localization test
-  asserts it. This is a recorded mobile-only adaptation of the web header and account menu.
+- **The cabinet hides the Shell navigation bar; its header is the master's identity and the bell,
+  and «Мой кабинет» is now a row in the More menu, not a header pill.**
+  `Shell.NavBarIsVisible="False"` removes the arrow and the duplicate «Кабинет мастера» title the
+  bar added above the page; the visible title and subtitle are gone, and `ContentPage.Title` keeps
+  «Кабинет мастера» as page metadata only. The header is one row: on the left an identity block — a
+  round 44×44 avatar (photo, or `BarberHeaderInitials` when there is none), the master's display
+  name and a 12×12 status dot at the avatar's bottom-right — and on the right the 44×44 bell with
+  its unread badge, unchanged. The dot is green when today is a working day for the master in at
+  least one salon and gray otherwise; it means only "today is a working day", not "inside working
+  hours now". "Today" is computed in each salon's own timezone: a time off covering now makes every
+  salon gray, a date exception overrides the weekly day, a missing weekly day is a day off, and the
+  salon's `WorkingHours` (only when it has exactly seven rows) can close the day or leave no
+  overlap with the master's window — the backend `SalonHoursFrame` rule; an unknown timezone, no
+  schedule or no salons is gray. `BarberCabinetViewModel` reads the master's own profile
+  (`IBarberProfileApi.GetOwnAsync`) and schedule (`IBarberScheduleApi.GetAsync`, window UTC today
+  −1…+1 day) concurrently and best-effort after `/me` is ready: a failure never fails the gate,
+  shows no error and arms no auto-retry, and the previous values are kept. Both `InitializeAsync`
+  and `ReloadAsync` refresh them, so returning to the cabinet after the «Профиль» or «Расписание»
+  edits updates the header. The block is hidden until `IsReady`. `BarberHeaderName` falls back to
+  the `/me` email; `BarberHeaderAvatarUrl` is an absolute `MediaUrl.Resolve` plus
+  `MediaUrl.Resize(..., "md")` URL (`HasBarberHeaderAvatar`); `WorkingDayStatusText` carries
+  «Сегодня рабочий день» / «Сегодня выходной». Tapping the block switches to the existing
+  «Профиль» section (`OnIdentityClicked` → `SelectSectionAsync(ProfileSectionIndex)`), not a pushed
+  page. A transparent native `Button` covers the whole block (44 pt minimum); the visual layer is
+  `InputTransparent` and `ExcludedWithChildren`, that button is the only accessible node, and its
+  `SemanticProperties.Description` is `BarberHeaderAccessibilityText` (name and status). The two
+  APIs, `TimeProvider` and `BarberSearchApiOptions`, are optional trailing constructor parameters,
+  so existing calls keep working while DI supplies the registered services; the view-model tests
+  cover the working-day rule, the email/initial fallback and the refresh on reload. The header adds
+  no new colour, font or package; localization adds the two working-day keys and removes the old
+  greeting keys («Здравствуйте», «Здравствуйте, {0}») and the old subtitle key («Записи,
+  расписание, салоны и профиль — в одном месте.»). The old outlined «Мой кабинет» pill and its
+  `house` mark (`Controls/HomeMark`) and the statistics round action and its mark
+  (`Controls/ChartMark`) are gone; the exit moved into the More menu and statistics became the
+  inline section. Tapping the «Мой кабинет» row stops the cabinet's timers and returns to «Мой
+  кабинет» — the «Профиль» root under the cabinet — with a Shell pop (`GoToAsync("..")`); Android's
+  system back still lands on the same screen. The source string «Мой кабинет» is translated as «My
+  account» in the English catalog (the web wording) and the localization test asserts it. This is a
+  recorded mobile-only adaptation of the web header and account menu.
 
 - **«Ещё» opens an in-page menu above the bottom bar; the two remaining sections and the exit are
   reached from it.** The fifth tab toggles a custom scrim and a transparent, right-aligned panel

@@ -668,10 +668,9 @@
   "Причина отказа: {0}": "Rejection reason: {0}",
   "Салон появится в поиске после проверки администратором.": "The salon will appear in search after an administrator reviews it.",
   "Главная": "Home",
-  "Здравствуйте, {0}": "Hello, {0}",
-  "Здравствуйте": "Hello",
+  "Сегодня рабочий день": "Working today",
+  "Сегодня выходной": "Day off today",
   "Не удалось загрузить главную.": "Could not load the home page.",
-  "Записи, расписание, салоны и профиль — в одном месте.": "Bookings, schedule, salons and profile — all in one place.",
   "Правка салона": "Edit salon",
   "Измените адрес и контакты. Название, тип места и владельца изменить нельзя.": "Change the address and contacts. The name, place type and owner cannot be changed.",
   "Тип места": "Place type",
@@ -1440,5 +1439,13 @@
   "Успешно": "Succeeded",
   "Конфликтов": "Conflicts",
   "Синхронизация": "Sync",
-  "Не удалось запросить сброс локальных данных. Попробуйте ещё раз.": "Could not request the local data reset. Try again."
+  "Не удалось запросить сброс локальных данных. Попробуйте ещё раз.": "Could not request the local data reset. Try again.",
+
+  "Сделано": "Done",
+  "Осталось": "Remaining",
+  "Идёт визит": "Visit in progress",
+  "Следующий визит": "Next visit",
+  "до конца {0}": "ends in {0}",
+  "На сегодня всё": "All done for today",
+  "Следующих визитов нет": "No more visits today"
 }

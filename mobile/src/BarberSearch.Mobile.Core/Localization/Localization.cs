@@ -151,11 +151,17 @@ public sealed class Localization : ILocalization
                 "{0} обращений",
                 null),
             [PluralKey.Visits] = new("{0} визит", "{0} визита", "{0} визитов", null),
+            [PluralKey.Cancellations] = new("{0} отмена", "{0} отмены", "{0} отмен", null),
             [PluralKey.Attempts] = new("{0} попытка", "{0} попытки", "{0} попыток", null),
             [PluralKey.UnclosedVisits] = new(
                 "{0} визит не закрыт",
                 "{0} визита не закрыты",
                 "{0} визитов не закрыты",
+                null),
+            [PluralKey.PendingBookings] = new(
+                "{0} запись ждёт подтверждения",
+                "{0} записи ждут подтверждения",
+                "{0} записей ждут подтверждения",
                 null),
         };
 
@@ -176,12 +182,18 @@ public sealed class Localization : ILocalization
             [PluralKey.Requests] = new("{0} request", null, null, "{0} requests"),
             [PluralKey.SupportRequests] = new("{0} request", null, null, "{0} requests"),
             [PluralKey.Visits] = new("{0} visit", null, null, "{0} visits"),
+            [PluralKey.Cancellations] = new("{0} cancellation", null, null, "{0} cancellations"),
             [PluralKey.Attempts] = new("{0} attempt", null, null, "{0} attempts"),
             [PluralKey.UnclosedVisits] = new(
                 "{0} visit is not closed",
                 null,
                 null,
                 "{0} visits are not closed"),
+            [PluralKey.PendingBookings] = new(
+                "{0} booking awaits confirmation",
+                null,
+                null,
+                "{0} bookings await confirmation"),
         };
 
     private readonly ILocaleStore _store;

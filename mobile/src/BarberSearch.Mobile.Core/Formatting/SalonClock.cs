@@ -110,6 +110,25 @@ public static class SalonClock
         date.ToDateTime(TimeOnly.MinValue).ToString("dddd, d MMMM", Loc.Culture);
 
     /// <summary>
+    /// Календарная дата с заглавной буквы: «Воскресенье, 27 декабря».
+    /// </summary>
+    /// <remarks>
+    /// <see cref="FormatDate"/> строит дату внутри фразы, поэтому русская культура даёт
+    /// строчный день недели. Заголовок дня на «Главной» — самостоятельная строка, и первая
+    /// буква поднимается здесь, а не в разметке: иначе английская локаль и русская разошлись бы.
+    /// </remarks>
+    /// <param name="date">Календарная дата.</param>
+    /// <returns>День недели с заглавной буквы, число и месяц.</returns>
+    public static string FormatDateCapitalized(DateOnly date)
+    {
+        var text = FormatDate(date);
+
+        return string.IsNullOrEmpty(text)
+            ? text
+            : char.ToUpperInvariant(text[0]) + text[1..];
+    }
+
+    /// <summary>
     /// Дата без дня недели: «15 ноября».
     /// </summary>
     /// <remarks>

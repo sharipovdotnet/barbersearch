@@ -1,11 +1,14 @@
 using System.Net;
 using BarberSearch.Contracts.Auth.Me;
+using BarberSearch.Contracts.BarberProfiles.BarberSchedule;
+using BarberSearch.Contracts.BarberProfiles.GetBarberProfile;
 using BarberSearch.Mobile.Core.Api;
 using BarberSearch.Mobile.Core.Api.Account;
 using BarberSearch.Mobile.Core.Api.Barber;
 using BarberSearch.Mobile.Core.Auth;
 using BarberSearch.Mobile.Core.Formatting;
 using BarberSearch.Mobile.Core.Localization;
+using BarberSearch.Mobile.Core.Media;
 using BarberSearch.Mobile.Core.Offline;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -24,8 +27,11 @@ namespace BarberSearch.Mobile.Core.ViewModels.Barber;
 /// а аноним <c>401</c> вместо объяснения.
 /// </para>
 /// <para>
-/// Имя для шапки берётся из email: <c>/me</c> отдаёт claims, а не карточку мастера, и
-/// придумывать имя из ничего нельзя. Настоящее имя покажет раздел «Профиль».
+/// Шапка показывает личность мастера: имя и аватар из собственной карточки и признак
+/// рабочего дня. Это украшение, а не условие гейта: сбой чтения карточки или расписания
+/// не показывает ошибку и не запускает автоповтор, а имя молча остаётся прежним либо
+/// откатывается к email из <c>/me</c>. Карточка и расписание перечитываются после каждой
+/// проверки, поэтому возврат из «Профиля» и «Расписания» обновляет шапку.
 /// </para>
 /// <para>
 /// Счётчик непрочитанных обновляется тихо: сбой бейджа не должен превращать рабочий
@@ -48,6 +54,10 @@ public sealed partial class BarberCabinetViewModel : ObservableObject
     private readonly IBarberNotificationsApi _notificationsApi;
     private readonly TokenSession _session;
     private readonly AutoRetryLoop _autoRetry;
+    private readonly IBarberProfileApi? _profileApi;
+    private readonly IBarberScheduleApi? _scheduleApi;
+    private readonly TimeProvider _timeProvider;
+    private readonly BarberSearchApiOptions? _apiOptions;
 
     /// <summary>
     /// Чтение гейта и счётчика с переходом на локальный кэш; <c>null</c> — экран ходит в API
@@ -83,6 +93,29 @@ public sealed partial class BarberCabinetViewModel : ObservableObject
     private bool _isPageVisible;
 
     /// <summary>
+    /// Собственная карточка мастера для шапки; <c>null</c> — ещё не прочитана или чтение
+    /// не удалось. Сбой не стирает ранее прочитанное.
+    /// </summary>
+    private BarberProfileResponse? _headerProfile;
+
+    /// <summary>
+    /// Профиль, к которому относится показанная шапка. Новый идентификатор сбрасывает
+    /// прежние имя, аватар и статус рабочего дня.
+    /// </summary>
+    private Guid? _headerProfileId;
+
+    /// <summary>
+    /// Сегодня — рабочий день мастера хотя бы в одном салоне. Как и шапка, украшение:
+    /// при сбое расписания остаётся прежним, а до первого успешного чтения — <c>false</c>.
+    /// </summary>
+    private bool _isWorkingDayToday;
+
+    /// <summary>
+    /// Поколение чтения шапки: ответ устаревшего чтения не должен перезаписать новый.
+    /// </summary>
+    private int _headerGeneration;
+
+    /// <summary>
     /// Создаёт оболочку кабинета.
     /// </summary>
     /// <param name="accountApi">Проверка сессии: <c>/me</c>.</param>
@@ -95,12 +128,28 @@ public sealed partial class BarberCabinetViewModel : ObservableObject
     /// Офлайн-чтение гейта и счётчика; <c>null</c> — прежнее поведение без кэша. Параметр
     /// необязательный и стоит последним, чтобы существующие вызовы (DI и тесты) не менялись.
     /// </param>
+    /// <param name="profileApi">
+    /// Собственная карточка мастера для шапки; <c>null</c> — имя остаётся email.
+    /// </param>
+    /// <param name="scheduleApi">
+    /// Расписание мастера для признака рабочего дня; <c>null</c> — статус всегда выходной.
+    /// </param>
+    /// <param name="timeProvider">
+    /// Часы для «сегодня» в поясе салона; <c>null</c> — системные часы.
+    /// </param>
+    /// <param name="apiOptions">
+    /// Базовый адрес для абсолютного URL аватара; <c>null</c> — аватар не показывается.
+    /// </param>
     public BarberCabinetViewModel(
         IAccountApi accountApi,
         IBarberNotificationsApi notificationsApi,
         TokenSession session,
         AutoRetryLoop? autoRetry = null,
-        IOfflineReader? offline = null)
+        IOfflineReader? offline = null,
+        IBarberProfileApi? profileApi = null,
+        IBarberScheduleApi? scheduleApi = null,
+        TimeProvider? timeProvider = null,
+        BarberSearchApiOptions? apiOptions = null)
     {
         ArgumentNullException.ThrowIfNull(accountApi);
         ArgumentNullException.ThrowIfNull(notificationsApi);
@@ -110,6 +159,10 @@ public sealed partial class BarberCabinetViewModel : ObservableObject
         _notificationsApi = notificationsApi;
         _session = session;
         _offline = offline;
+        _profileApi = profileApi;
+        _scheduleApi = scheduleApi;
+        _timeProvider = timeProvider ?? TimeProvider.System;
+        _apiOptions = apiOptions;
 
         _autoRetry = autoRetry ?? new AutoRetryLoop();
         _autoRetry.StateChanged += OnAutoRetryStateChanged;
@@ -131,6 +184,90 @@ public sealed partial class BarberCabinetViewModel : ObservableObject
     /// </summary>
     [ObservableProperty]
     private string _displayName = string.Empty;
+
+    /// <summary>
+    /// Имя мастера для шапки кабинета: из собственной карточки, иначе email аккаунта.
+    /// </summary>
+    public string BarberHeaderName
+    {
+        get
+        {
+            var profileName = _headerProfile?.DisplayName;
+
+            return string.IsNullOrWhiteSpace(profileName)
+                ? DisplayName ?? string.Empty
+                : profileName;
+        }
+    }
+
+    /// <summary>
+    /// Абсолютный адрес аватара мастера для шапки; <c>null</c>, когда фото нет или адрес
+    /// собрать нельзя.
+    /// </summary>
+    /// <remarks>
+    /// Адрес строится из базового адреса API и сырого <c>avatarUrl</c> карточки с вариантом
+    /// <c>md</c>. Без настроек API или с нечитаемым адресом шапка остаётся с инициалами.
+    /// </remarks>
+    public string? BarberHeaderAvatarUrl
+    {
+        get
+        {
+            var raw = _headerProfile?.AvatarUrl;
+
+            if (string.IsNullOrWhiteSpace(raw) || _apiOptions is null)
+            {
+                return null;
+            }
+
+            try
+            {
+                var resolved = MediaUrl.Resolve(
+                    _apiOptions.BaseAddress,
+                    MediaUrl.Resize(raw, "md"));
+
+                return string.IsNullOrWhiteSpace(resolved) ? null : resolved;
+            }
+            catch (Exception exception) when (exception is ArgumentException or UriFormatException)
+            {
+                return null;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Есть ли аватар для шапки: тогда показывается фото, иначе инициалы.
+    /// </summary>
+    public bool HasBarberHeaderAvatar => !string.IsNullOrWhiteSpace(BarberHeaderAvatarUrl);
+
+    /// <summary>
+    /// Инициалы для заглушки аватара в шапке.
+    /// </summary>
+    public string BarberHeaderInitials => BarberText.Initials(BarberHeaderName);
+
+    /// <summary>
+    /// Сегодня мастер работает хотя бы в одном своём салоне.
+    /// </summary>
+    /// <remarks>
+    /// Зелёная точка шапки значит только «сегодня рабочий день», а не «сейчас идёт смена».
+    /// «Сегодня» считается в поясе каждого салона; неизвестный пояс салона считается
+    /// нерабочим днём. Отпуск, покрывающий текущий момент, исключение на дату, недельный
+    /// шаблон и часы работы салона повторяют серверную рамку рабочего дня.
+    /// </remarks>
+    public bool IsWorkingDayToday => _isWorkingDayToday;
+
+    /// <summary>
+    /// Подпись статуса рабочего дня для шапки: «Сегодня рабочий день» или «Сегодня выходной».
+    /// </summary>
+    public string WorkingDayStatusText => Loc.T(
+        IsWorkingDayToday ? "Сегодня рабочий день" : "Сегодня выходной");
+
+    /// <summary>
+    /// Описание шапки для экранного диктора: имя мастера и статус дня.
+    /// </summary>
+    public string BarberHeaderAccessibilityText => Loc.T(
+        "{0}, {1}",
+        BarberHeaderName,
+        WorkingDayStatusText);
 
     /// <summary>
     /// Идёт первая проверка сессии: страница уже показана, гейт ещё не ответил.
@@ -347,6 +484,11 @@ public sealed partial class BarberCabinetViewModel : ObservableObject
     }
 
     /// <summary>
+    /// Email из <c>/me</c> изменился: пересчитываются имя шапки и его производные.
+    /// </summary>
+    partial void OnDisplayNameChanged(string value) => NotifyHeaderChanged();
+
+    /// <summary>
     /// Готовит состояние к новой проверке.
     /// </summary>
     private void ResetState()
@@ -358,6 +500,7 @@ public sealed partial class BarberCabinetViewModel : ObservableObject
         ErrorMessage = null;
         BarberProfileId = null;
         DisplayName = string.Empty;
+        ResetHeaderState();
         UnreadCount = 0;
         _lastFailureKind = ApiFailureKind.None;
         _meCachedAt = null;
@@ -407,11 +550,21 @@ public sealed partial class BarberCabinetViewModel : ObservableObject
 
             _lastFailureKind = ApiFailureKind.None;
 
-            if (IsReady)
+            if (IsReady && BarberProfileId is { } profileId)
             {
+                // Шапка читается сразу после гейта и не держит его: карточка и расписание
+                // стартуют вместе со счётчиком, а их сбой остаётся внутри LoadHeaderAsync.
+                var headerTask = LoadHeaderAsync(profileId, cancellationToken);
+
                 // Счётчик не должен унаследовать токен попытки: цикл уже остановлен,
                 // и отмена его запуска не имеет права оборвать бейдж успешной загрузки.
                 await RefreshUnreadAsync(CancellationToken.None);
+                await headerTask;
+            }
+            else if (_headerProfileId is not null)
+            {
+                // Профиль пропал или роль сменилась: чужие имя и статус в шапке не остаются.
+                ResetHeaderState();
             }
 
             return ApiFailureKind.None;
@@ -534,6 +687,289 @@ public sealed partial class BarberCabinetViewModel : ObservableObject
         IsNoProfile = false;
         IsReady = false;
         BarberProfileId = null;
+        ResetHeaderState();
+    }
+
+    /// <summary>
+    /// Обнуляет шапку: имя снова берётся из email, аватар и рабочий день скрываются.
+    /// </summary>
+    /// <remarks>
+    /// Поколение чтения растёт, поэтому ответ шапки, начатый до сброса, уже не применится.
+    /// </remarks>
+    private void ResetHeaderState()
+    {
+        _headerGeneration++;
+        _headerProfile = null;
+        _headerProfileId = null;
+        _isWorkingDayToday = false;
+        NotifyHeaderChanged();
+    }
+
+    /// <summary>
+    /// Читает карточку и расписание мастера для шапки, не давая сбою выйти наружу.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Оба чтения стартуют вместе: карточка даёт имя и аватар, расписание — статус рабочего
+    /// дня. Сбой любого из них значит лишь «оставить прежнее значение», поэтому гейт не
+    /// падает, ошибка не показывается и автоповтор не взводится.
+    /// </para>
+    /// <para>
+    /// Новый профиль сбрасывает старую шапку до чтения: при неудаче имя честно откатится к
+    /// email нового аккаунта, а не покажет чужое. Для того же профиля неудача сохраняет
+    /// последнее успешное имя, аватар и статус.
+    /// </para>
+    /// </remarks>
+    /// <param name="profileId">Профиль мастера из <c>/me</c>.</param>
+    /// <param name="cancellationToken">Токен отмены.</param>
+    private async Task LoadHeaderAsync(Guid profileId, CancellationToken cancellationToken)
+    {
+        if (_headerProfileId != profileId)
+        {
+            ResetHeaderState();
+            _headerProfileId = profileId;
+        }
+
+        var generation = ++_headerGeneration;
+        var profileTask = ReadHeaderProfileAsync(profileId, cancellationToken);
+        var scheduleTask = ReadHeaderScheduleAsync(profileId, cancellationToken);
+
+        await Task.WhenAll(profileTask, scheduleTask);
+
+        if (BarberProfileId != profileId || generation != _headerGeneration)
+        {
+            return;
+        }
+
+        var changed = false;
+
+        if (profileTask.Result is { } profile)
+        {
+            _headerProfile = profile;
+            changed = true;
+        }
+
+        if (scheduleTask.Result is { } schedule)
+        {
+            _isWorkingDayToday = IsWorkingDay(schedule, _timeProvider.GetUtcNow());
+            changed = true;
+        }
+
+        if (changed)
+        {
+            NotifyHeaderChanged();
+        }
+    }
+
+    /// <summary>
+    /// Читает собственную карточку мастера; сбой даёт <c>null</c>.
+    /// </summary>
+    /// <param name="profileId">Идентификатор профиля.</param>
+    /// <param name="cancellationToken">Токен отмены.</param>
+    /// <returns>Карточка либо <c>null</c>, если клиент не передан или чтение не удалось.</returns>
+    private async Task<BarberProfileResponse?> ReadHeaderProfileAsync(
+        Guid profileId,
+        CancellationToken cancellationToken)
+    {
+        if (_profileApi is null)
+        {
+            return null;
+        }
+
+        try
+        {
+            return await _profileApi.GetOwnAsync(profileId, cancellationToken);
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Читает расписание мастера в окне вокруг текущих UTC-суток; сбой даёт <c>null</c>.
+    /// </summary>
+    /// <remarks>
+    /// Окно — минус и плюс сутки от сегодняшней UTC-даты: локальное «сегодня» любого пояса
+    /// салона попадает внутрь него, поэтому исключение на дату не потеряется из-за
+    /// смещения часового пояса.
+    /// </remarks>
+    /// <param name="profileId">Идентификатор профиля.</param>
+    /// <param name="cancellationToken">Токен отмены.</param>
+    /// <returns>Расписание либо <c>null</c>, если клиент не передан или чтение не удалось.</returns>
+    private async Task<BarberScheduleResponse?> ReadHeaderScheduleAsync(
+        Guid profileId,
+        CancellationToken cancellationToken)
+    {
+        if (_scheduleApi is null)
+        {
+            return null;
+        }
+
+        var today = DateOnly.FromDateTime(_timeProvider.GetUtcNow().UtcDateTime);
+
+        try
+        {
+            return await _scheduleApi.GetAsync(
+                profileId,
+                today.AddDays(-1),
+                today.AddDays(1),
+                cancellationToken);
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Рабочий ли сегодня день хотя бы в одном салоне мастера.
+    /// </summary>
+    /// <remarks>
+    /// Отпуск профиля, покрывающий текущий момент, делает нерабочими все салоны: границы
+    /// UTC-инстанты и сравниваются с текущим моментом напрямую.
+    /// </remarks>
+    /// <param name="schedule">Расписание мастера.</param>
+    /// <param name="now">Текущий момент.</param>
+    /// <returns><c>true</c>, если мастер работает сегодня хотя бы в одном салоне.</returns>
+    private static bool IsWorkingDay(BarberScheduleResponse schedule, DateTimeOffset now)
+    {
+        if (schedule.Salons is null || schedule.Salons.Count == 0)
+        {
+            return false;
+        }
+
+        if (schedule.TimeOffs is not null)
+        {
+            foreach (var timeOff in schedule.TimeOffs)
+            {
+                if (timeOff.StartAt <= now && now < timeOff.EndAt)
+                {
+                    return false;
+                }
+            }
+        }
+
+        foreach (var salon in schedule.Salons)
+        {
+            if (IsSalonWorkingToday(salon, now))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// Рабочий ли сегодня день в одном салоне.
+    /// </summary>
+    /// <remarks>
+    /// «Сегодня» считается в поясе салона; неизвестный пояс — нерабочий день, а не
+    /// исключение. Исключение на дату перекрывает недельный шаблон, отсутствующий день
+    /// шаблона — выходной. Поверх окна применяются часы работы салона.
+    /// </remarks>
+    /// <param name="salon">Салон из расписания.</param>
+    /// <param name="now">Текущий момент.</param>
+    /// <returns><c>true</c>, если салон открыт для мастера сегодня.</returns>
+    private static bool IsSalonWorkingToday(
+        BarberScheduleSalonResponse salon,
+        DateTimeOffset now)
+    {
+        var timeZone = SalonClock.TryResolve(salon.TimeZoneId);
+
+        if (timeZone is null)
+        {
+            return false;
+        }
+
+        var localNow = TimeZoneInfo.ConvertTime(now, timeZone);
+        var today = DateOnly.FromDateTime(localNow.DateTime);
+        var exception = salon.Exceptions?.FirstOrDefault(item => item.Date == today);
+        TimeOnly start;
+        TimeOnly end;
+
+        if (exception is not null)
+        {
+            if (exception.IsDayOff)
+            {
+                return false;
+            }
+
+            start = exception.StartTime;
+            end = exception.EndTime;
+        }
+        else
+        {
+            var day = salon.Weekly?.FirstOrDefault(item => item.DayOfWeek == today.DayOfWeek);
+
+            if (day is null || day.IsDayOff)
+            {
+                return false;
+            }
+
+            start = day.StartTime;
+            end = day.EndTime;
+        }
+
+        return OverlapsSalonHours(start, end, salon.WorkingHours, today.DayOfWeek);
+    }
+
+    /// <summary>
+    /// Пересекается ли окно мастера с часами работы салона на этот день.
+    /// </summary>
+    /// <remarks>
+    /// Рамка действует только при полной неделе из семи строк. Выходной салона закрывает
+    /// день, отсутствие нужного дня в рамке её не применяет. Пустое пересечение окон —
+    /// нерабочий день, как в серверной <c>SalonHoursFrame</c>: окно, кончающееся ровно в
+    /// открытие салона, с ним не пересекается.
+    /// </remarks>
+    /// <param name="barberStart">Начало окна мастера.</param>
+    /// <param name="barberEnd">Конец окна мастера.</param>
+    /// <param name="workingHours">Часы салона; <c>null</c> или неполная неделя — не заданы.</param>
+    /// <param name="dayOfWeek">День недели салона.</param>
+    /// <returns><c>true</c>, если окно мастера попадает в часы салона.</returns>
+    private static bool OverlapsSalonHours(
+        TimeOnly barberStart,
+        TimeOnly barberEnd,
+        IReadOnlyList<BarberScheduleDayResponse>? workingHours,
+        DayOfWeek dayOfWeek)
+    {
+        if (workingHours is null || workingHours.Count != 7)
+        {
+            return true;
+        }
+
+        var salonDay = workingHours.FirstOrDefault(day => day.DayOfWeek == dayOfWeek);
+
+        if (salonDay is null)
+        {
+            return true;
+        }
+
+        if (salonDay.IsDayOff)
+        {
+            return false;
+        }
+
+        var start = barberStart > salonDay.StartTime ? barberStart : salonDay.StartTime;
+        var end = barberEnd < salonDay.EndTime ? barberEnd : salonDay.EndTime;
+
+        return end > start;
+    }
+
+    /// <summary>
+    /// Поднимает уведомления обо всех свойствах шапки.
+    /// </summary>
+    private void NotifyHeaderChanged()
+    {
+        OnPropertyChanged(nameof(BarberHeaderName));
+        OnPropertyChanged(nameof(BarberHeaderAvatarUrl));
+        OnPropertyChanged(nameof(HasBarberHeaderAvatar));
+        OnPropertyChanged(nameof(BarberHeaderInitials));
+        OnPropertyChanged(nameof(IsWorkingDayToday));
+        OnPropertyChanged(nameof(WorkingDayStatusText));
+        OnPropertyChanged(nameof(BarberHeaderAccessibilityText));
     }
 
     /// <summary>

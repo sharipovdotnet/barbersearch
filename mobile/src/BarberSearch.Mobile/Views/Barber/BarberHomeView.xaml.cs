@@ -3,7 +3,8 @@ using BarberSearch.Mobile.Core.ViewModels.Barber;
 namespace BarberSearch.Mobile.Views.Barber;
 
 /// <summary>
-/// Раздел «Главная» кабинета мастера: приветствие, сводка дня и быстрые действия.
+/// Раздел «Главная» кабинета мастера: ближайший визит, сводка дня, напоминания и
+/// быстрые действия.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -11,9 +12,11 @@ namespace BarberSearch.Mobile.Views.Barber;
 /// появление, уход и возврат с дочерних экранов ему сообщает страница.
 /// </para>
 /// <para>
-/// Кнопки поднимают события, а маршруты, владелец раздела «Записи» и передача формы
-/// записи клиента — дело страницы: Core не знает ни Shell, ни <c>owner</c>. Так раздел
-/// остаётся показом сводки, а навигация — в одном месте страницы.
+/// События поднимают только кнопка «Записать клиента» и строки блока «Требуют
+/// внимания»: кнопки «Открыть записи» в карточке «Сегодня» больше нет. Маршруты,
+/// владелец раздела «Записи» и передача формы записи клиента — дело страницы: Core не
+/// знает ни Shell, ни <c>owner</c>. Так раздел остаётся показом сводки, а навигация —
+/// в одном месте страницы.
 /// </para>
 /// </remarks>
 public partial class BarberHomeView : ContentView
@@ -50,7 +53,8 @@ public partial class BarberHomeView : ContentView
     public event EventHandler? CreateBookingRequested;
 
     /// <summary>
-    /// Просит страницу переключить кабинет на раздел «Записи».
+    /// Просит страницу переключить кабинет на раздел «Записи» по строкам блока
+    /// «Требуют внимания».
     /// </summary>
     /// <remarks>
     /// Событие без данных: индекс раздела известен странице из
@@ -67,10 +71,10 @@ public partial class BarberHomeView : ContentView
         CreateBookingRequested?.Invoke(this, EventArgs.Empty);
 
     /// <summary>
-    /// Открыть записи: нажатие поднимает событие странице.
+    /// Строка блока «Требуют внимания»: нажатие ведёт в раздел «Записи».
     /// </summary>
-    /// <param name="sender">Кнопка «Открыть записи».</param>
+    /// <param name="sender">Прозрачная кнопка строки.</param>
     /// <param name="e">Аргументы нажатия.</param>
-    private void OnOpenBookingsClicked(object? sender, EventArgs e) =>
+    private void OnOpenBookingsTapped(object? sender, EventArgs e) =>
         OpenBookingsRequested?.Invoke(this, EventArgs.Empty);
 }

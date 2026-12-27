@@ -192,6 +192,77 @@ public static class BarberCabinetText
     }
 
     /// <summary>
+    /// Подпись статуса визита на «Главной»: идёт сейчас или следующий.
+    /// </summary>
+    /// <param name="inProgress">Визит уже начался и ещё не закончился.</param>
+    /// <returns>«Идёт визит» или «Следующий клиент».</returns>
+    public static string HeroStatus(bool inProgress) =>
+        Loc.T(inProgress ? "Идёт визит" : "Следующий клиент");
+
+    /// <summary>
+    /// Время визита на «Главной»: до конца идущего или обратный отсчёт до следующего.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// У идущего визита мастеру нужен его конец, а не «сейчас»: остаток округляется до
+    /// ближайшей минуты, как обратный отсчёт веба, и меньше минуты звучит словами.
+    /// </para>
+    /// <para>
+    /// У следующего визита работает <see cref="BookingText.Countdown"/>; за горизонтом
+    /// семи дней он молчит, и тогда показывается время начала в поясе салона. Для визита
+    /// сегодняшнего дня запасной путь не срабатывает, но правило общее с «Записями».
+    /// </para>
+    /// </remarks>
+    /// <param name="startAt">Начало визита в UTC.</param>
+    /// <param name="endAt">Окончание визита в UTC.</param>
+    /// <param name="now">Текущий момент.</param>
+    /// <param name="timeZone">Пояс салона; <c>null</c> — UTC.</param>
+    /// <returns>Остаток визита либо отсчёт до него.</returns>
+    public static string HeroTiming(
+        DateTimeOffset startAt,
+        DateTimeOffset endAt,
+        DateTimeOffset now,
+        TimeZoneInfo? timeZone)
+    {
+        if (startAt <= now && now < endAt)
+        {
+            var minutes = (int)Math.Round(
+                (endAt - now).TotalMinutes,
+                MidpointRounding.AwayFromZero);
+
+            return minutes < 1
+                ? Loc.T("меньше минуты")
+                : Loc.T("до конца {0}", BarberText.Duration(minutes));
+        }
+
+        return BookingText.Countdown(startAt, now)
+            ?? SalonClock.FormatTime(startAt, timeZone);
+    }
+
+    /// <summary>
+    /// Имя клиента в карточке визита: обрезанное имя либо «Клиент».
+    /// </summary>
+    /// <param name="displayName">Имя из ответа API; может быть пустым.</param>
+    /// <returns>Имя клиента или запасная подпись.</returns>
+    public static string HeroClient(string? displayName) =>
+        string.IsNullOrWhiteSpace(displayName)
+            ? Loc.T("Клиент")
+            : displayName.Trim();
+
+    /// <summary>
+    /// Строка услуги и салона в карточке визита: «Стрижка · Klipp».
+    /// </summary>
+    /// <param name="serviceName">Название услуги; может быть пустым.</param>
+    /// <param name="salonName">Название салона; может быть пустым.</param>
+    /// <returns>Непустые части через среднюю точку.</returns>
+    public static string HeroMeta(string? serviceName, string? salonName) =>
+        string.Join(
+            " · ",
+            new[] { serviceName, salonName }
+                .Where(part => !string.IsNullOrWhiteSpace(part))
+                .Select(part => part!.Trim()));
+
+    /// <summary>
     /// Окно между визитами: «свободно 30 мин».
     /// </summary>
     /// <param name="minutes">Длительность окна в минутах.</param>

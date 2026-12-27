@@ -140,6 +140,7 @@ internal static class BarberCabinetData
     /// <param name="isPrimary">Основной ли салон.</param>
     /// <param name="weekly">Недельный шаблон.</param>
     /// <param name="exceptions">Исключения на даты.</param>
+    /// <param name="workingHours">Часы работы салона; <c>null</c> — не заданы.</param>
     /// <returns>Салон ответа расписания.</returns>
     public static BarberScheduleSalonResponse ScheduleSalon(
         Guid? salonId = null,
@@ -148,7 +149,8 @@ internal static class BarberCabinetData
         string timeZoneId = BarberCabinetFixtures.Moscow,
         bool isPrimary = true,
         IReadOnlyList<BarberScheduleDayResponse>? weekly = null,
-        IReadOnlyList<BarberScheduleExceptionResponse>? exceptions = null) =>
+        IReadOnlyList<BarberScheduleExceptionResponse>? exceptions = null,
+        IReadOnlyList<BarberScheduleDayResponse>? workingHours = null) =>
         new(
             salonId ?? BarberCabinetFixtures.SalonId,
             name,
@@ -157,7 +159,8 @@ internal static class BarberCabinetData
             isPrimary,
             weekly ?? Week(),
             exceptions ?? [],
-            PlaceKind.Salon);
+            PlaceKind.Salon,
+            workingHours);
 
     /// <summary>
     /// Ответ расписания.
@@ -644,6 +647,11 @@ internal sealed class FakeBarberScheduleApi : IBarberScheduleApi
 
     public int GetCalls { get; private set; }
 
+    /// <summary>
+    /// Запросы расписания с окном исключений: по ним проверяются даты шапки.
+    /// </summary>
+    public List<(Guid ProfileId, DateOnly? From, DateOnly? ToDate)> GetRequests { get; } = [];
+
     public List<WeekWrite> WeekWrites { get; } = [];
 
     public List<ExceptionWrite> ExceptionWrites { get; } = [];
@@ -661,6 +669,7 @@ internal sealed class FakeBarberScheduleApi : IBarberScheduleApi
         CancellationToken cancellationToken = default)
     {
         GetCalls++;
+        GetRequests.Add((barberProfileId, from, toDate));
 
         return await Get(barberProfileId);
     }
