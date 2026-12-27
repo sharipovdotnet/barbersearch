@@ -178,7 +178,7 @@ public sealed class DayDonutView : GraphicsView
     private sealed class DayDonutDrawable : IDrawable
     {
         /// <summary>
-        /// Шаг ломаной сегмента в градусах: 2° на кольце 112 pt дают незаметную
+        /// Шаг ломаной сегмента в градусах: 2° дают незаметную
         /// погрешность хорды, но не зависят от платформенного рисования дуг.
         /// </summary>
         private const float SegmentStepDegrees = 2f;

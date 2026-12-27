@@ -14,6 +14,13 @@
         Это первая вкладка кабинета и экран, на который мастер попадает при запуске
         приложения (RoleLandingRoutes ведёт в кабинет).
 
+        Вёрстка компактная: вся информация раздела и кнопка «Записать клиента» должны
+        помещаться на обычном телефоне без прокрутки, поэтому отступы, карточка-герой,
+        вложенная карточка следующего визита, сводка «Сегодня» и строки внимания сжаты,
+        а легенда сводки собрана в одну строку на показатель. ScrollView оставлен только
+        как страховка для маленьких экранов и увеличенного системного шрифта: на 411×914 pt
+        при обычном масштабе шрифта прокрутка не нужна.
+
         Верхняя карточка-герой называет день (TodayDateText) и держит взаимоисключающие
         состояния: первое чтение, ошибку с повтором, ближайший визит, «на сегодня всё»
         и пустой день. Заголовок-дата виден всегда, поэтому состояния не спорят за одно
@@ -32,16 +39,18 @@
         и анимаций нет (AGENT.md §8.3). Все подписи переносятся (WordWrap), чтобы
         длинные русские и английские строки читались на 320 pt.
 
-        Кнопки — нативные Button с минимумом 44 pt из глобального стиля, действия —
-        48 pt. Строка внимания повторяет доступную строку кабинета (CabinetMenuRow):
-        прозрачная Button на всю полосу — единственный узел дерева доступности, а
-        видимый слой с текстом и шевроном исключён из дерева и прозрачен для ввода,
-        поэтому диктор читает строку один раз.
+        Кнопки — нативные Button с минимумом 44 pt из глобального стиля, действие
+        «Записать клиента» — 48 pt. Строка внимания повторяет доступную строку кабинета
+        (CabinetMenuRow): прозрачная Button на всю полосу — единственный узел дерева
+        доступности, а видимый слой с текстом и шевроном исключён из дерева и прозрачен
+        для ввода, поэтому диктор читает строку один раз. Строка внимания не ниже 48 pt,
+        но фиксированной высоты у неё нет: при увеличенном шрифте она растёт и не режет
+        текст.
     -->
     <ScrollView>
         <VerticalStackLayout
-            Padding="0,0,0,24"
-            Spacing="16">
+            Padding="0,0,0,8"
+            Spacing="10">
 
             <!--
                 Шапка: напоминание о проверке. Приветствия здесь больше нет — имя мастера и
@@ -55,13 +64,13 @@
                     когда напоминания нет.
                 -->
                 <Border
-                    Padding="12"
+                    Padding="10,8"
                     BackgroundColor="{AppThemeBinding Light={StaticResource Secondary}, Dark={StaticResource SecondaryDark}}"
                     IsVisible="{Binding ShowVerificationNotice}"
                     Stroke="Transparent"
                     StrokeShape="RoundRectangle 10">
                     <Label
-                        FontSize="12"
+                        FontSize="11"
                         LineBreakMode="WordWrap"
                         Text="{Binding VerificationNoticeText}"
                         TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
@@ -74,12 +83,12 @@
                 ближайший визит от белой карточки «Сегодня» и не спорит с ней.
             -->
             <Border
-                Padding="16"
+                Padding="12"
                 BackgroundColor="{AppThemeBinding Light={StaticResource PrimarySoft}, Dark={StaticResource PrimarySoftDark}}"
                 Stroke="Transparent"
                 StrokeShape="RoundRectangle 14"
                 StrokeThickness="0">
-                <VerticalStackLayout Spacing="12">
+                <VerticalStackLayout Spacing="8">
 
                     <!-- Заголовок карточки: полная дата, например «Воскресенье, 27 декабря». -->
                     <Label
@@ -91,7 +100,7 @@
                     <!-- Первое чтение: кружок 20 pt и подпись. -->
                     <HorizontalStackLayout
                         IsVisible="{Binding IsFirstLoading}"
-                        Spacing="8">
+                        Spacing="6">
                         <ActivityIndicator
                             HeightRequest="20"
                             HorizontalOptions="Start"
@@ -110,8 +119,9 @@
                     <!-- Ошибка чтения: причина, строка автоповтора и кнопка повтора. -->
                     <VerticalStackLayout
                         IsVisible="{Binding ShowError}"
-                        Spacing="8">
+                        Spacing="6">
                         <Label
+                            FontSize="13"
                             LineBreakMode="WordWrap"
                             Text="{Binding ErrorMessage}" />
                         <Label
@@ -130,24 +140,24 @@
                     <!-- Содержимое: ближайший визит, «на сегодня всё» либо пустой день. -->
                     <VerticalStackLayout
                         IsVisible="{Binding ShowContent}"
-                        Spacing="12">
+                        Spacing="6">
 
                         <!--
                             Ближайший визит: статус слева и тайминг справа, время, клиент,
-                            затем услуга и салон. Время — 30 pt GeistSemiBold и переносится,
+                            затем услуга и салон. Время — 26 pt GeistSemiBold и переносится,
                             поэтому длинная строка не обрезается на 320 pt. Если визит идёт
                             и после него сегодня есть ещё визит, под клиентом встаёт
                             вложенная карточка следующего визита (ShowNextVisit).
                         -->
                         <VerticalStackLayout
                             IsVisible="{Binding ShowHeroVisit}"
-                            Spacing="10">
+                            Spacing="6">
                             <Grid
                                 ColumnDefinitions="*,Auto"
                                 ColumnSpacing="12">
                                 <Label
                                     FontFamily="GeistMedium"
-                                    FontSize="14"
+                                    FontSize="13"
                                     LineBreakMode="WordWrap"
                                     Text="{Binding HeroStatusText}"
                                     VerticalTextAlignment="Center" />
@@ -162,13 +172,13 @@
                             </Grid>
                             <Label
                                 FontFamily="GeistSemiBold"
-                                FontSize="30"
+                                FontSize="26"
                                 LineBreakMode="WordWrap"
                                 Text="{Binding HeroTimeRangeText}" />
                             <VerticalStackLayout Spacing="2">
                                 <Label
                                     FontFamily="GeistMedium"
-                                    FontSize="16"
+                                    FontSize="15"
                                     LineBreakMode="WordWrap"
                                     Text="{Binding HeroClientText}" />
                                 <Label
@@ -189,23 +199,23 @@
                             <Border
                                 BackgroundColor="{AppThemeBinding Light={StaticResource Card}, Dark={StaticResource CardDark}}"
                                 IsVisible="{Binding ShowNextVisit}"
-                                Padding="12"
+                                Padding="10,8"
                                 Stroke="{AppThemeBinding Light={StaticResource Border}, Dark={StaticResource BorderDark}}"
                                 StrokeShape="RoundRectangle 10"
                                 StrokeThickness="1">
-                                <VerticalStackLayout Spacing="8">
+                                <VerticalStackLayout Spacing="4">
                                     <Grid
                                         ColumnDefinitions="*,Auto"
                                         ColumnSpacing="10">
                                         <Label
                                             FontFamily="GeistMedium"
-                                            FontSize="12"
+                                            FontSize="11"
                                             LineBreakMode="WordWrap"
                                             Text="{loc:Translate Key='Следующий визит'}"
                                             TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
                                         <Label
                                             Grid.Column="1"
-                                            FontSize="12"
+                                            FontSize="11"
                                             HorizontalTextAlignment="End"
                                             LineBreakMode="WordWrap"
                                             Text="{Binding NextVisitTimingText}"
@@ -214,23 +224,23 @@
                                     </Grid>
                                     <Grid
                                         ColumnDefinitions="Auto,*"
-                                        ColumnSpacing="12">
+                                        ColumnSpacing="10">
                                         <Label
                                             FontFamily="GeistSemiBold"
-                                            FontSize="18"
+                                            FontSize="16"
                                             LineBreakMode="WordWrap"
                                             Text="{Binding NextVisitTimeRangeText}" />
                                         <VerticalStackLayout
                                             Grid.Column="1"
-                                            Spacing="2"
+                                            Spacing="1"
                                             VerticalOptions="Center">
                                             <Label
                                                 FontFamily="GeistMedium"
-                                                FontSize="14"
+                                                FontSize="13"
                                                 LineBreakMode="WordWrap"
                                                 Text="{Binding NextVisitClientText}" />
                                             <Label
-                                                FontSize="12"
+                                                FontSize="11"
                                                 LineBreakMode="WordWrap"
                                                 Text="{Binding NextVisitMetaText}"
                                                 TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
@@ -243,7 +253,7 @@
                         <!-- Визиты на сегодня закончились, но день не был пустым. -->
                         <Label
                             FontFamily="GeistMedium"
-                            FontSize="14"
+                            FontSize="13"
                             IsVisible="{Binding ShowNoUpcoming}"
                             LineBreakMode="WordWrap"
                             Text="{Binding NoUpcomingText}" />
@@ -254,7 +264,7 @@
                             Spacing="2">
                             <Label
                                 FontFamily="GeistMedium"
-                                FontSize="14"
+                                FontSize="13"
                                 LineBreakMode="WordWrap"
                                 Text="{Binding EmptyText}" />
                             <Label
@@ -272,8 +282,9 @@
                 показателей — «Сделано», «Осталось» и «Отмена». Кольцо рисует
                 DayDonutView (нейтральная дорожка Muted и три сегмента Success, Primary,
                 Destructive); сумма дня стоит в центре кольца и переносится, чтобы не
-                обрезаться на 320 pt. Справа — легенда из трёх строк: цветная точка,
-                подпись со счётчиком и сумма. Кольцо декоративно и исключено из дерева
+                обрезаться на 320 pt. Справа — легенда из трёх однострочных показателей:
+                цветная точка, подпись со счётчиком и сумма справа; на узком экране
+                подпись переносится. Кольцо декоративно и исключено из дерева
                 доступности; легенда и сумма в центре читаются диктором.
                 Кнопки в карточке нет: в «Записи» ведут строки «Требуют внимания» и
                 нижняя панель вкладок кабинета.
@@ -281,19 +292,19 @@
             <Border
                 BackgroundColor="{AppThemeBinding Light={StaticResource Card}, Dark={StaticResource CardDark}}"
                 IsVisible="{Binding ShowDaySummary}"
-                Padding="16"
+                Padding="12"
                 Stroke="{AppThemeBinding Light={StaticResource Border}, Dark={StaticResource BorderDark}}"
                 StrokeShape="RoundRectangle 10">
-                <VerticalStackLayout Spacing="12">
+                <VerticalStackLayout Spacing="8">
                     <Label
                         FontFamily="GeistSemiBold"
-                        FontSize="16"
+                        FontSize="15"
                         LineBreakMode="WordWrap"
                         Text="{loc:Translate Key='Сегодня'}" />
 
                     <Grid
                         ColumnDefinitions="Auto,*"
-                        ColumnSpacing="12">
+                        ColumnSpacing="10">
 
                         <!--
                             Кольцо и сумма дня в центре. Кольцо рисуется GraphicsView и
@@ -303,60 +314,59 @@
                             сумме вылезти за кольцо.
                         -->
                         <Grid
-                            HeightRequest="112"
+                            HeightRequest="84"
                             VerticalOptions="Center"
-                            WidthRequest="112">
+                            WidthRequest="84">
                             <controls:DayDonutView
                                 AutomationProperties.ExcludedWithChildren="True"
                                 CancelledColor="{AppThemeBinding Light={StaticResource Destructive}, Dark={StaticResource DestructiveDark}}"
                                 CancelledShare="{Binding CancelledShare}"
                                 DoneColor="{AppThemeBinding Light={StaticResource Success}, Dark={StaticResource SuccessDark}}"
                                 DoneShare="{Binding DoneShare}"
-                                HeightRequest="112"
+                                HeightRequest="84"
                                 InputTransparent="True"
                                 RemainingColor="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource PrimaryDark}}"
                                 RemainingShare="{Binding RemainingShare}"
                                 TrackColor="{AppThemeBinding Light={StaticResource Muted}, Dark={StaticResource MutedDark}}"
-                                WidthRequest="112" />
+                                WidthRequest="84" />
                             <Label
                                 FontFamily="GeistSemiBold"
-                                FontSize="14"
+                                FontSize="12"
                                 HorizontalOptions="Center"
                                 HorizontalTextAlignment="Center"
                                 LineBreakMode="WordWrap"
                                 Text="{Binding TotalMoneyText}"
                                 VerticalOptions="Center"
                                 VerticalTextAlignment="Center"
-                                WidthRequest="70" />
+                                WidthRequest="56" />
                         </Grid>
 
-                        <!-- Легенда: по строке на показатель, деньги и счётчик. -->
+                        <!-- Легенда: по одной строке на показатель — точка, подпись и сумма. -->
                         <VerticalStackLayout
                             Grid.Column="1"
-                            Spacing="10"
+                            Spacing="6"
                             VerticalOptions="Center">
 
                             <!-- Сделано. -->
                             <Grid
-                                ColumnDefinitions="Auto,*"
-                                ColumnSpacing="8"
-                                RowDefinitions="Auto,Auto">
+                                ColumnDefinitions="Auto,*,Auto"
+                                ColumnSpacing="6">
                                 <Border
                                     AutomationProperties.ExcludedWithChildren="True"
                                     BackgroundColor="{AppThemeBinding Light={StaticResource Success}, Dark={StaticResource SuccessDark}}"
-                                    HeightRequest="10"
+                                    HeightRequest="8"
                                     InputTransparent="True"
-                                    Margin="0,4,0,0"
                                     Stroke="Transparent"
-                                    StrokeShape="RoundRectangle 5"
+                                    StrokeShape="RoundRectangle 4"
                                     StrokeThickness="0"
-                                    VerticalOptions="Start"
-                                    WidthRequest="10" />
+                                    VerticalOptions="Center"
+                                    WidthRequest="8" />
                                 <Label
                                     Grid.Column="1"
                                     FontSize="12"
                                     LineBreakMode="WordWrap"
-                                    TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}">
+                                    TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}"
+                                    VerticalOptions="Center">
                                     <Label.FormattedText>
                                         <FormattedString>
                                             <Span Text="{loc:Translate Key='Сделано'}" />
@@ -366,35 +376,35 @@
                                     </Label.FormattedText>
                                 </Label>
                                 <Label
-                                    Grid.Row="1"
-                                    Grid.Column="1"
+                                    Grid.Column="2"
                                     FontFamily="GeistSemiBold"
-                                    FontSize="15"
+                                    FontSize="14"
+                                    HorizontalTextAlignment="End"
                                     LineBreakMode="WordWrap"
-                                    Text="{Binding DoneMoneyText}" />
+                                    Text="{Binding DoneMoneyText}"
+                                    VerticalOptions="Center" />
                             </Grid>
 
                             <!-- Осталось. -->
                             <Grid
-                                ColumnDefinitions="Auto,*"
-                                ColumnSpacing="8"
-                                RowDefinitions="Auto,Auto">
+                                ColumnDefinitions="Auto,*,Auto"
+                                ColumnSpacing="6">
                                 <Border
                                     AutomationProperties.ExcludedWithChildren="True"
                                     BackgroundColor="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource PrimaryDark}}"
-                                    HeightRequest="10"
+                                    HeightRequest="8"
                                     InputTransparent="True"
-                                    Margin="0,4,0,0"
                                     Stroke="Transparent"
-                                    StrokeShape="RoundRectangle 5"
+                                    StrokeShape="RoundRectangle 4"
                                     StrokeThickness="0"
-                                    VerticalOptions="Start"
-                                    WidthRequest="10" />
+                                    VerticalOptions="Center"
+                                    WidthRequest="8" />
                                 <Label
                                     Grid.Column="1"
                                     FontSize="12"
                                     LineBreakMode="WordWrap"
-                                    TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}">
+                                    TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}"
+                                    VerticalOptions="Center">
                                     <Label.FormattedText>
                                         <FormattedString>
                                             <Span Text="{loc:Translate Key='Осталось'}" />
@@ -404,35 +414,35 @@
                                     </Label.FormattedText>
                                 </Label>
                                 <Label
-                                    Grid.Row="1"
-                                    Grid.Column="1"
+                                    Grid.Column="2"
                                     FontFamily="GeistSemiBold"
-                                    FontSize="15"
+                                    FontSize="14"
+                                    HorizontalTextAlignment="End"
                                     LineBreakMode="WordWrap"
-                                    Text="{Binding RemainingMoneyText}" />
+                                    Text="{Binding RemainingMoneyText}"
+                                    VerticalOptions="Center" />
                             </Grid>
 
                             <!-- Отмена. -->
                             <Grid
-                                ColumnDefinitions="Auto,*"
-                                ColumnSpacing="8"
-                                RowDefinitions="Auto,Auto">
+                                ColumnDefinitions="Auto,*,Auto"
+                                ColumnSpacing="6">
                                 <Border
                                     AutomationProperties.ExcludedWithChildren="True"
                                     BackgroundColor="{AppThemeBinding Light={StaticResource Destructive}, Dark={StaticResource DestructiveDark}}"
-                                    HeightRequest="10"
+                                    HeightRequest="8"
                                     InputTransparent="True"
-                                    Margin="0,4,0,0"
                                     Stroke="Transparent"
-                                    StrokeShape="RoundRectangle 5"
+                                    StrokeShape="RoundRectangle 4"
                                     StrokeThickness="0"
-                                    VerticalOptions="Start"
-                                    WidthRequest="10" />
+                                    VerticalOptions="Center"
+                                    WidthRequest="8" />
                                 <Label
                                     Grid.Column="1"
                                     FontSize="12"
                                     LineBreakMode="WordWrap"
-                                    TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}">
+                                    TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}"
+                                    VerticalOptions="Center">
                                     <Label.FormattedText>
                                         <FormattedString>
                                             <Span Text="{loc:Translate Key='Отмена'}" />
@@ -442,12 +452,13 @@
                                     </Label.FormattedText>
                                 </Label>
                                 <Label
-                                    Grid.Row="1"
-                                    Grid.Column="1"
+                                    Grid.Column="2"
                                     FontFamily="GeistSemiBold"
-                                    FontSize="15"
+                                    FontSize="14"
+                                    HorizontalTextAlignment="End"
                                     LineBreakMode="WordWrap"
-                                    Text="{Binding CancelledMoneyText}" />
+                                    Text="{Binding CancelledMoneyText}"
+                                    VerticalOptions="Center" />
                             </Grid>
                         </VerticalStackLayout>
                     </Grid>
@@ -457,18 +468,19 @@
             <!--
                 Блок «Требуют внимания»: Muted с рамкой, как блок в статистике. Строки —
                 целиком кнопки: «Ожидают подтверждения» и незакрытые визиты ведут в
-                «Записи». Шеврон «›» — видимый признак перехода.
+                «Записи». Шеврон «›» — видимый признак перехода. Строка не ниже 48 pt;
+                при увеличенном шрифте текст переносится и строка растёт, а не обрезается.
             -->
             <Border
                 BackgroundColor="{AppThemeBinding Light={StaticResource Muted}, Dark={StaticResource MutedDark}}"
                 IsVisible="{Binding ShowAttention}"
-                Padding="12"
+                Padding="10"
                 Stroke="{AppThemeBinding Light={StaticResource Border}, Dark={StaticResource BorderDark}}"
                 StrokeShape="RoundRectangle 10">
-                <VerticalStackLayout Spacing="8">
+                <VerticalStackLayout Spacing="6">
                     <Label
                         FontFamily="GeistSemiBold"
-                        FontSize="16"
+                        FontSize="15"
                         LineBreakMode="WordWrap"
                         Text="{loc:Translate Key='Требуют внимания'}" />
 

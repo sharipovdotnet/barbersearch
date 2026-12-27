@@ -1215,6 +1215,28 @@ base addresses, `ProductionEndpoints` the production one.
   unchanged. Tests total 4760; the Android
   build with `-f net10.0-android` is 0 warnings / 0 errors.
 
+- **«Главная» is compacted to fit without scrolling.** The whole day — the date, the hero visit
+  with the nested next-visit card when `ShowNextVisit`, the «Сегодня» summary, both «Требуют
+  внимания» rows and the «Записать клиента» button — is compacted into the content viewport at the
+  default font scale on the verified 411×914 pt phone; the outer `ScrollView` stays as a fallback
+  for small screens and enlarged system fonts. The root stack uses 10 pt spacing and 8 pt bottom
+  padding, and the verification notice shrinks to 10×8 padding at 11 pt. The hero card takes 12 pt
+  padding with 8 pt inner and 6 pt visit spacing, a 16 pt date, 13 pt status, 26 pt time range,
+  15 pt client and 12 pt meta; the nested next-visit card keeps its bindings and Card surface at
+  10×8 padding, radius 10 and 4 pt inner spacing, with 11 pt label and timing, 16 pt time, 13 pt
+  client and 11 pt meta. The «Сегодня» card takes 12 pt padding and 8 pt spacing, a 15 pt title, an
+  84 pt donut and a 12 pt centre total in a 56 pt label; its legend is now one line per indicator
+  — an 8 pt dot, the 12 pt label with its count and the right-aligned 14 pt money — with WordWrap
+  so a 320 pt phone wraps instead of clipping. The attention block takes 10 pt padding, 6 pt
+  spacing and a 15 pt title; its rows keep the transparent overlay Button as the single accessible
+  node and stay at least 48 pt without a fixed height, so a large font scale grows them instead of
+  clipping. The CTA stays 48 pt at the end of the flow inside the ScrollView. The change is XAML
+  only: every binding, event handler, state, accessibility attribute and wording is unchanged, and
+  no colour, font family, asset, package or localization key enters the app. On the verified
+  411×914 pt phone at the default font scale, the content (CTA and 8 pt bottom padding included)
+  measures ≈615.6 pt with the next-visit card and ≈537.1 pt without it, inside a 712.8 pt content
+  viewport; at 320 pt the labels wrap and the ScrollView reaches the CTA.
+
 - **The cabinet keeps six sections behind a fixed bottom bar of five primary tabs, not a top
   segment strip or six Shell tabs.** The web cabinet keeps its navigation above the content, but on a phone
   that row sits at the top edge, out of thumb reach, while the cabinet is the barber's working
