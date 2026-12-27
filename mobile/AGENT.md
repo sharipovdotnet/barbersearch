@@ -1598,6 +1598,17 @@ base addresses, `ProductionEndpoints` the production one.
   public route answers `404` for anything else. The photo grid opens the photo screen described
   in the next bullet.
 
+- **The barber card hides the Shell tab bar, like every other pushed page.** It is the only
+  pushed page that was missing `Shell.TabBarIsVisible="False"`, so opening «Открыть, как видят
+  клиенты» from the cabinet toggled the main Shell tab bar: the push showed it and the pop hid it
+  again. On Android, MAUI loses the bottom safe-area inset when the Shell tab bar is hidden at
+  runtime on a page that started above the system navigation bar
+  ([dotnet/maui#36269](https://github.com/dotnet/maui/issues/36269)), and the shift moved the
+  cabinet's five tabs under the system navigation bar, out of reach. The attribute removes the
+  transition in both directions, keeps the cabinet bar in place, and covers the card opened from
+  «Избранное» and «Мои отзывы» as well. This is a deliberate app-side workaround until MAUI fixes
+  the inset handling.
+
 - **The photo grid opens one photo screen, and that screen owns every web action.** The cabinet
   used to show the portfolio read-only and leave upload, captions and order to the web; a
   barber's phone is now enough to add, edit and remove work. Tapping a tile (or «Добавить фото»)
