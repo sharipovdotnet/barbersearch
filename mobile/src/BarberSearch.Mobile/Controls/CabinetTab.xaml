@@ -138,12 +138,12 @@
                         «Ещё»: три точки lucide ellipsis на холсте 24×24. Это отдельные Ellipse,
                         а не Path из трёх нулевых подпутей: у такого Path вырожденные границы,
                         и Aspect="Uniform" схлопывает знак в одну точку. Центры точек — 5, 12 и
-                        19, диаметр 2, как обводка 2 у остальных lucide. Цвет задают те же
+                        19, диаметр 4. Цвет задают те же
                         визуальные состояния, что и Path.Stroke, только через Ellipse.Fill.
                     -->
                     <Grid
                         x:Name="EllipsisDots"
-                        ColumnDefinitions="4,7,7,6"
+                        ColumnDefinitions="3,7,7,7"
                         HeightRequest="24"
                         HorizontalOptions="Center"
                         InputTransparent="True"
@@ -153,27 +153,27 @@
                         <Ellipse
                             x:Name="EllipsisDotStart"
                             Grid.Column="1"
-                            HeightRequest="2"
+                            HeightRequest="4"
                             HorizontalOptions="Start"
                             InputTransparent="True"
                             VerticalOptions="Center"
-                            WidthRequest="2" />
+                            WidthRequest="4" />
                         <Ellipse
                             x:Name="EllipsisDotMiddle"
                             Grid.Column="2"
-                            HeightRequest="2"
+                            HeightRequest="4"
                             HorizontalOptions="Start"
                             InputTransparent="True"
                             VerticalOptions="Center"
-                            WidthRequest="2" />
+                            WidthRequest="4" />
                         <Ellipse
                             x:Name="EllipsisDotEnd"
                             Grid.Column="3"
-                            HeightRequest="2"
+                            HeightRequest="4"
                             HorizontalOptions="Start"
                             InputTransparent="True"
                             VerticalOptions="Center"
-                            WidthRequest="2" />
+                            WidthRequest="4" />
                     </Grid>
                 </Grid>
             </Border>

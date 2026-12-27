@@ -381,9 +381,10 @@ cabinet is the reference for structure, states and wording; the mobile adaptatio
 ### Sections
 
 The bottom bar shows «Главная», «Записи», «Статистика», «Расписание» and «Ещё»; the «Ещё» tab
-opens an in-page scrim and panel above the bar listing all six sections plus «Мой кабинет» —
-«Главная», «Записи», «Статистика», «Расписание», «Салоны», «Мой кабинет», «Профиль» — and stays
-selected while the menu is open or «Салоны» or «Профиль» is the active section. The bar remains
+opens an in-page scrim and a transparent panel right-aligned above the bar, without a separator
+line, listing only the sections the bar does not carry — «Салоны» and «Профиль» — plus «Мой
+кабинет», and stays selected while the menu is open or «Салоны» or «Профиль» is the active
+section. The bar remains
 visible while the menu is open; tapping the scrim or «Ещё» again, the system back, choosing a row,
 or the page being suspended closes the menu. While the menu is open, the dimmed header and content
 are excluded from the accessibility tree, and the bottom bar and menu rows stay reachable; closing

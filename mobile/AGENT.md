@@ -1126,8 +1126,8 @@ base addresses, `ProductionEndpoints` the production one.
   (`BarberHomeView`, `BarberBookingsView`, `BarberStatisticsView`, `BarberScheduleView`,
   `BarberSalonsView`, `BarberProfileView`), listed once in the page with their tab title, lucide
   icon and a DI factory; the first four entries build the bottom tabs, the fifth tab is «Ещё» and
-  its menu lists all six sections plus «Мой кабинет», so a section is one line and the five cells
-  keep equal width.
+  its menu lists only the sections the tabs do not carry — «Салоны» and «Профиль» — plus «Мой
+  кабинет», so a section is one line and the five cells keep equal width.
   They implement one contract,
   `IBarberCabinetSection` — `Initialize(profileId)` once, `ActivateAsync` when shown and after
   every return from a child screen, `Deactivate` when hidden — because a `ContentView` has no
@@ -1237,17 +1237,17 @@ base addresses, `ProductionEndpoints` the production one.
   asserts it. This is a recorded mobile-only adaptation of the web header and account menu.
 
 - **«Ещё» opens an in-page menu above the bottom bar; the two remaining sections and the exit are
-  reached from it.** The fifth tab toggles a custom scrim and panel above the bar instead of pushing
-  a page or raising a system action sheet: the bar stays visible and tappable, the content under
-  the menu is dimmed, and the rows are built from the same section list as the tabs. While the menu
-  is open, the dimmed `HeaderHost` and `ContentHost` are excluded from the accessibility tree
-  together with their descendants, while the bottom bar and the menu rows stay reachable; closing
-  the menu restores both hosts. On Android, where MAUI 10 does not clear `NoHideDescendants` when
-  `ExcludedWithChildren` becomes false, the page resets `ImportantForAccessibility` to `Auto`
-  itself. The menu lists all seven destinations in order — «Главная», «Записи», «Статистика»,
-  «Расписание», «Салоны»,
-  «Мой кабинет», «Профиль» — with «Мой кабинет» inserted before «Профиль». The exit row is not a
-  section and reuses `CabinetIcons.House`, the lucide `house` mark; every row is the new
+  reached from it.** The fifth tab toggles a custom scrim and a transparent, right-aligned panel
+  above the bar, with no separator line, instead of pushing a page or raising a system action
+  sheet: the bar stays visible and tappable, the content under the menu is dimmed, and the rows
+  are built from the same section list as the tabs, filtered to the sections the bar does not
+  carry. While the menu is open, the dimmed `HeaderHost` and `ContentHost` are excluded from the
+  accessibility tree together with their descendants, while the bottom bar and the menu rows stay
+  reachable; closing the menu restores both hosts. On Android, where MAUI 10 does not clear
+  `NoHideDescendants` when `ExcludedWithChildren` becomes false, the page resets
+  `ImportantForAccessibility` to `Auto` itself. The menu lists only the two sections the bar does
+  not carry, «Салоны» and «Профиль», plus the «Мой кабинет» exit. The exit row is not a section and
+  reuses `CabinetIcons.House`, the lucide `house` mark; every row is the new
   `Controls/CabinetMenuRow`, 48 pt tall with one transparent native button as the only accessible
   node, the icon and label excluded from the accessible tree the way `CabinetTab` does. «Салоны» and
   «Профиль» remain sections, not destinations: they are reached only through this menu, and the
@@ -1263,7 +1263,7 @@ base addresses, `ProductionEndpoints` the production one.
 - **Statistics is an inline section on the bottom bar; the `barber-statistics` route page remains
   as a thin wrapper.** `BarberStatisticsView` is a section view like any other
   (`BarberCabinetSections.Statistics`, index 2): the bottom bar's third tab opens it without a
-  push, and the More menu lists it too. The same view is hosted by the retained `barber-statistics`
+  push. The same view is hosted by the retained `barber-statistics`
   route (`BarberCabinetRoutes.Statistics`, registered in `AppShell` next to notifications;
   `BarberStatisticsPage`/`BarberStatisticsViewModel` transient, the client on
   `AuthenticatedHttpHandler`) for direct opening; the wrapper takes the cabinet page as `owner` and
