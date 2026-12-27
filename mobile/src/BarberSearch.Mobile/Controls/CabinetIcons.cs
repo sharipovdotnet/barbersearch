@@ -1,8 +1,10 @@
 namespace BarberSearch.Mobile.Controls;
 
 /// <summary>
-/// Контуры разделов кабинета мастера — те же lucide, что в навигации кабинета на вебе
-/// (<c>frontend/src/components/barber/barber-cabinet-nav.tsx</c>).
+/// Контуры разделов и вкладок кабинета мастера — те же lucide, что в навигации кабинета на
+/// вебе (<c>frontend/src/components/barber/barber-cabinet-nav.tsx</c>), плюс знак
+/// «Статистика» для нижней панели телефона. У вкладки «Ещё» контура в этом списке нет:
+/// её три точки рисует вариант <c>IsEllipsis</c> вкладки <see cref="CabinetTab"/>.
 /// </summary>
 /// <remarks>
 /// Строки — SVG-пути на холсте 24×24, собранные из фигур lucide: прямоугольники и круги
@@ -21,6 +23,9 @@ internal static class CabinetIcons
     public const string CalendarCheck =
         "M8 2v3 M16 2v3 M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z "
         + "M3 9h18 M9 15l2 2 4-4";
+
+    /// <summary>«Статистика»: lucide <c>chart-no-axes-column</c>.</summary>
+    public const string Chart = "M6 20V12 M12 20V4 M18 20V9";
 
     /// <summary>«Расписание»: lucide <c>calendar-clock</c>.</summary>
     public const string CalendarClock =

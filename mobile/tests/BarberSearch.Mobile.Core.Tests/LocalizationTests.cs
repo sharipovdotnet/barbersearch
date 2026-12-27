@@ -45,6 +45,14 @@ public sealed class LocalizationTests
     }
 
     [Fact]
+    public void CabinetMoreTabText_English_UsesWebWording()
+    {
+        using var _ = UseLocale(Locale.En);
+
+        Assert.Equal("More", Loc.T("Ещё"));
+    }
+
+    [Fact]
     public void SalonEditPageTexts_English_UseWebWording()
     {
         using var _ = UseLocale(Locale.En);

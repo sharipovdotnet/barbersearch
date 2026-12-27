@@ -582,6 +582,78 @@ public sealed class BarberStatisticsViewModelTests
         Assert.False(viewModel.IsFirstLoading);
     }
 
+    [Fact]
+    public void BarberProfileId_BeforeAndAfterInitialize_ReflectsProfile()
+    {
+        using var viewModel = new BarberStatisticsViewModel(
+            new FakeBarberStatisticsApi(),
+            new TokenSession(new FakeTokenStore()),
+            new FixedLocalTimeProvider(LocalNow));
+
+        Assert.Null(viewModel.BarberProfileId);
+
+        viewModel.Initialize(BarberProfileId);
+
+        Assert.Equal(BarberProfileId, viewModel.BarberProfileId);
+    }
+
+    [Fact]
+    public async Task ActivateAsync_RetryableFailure_StartsAutoRetryWithoutStartAutoRetry()
+    {
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var harness = new Harness(BarberCabinetRetry.Gated(gate.Task));
+
+        harness.Api.Get = (_, _, _, _) => Task.FromException<BarberStatisticsResponse>(
+            new HttpRequestException("offline"));
+
+        await harness.ViewModel.ActivateAsync();
+
+        var viewModel = harness.ViewModel;
+
+        Assert.True(viewModel.IsAutoRetrying);
+        Assert.True(viewModel.AutoRetry.IsRunning);
+
+        // Скрытие раздела гасит цикл, не дожидаясь следующей попытки.
+        viewModel.Deactivate();
+
+        Assert.False(viewModel.IsAutoRetrying);
+        Assert.False(viewModel.AutoRetry.IsRunning);
+    }
+
+    [Fact]
+    public async Task Deactivate_WithRetryRunning_StopsLoopAndKeepsLoadedData()
+    {
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var harness = new Harness(BarberCabinetRetry.Gated(gate.Task));
+        var calls = 0;
+
+        harness.Api.Get = (from, toDate, _, _) =>
+        {
+            calls++;
+
+            return calls == 1
+                ? Task.FromResult(Sample(from, toDate, visits: 47))
+                : Task.FromException<BarberStatisticsResponse>(new HttpRequestException("offline"));
+        };
+
+        await harness.ViewModel.ActivateAsync();
+        await harness.ViewModel.ActivateAsync();
+
+        var viewModel = harness.ViewModel;
+
+        Assert.True(viewModel.IsAutoRetrying);
+        Assert.Equal("47", viewModel.VisitsValue);
+
+        viewModel.Deactivate();
+
+        Assert.False(viewModel.IsAutoRetrying);
+        Assert.False(viewModel.AutoRetry.IsRunning);
+        Assert.True(viewModel.IsReady);
+        Assert.True(viewModel.HasData);
+        Assert.Equal("47", viewModel.VisitsValue);
+        Assert.Equal(NetworkText, viewModel.RefreshError);
+    }
+
     /// <summary>
     /// Завершённый ответ обзора за прошлый период для проверки дельт.
     /// </summary>

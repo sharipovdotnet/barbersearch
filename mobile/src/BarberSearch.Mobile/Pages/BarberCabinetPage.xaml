@@ -12,22 +12,25 @@
     Title="{loc:Translate Key='Кабинет мастера'}">
 
     <!--
-        Кабинет — один экран с пятью разделами, а не пятая вкладка Shell: роль мастера
+        Кабинет — один экран с шестью разделами, а не пятая вкладка Shell: роль мастера
         редкая, и вкладка занимала бы место у всех. Разделы — ContentView, которые
         страница создаёт из DI и переключает через IsVisible; они лежат в одной ячейке
         сетки, поэтому переключение не толкает шапку и не пересобирает разметку.
 
-        Навигация по разделам — собственная нижняя панель вкладок в последней строке, по
-        виду и поведению как TabBar у AppShell: она не скроллится с содержимым и видна
-        только на готовом гейте. Шапка и содержимое сохраняют свои отступы 16, панель идёт
-        на всю ширину экрана. Корневая сетка держит SafeAreaRegions.Container, поэтому
-        панель стоит над системной навигацией Android и home indicator iOS.
+        Навигация — собственная нижняя панель из пяти вкладок, по виду и поведению как
+        TabBar у AppShell: «Главная», «Записи», «Статистика», «Расписание» и «Ещё».
+        Первые четыре ведут в одноимённые разделы, «Ещё» раскрывает над панелью меню скрытых
+        разделов и «Мой кабинет». Панель не скроллится с содержимым и видна только на
+        готовом гейте. Шапка и содержимое сохраняют свои отступы 16, панель идёт на всю
+        ширину экрана. Корневая сетка держит SafeAreaRegions.Container, поэтому панель
+        стоит над системной навигацией Android и home indicator iOS.
 
         Панель навигации Shell скрыта: она повторяла заголовок «Кабинет мастера» и
         держала стрелку «назад» над собственной шапкой. Заголовок страницы остаётся в
         теле, а выход в «Мой кабинет» — та же точка возврата, что была у стрелки
-        (корень «Профиля»), — теперь явная подписанная цель в шапке. Место, которое
-        освободила панель Shell, оплачивает строку действий: шапка не растёт.
+        (корень «Профиля»), — теперь строка меню «Ещё». Меню — часть страницы, а не
+        отдельная страница или системный action sheet: нижняя панель остаётся видна, а
+        содержимое под меню затемняется.
 
         Состояния гейта (сессия, роль, профиль, загрузка, ошибка) собраны в одной ячейке
         и показываются взаимоисключающе — так ни одно из них не сдвигает другое.
@@ -37,146 +40,21 @@
         SafeAreaEdges="Container">
 
         <!--
-            Шапка: две строки. Первая — явный переход в «Мой кабинет» слева и две круглые
-            кнопки 44×44 (статистика и колокольчик с бейджем непрочитанных) справа. Вторая —
-            заголовок «Кабинет мастера» с подписью. Панель навигации Shell скрыта, поэтому
-            над шапкой нет ни стрелки «назад», ни дублирующего заголовка; место, которое она
-            занимала, оплачивает строку действий. Заголовок остаётся единственным на экране.
+            Шапка: заголовок «Кабинет мастера» с подписью слева и колокольчик с бейджем
+            непрочитанных справа. Панель навигации Shell скрыта, поэтому над шапкой нет ни
+            стрелки «назад», ни дублирующего заголовка. Выход в «Мой кабинет» и статистика
+            больше не живут в шапке: «Мой кабинет» — строка меню «Ещё», статистика — раздел
+            нижней панели. Поэтому шапка — одна строка без пустой полосы действий: подпись
+            занимает всю ширину до колокольчика, а тот остаётся целью 44×44.
         -->
         <Grid
+            x:Name="HeaderHost"
             Grid.Row="0"
             Padding="16,12,16,0"
-            RowDefinitions="Auto,Auto"
-            RowSpacing="8">
+            ColumnDefinitions="*,Auto"
+            ColumnSpacing="8">
 
-            <!--
-                Строка действий: слева пилюля выхода, справа статистика и колокольчик.
-                Растягиваемая колонка одна — первая, поэтому обе круглые кнопки всегда
-                стоят у правого края и остаются целыми на 320 pt.
-            -->
-            <Grid
-                ColumnDefinitions="*,Auto,Auto"
-                ColumnSpacing="8">
-
-                <!--
-                    Выход в «Мой кабинет»: явная подписанная цель вместо стрелки «назад»,
-                    которую скрытая панель Shell больше не рисует. Прозрачная нативная
-                    Button на всю пилюлю ловит тап и служит единственным узлом доступности;
-                    контур, знак и подпись — визуальный слой поверх неё, прозрачный для
-                    ввода и исключённый из дерева доступности вместе с потомками, чтобы
-                    диктор не читал подпись дважды. Высота 44 pt — цель под палец; ширина
-                    пилюли — по содержимому.
-                -->
-                <Border
-                    BackgroundColor="Transparent"
-                    HeightRequest="44"
-                    HorizontalOptions="Start"
-                    Stroke="{AppThemeBinding Light={StaticResource Border}, Dark={StaticResource BorderDark}}"
-                    StrokeShape="RoundRectangle 22">
-                    <Grid>
-                        <Button
-                            BackgroundColor="Transparent"
-                            BorderWidth="0"
-                            Clicked="OnExitToAccountClicked"
-                            CornerRadius="22"
-                            HorizontalOptions="Fill"
-                            Padding="0"
-                            SemanticProperties.Description="{loc:Translate Key='Мой кабинет'}"
-                            Text=""
-                            VerticalOptions="Fill" />
-                        <Grid
-                            AutomationProperties.ExcludedWithChildren="True"
-                            ColumnDefinitions="Auto,*"
-                            ColumnSpacing="8"
-                            InputTransparent="True"
-                            Padding="12,0"
-                            VerticalOptions="Center">
-                            <controls:HomeMark StrokeColor="{AppThemeBinding Light={StaticResource Foreground}, Dark={StaticResource ForegroundDark}}" />
-                            <Label
-                                Grid.Column="1"
-                                FontFamily="GeistMedium"
-                                FontSize="14"
-                                Text="{loc:Translate Key='Мой кабинет'}"
-                                VerticalTextAlignment="Center" />
-                        </Grid>
-                    </Grid>
-                </Border>
-
-                <!--
-                    Статистика: тот же lucide chart-no-axes-column, что в вебе, в строке
-                    действий шапки. Отдельная страница поверх кабинета, а не шестая вкладка:
-                    на 320 pt пять долей уже оставляют подписям место, а возврат сюда
-                    оставляет кабинет и выбранный раздел на месте. Видимость та же, что у
-                    колокольчика: без профиля мастера читать нечего.
-                -->
-                <Border
-                    Grid.Column="1"
-                    BackgroundColor="Transparent"
-                    HeightRequest="44"
-                    IsVisible="{Binding BarberProfileId, Converter={StaticResource NotNull}}"
-                    SemanticProperties.Description="{loc:Translate Key='Статистика'}"
-                    Stroke="{AppThemeBinding Light={StaticResource Border}, Dark={StaticResource BorderDark}}"
-                    StrokeShape="RoundRectangle 22"
-                    VerticalOptions="Start"
-                    WidthRequest="44">
-                    <Border.GestureRecognizers>
-                        <TapGestureRecognizer Tapped="OnStatisticsTapped" />
-                    </Border.GestureRecognizers>
-                    <controls:ChartMark StrokeColor="{AppThemeBinding Light={StaticResource Foreground}, Dark={StaticResource ForegroundDark}}" />
-                </Border>
-
-                <!--
-                    Колокольчик: тот же lucide bell, что в шапке кабинета веба. Бейдж —
-                    соседний элемент, а не часть знака; счётчик ограничен «99+» в
-                    ViewModel. Нажатие открывает инбокс уведомлений; до готовности гейта
-                    профиля у него нет, поэтому колокольчик в карточках входа, отказа и
-                    «профиля нет» скрыт.
-                -->
-                <Grid
-                    Grid.Column="2"
-                    HeightRequest="44"
-                    IsVisible="{Binding BarberProfileId, Converter={StaticResource NotNull}}"
-                    VerticalOptions="Start"
-                    WidthRequest="44">
-                    <Border
-                        BackgroundColor="Transparent"
-                        HeightRequest="44"
-                        SemanticProperties.Description="{loc:Translate Key='Уведомления'}"
-                        Stroke="{AppThemeBinding Light={StaticResource Border}, Dark={StaticResource BorderDark}}"
-                        StrokeShape="RoundRectangle 22"
-                        WidthRequest="44">
-                        <Border.GestureRecognizers>
-                            <TapGestureRecognizer Tapped="OnBellTapped" />
-                        </Border.GestureRecognizers>
-                        <controls:BellMark StrokeColor="{AppThemeBinding Light={StaticResource Foreground}, Dark={StaticResource ForegroundDark}}" />
-                    </Border>
-                    <Border
-                        Margin="0,-4,-4,0"
-                        Padding="5,1"
-                        BackgroundColor="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource PrimaryDark}}"
-                        HorizontalOptions="End"
-                        InputTransparent="True"
-                        IsVisible="{Binding HasUnread}"
-                        Stroke="Transparent"
-                        StrokeShape="RoundRectangle 9"
-                        VerticalOptions="Start">
-                        <Label
-                            FontFamily="GeistSemiBold"
-                            FontSize="12"
-                            Text="{Binding UnreadBadgeText}"
-                            TextColor="{AppThemeBinding Light={StaticResource PrimaryForeground}, Dark={StaticResource PrimaryForegroundDark}}"
-                            VerticalTextAlignment="Center" />
-                    </Border>
-                </Grid>
-            </Grid>
-
-            <!--
-                Заголовок собственной шапки и подпись — единственный заголовок кабинета,
-                потому что панель Shell скрыта. Строка идёт под действиями на всю ширину,
-                поэтому на 320 pt заголовок переносится, не сжимая пилюлю и круглые кнопки.
-            -->
             <VerticalStackLayout
-                Grid.Row="1"
                 Spacing="2"
                 VerticalOptions="Center">
                 <Label
@@ -190,9 +68,54 @@
                     Text="{loc:Translate Key='Записи, расписание, салоны и профиль — в одном месте.'}"
                     TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
             </VerticalStackLayout>
+
+            <!--
+                Колокольчик: тот же lucide bell, что в шапке кабинета веба. Бейдж —
+                соседний элемент, а не часть знака; счётчик ограничен «99+» в
+                ViewModel. Нажатие открывает инбокс уведомлений; до готовности гейта
+                профиля у него нет, поэтому колокольчик в карточках входа, отказа и
+                «профиля нет» скрыт.
+            -->
+            <Grid
+                Grid.Column="1"
+                HeightRequest="44"
+                IsVisible="{Binding BarberProfileId, Converter={StaticResource NotNull}}"
+                VerticalOptions="Center"
+                WidthRequest="44">
+                <Border
+                    BackgroundColor="Transparent"
+                    HeightRequest="44"
+                    SemanticProperties.Description="{loc:Translate Key='Уведомления'}"
+                    Stroke="{AppThemeBinding Light={StaticResource Border}, Dark={StaticResource BorderDark}}"
+                    StrokeShape="RoundRectangle 22"
+                    WidthRequest="44">
+                    <Border.GestureRecognizers>
+                        <TapGestureRecognizer Tapped="OnBellTapped" />
+                    </Border.GestureRecognizers>
+                    <controls:BellMark StrokeColor="{AppThemeBinding Light={StaticResource Foreground}, Dark={StaticResource ForegroundDark}}" />
+                </Border>
+                <Border
+                    Margin="0,-4,-4,0"
+                    Padding="5,1"
+                    BackgroundColor="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource PrimaryDark}}"
+                    HorizontalOptions="End"
+                    InputTransparent="True"
+                    IsVisible="{Binding HasUnread}"
+                    Stroke="Transparent"
+                    StrokeShape="RoundRectangle 9"
+                    VerticalOptions="Start">
+                    <Label
+                        FontFamily="GeistSemiBold"
+                        FontSize="12"
+                        Text="{Binding UnreadBadgeText}"
+                        TextColor="{AppThemeBinding Light={StaticResource PrimaryForeground}, Dark={StaticResource PrimaryForegroundDark}}"
+                        VerticalTextAlignment="Center" />
+                </Border>
+            </Grid>
         </Grid>
 
         <Grid
+            x:Name="ContentHost"
             Grid.Row="1"
             Padding="16,12,16,0"
             RowDefinitions="Auto,*">
@@ -487,12 +410,79 @@
         </Grid>
 
         <!--
+            Меню «Ещё»: собственная панель страницы над нижней панелью вкладок, а не
+            отдельная страница Shell и не системный action sheet. Панель вкладок остаётся
+            видимой и рабочей, содержимое под меню затемняется тем же токеном фона с
+            прозрачностью, что у конфликта расписания. Строки строит BuildMoreMenu из того
+            же списка разделов, что и вкладки, но берёт только разделы вне нижней панели;
+            «Мой кабинет» вставлен перед «Профилем».
+            Видимостью управляет страница, а не ViewModel: меню — состояние показа. До
+            готовности гейта оно закрыто, потому что вкладка «Ещё» скрыта вместе с панелью.
+            Пока меню открыто, шапка и содержимое под затемнением исключены из дерева
+            доступности (HeaderHost и ContentHost); нижняя панель вкладок и строки меню
+            остаются доступными, а закрытие меню возвращает шапку и содержимое диктору.
+        -->
+        <Grid
+            x:Name="MoreMenuOverlay"
+            Grid.Row="0"
+            Grid.RowSpan="2"
+            IsVisible="False"
+            RowDefinitions="*,Auto"
+            SizeChanged="OnMoreMenuOverlaySizeChanged">
+
+            <!--
+                Затемнение ловит тап вне строк меню: строки лежат поверх него, поэтому
+                касание строки выбирает пункт, а касание затемнения закрывает меню.
+                Затемнение занимает всю область меню, в том числе место под прозрачным
+                списком, поэтому фон за строками остаётся затемнённым.
+            -->
+            <BoxView
+                Grid.RowSpan="2"
+                BackgroundColor="{AppThemeBinding Light={StaticResource Background}, Dark={StaticResource BackgroundDark}}"
+                Opacity="0.92">
+                <BoxView.GestureRecognizers>
+                    <TapGestureRecognizer Tapped="OnMoreMenuScrimTapped" />
+                </BoxView.GestureRecognizers>
+            </BoxView>
+
+            <!--
+                Список меню: без фона и без волосяной линии сверху. Он прижат к правому
+                краю над панелью вкладок с отступом 12 pt и занимает 220 pt, а не всю
+                ширину экрана. Строки создаются в коде: контуры лежат в CabinetIcons, а
+                подписи — в списке разделов, поэтому меню не дублирует ни те, ни другие.
+            -->
+            <Grid
+                Grid.Row="1"
+                BackgroundColor="Transparent"
+                HorizontalOptions="End"
+                Margin="0,0,12,12"
+                VerticalOptions="End"
+                WidthRequest="220">
+                <!--
+                    Список прокручивается, только если строки меню не помещаются над панелью
+                    вкладок: в альбомной ориентации область меню ниже, и обрезать нижние
+                    пункты нельзя. Предел высоты ставит страница по фактической высоте
+                    области меню.
+                -->
+                <ScrollView x:Name="MoreMenuScroll">
+                    <VerticalStackLayout
+                        x:Name="MoreMenuRows"
+                        Padding="8,8"
+                        Spacing="0" />
+                </ScrollView>
+            </Grid>
+        </Grid>
+
+        <!--
             Нижняя панель вкладок: пять равных долей на всю ширину экрана, как TabBar
-            AppShell. Фон — фон страницы, сверху hairline Border; панель живёт в последней
-            строке и не скроллится с содержимым. Ячейки создаёт BuildTabs из списка разделов,
-            а цвет выбранной вкладки задают состояния Selected/Unselected в CabinetTab.
-            Корневая сетка держит Container, поэтому панель не заезжает под системную
-            навигацию Android и home indicator iOS; ниже неё остаётся фон страницы.
+            AppShell. Первые четыре доли — разделы «Главная», «Записи», «Статистика» и
+            «Расписание», пятая — «Ещё»: она не переключает раздел, а раскрывает меню над
+            панелью. Фон — фон страницы, сверху hairline Border; панель живёт в последней
+            строке и не скроллится с содержимым. Ячейки создаёт BuildTabs, а цвет выбранной
+            вкладки задают состояния Selected/Unselected в CabinetTab; «Ещё» выбрана, пока
+            открыто меню и пока активен раздел вне первых четырёх. Корневая сетка держит
+            Container, поэтому панель не заезжает под системную навигацию Android и home
+            indicator iOS; ниже неё остаётся фон страницы.
         -->
         <Grid
             Grid.Row="2"

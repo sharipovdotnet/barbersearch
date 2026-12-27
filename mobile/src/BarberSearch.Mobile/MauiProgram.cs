@@ -544,6 +544,9 @@ public static partial class MauiProgram
         builder.Services.AddTransient<BarberScheduleView>();
         builder.Services.AddTransient<BarberSalonsView>();
         builder.Services.AddTransient<BarberProfileView>();
+        // Вид статистики — общий для раздела кабинета и страницы маршрута: он получает
+        // ViewModel конструктором, поэтому тот же контракт раздела работает без правок.
+        builder.Services.AddTransient<BarberStatisticsView>();
 
         // Дочерние экраны кабинета живут один визит и открываются поверх его стека:
         // форма записи клиента, перенос, заметка, онбординг, инбокс, статистика, правка

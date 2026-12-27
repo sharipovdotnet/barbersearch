@@ -1,29 +1,30 @@
-using System.ComponentModel;
-using System.Globalization;
 using BarberSearch.Mobile.Core.ViewModels.Barber;
+using BarberSearch.Mobile.Views.Barber;
 
 namespace BarberSearch.Mobile.Pages;
 
 /// <summary>
-/// Экран «Статистика» мастера: период, плитки, клиенты, услуги, ритм, отзывы, салоны
-/// и «Как считаем».
+/// Страница маршрута barber-statistics: тонкая оболочка над <see cref="BarberStatisticsView"/>.
 /// </summary>
 /// <remarks>
 /// <para>
-/// Страница резолвится из DI фабрикой маршрута, поэтому ViewModel приходит конструктором.
-/// Профиль мастера передаёт кабинет параметром <c>barberProfileId</c>: чужую статистику
-/// прочитать нечем, сервер берёт профиль из claim. Он же передаёт и себя (<c>owner</c>) —
-/// чтобы кнопка «Открыть записи» могла попросить у кабинета нужный раздел перед возвратом.
+/// Вид резолвится из DI и приносит с собой ViewModel, поэтому у страницы нет ни разметки
+/// статистики, ни обработчиков периода: она только добавляет вид в дерево, принимает
+/// профиль мастера и кабинет из параметров маршрута и ведёт жизненный цикл.
 /// </para>
 /// <para>
-/// Экран — страница поверх кабинета, а не шестой раздел: кабинет остаётся
-/// пятисекционным, а возврат оставляет выбранный раздел на месте. Поэтому
-/// <c>Shell.TabBarIsVisible="False"</c>, а системный back просто снимает страницу.
+/// Экран — страница поверх кабинета: <c>Shell.TabBarIsVisible="False"</c>, а системный
+/// back просто снимает страницу. Профиль мастера приходит параметром
+/// <c>barberProfileId</c>: чужую статистику прочитать нечем, сервер берёт профиль из
+/// claim. Необязательный <c>owner</c> нужен кнопке «Открыть записи»: без него статистика
+/// работает, просто возврат оставит прежний раздел.
 /// </para>
 /// <para>
 /// Чтения повторяются сами, пока страница видна: <see cref="PageVisibility.Watch"/> сообщает
-/// и уход приложения в фон, где <c>OnDisappearing</c> не вызывается. Записей на этом экране
-/// нет, поэтому повторяются только чтения, и никакого таймера здесь не заводится.
+/// и уход приложения в фон, где <c>OnDisappearing</c> не вызывается. Событие
+/// <see cref="BarberStatisticsView.OpenBookingsRequested"/> вид поднимает сам, а страница
+/// просит кабинет открыть «Записи» на возврате и закрывает экран; навигацию на форму входа
+/// вид тоже выполняет сам, потому что у статистики нет собственной формы.
 /// </para>
 /// <para>
 /// Освобождение ViewModel идёт в <see cref="OnNavigatedFrom"/> по типу навигации, а не в
@@ -31,18 +32,10 @@ namespace BarberSearch.Mobile.Pages;
 /// источника отмены там отняла бы у экрана идущее чтение. Уход из стека — <c>Pop</c>,
 /// <c>PopToRoot</c> или <c>Remove</c>.
 /// </para>
-/// <para>
-/// Состояние «Как считаем» — единственное, что живёт на странице: это чистый показ
-/// (видимость панели и поворот шеврона), а не данные, и ViewModel о нём не знает.
-/// </para>
 /// </remarks>
 public partial class BarberStatisticsPage : ContentPage, IQueryAttributable
 {
-    /// <summary>
-    /// Период кнопки пустого состояния: к нему возвращает «30 дней».
-    /// </summary>
-    private const int EmptyStateDays = 30;
-
+    private readonly BarberStatisticsView _view;
     private readonly BarberStatisticsViewModel _viewModel;
 
     private BarberCabinetPage? _owner;
@@ -55,27 +48,22 @@ public partial class BarberStatisticsPage : ContentPage, IQueryAttributable
     private IDisposable? _visibility;
 
     /// <summary>
-    /// Панель «Как считаем» раскрыта: состояние показа, а не данных.
+    /// Создаёт страницу маршрута и кладёт в неё готовый вид статистики.
     /// </summary>
-    private bool _isHowWeCountOpen;
-
-    /// <summary>
-    /// Создаёт экран статистики.
-    /// </summary>
-    /// <param name="viewModel">Состояние экрана.</param>
-    public BarberStatisticsPage(BarberStatisticsViewModel viewModel)
+    /// <param name="view">Вид статистики с собственной ViewModel.</param>
+    public BarberStatisticsPage(BarberStatisticsView view)
     {
-        ArgumentNullException.ThrowIfNull(viewModel);
+        ArgumentNullException.ThrowIfNull(view);
 
         InitializeComponent();
 
-        _viewModel = viewModel;
+        _view = view;
+        _viewModel = view.ViewModel;
 
-        BindingContext = viewModel;
+        // Событие «Открыть записи» ведёт в раздел кабинета: сам вид о кабинете не знает.
+        _view.OpenBookingsRequested += OnOpenBookingsRequested;
 
-        // Подсветка пресетов зависит от состояния ViewModel, а не от последнего нажатия:
-        // период меняют ещё Initialize и «Применить», и кнопка обязана совпадать с ними.
-        _viewModel.PropertyChanged += OnViewModelPropertyChanged;
+        StatisticsHost.Children.Add(view);
     }
 
     /// <summary>
@@ -148,8 +136,6 @@ public partial class BarberStatisticsPage : ContentPage, IQueryAttributable
             _viewModel.StartAutoRetry,
             _viewModel.StopAutoRetry);
 
-        ApplyPresetStyles();
-
         if (_queryApplied)
         {
             await _viewModel.ActivateAsync();
@@ -157,11 +143,12 @@ public partial class BarberStatisticsPage : ContentPage, IQueryAttributable
     }
 
     /// <summary>
-    /// Останавливает автоповтор, пока экран не виден.
+    /// Останавливает автоповтор, пока страница не видна.
     /// </summary>
     /// <remarks>
     /// <see cref="IDisposable.Dispose"/> сам сообщает «скрыта» и снимает подписку на окно,
-    /// поэтому отдельного вызова <c>StopAutoRetry</c> здесь нет.
+    /// поэтому отдельного вызова <see cref="BarberStatisticsViewModel.StopAutoRetry"/>
+    /// здесь нет.
     /// </remarks>
     protected override void OnDisappearing()
     {
@@ -172,13 +159,15 @@ public partial class BarberStatisticsPage : ContentPage, IQueryAttributable
     }
 
     /// <summary>
-    /// Освобождает ViewModel, когда экран уходит из стека.
+    /// Освобождает ViewModel, когда страница уходит из стека.
     /// </summary>
     /// <remarks>
-    /// ViewModel зарегистрирован transient и живёт ровно один визит на экран. Тип навигации,
-    /// а не <c>OnDisappearing</c>: исчезновение страницы бывает и без закрытия (например,
-    /// приложение ушло в фон), и там освобождать ещё нечего. <see cref="IDisposable.Dispose"/>
-    /// ViewModel отменяет идущее чтение и отписывается от цикла автоповтора.
+    /// ViewModel зарегистрирован transient и живёт ровно один визит на страницу. Тип
+    /// навигации, а не <c>OnDisappearing</c>: исчезновение страницы бывает и без закрытия
+    /// (например, приложение ушло в фон), и там освобождать ещё нечего.
+    /// <see cref="IDisposable.Dispose"/> ViewModel отменяет идущее чтение и отписывается от
+    /// цикла автоповтора. Событие вида снимается здесь же: страница больше не владеет
+    /// кнопкой «Открыть записи».
     /// </remarks>
     /// <param name="args">Тип навигации: закрытие экрана — <c>Pop</c>, <c>PopToRoot</c> или <c>Remove</c>.</param>
     protected override void OnNavigatedFrom(NavigatedFromEventArgs args)
@@ -193,155 +182,10 @@ public partial class BarberStatisticsPage : ContentPage, IQueryAttributable
         {
             _viewModelDisposed = true;
 
-            _viewModel.PropertyChanged -= OnViewModelPropertyChanged;
+            _view.OpenBookingsRequested -= OnOpenBookingsRequested;
 
             _viewModel.Dispose();
         }
-    }
-
-    /// <summary>
-    /// Перекрашивает пресеты, когда ViewModel сменила выбранный период.
-    /// </summary>
-    /// <param name="sender">ViewModel экрана.</param>
-    /// <param name="e">Имя изменившегося свойства.</param>
-    private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
-    {
-        if (e.PropertyName != nameof(BarberStatisticsViewModel.SelectedPresetDays))
-        {
-            return;
-        }
-
-        // Свойство мог сменить и цикл автоповтора, а он живёт вне потока разметки: стиль
-        // кнопки — это UI, поэтому на чужом потоке сначала переходим на поток страницы.
-        if (Dispatcher.IsDispatchRequired)
-        {
-            Dispatcher.Dispatch(ApplyPresetStyles);
-
-            return;
-        }
-
-        ApplyPresetStyles();
-    }
-
-    /// <summary>
-    /// Подсвечивает применённый период: один пресет или «Свои даты».
-    /// </summary>
-    /// <remarks>
-    /// <para>
-    /// Стиль выбирается здесь, а не в XAML: <c>DataTrigger</c> с <c>Setter</c> на
-    /// <c>BackgroundColor</c> оставляет локальное значение после возврата условия, и кнопка
-    /// осталась бы залитой (та же причина, по которой сегменты кабинета красит
-    /// <c>SegmentedButtonStyle</c> из code-behind).
-    /// </para>
-    /// <para>
-    /// Подсвечено ровно то, за какой период посчитаны числа: при своих датах
-    /// <c>SelectedPresetDays</c> равен <c>null</c>, и тогда залита кнопка панели. Само
-    /// раскрытие панели подсветкой не считается — раскрытые поля видны и без неё.
-    /// </para>
-    /// </remarks>
-    private void ApplyPresetStyles()
-    {
-        var selectedDays = _viewModel.SelectedPresetDays;
-
-        ApplyPresetStyle(PresetWeekButton, selectedDays == 7);
-        ApplyPresetStyle(PresetMonthButton, selectedDays == 30);
-        ApplyPresetStyle(PresetQuarterButton, selectedDays == 90);
-        ApplyPresetStyle(PresetYearButton, selectedDays == 365);
-        ApplyPresetStyle(CustomDatesButton, selectedDays is null);
-    }
-
-    /// <summary>
-    /// Ставит кнопке стиль выбранного или обычного пресета.
-    /// </summary>
-    /// <param name="button">Кнопка пресета.</param>
-    /// <param name="isSelected">Пресет выбран.</param>
-    private void ApplyPresetStyle(Button button, bool isSelected)
-    {
-        var key = isSelected ? "PresetButtonSelected" : "PresetButton";
-
-        if (Resources.TryGetValue(key, out var value) && value is Style style)
-        {
-            button.Style = style;
-        }
-    }
-
-    /// <summary>
-    /// Запускает пресет периода из нажатой кнопки: 7, 30, 90 или 365 дней.
-    /// </summary>
-    /// <remarks>
-    /// Один обработчик на четыре кнопки: параметр приходит строкой из XAML, поэтому
-    /// разбирается здесь. Неизвестный параметр — не жест, а ошибка разметки, и ничего
-    /// не загружается.
-    /// </remarks>
-    /// <param name="sender">Нажатая кнопка с <c>CommandParameter</c>.</param>
-    /// <param name="e">Аргументы нажатия.</param>
-    private async void OnPresetClicked(object? sender, EventArgs e)
-    {
-        if (sender is not Button button
-            || !int.TryParse(
-                button.CommandParameter?.ToString(),
-                NumberStyles.Integer,
-                CultureInfo.InvariantCulture,
-                out var days))
-        {
-            return;
-        }
-
-        // Пресет — это не свои даты: панель закрывается, и подсвеченной остаётся одна
-        // кнопка. Иначе выбранный пресет и открытая панель светились бы вместе.
-        _viewModel.IsCustomPeriodOpen = false;
-
-        await _viewModel.SelectPresetAsync(days);
-    }
-
-    /// <summary>
-    /// Раскрывает или прячет панель своих дат.
-    /// </summary>
-    /// <param name="sender">Кнопка «Свои даты».</param>
-    /// <param name="e">Аргументы нажатия.</param>
-    private void OnCustomDatesTapped(object? sender, EventArgs e) =>
-        _viewModel.IsCustomPeriodOpen = !_viewModel.IsCustomPeriodOpen;
-
-    /// <summary>
-    /// Применяет свои даты: ViewModel проверяет границы и загружает период.
-    /// </summary>
-    /// <param name="sender">Кнопка «Применить».</param>
-    /// <param name="e">Аргументы нажатия.</param>
-    private async void OnApplyCustomPeriodClicked(object? sender, EventArgs e) =>
-        await _viewModel.ApplyCustomPeriodAsync();
-
-    /// <summary>
-    /// Передаёт тумблер «Сравнить с прошлым периодом» ViewModel.
-    /// </summary>
-    /// <remarks>
-    /// Привязка <c>IsToggled</c> односторонняя: положение приходит от ViewModel, а действие
-    /// запускается только когда тумблер сдвинул человек. Событие, поднятое самой привязкой,
-    /// отличается тем, что новое положение уже совпадает с состоянием ViewModel, — его и
-    /// пропускаем, иначе каждая загрузка периода начинала бы вторую по кругу.
-    /// </remarks>
-    /// <param name="sender">Тумблер сравнения.</param>
-    /// <param name="e">Новое положение тумблера.</param>
-    private async void OnCompareToggled(object? sender, ToggledEventArgs e)
-    {
-        if (_viewModel.Compare == e.Value)
-        {
-            return;
-        }
-
-        await _viewModel.SetCompareAsync(e.Value);
-    }
-
-    /// <summary>
-    /// Возвращает к пресету «30 дней» из пустого состояния.
-    /// </summary>
-    /// <param name="sender">Кнопка «30 дней».</param>
-    /// <param name="e">Аргументы нажатия.</param>
-    private async void OnEmptyMonthClicked(object? sender, EventArgs e)
-    {
-        // Тот же пресет, что и в панели периода: свои даты при этом закрываются.
-        _viewModel.IsCustomPeriodOpen = false;
-
-        await _viewModel.SelectPresetAsync(EmptyStateDays);
     }
 
     /// <summary>
@@ -352,46 +196,12 @@ public partial class BarberStatisticsPage : ContentPage, IQueryAttributable
     /// а кабинет применит просьбу на возврате, когда снова активирует раздел. Тот же приём,
     /// что у инбокса уведомлений.
     /// </remarks>
-    /// <param name="sender">Кнопка «Открыть записи».</param>
-    /// <param name="e">Аргументы нажатия.</param>
-    private async void OnOpenBookingsClicked(object? sender, EventArgs e)
+    /// <param name="sender">Вид статистики.</param>
+    /// <param name="e">Событие без данных.</param>
+    private async void OnOpenBookingsRequested(object? sender, EventArgs e)
     {
         _owner?.RequestSectionAfterPop(BarberCabinetSections.Bookings);
 
         await Shell.Current.GoToAsync("..");
-    }
-
-    /// <summary>
-    /// Возврат на форму входа в «Профиле»: у статистики нет собственной формы входа.
-    /// </summary>
-    /// <param name="sender">Кнопка «Войти».</param>
-    /// <param name="e">Аргументы нажатия.</param>
-    private async void OnSignInClicked(object? sender, EventArgs e) =>
-        await Shell.Current.GoToAsync("//profile");
-
-    /// <summary>
-    /// Раскрывает или сворачивает «Как считаем» и поворачивает шеврон.
-    /// </summary>
-    /// <remarks>
-    /// Поворот — единственное, что страница делает с шевроном: высоту строк не анимируем,
-    /// потому что дешёвой анимации высоты в MAUI нет, а твин <c>HeightRequest</c> дерётся
-    /// с разметкой. Ошибку поворота глотаем: страницу могли закрыть, пока стрелка ехала.
-    /// </remarks>
-    /// <param name="sender">Строка-заголовок блока.</param>
-    /// <param name="e">Аргументы нажатия.</param>
-    private async void OnHowWeCountTapped(object? sender, TappedEventArgs e)
-    {
-        _isHowWeCountOpen = !_isHowWeCountOpen;
-
-        HowWeCountPanel.IsVisible = _isHowWeCountOpen;
-
-        try
-        {
-            await HowWeCountChevron.RotateToAsync(_isHowWeCountOpen ? 90 : 0, 160, Easing.CubicOut);
-        }
-        catch (Exception)
-        {
-            // Страница закрылась во время анимации: показывать нечего.
-        }
     }
 }

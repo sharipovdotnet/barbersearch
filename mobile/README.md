@@ -6,8 +6,9 @@ The app is the **client** half of the product: search for a barber, the public c
 grid, booking, the customer's bookings, favourites, the «Сообщения» hub with its «Поддержка»
 chat and an unread badge on the Messages tab, and — on Android — push reminders about a
 confirmed visit. An administrator also gets the moderation queues
-on the phone (see «Admin queues» below), and a barber gets the cabinet — five sections starting
-with «Главная», then bookings, schedule, salons and the public card (see «Кабинет мастера» below).
+on the phone (see «Admin queues» below), and a barber gets the cabinet — six sections starting
+with «Главная», then bookings, statistics, schedule, salons and the public card, with the bottom
+bar's «Ещё» menu reaching the last two and «Мой кабинет» (see «Кабинет мастера» below).
 The web keeps the professional surface that is
 not a phone job: importing old bookings, managing its barbers, and the notification settings; the
 rest of the admin section stays there too.
@@ -341,13 +342,17 @@ values follow the same rule — “professional”, never “barber” or “mas
 ## «Кабинет мастера» (the barber cabinet)
 
 The barber's working screen: «Главная» first — today's summary, the next client and two quick
-actions — then the selected day's bookings, the weekly schedule, the salons where the person works
-and the public card. It is one screen with five sections switched by its own fixed bottom tab bar,
+actions — then the selected day's bookings, statistics, the weekly schedule, the salons where the
+person works and the public card. It is one screen with six sections switched by its own fixed
+bottom bar of five primary tabs — «Главная», «Записи», «Статистика», «Расписание» and «Ещё» —
+where the «Ещё» menu reaches «Салоны», «Профиль» and the exit to «Мой кабинет». The cabinet is
 opened from «Профиль» and pushed over its stack with the Shell tab and navigation bars hidden (the
-role is rare, so it is not a fifth tab). A barber landing in the cabinet opens «Главная», the first
-section. The barber statistics page is a child page over that cabinet, opened from its header; the admin
-statistics section stays on the web. The web cabinet is the reference for structure, states and wording; the mobile
-adaptations are recorded in `AGENT.md` §5.
+role is rare, so it is not a fifth tab); «Салоны» and «Профиль» remain sections, and the «Ещё» tab
+stays selected while either is active. A barber landing in the cabinet opens «Главная», the first
+section. Statistics is an inline section; the thin `barber-statistics` route page remains for
+direct opening and hosts the same view. The admin statistics section stays on the web. The web
+cabinet is the reference for structure, states and wording; the mobile adaptations are recorded in
+`AGENT.md` §5.
 
 ### Getting there
 
@@ -366,18 +371,30 @@ adaptations are recorded in `AGENT.md` §5.
 - The row is drawn for a barber without a profile too: the cabinet explains that the profile is
   missing and offers «Создать профиль мастера» (onboarding).
 - The cabinet hides the Shell navigation bar, so there is no back arrow or duplicate «Кабинет
-  мастера» title; its header's «Мой кабинет» pill returns to «Профиль»/«Мой кабинет» with a
-  Shell pop, the system back still returns there, and the row keeps its place.
+  мастера» title; its header has the title and subtitle on the left and the bell with the unread
+  badge on the right. «Мой кабинет» is a row in the «Ещё» menu and returns to «Профиль»/«Мой
+  кабинет» with a Shell pop, the system back still returns there, and the row keeps its place.
 - The cabinet gates on `GET api/auth/me`: a customer sees «Это кабинет мастера», a barber without
   a profile sees the onboarding card, an anonymous or expired session sees the sign-in card with
   «Войти» (which goes to the «Профиль» tab, not automatically).
 
 ### Sections
 
+The bottom bar shows «Главная», «Записи», «Статистика», «Расписание» and «Ещё»; the «Ещё» tab
+opens an in-page scrim and a transparent panel right-aligned above the bar, without a separator
+line, listing only the sections the bar does not carry — «Салоны» and «Профиль» — plus «Мой
+кабинет», and stays selected while the menu is open or «Салоны» or «Профиль» is the active
+section. The bar remains
+visible while the menu is open; tapping the scrim or «Ещё» again, the system back, choosing a row,
+or the page being suspended closes the menu. While the menu is open, the dimmed header and content
+are excluded from the accessibility tree, and the bottom bar and menu rows stay reachable; closing
+the menu restores them.
+
 | Section | What it does |
 |---|---|
 | «Главная» | The first and default section, the cabinet's landing screen: a greeting built from the profile's display name, the current date, a pending-review notice until the profile is verified, today's summary and next client (the same rules as the «Записи» day feed, on the device's local date), the empty-day text and an error state with «Повторить» and auto-retry. Two quick actions: «Записать клиента» opens the create-booking page with the bookings section as its owner; «Открыть записи» switches to «Записи». No offline cache; the 30-second timer refreshes the summary silently. |
 | «Записи» | Two segments, «Записи» and «История». «Записи» is a date-driven schedule: the selected device day's bookings, built from the loaded upcoming pages (and, for today, the past first page), with the day header, summary, free windows, next client and actions. A horizontal strip of up to 14 date cards (capped at today+90, so it is shorter near the horizon; 58 pt wide, at least 84 pt tall, an uppercase month label, the day, the weekday and a dot for days with loaded bookings) scrolls the selected card into view. A native «Календарь» picker in the segment row accepts today through today+90 inclusive, and a calendar date outside the strip shifts the window so it is roughly the third card (never before today). The selected date survives a switch to «История» and back; past dates live only in «История», and a day rollover clamps the selection to the new today. Confirm, complete, no-show, cancel with a reason, reschedule, note and price; «Записать клиента» is offered by the schedule but not by «История»; a client's phone is a `tel:` link. The date strip, day header and «Записать клиента» stay fixed above the scrolled list. The schedule re-reads itself every 30 seconds and re-covers the strip, while «История» keeps its pager and re-reads its first page when opened. Its reads (activation, auto-refresh, pull-to-refresh, retry, date selection and History paging) are serialized, and a silent refresh keeps the loaded tail pages while the cursor chain is unchanged. Upcoming bookings are loaded in ascending `startAt` pages until they cover the strip and the selected day (at most 20 pages), with no server API change. When coverage is incomplete (the 20-page cap, a repeated cursor, a failed page or offline cache holding only the first page), the day shows «Не удалось загрузить ещё записи.» instead of «Ближайших записей нет.». In «История» a failed next page keeps the rows and shows the reason; «Дальше» retries it. |
+| «Статистика» | Read-only statistics for a period: overview tiles, clients, top services, the weekday rhythm and the best day, salons, reviews and «Требуют внимания»; 7/30/90/365-day presets and custom dates up to 366 days, comparison with the previous period, and the «Как считаем» panel. The read retries while the section is active; «Открыть записи» switches to «Записи». The same view is hosted by the retained `barber-statistics` route page. |
 | «Расписание» | The weekly template per salon, Monday to Sunday (working day or day off, hours), «Заполнить будни», one `PUT` for the whole week, the `409` conflict panel with the affected visits and «Всё равно сохранить», date exceptions and time offs. |
 | «Салоны» | The profile's attachments with their moderation status, the primary salon («Сделать основным»), a public-catalog search for a new place, «Создать салон» for the barber's own place (the web's five place-kind radio cards with their hints, catalogue flag, name, city/address with suggestions, country, time zone, coordinates, phone, website), and, for the owner, «Изменить данные» (address, time zone and contacts in one form, with the same city/address suggestions as «Создать салон», sent as the web's two `PUT`s), «Часы работы» (a separate page with the seven-day week — day off and start/end times per day, a weekday 10:00–20:00 template when the hours are not set, one `PUT` for the whole week behind a «Сохранить» pinned to the bottom, the web's message naming the barbers whose schedules fall outside the new frame, and «Сбросить часы» behind a native confirmation) and «Мастера салона» (a name-or-email search from three characters — 100 maximum, 300 ms debounce — with «Добавить» on each candidate above the roster, then the attached barbers under «Работают в салоне», the owner badge and «Открепить» for everyone but the owner, after a native confirmation). The hours button is shown only when the server sends `workingHours` at all, like the web card (an explicit `null` still counts as sent — it means "not set"; only a missing field is an old server). Cards also keep call and map. «Создать салон» and «Добавить салон» stay fixed above the list while it scrolls. |
 | «Профиль» | The card (avatar, name, grade, rating, experience, languages, payment, bio, late policy), the photo grid — tap a frame to upload, caption, reorder, hide, restore or delete it — services and prices (add, edit, hide, restore), «Редактировать профиль», «Поделиться профилем» and «Открыть, как видят клиенты» — the last two only for a verified and active profile. The avatar has «Загрузить фото» / «Изменить фото» / «Удалить» (with a native confirmation) and shows «На проверке» or «Отклонено» with the rejection reason until moderation decides; the file is the account photo, not a portfolio frame. Specializations have no block of their own: they follow the price list (see below). |
@@ -402,7 +419,7 @@ and is retried by «Дальше».
 | `barber-booking-note` | The barber's note for a visit, 0 / 1000 characters | `item`, `owner` |
 | `barber-onboarding` | Creates the profile, rotates the token pair and attaches the first salon (skippable) | — |
 | `barber-notifications` | The notification inbox, keyset pages, «Прочитать все» | `owner` (the cabinet page), `barberProfileId` |
-| `barber-statistics` | Read-only statistics for a period: overview tiles, clients, top services, the weekday rhythm and the best day, salons, reviews and «Требуют внимания»; 7/30/90/365-day presets and custom dates up to 366 days, comparison with the previous period, and the «Как считаем» panel | `owner` (the cabinet page), `barberProfileId` |
+| `barber-statistics` | The thin route page around the Statistics section's view, kept for direct opening (the normal entry is the «Статистика» tab). Read-only statistics for a period: overview tiles, clients, top services, the weekday rhythm and the best day, salons, reviews and «Требуют внимания»; 7/30/90/365-day presets and custom dates up to 366 days, comparison with the previous period, and the «Как считаем» panel | `owner` (the cabinet page), `barberProfileId` |
 | `barber-profile-edit` | Edits the public card; grade stays read-only | `owner`, `profile` |
 | `barber-service-editor` | Adds a service from the directory or edits its price and duration; hide and restore stay in the section | `owner`, `barberProfileId`, optional `item` |
 | `barber-salon-create` | Creates an owned place (kind, catalogue flag, name, city/address with suggestions, country, time zone, coordinates, phone, website; listed → review, hidden → active at once) | `owner` (the salons section ViewModel) |
@@ -425,7 +442,7 @@ Reads:
 - `GET api/salons?city=&search=`, `GET api/specializations`, `GET api/hair-services`.
 - `GET api/barber-requests/mine` — the onboarding prefill.
 - `GET api/barber/notifications?cursor=&pageSize=`, `GET api/barber/notifications/unread-count`.
-- `GET api/barber/statistics?from=yyyy-MM-dd&to=yyyy-MM-dd&compare=` — the statistics page;
+- `GET api/barber/statistics?from=yyyy-MM-dd&to=yyyy-MM-dd&compare=` — the statistics section (and its retained route page);
   read-only and `BarberOnly`, with no `salonId` in v1.
 
 Writes:
@@ -777,7 +794,7 @@ and keyboard shortcuts are deliberately dropped — on a phone the gesture is th
 The interface is Russian and English, like the web. The approach is gettext: the key is the Russian
 source string, and `src/BarberSearch.Mobile.Core/Localization/messages/en.json` holds the English
 translation. Code calls `Loc.T("…")`; XAML uses `{loc:Translate Key='…'}`. A missing translation
-falls back to the Russian source instead of a key. The catalog holds **1423 keys**, the cabinet
+falls back to the Russian source instead of a key. The catalog holds **1431 keys**, the cabinet
 and offline strings included.
 
 The language is chosen by the compact RU/EN pair at the top of the «Профиль» tab (the web's header
@@ -1417,7 +1434,7 @@ errors), payload parsing and the «Записи» route, and the «Профил�
 denied/unavailable texts and the no-hint rule for a transient failure — 47 new cases. The
 booking-creation event adds two payload-routing cases (a `booking.created` tap opens «Записи»,
 with or without `bookingId`), and the barber confirmation, cancellation and reschedule events add
-three more. The cabinet slice adds the gate and the five section ViewModels, the seven child
+three more. The cabinet slice adds the gate and the six section ViewModels, the seven child
 screens' ViewModels and the five cabinet API clients. The
 specialization-grouping slice adds the catalogue order over the API one, the preserved API order
 inside a category, omitted empty categories, the six Russian and English category titles, and the
@@ -1441,7 +1458,9 @@ transport is covered by stubs and the backend integration tests use a capturing 
 barber-statistics slice adds the client, the formatters, the ViewModel and the route (69 cases),
 and its recorded Android build
 (`dotnet build src/BarberSearch.Mobile/BarberSearch.Mobile.csproj -f net10.0-android`) is green
-with 0 warnings. The endpoint slice adds five invariants of the production address (`https`,
+with 0 warnings. The cabinet's More-menu slice adds the statistics section's profile id and
+auto-retry start/stop and the «Ещё» English wording (4 cases), with a green Android build (0
+warnings / 0 errors). The endpoint slice adds five invariants of the production address (`https`,
 trailing slash, default port, route join, the Policy link on the same host); both Android builds —
 the default one and `-p:LocalBackend=true` — are green with 0 warnings. The offline slices,
 including stage 4, add the tests listed in the stage sections above (store, sync, conflicts,
