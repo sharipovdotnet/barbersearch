@@ -221,13 +221,13 @@ export async function changeBarberGrade(
 /** «Скрыть из поиска» — выключение профиля, а не новый статус домена. */
 export async function hideBarberFromSearch(barberId: string): Promise<void> {
   await mutateWithCsrf<void>(`/barber-profiles/${barberId}/activation`, {
-    method: 'POST',
+    method: 'DELETE',
   })
 }
 
 export async function returnBarberToSearch(barberId: string): Promise<void> {
   await mutateWithCsrf<void>(`/barber-profiles/${barberId}/activation`, {
-    method: 'DELETE',
+    method: 'POST',
   })
 }
 

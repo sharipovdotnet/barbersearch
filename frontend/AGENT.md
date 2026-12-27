@@ -1578,7 +1578,7 @@ under `/api/v1` — the request is `API_PREFIX` + the path without `/api`
 | `POST` | `/api/users` | admin | create a user with a one-time password |
 | `POST` / `DELETE` | `/api/barber-profiles/{id}/verification` | admin | confirm / unconfirm a profile |
 | `PUT` | `/api/barber-profiles/{id}/grade` | admin | change the grade (`{ grade }`, enum as a string) |
-| `POST` / `DELETE` | `/api/barber-profiles/{id}/activation` | admin | hide from search / return to search |
+| `POST` / `DELETE` | `/api/barber-profiles/{id}/activation` | admin | return to search / hide from search |
 | `POST` / `DELETE` | `/api/reviews/{id}/publication` | admin | publish / hide; the client sends `X-CSRF-TOKEN` |
 
 Every response with a body in this table is checked by the strict guards from §9.1
