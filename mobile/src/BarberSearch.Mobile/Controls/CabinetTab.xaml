@@ -5,9 +5,10 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml">
 
     <!--
-        Кисти контура объявлены отдельно, потому что Path.Stroke имеет тип Brush, а
-        AppThemeBinding внутри Setter не конвертирует Color в Brush. Обе темы собраны из
-        существующих токенов Colors.xaml; плашка и подпись берут цветовые токены напрямую.
+        Кисти знака объявлены отдельно, потому что Path.Stroke и Ellipse.Fill имеют тип
+        Brush, а AppThemeBinding внутри Setter не конвертирует Color в Brush. Обе темы
+        собраны из существующих токенов Colors.xaml; плашка и подпись берут цветовые токены
+        напрямую.
     -->
     <ContentView.Resources>
         <SolidColorBrush x:Key="TabIconSelectedLight" Color="{StaticResource Primary}" />
@@ -51,6 +52,18 @@
                             Property="Path.Stroke"
                             Value="{AppThemeBinding Light={StaticResource TabIconMutedLight}, Dark={StaticResource TabIconMutedDark}}" />
                         <Setter
+                            TargetName="EllipsisDotStart"
+                            Property="Ellipse.Fill"
+                            Value="{AppThemeBinding Light={StaticResource TabIconMutedLight}, Dark={StaticResource TabIconMutedDark}}" />
+                        <Setter
+                            TargetName="EllipsisDotMiddle"
+                            Property="Ellipse.Fill"
+                            Value="{AppThemeBinding Light={StaticResource TabIconMutedLight}, Dark={StaticResource TabIconMutedDark}}" />
+                        <Setter
+                            TargetName="EllipsisDotEnd"
+                            Property="Ellipse.Fill"
+                            Value="{AppThemeBinding Light={StaticResource TabIconMutedLight}, Dark={StaticResource TabIconMutedDark}}" />
+                        <Setter
                             TargetName="TitleLabel"
                             Property="Label.TextColor"
                             Value="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
@@ -66,6 +79,18 @@
                         <Setter
                             TargetName="Icon"
                             Property="Path.Stroke"
+                            Value="{AppThemeBinding Light={StaticResource TabIconSelectedLight}, Dark={StaticResource TabIconSelectedDark}}" />
+                        <Setter
+                            TargetName="EllipsisDotStart"
+                            Property="Ellipse.Fill"
+                            Value="{AppThemeBinding Light={StaticResource TabIconSelectedLight}, Dark={StaticResource TabIconSelectedDark}}" />
+                        <Setter
+                            TargetName="EllipsisDotMiddle"
+                            Property="Ellipse.Fill"
+                            Value="{AppThemeBinding Light={StaticResource TabIconSelectedLight}, Dark={StaticResource TabIconSelectedDark}}" />
+                        <Setter
+                            TargetName="EllipsisDotEnd"
+                            Property="Ellipse.Fill"
                             Value="{AppThemeBinding Light={StaticResource TabIconSelectedLight}, Dark={StaticResource TabIconSelectedDark}}" />
                         <Setter
                             TargetName="TitleLabel"
@@ -91,15 +116,66 @@
                 Stroke="Transparent"
                 StrokeShape="RoundRectangle 14"
                 WidthRequest="48">
-                <Path
-                    x:Name="Icon"
-                    Aspect="Uniform"
+                <Grid
                     HeightRequest="24"
+                    HorizontalOptions="Center"
                     InputTransparent="True"
-                    StrokeLineCap="Round"
-                    StrokeLineJoin="Round"
-                    StrokeThickness="2"
-                    WidthRequest="24" />
+                    VerticalOptions="Center"
+                    WidthRequest="24">
+                    <Path
+                        x:Name="Icon"
+                        Aspect="Uniform"
+                        HeightRequest="24"
+                        HorizontalOptions="Center"
+                        InputTransparent="True"
+                        StrokeLineCap="Round"
+                        StrokeLineJoin="Round"
+                        StrokeThickness="2"
+                        VerticalOptions="Center"
+                        WidthRequest="24" />
+
+                    <!--
+                        «Ещё»: три точки lucide ellipsis на холсте 24×24. Это отдельные Ellipse,
+                        а не Path из трёх нулевых подпутей: у такого Path вырожденные границы,
+                        и Aspect="Uniform" схлопывает знак в одну точку. Центры точек — 5, 12 и
+                        19, диаметр 2, как обводка 2 у остальных lucide. Цвет задают те же
+                        визуальные состояния, что и Path.Stroke, только через Ellipse.Fill.
+                    -->
+                    <Grid
+                        x:Name="EllipsisDots"
+                        ColumnDefinitions="4,7,7,6"
+                        HeightRequest="24"
+                        HorizontalOptions="Center"
+                        InputTransparent="True"
+                        IsVisible="False"
+                        VerticalOptions="Center"
+                        WidthRequest="24">
+                        <Ellipse
+                            x:Name="EllipsisDotStart"
+                            Grid.Column="1"
+                            HeightRequest="2"
+                            HorizontalOptions="Start"
+                            InputTransparent="True"
+                            VerticalOptions="Center"
+                            WidthRequest="2" />
+                        <Ellipse
+                            x:Name="EllipsisDotMiddle"
+                            Grid.Column="2"
+                            HeightRequest="2"
+                            HorizontalOptions="Start"
+                            InputTransparent="True"
+                            VerticalOptions="Center"
+                            WidthRequest="2" />
+                        <Ellipse
+                            x:Name="EllipsisDotEnd"
+                            Grid.Column="3"
+                            HeightRequest="2"
+                            HorizontalOptions="Start"
+                            InputTransparent="True"
+                            VerticalOptions="Center"
+                            WidthRequest="2" />
+                    </Grid>
+                </Grid>
             </Border>
             <Label
                 x:Name="TitleLabel"

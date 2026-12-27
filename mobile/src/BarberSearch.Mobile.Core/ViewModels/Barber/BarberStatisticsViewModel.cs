@@ -54,8 +54,14 @@ namespace BarberSearch.Mobile.Core.ViewModels.Barber;
 /// <see cref="ToDate"/> — <see cref="DateTime"/> ради <c>DatePicker</c>, но сам
 /// контрол сюда не проникает.
 /// </para>
+/// <para>
+/// Экран одинаково открывается страницей маршрута и разделом кабинета: контракт
+/// <see cref="IBarberCabinetSection"/> сообщает, когда раздел показан и скрыт.
+/// <see cref="Deactivate"/> останавливает только автоповтор и не стирает уже
+/// прочитанные числа — их заменит следующее чтение при новом показе.
+/// </para>
 /// </remarks>
-public sealed partial class BarberStatisticsViewModel : ObservableObject, IDisposable
+public sealed partial class BarberStatisticsViewModel : ObservableObject, IBarberCabinetSection, IDisposable
 {
     /// <summary>
     /// Период по умолчанию: последние 30 дней, включая сегодня.
@@ -94,6 +100,10 @@ public sealed partial class BarberStatisticsViewModel : ObservableObject, IDispo
 
     private Guid _profileId = Guid.Empty;
     private bool _isInitialized;
+
+    /// <summary>
+    /// Экран или раздел виден: только тогда автоповтор ходит в сеть.
+    /// </summary>
     private bool _isPageVisible;
     private bool _disposed;
 
@@ -168,6 +178,9 @@ public sealed partial class BarberStatisticsViewModel : ObservableObject, IDispo
         _autoRetry = autoRetry ?? new AutoRetryLoop();
         _autoRetry.StateChanged += OnAutoRetryStateChanged;
     }
+
+    /// <inheritdoc />
+    public Guid? BarberProfileId => _profileId == Guid.Empty ? null : _profileId;
 
     /// <summary>
     /// Строки клиентов: подпись и значение.
@@ -483,11 +496,15 @@ public sealed partial class BarberStatisticsViewModel : ObservableObject, IDispo
     {
         if (_isInitialized && _profileId == barberProfileId)
         {
+            OnPropertyChanged(nameof(BarberProfileId));
+
             return;
         }
 
         _profileId = barberProfileId;
         _isInitialized = true;
+
+        OnPropertyChanged(nameof(BarberProfileId));
 
         StopAutoRetry();
         CancelLoad();
@@ -517,11 +534,13 @@ public sealed partial class BarberStatisticsViewModel : ObservableObject, IDispo
     }
 
     /// <summary>
-    /// Читает период при появлении экрана: первый раз с индикатором, дальше — тихо.
+    /// Читает период при появлении экрана или раздела: первый раз с индикатором, дальше — тихо.
     /// </summary>
     /// <remarks>
     /// Тихое перечитывание не стирает показанные числа: сбой после успешного чтения
     /// оставляет данные и пишет причину строкой обновления, а не карточкой ошибки.
+    /// Вызов помечает экран видимым: сбой повторяемого чтения уже может запустить
+    /// автоповтор, даже если раздел кабинета не вызывал <see cref="StartAutoRetry"/>.
     /// </remarks>
     /// <param name="cancellationToken">Токен экрана.</param>
     /// <returns>Задача чтения.</returns>
@@ -531,6 +550,8 @@ public sealed partial class BarberStatisticsViewModel : ObservableObject, IDispo
         {
             return;
         }
+
+        _isPageVisible = true;
 
         if (IsReady)
         {
@@ -720,7 +741,7 @@ public sealed partial class BarberStatisticsViewModel : ObservableObject, IDispo
     }
 
     /// <summary>
-    /// Включает автоповтор: страница видна.
+    /// Включает автоповтор: экран или раздел виден.
     /// </summary>
     /// <remarks>
     /// Идемпотентен: без повторяемого сбоя или уже работающего цикла ничего не делает.
@@ -743,6 +764,13 @@ public sealed partial class BarberStatisticsViewModel : ObservableObject, IDispo
 
         IsAutoRetrying = false;
     }
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// Это тот же <see cref="StopAutoRetry"/>: скрытый раздел не опрашивает сеть, а
+    /// прочитанные числа остаются до следующего показа.
+    /// </remarks>
+    public void Deactivate() => StopAutoRetry();
 
     /// <summary>
     /// Освобождает экран: останавливает цикл и отписывается от него.

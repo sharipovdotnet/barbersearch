@@ -9,24 +9,25 @@ using BarberBookingsSectionView = BarberSearch.Mobile.Views.Barber.BarberBooking
 namespace BarberSearch.Mobile.Pages;
 
 /// <summary>
-/// Кабинет мастера: шапка с выходом в «Мой кабинет», статистикой и колокольчиком,
-/// пять разделов и гейт сессии.
+/// Кабинет мастера: шапка с заголовком и колокольчиком, шесть разделов, нижняя панель
+/// вкладок и меню «Ещё».
 /// </summary>
 /// <remarks>
 /// <para>
 /// Кабинет — не вкладка, а экран поверх стека «Профиля»: роль мастера редкая, и пятая
 /// вкладка занимала бы место у всех остальных. Разделы переключаются внутри страницы,
-/// поэтому маршрут у кабинета один, а у пяти разделов — один общий <c>ContentView</c>
-/// вместо пяти страниц: разделу не нужен свой жизненный цикл, его сообщает страница.
+/// поэтому маршрут у кабинета один, а у каждого раздела — общий <c>ContentView</c>
+/// вместо собственной страницы: разделу не нужен свой жизненный цикл, его сообщает
+/// страница.
 /// </para>
 /// <para>
 /// Список разделов — единственное место, куда добавляется раздел: запись пары
-/// «ключ подписи», «lucide-контур» и «фабрика <c>ContentView</c>». Вкладки нижней панели
-/// строятся из того же списка, поэтому новый раздел появляется одной строкой. Экземпляр
-/// создаётся из DI лениво — при первом открытии раздела — и живёт до конца страницы:
-/// переключение уже созданного раздела — это только <c>IsVisible</c>. Так гейт не раздувает
-/// UI-поток пятью XAML-деревьями сразу: видимый раздел один, остальные появляются,
-/// когда их выберут.
+/// «ключ подписи», «lucide-контур» и «фабрика <c>ContentView</c>». Первые четыре раздела
+/// строят вкладки нижней панели, а меню «Ещё» показывает все разделы и «Мой кабинет»:
+/// поэтому новый раздел появляется одной строкой. Экземпляр создаётся из DI лениво — при
+/// первом открытии раздела — и живёт до конца страницы: переключение уже созданного
+/// раздела — это только <c>IsVisible</c>. Так гейт не раздувает UI-поток всеми
+/// XAML-деревьями сразу: видимый раздел один, остальные появляются, когда их выберут.
 /// </para>
 /// <para>
 /// Жизненный цикл повторяет §5 передачи среза: первый проход — <c>InitializeAsync</c>
@@ -66,14 +67,32 @@ public partial class BarberCabinetPage : ContentPage
     /// </summary>
     private const int BookingsSectionIndex = BarberCabinetSections.Bookings;
 
+    /// <summary>
+    /// Число разделов, попадающих на нижнюю панель отдельными вкладками: «Главная», «Записи»,
+    /// «Статистика» и «Расписание». Остальные разделы открываются из меню «Ещё».
+    /// </summary>
+    private const int PrimaryTabCount = BarberCabinetSections.Salons;
+
+    /// <summary>
+    /// Индекс вкладки «Ещё»: она стоит после четырёх вкладок разделов.
+    /// </summary>
+    private const int MoreTabIndex = PrimaryTabCount;
+
+    /// <summary>
+    /// Индекс раздела «Профиль»: перед ним в меню «Ещё» стоит «Мой кабинет».
+    /// </summary>
+    private const int ProfileSectionIndex = BarberCabinetSections.Profile;
+
     private readonly BarberCabinetViewModel _viewModel;
     private readonly SectionEntry[] _sections;
     private readonly List<ContentView?> _sectionViews;
     private readonly List<CabinetTab> _tabs = [];
+    private readonly Dictionary<CabinetMenuRow, int> _moreMenuSectionIndices = [];
 
     private int _activeIndex;
     private int? _requestedSectionIndex;
     private bool _isVisible;
+    private bool _isMoreMenuOpen;
     private bool _isActivating;
     private bool _isActivationPending;
     private int _deactivateVersion;
@@ -84,7 +103,7 @@ public partial class BarberCabinetPage : ContentPage
     private IDispatcherTimer? _unreadTimer;
 
     /// <summary>
-    /// Создаёт кабинет и строит вкладки нижней панели из списка разделов.
+    /// Создаёт кабинет, строит вкладки нижней панели и меню «Ещё» из списка разделов.
     /// </summary>
     /// <param name="viewModel">Гейт сессии, роли и профиля, плюс счётчик непрочитанных.</param>
     /// <param name="services">Контейнер, из которого лениво резолвятся разделы.</param>
@@ -98,11 +117,13 @@ public partial class BarberCabinetPage : ContentPage
         _viewModel = viewModel;
 
         // Одна запись — один раздел: подпись вкладки, её lucide-контур и фабрика
-        // содержимого. Порядок обязан совпадать с BarberCabinetSections: вкладки нижней
-        // панели строятся из этого списка, а дочерние экраны просят раздел по индексу.
-        // Список — единственное место, куда добавляется раздел: «Главная», «Салоны» и
-        // «Профиль» разрешаются из DI так же, как «Записи» и «Расписание», а не собираются
-        // здесь.
+        // содержимого. Порядок обязан совпадать с BarberCabinetSections: первые четыре
+        // раздела строят вкладки нижней панели, меню «Ещё» показывает все разделы, а
+        // дочерние экраны просят раздел по индексу. Список — единственное место, куда
+        // добавляется раздел: «Главная», «Статистика», «Салоны» и «Профиль» разрешаются из
+        // DI так же, как «Записи» и «Расписание», а не собираются здесь.
+        // Статистика — тот же BarberStatisticsView, что у страницы маршрута: отдельная
+        // страница остаётся для прямого открытия, а раздел получает общий с ней вид.
         // Имя раздела совпадает с Core-перечислением BarberBookingsView (вид списка),
         // поэтому тип взят через псевдоним — это разные сущности.
         _sections =
@@ -115,6 +136,10 @@ public partial class BarberCabinetPage : ContentPage
                 "Записи",
                 CabinetIcons.CalendarCheck,
                 () => services.GetRequiredService<BarberBookingsSectionView>()),
+            new SectionEntry(
+                "Статистика",
+                CabinetIcons.Chart,
+                () => CreateStatisticsView(services)),
             new SectionEntry(
                 "Расписание",
                 CabinetIcons.CalendarClock,
@@ -138,6 +163,10 @@ public partial class BarberCabinetPage : ContentPage
         _viewModel.PropertyChanged += OnViewModelPropertyChanged;
 
         BuildTabs();
+        BuildMoreMenu();
+
+        // Меню закрыто: шапка и содержимое не исключены из дерева доступности.
+        UpdateMenuBackgroundAccessibility();
     }
 
     /// <summary>
@@ -219,8 +248,24 @@ public partial class BarberCabinetPage : ContentPage
     }
 
     /// <summary>
-    /// Строит вкладки нижней панели из списка разделов: lucide-контур, подпись и равная
-    /// доля ширины.
+    /// Системный «назад» сначала закрывает меню «Ещё»; закрытое меню отдаёт жест Shell.
+    /// </summary>
+    /// <returns><c>true</c>, если меню обработало жест и страницу убирать не нужно.</returns>
+    protected override bool OnBackButtonPressed()
+    {
+        if (_isMoreMenuOpen)
+        {
+            CloseMoreMenu();
+
+            return true;
+        }
+
+        return base.OnBackButtonPressed();
+    }
+
+    /// <summary>
+    /// Строит вкладки нижней панели: четыре раздела из списка и «Ещё». Lucide-контур,
+    /// подпись и равная доля ширины — как у TabBar AppShell; у «Ещё» вместо контура три точки.
     /// </summary>
     private void BuildTabs()
     {
@@ -228,25 +273,111 @@ public partial class BarberCabinetPage : ContentPage
         TabBar.Children.Clear();
         _tabs.Clear();
 
-        for (var index = 0; index < _sections.Length; index++)
+        for (var index = 0; index < PrimaryTabCount; index++)
         {
-            TabBar.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
-
-            var tab = new CabinetTab
-            {
-                Title = Loc.T(_sections[index].TitleKey),
-                IconData = _sections[index].IconData,
-            };
-
-            tab.Clicked += OnTabClicked;
-
-            Grid.SetColumn(tab, index);
-
-            TabBar.Children.Add(tab);
-            _tabs.Add(tab);
+            AddTab(index, _sections[index].TitleKey, _sections[index].IconData);
         }
 
+        // «Ещё» — не раздел, а вход в меню: у неё нет записи в _sections, но она занимает
+        // такую же долю панели и идёт последней, чтобы четыре раздела остались слева.
+        // SVG-контура у неё нет: три точки рисует вариант IsEllipsis вкладки.
+        AddTab(MoreTabIndex, "Ещё", isEllipsis: true);
+
         UpdateTabSelection();
+    }
+
+    /// <summary>
+    /// Добавляет вкладку в нижнюю панель на заданную долю.
+    /// </summary>
+    /// <param name="index">Номер доли и индекс вкладки в <c>_tabs</c>.</param>
+    /// <param name="titleKey">Русская строка — ключ каталога подписи.</param>
+    /// <param name="iconData">
+    /// SVG-путь lucide на холсте 24×24; <c>null</c> — у вкладки знак-вариант
+    /// (<paramref name="isEllipsis"/>).
+    /// </param>
+    /// <param name="isEllipsis">Рисовать ли три точки «Ещё» вместо SVG-контура.</param>
+    private void AddTab(int index, string titleKey, string? iconData = null, bool isEllipsis = false)
+    {
+        TabBar.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
+
+        var tab = new CabinetTab
+        {
+            Title = Loc.T(titleKey),
+            IconData = iconData ?? string.Empty,
+            IsEllipsis = isEllipsis,
+        };
+
+        tab.Clicked += OnTabClicked;
+
+        Grid.SetColumn(tab, index);
+
+        TabBar.Children.Add(tab);
+        _tabs.Add(tab);
+    }
+
+    /// <summary>
+    /// Строит меню «Ещё»: все разделы в их порядке и «Мой кабинет» перед «Профилем».
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Подписи берутся из тех же ключей, что у вкладок, поэтому язык меняется вместе со
+    /// страницей, а новый раздел появляется в меню одной записью. «Мой кабинет» наследует
+    /// знак <c>house</c> убранной пилюли шапки: это возврат в корень аккаунта, а не ещё
+    /// один раздел мастера.
+    /// </para>
+    /// <para>
+    /// Строки — <see cref="CabinetMenuRow"/>: высота 48 pt, одна нативная цель на строку и
+    /// подпись для диктора. Ссылки на разделы запоминаются по строке, а не по номеру в
+    /// визуальном дереве, чтобы вставка «Мой кабинет» не сдвигала индексы.
+    /// </para>
+    /// </remarks>
+    private void BuildMoreMenu()
+    {
+        MoreMenuRows.Children.Clear();
+        _moreMenuSectionIndices.Clear();
+
+        for (var index = 0; index < _sections.Length; index++)
+        {
+            if (index == ProfileSectionIndex)
+            {
+                AddMoreMenuRow("Мой кабинет", CabinetIcons.House, OnExitToAccountClicked, null);
+            }
+
+            AddMoreMenuRow(
+                _sections[index].TitleKey,
+                _sections[index].IconData,
+                OnMoreSectionClicked,
+                index);
+        }
+    }
+
+    /// <summary>
+    /// Добавляет строку в меню «Ещё» и, если она ведёт в раздел, запоминает её индекс.
+    /// </summary>
+    /// <param name="titleKey">Русская строка — ключ подписи.</param>
+    /// <param name="iconData">SVG-путь lucide на холсте 24×24.</param>
+    /// <param name="handler">Обработчик нажатия строки.</param>
+    /// <param name="sectionIndex">Индекс раздела; <c>null</c> — строка-действие «Мой кабинет».</param>
+    private void AddMoreMenuRow(
+        string titleKey,
+        string iconData,
+        EventHandler handler,
+        int? sectionIndex)
+    {
+        var row = new CabinetMenuRow
+        {
+            Title = Loc.T(titleKey),
+            IconData = iconData,
+        };
+
+        row.Clicked += handler;
+
+        if (sectionIndex is { } index)
+        {
+            _moreMenuSectionIndices[row] = index;
+        }
+
+        MoreMenuRows.Children.Add(row);
     }
 
     /// <summary>
@@ -269,7 +400,16 @@ public partial class BarberCabinetPage : ContentPage
     /// <returns>Задача активации.</returns>
     private async Task SelectSectionAsync(int index)
     {
-        if (index < 0 || index >= _sections.Length || index == _activeIndex)
+        if (index < 0 || index >= _sections.Length)
+        {
+            return;
+        }
+
+        // Выбор раздела из меню «Ещё» закрывает его: меню — навигационный слой, а не
+        // второй экран. Это же гасит меню, если раздел попросил дочерний экран.
+        CloseMoreMenu();
+
+        if (index == _activeIndex)
         {
             return;
         }
@@ -362,7 +502,7 @@ public partial class BarberCabinetPage : ContentPage
     /// <para>
     /// Метод можно звать после каждого перечитывания <c>/me</c> и при каждом переключении:
     /// для уже созданного раздела повторный вызов ничего не создаёт. Невидимые разделы здесь
-    /// не трогаются — иначе гейт снова раздувал бы все пять XAML-деревьев на UI-потоке.
+    /// не трогаются — иначе гейт снова раздувал бы все шесть XAML-деревьев на UI-потоке.
     /// </para>
     /// <para>
     /// Привязка идёт только при смене профиля: контракт раздела обещает идемпотентность, но
@@ -390,7 +530,7 @@ public partial class BarberCabinetPage : ContentPage
     /// <remarks>
     /// <para>
     /// Раздел поднимается из DI при первом открытии: его <c>ContentView</c> — это XAML-дерево
-    /// в сотни строк, и создание всех пяти на гейте (тысячи строк XAML) заметно
+    /// в сотни строк, и создание всех шести на гейте (тысячи строк XAML) заметно
     /// блокировало UI-поток, хотя виден ровно один раздел. Поэтому невидимый раздел создаётся
     /// только когда его выберут, а в <see cref="SectionsHost"/> лежит столько разделов,
     /// сколько человек уже открыл.
@@ -515,10 +655,13 @@ public partial class BarberCabinetPage : ContentPage
     /// <remarks>
     /// Shell не поднимает <c>OnDisappearing</c> при push, поэтому те же действия нужны
     /// перед уходом на дочерний экран и по событию <c>Push</c> для переходов из разделов.
+    /// Открытое меню «Ещё» тоже гасится: оно принадлежит этому экрану, а не следующему.
     /// </remarks>
     private void SuspendActivity()
     {
         _isVisible = false;
+
+        CloseMoreMenu();
 
         CancelSectionLoading();
 
@@ -558,13 +701,127 @@ public partial class BarberCabinetPage : ContentPage
     /// <summary>
     /// Переключает визуальные состояния вкладок: выбранная красится состояниями
     /// <c>Selected</c>/<c>Unselected</c> в <see cref="CabinetTab"/>, а не цветами из кода.
+    /// «Ещё» выбрана, пока открыто меню или пока активен раздел вне первых четырёх
+    /// вкладок; при открытом меню вкладки разделов не выбраны, чтобы выбранной оставалась
+    /// одна цель.
     /// </summary>
     private void UpdateTabSelection()
     {
         for (var index = 0; index < _tabs.Count; index++)
         {
-            _tabs[index].IsSelected = index == _activeIndex;
+            _tabs[index].IsSelected = index == MoreTabIndex
+                ? _isMoreMenuOpen || _activeIndex >= PrimaryTabCount
+                : !_isMoreMenuOpen && index == _activeIndex;
         }
+    }
+
+    /// <summary>
+    /// Открывает или закрывает меню «Ещё» по нажатию вкладки.
+    /// </summary>
+    /// <remarks>
+    /// До готовности гейта меню не открывается: вкладка в это время скрыта, а первое
+    /// появление страницы не должно показывать меню раньше содержимого.
+    /// </remarks>
+    private void ToggleMoreMenu()
+    {
+        if (_isMoreMenuOpen)
+        {
+            CloseMoreMenu();
+
+            return;
+        }
+
+        if (!_viewModel.IsReady)
+        {
+            return;
+        }
+
+        _isMoreMenuOpen = true;
+
+        MoreMenuOverlay.IsVisible = true;
+
+        UpdateMenuBackgroundAccessibility();
+        UpdateTabSelection();
+    }
+
+    /// <summary>
+    /// Закрывает меню «Ещё»: нажатием вкладки, затемнения, выбором раздела или уходом со
+    /// страницы.
+    /// </summary>
+    private void CloseMoreMenu()
+    {
+        if (!_isMoreMenuOpen)
+        {
+            return;
+        }
+
+        _isMoreMenuOpen = false;
+
+        MoreMenuOverlay.IsVisible = false;
+
+        UpdateMenuBackgroundAccessibility();
+        UpdateTabSelection();
+    }
+
+    /// <summary>
+    /// Пока меню «Ещё» открыто, шапка и содержимое под затемнением исключены из дерева
+    /// доступности вместе с потомками; после закрытия — возвращены. Нижняя панель вкладок,
+    /// затемнение и строки меню не исключаются: панель остаётся рабочей, а меню — читаемым.
+    /// </summary>
+    private void UpdateMenuBackgroundAccessibility()
+    {
+        AutomationProperties.SetExcludedWithChildren(HeaderHost, _isMoreMenuOpen);
+        AutomationProperties.SetExcludedWithChildren(ContentHost, _isMoreMenuOpen);
+
+#if ANDROID
+        // MAUI 10 на Android снимает ExcludedWithChildren без возврата нативного значения:
+        // маппер пишет NoHideDescendants только для true, а для false оставляет как есть
+        // (dotnet/maui#24628). После закрытия меню возвращаем Auto сами; на iOS MAUI
+        // снимает и возвращает AccessibilityElementsHidden сам.
+        if (!_isMoreMenuOpen)
+        {
+            RestoreImportantForAccessibility(HeaderHost);
+            RestoreImportantForAccessibility(ContentHost);
+        }
+#endif
+    }
+
+#if ANDROID
+    /// <summary>
+    /// Возвращает нативному контейнеру обычную доступность после снятия исключения:
+    /// обход ошибки MAUI, из-за которой <c>ExcludedWithChildren=false</c> на Android не
+    /// отменяет <c>NoHideDescendants</c>.
+    /// </summary>
+    /// <param name="host">Шапка или содержимое страницы.</param>
+    private static void RestoreImportantForAccessibility(Element host)
+    {
+        if (host.Handler?.PlatformView is Android.Views.View view)
+        {
+            view.ImportantForAccessibility = Android.Views.ImportantForAccessibility.Auto;
+        }
+    }
+#endif
+
+    /// <summary>
+    /// Ограничивает высоту списка меню областью над панелью вкладок.
+    /// </summary>
+    /// <remarks>
+    /// В альбомной ориентации семь строк по 48 pt не помещаются над панелью вкладок:
+    /// без предела нижние пункты обрезались бы. Предел считается по фактической высоте
+    /// области меню: 48 pt оставлены видимым затемнением, 1 pt занимает волосяная линия
+    /// панели, а отступы строк входят в высоту списка. В портретной ориентации строки
+    /// помещаются целиком, и прокрутки нет.
+    /// </remarks>
+    /// <param name="sender">Область меню.</param>
+    /// <param name="e">Аргументы изменения размера.</param>
+    private void OnMoreMenuOverlaySizeChanged(object? sender, EventArgs e)
+    {
+        if (MoreMenuOverlay.Height <= 0)
+        {
+            return;
+        }
+
+        MoreMenuScroll.MaximumHeightRequest = Math.Max(0, MoreMenuOverlay.Height - 49);
     }
 
     /// <summary>
@@ -706,7 +963,7 @@ public partial class BarberCabinetPage : ContentPage
     }
 
     /// <summary>
-    /// Переключает раздел по нажатию вкладки нижней панели.
+    /// Нажатие вкладки нижней панели: «Ещё» переключает меню, остальные — раздел.
     /// </summary>
     private async void OnTabClicked(object? sender, EventArgs e)
     {
@@ -722,8 +979,43 @@ public partial class BarberCabinetPage : ContentPage
             return;
         }
 
+        if (index == MoreTabIndex)
+        {
+            ToggleMoreMenu();
+
+            return;
+        }
+
         await SelectSectionAsync(index);
     }
+
+    /// <summary>
+    /// Переключает кабинет на раздел, выбранный строкой меню «Ещё».
+    /// </summary>
+    /// <remarks>
+    /// Индекс берётся из словаря, собранного вместе со строками: «Мой кабинет» не является
+    /// разделом и в нём отсутствует, поэтому нажатие на него сюда не попадает.
+    /// </remarks>
+    /// <param name="sender">Строка меню.</param>
+    /// <param name="e">Аргументы нажатия.</param>
+    private async void OnMoreSectionClicked(object? sender, EventArgs e)
+    {
+        if (sender is not CabinetMenuRow row
+            || !_moreMenuSectionIndices.TryGetValue(row, out var index))
+        {
+            return;
+        }
+
+        await SelectSectionAsync(index);
+    }
+
+    /// <summary>
+    /// Закрывает меню «Ещё» нажатием по затемнению.
+    /// </summary>
+    /// <param name="sender">Затемнение.</param>
+    /// <param name="e">Аргументы жеста.</param>
+    private void OnMoreMenuScrimTapped(object? sender, TappedEventArgs e) =>
+        CloseMoreMenu();
 
     /// <summary>
     /// Возврат на форму входа в «Профиле»: у кабинета нет собственной формы входа.
@@ -736,7 +1028,7 @@ public partial class BarberCabinetPage : ContentPage
     /// </summary>
     /// <remarks>
     /// Это та же точка возврата, что была у убранной стрелки «назад» панели навигации
-    /// Shell, только теперь у неё есть явная подпись в шапке. Таймеры и активный раздел
+    /// Shell, только теперь она живёт строкой меню «Ещё». Меню, таймеры и активный раздел
     /// останавливаются до перехода, чтобы работа страницы не продолжалась, пока Shell
     /// переключает экраны.
     /// </remarks>
@@ -789,42 +1081,6 @@ public partial class BarberCabinetPage : ContentPage
     }
 
     /// <summary>
-    /// Открывает статистику мастера и передаёт ей профиль.
-    /// </summary>
-    /// <remarks>
-    /// <para>
-    /// Статистика — страница поверх кабинета: вход — иконка в шапке слева от колокольчика,
-    /// поэтому кабинет остаётся экраном с пятью разделами. Профиль нужен странице,
-    /// чтобы прочитать статистику: собственного <c>/me</c> у неё нет.
-    /// </para>
-    /// <para>
-    /// Себя страница передаёт как <c>owner</c>: «Открыть записи» ведёт в раздел кабинета и
-    /// просит его на возврате, как это делает инбокс уведомлений. Страница гаснет до
-    /// перехода — Shell не поднимает <c>OnDisappearing</c> при push, и таймеры иначе
-    /// тикали бы под чужой страницей.
-    /// </para>
-    /// </remarks>
-    private async void OnStatisticsTapped(object? sender, EventArgs e)
-    {
-        // Статистика читается по профилю мастера: до готовности гейта профиля нет,
-        // и открывать страницу, которая сразу закроется, незачем.
-        if (_viewModel.BarberProfileId is not { } profileId)
-        {
-            return;
-        }
-
-        SuspendActivity();
-
-        await Shell.Current.GoToAsync(
-            BarberCabinetRoutes.Statistics,
-            new Dictionary<string, object>
-            {
-                ["owner"] = this,
-                ["barberProfileId"] = profileId,
-            });
-    }
-
-    /// <summary>
     /// Просит кабинет открыть раздел после возврата с дочернего экрана.
     /// </summary>
     /// <remarks>
@@ -856,6 +1112,8 @@ public partial class BarberCabinetPage : ContentPage
 
         if (!_viewModel.IsReady)
         {
+            CloseMoreMenu();
+
             CancelSectionLoading();
 
             DeactivateActive();
@@ -992,10 +1250,12 @@ public partial class BarberCabinetPage : ContentPage
     }
 
     /// <summary>
-    /// Приложение ушло в фон: раздел и таймеры гаснут, сеть не опрашивается.
+    /// Приложение ушло в фон: меню, раздел и таймеры гаснут, сеть не опрашивается.
     /// </summary>
     private void OnWindowStopped(object? sender, EventArgs e)
     {
+        CloseMoreMenu();
+
         StopTimers();
         DeactivateActive();
         _viewModel.StopAutoRetry();
@@ -1051,6 +1311,37 @@ public partial class BarberCabinetPage : ContentPage
     /// <param name="sender">Раздел «Главная».</param>
     /// <param name="e">Аргументы события раздела.</param>
     private async void OnHomeOpenBookingsRequested(object? sender, EventArgs e) =>
+        await SelectSectionAsync(BookingsSectionIndex);
+
+    /// <summary>
+    /// Создаёт раздел «Статистика» и подписывается на его кнопку «Открыть записи».
+    /// </summary>
+    /// <remarks>
+    /// Подписка живёт столько же, сколько раздел: он создаётся один раз и до конца
+    /// страницы, поэтому отписка не нужна — событие уходит вместе с экземпляром. Вид
+    /// резолвится из DI и получает собственный transient ViewModel, как и страница маршрута.
+    /// </remarks>
+    /// <param name="services">Контейнер, из которого резолвится раздел.</param>
+    /// <returns>Раздел «Статистика».</returns>
+    private BarberStatisticsView CreateStatisticsView(IServiceProvider services)
+    {
+        var view = services.GetRequiredService<BarberStatisticsView>();
+
+        view.OpenBookingsRequested += OnStatisticsOpenBookingsRequested;
+
+        return view;
+    }
+
+    /// <summary>
+    /// Переключает кабинет на раздел «Записи» по кнопке «Открыть записи» в статистике.
+    /// </summary>
+    /// <remarks>
+    /// В отличие от страницы маршрута, статистика здесь — раздел кабинета, поэтому переход
+    /// не толкает и не снимает страницу Shell: кабинет просто меняет видимый раздел.
+    /// </remarks>
+    /// <param name="sender">Раздел «Статистика».</param>
+    /// <param name="e">Аргументы события раздела.</param>
+    private async void OnStatisticsOpenBookingsRequested(object? sender, EventArgs e) =>
         await SelectSectionAsync(BookingsSectionIndex);
 
     /// <summary>

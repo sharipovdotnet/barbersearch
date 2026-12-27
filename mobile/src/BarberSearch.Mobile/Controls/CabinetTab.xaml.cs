@@ -4,17 +4,20 @@ using Microsoft.Maui.Controls.Shapes;
 namespace BarberSearch.Mobile.Controls;
 
 /// <summary>
-/// Вкладка нижней панели кабинета мастера: lucide-контур, подпись и мягкая плашка
-/// выбранного состояния.
+/// Вкладка нижней панели кабинета мастера: lucide-контур (у «Ещё» — три точки),
+/// подпись и мягкая плашка выбранного состояния.
 /// </summary>
 /// <remarks>
 /// <para>
-/// Контур приходит строкой SVG-пути из <see cref="CabinetIcons"/> — это те же lucide
-/// <c>calendar-check</c>, <c>calendar-clock</c>, <c>map-pin</c> и <c>user-round</c>, что в
-/// навигации кабинета на вебе. Цвет, начертание и плашка выбранного состояния заданы
-/// визуальными состояниями <c>Selected</c>/<c>Unselected</c> в XAML через AppThemeBinding,
-/// поэтому вкладка перекрашивается и при смене темы, и при выборе; код только переключает
-/// состояние.
+/// Контур приходит строкой SVG-пути из <see cref="CabinetIcons"/> — это те же lucide, что в
+/// навигации кабинета на вебе (плюс <c>chart-no-axes-column</c> для вкладки «Статистика»).
+/// У «Ещё» контура нет: её знак — вариант <see cref="IsEllipsis"/>, три отдельных
+/// <c>Ellipse</c> на том же холсте 24×24. Path из трёх нулевых подпутей имеет вырожденные
+/// границы и при <c>Aspect="Uniform"</c> схлопывается в одну точку, а у Ellipse границы
+/// обычные. Цвет, начертание и плашка выбранного состояния заданы визуальными
+/// состояниями <c>Selected</c>/<c>Unselected</c> в XAML через AppThemeBinding, поэтому
+/// вкладка перекрашивается и при смене темы, и при выборе; код только переключает
+/// состояние и вариант знака.
 /// </para>
 /// <para>
 /// Нажатие обрабатывает прозрачная нативная <c>Button</c> на всю ячейку: визуальный слой
@@ -48,6 +51,16 @@ public partial class CabinetTab : ContentView
         propertyChanged: OnIconDataChanged);
 
     /// <summary>
+    /// Биндинг-свойство <see cref="IsEllipsis"/>.
+    /// </summary>
+    public static readonly BindableProperty IsEllipsisProperty = BindableProperty.Create(
+        nameof(IsEllipsis),
+        typeof(bool),
+        typeof(CabinetTab),
+        false,
+        propertyChanged: OnIsEllipsisChanged);
+
+    /// <summary>
     /// Биндинг-свойство <see cref="IsSelected"/>.
     /// </summary>
     public static readonly BindableProperty IsSelectedProperty = BindableProperty.Create(
@@ -64,6 +77,7 @@ public partial class CabinetTab : ContentView
     {
         InitializeComponent();
 
+        UpdateIconVariant();
         UpdateVisualState();
     }
 
@@ -88,6 +102,17 @@ public partial class CabinetTab : ContentView
     {
         get => (string)GetValue(IconDataProperty);
         set => SetValue(IconDataProperty, value);
+    }
+
+    /// <summary>
+    /// Рисовать ли знак «Ещё» тремя горизонтальными точками вместо SVG-контура
+    /// <see cref="IconData"/>. Включает только вкладка «Ещё»; у остальных вкладок знак —
+    /// контур по умолчанию.
+    /// </summary>
+    public bool IsEllipsis
+    {
+        get => (bool)GetValue(IsEllipsisProperty);
+        set => SetValue(IsEllipsisProperty, value);
     }
 
     /// <summary>
@@ -118,6 +143,9 @@ public partial class CabinetTab : ContentView
             : IconConverter.ConvertFromInvariantString(data) as Geometry;
     }
 
+    private static void OnIsEllipsisChanged(BindableObject bindable, object oldValue, object newValue) =>
+        ((CabinetTab)bindable).UpdateIconVariant();
+
     private static void OnIsSelectedChanged(BindableObject bindable, object oldValue, object newValue)
     {
         var tab = (CabinetTab)bindable;
@@ -146,6 +174,15 @@ public partial class CabinetTab : ContentView
 
     private void UpdateVisualState() =>
         VisualStateManager.GoToState(Cell, IsSelected ? "Selected" : "Unselected");
+
+    /// <summary>
+    /// Показывает один вариант знака: либо SVG-контур, либо три точки «Ещё».
+    /// </summary>
+    private void UpdateIconVariant()
+    {
+        Icon.IsVisible = !IsEllipsis;
+        EllipsisDots.IsVisible = IsEllipsis;
+    }
 
     private void OnCellClicked(object? sender, EventArgs e) =>
         Clicked?.Invoke(this, EventArgs.Empty);
