@@ -133,6 +133,197 @@ public sealed class BarberHomeViewModelTests
     }
 
     [Fact]
+    public async Task ActivateAsync_HeroInProgressWithFuture_FillsNextVisit()
+    {
+        var harness = new Harness();
+        var inProgress = AtNow(
+            1,
+            BookingStatus.Pending,
+            endMinutes: 90,
+            customerName: "Идущий клиент");
+        var next = Future(
+            2,
+            BookingStatus.Confirmed,
+            startMinutes: 20,
+            customerName: "Будущий клиент");
+        var later = Future(
+            3,
+            BookingStatus.Confirmed,
+            startMinutes: 40,
+            customerName: "Поздний клиент");
+
+        harness.Bookings.Page = (scope, _, _, _) =>
+            Task.FromResult(scope == "upcoming" ? Page(later, next, inProgress) : Page());
+
+        await harness.ViewModel.ActivateAsync();
+
+        var viewModel = harness.ViewModel;
+        var nextTimeZone = SalonClock.TryResolve(next.Salon.TimeZoneId);
+
+        Assert.True(viewModel.ShowHeroVisit);
+        Assert.Equal("Идёт визит", viewModel.HeroStatusText);
+        Assert.Equal("Идущий клиент", viewModel.HeroClientText);
+        Assert.True(viewModel.ShowNextVisit);
+        Assert.Equal("Будущий клиент", viewModel.NextVisitClientText);
+        Assert.Equal("Стрижка · Klipp", viewModel.NextVisitMetaText);
+        Assert.Equal("через 20 минут", viewModel.NextVisitTimingText);
+        Assert.Equal(
+            BarberCabinetText.HeroTiming(next.StartAt, next.EndAt, LocalNow, nextTimeZone),
+            viewModel.NextVisitTimingText);
+        Assert.Equal(
+            SalonClock.FormatTimeRange(next.StartAt, next.EndAt, nextTimeZone),
+            viewModel.NextVisitTimeRangeText);
+    }
+
+    [Fact]
+    public async Task ActivateAsync_HeroInProgressWithoutFuture_HidesNextVisit()
+    {
+        var harness = new Harness();
+        var inProgress = AtNow(1, BookingStatus.Confirmed, endMinutes: 60);
+
+        harness.Bookings.Page = (scope, _, _, _) =>
+            Task.FromResult(scope == "upcoming" ? Page(inProgress) : Page());
+
+        await harness.ViewModel.ActivateAsync();
+
+        var viewModel = harness.ViewModel;
+
+        Assert.True(viewModel.ShowHeroVisit);
+        Assert.Equal("Идёт визит", viewModel.HeroStatusText);
+        Assert.False(viewModel.ShowNextVisit);
+        Assert.Equal(string.Empty, viewModel.NextVisitTimingText);
+        Assert.Equal(string.Empty, viewModel.NextVisitTimeRangeText);
+        Assert.Equal(string.Empty, viewModel.NextVisitClientText);
+        Assert.Equal(string.Empty, viewModel.NextVisitMetaText);
+    }
+
+    [Fact]
+    public async Task ActivateAsync_HeroFuture_KeepsNextVisitHidden()
+    {
+        var harness = new Harness();
+        var first = Future(
+            1,
+            BookingStatus.Confirmed,
+            startMinutes: 20,
+            customerName: "Первый клиент");
+        var second = Future(
+            2,
+            BookingStatus.Confirmed,
+            startMinutes: 40,
+            customerName: "Второй клиент");
+
+        harness.Bookings.Page = (scope, _, _, _) =>
+            Task.FromResult(scope == "upcoming" ? Page(second, first) : Page());
+
+        await harness.ViewModel.ActivateAsync();
+
+        var viewModel = harness.ViewModel;
+
+        Assert.True(viewModel.ShowHeroVisit);
+        Assert.Equal("Следующий клиент", viewModel.HeroStatusText);
+        Assert.Equal("Первый клиент", viewModel.HeroClientText);
+        Assert.False(viewModel.ShowNextVisit);
+        Assert.Equal(string.Empty, viewModel.NextVisitTimingText);
+        Assert.Equal(string.Empty, viewModel.NextVisitTimeRangeText);
+        Assert.Equal(string.Empty, viewModel.NextVisitClientText);
+        Assert.Equal(string.Empty, viewModel.NextVisitMetaText);
+    }
+
+    [Fact]
+    public async Task ActivateAsync_NextVisit_OnlyUsesVisitsStartingAfterNow()
+    {
+        var harness = new Harness();
+        var inProgress = AtNow(
+            1,
+            BookingStatus.Confirmed,
+            endMinutes: 90,
+            customerName: "Идущий клиент");
+        var startedNow = AtNow(
+            2,
+            BookingStatus.Confirmed,
+            endMinutes: 60,
+            customerName: "Начавшийся клиент");
+        var future = Future(
+            3,
+            BookingStatus.Confirmed,
+            startMinutes: 20,
+            customerName: "Будущий клиент");
+
+        harness.Bookings.Page = (scope, _, _, _) =>
+            Task.FromResult(scope == "upcoming" ? Page(future, startedNow, inProgress) : Page());
+
+        await harness.ViewModel.ActivateAsync();
+
+        var viewModel = harness.ViewModel;
+
+        Assert.True(viewModel.ShowHeroVisit);
+        Assert.Equal("Идёт визит", viewModel.HeroStatusText);
+        Assert.Equal("Идущий клиент", viewModel.HeroClientText);
+        Assert.True(viewModel.ShowNextVisit);
+        Assert.Equal("Будущий клиент", viewModel.NextVisitClientText);
+    }
+
+    [Fact]
+    public async Task AutoRefreshAsync_EmptyDay_ClearsNextVisit()
+    {
+        var harness = new Harness();
+        var inProgress = AtNow(1, BookingStatus.Confirmed, endMinutes: 90);
+        var next = Future(2, BookingStatus.Confirmed, startMinutes: 20);
+
+        harness.Bookings.Page = (scope, _, _, _) =>
+            Task.FromResult(scope == "upcoming" ? Page(inProgress, next) : Page());
+
+        await harness.ViewModel.ActivateAsync();
+
+        var viewModel = harness.ViewModel;
+
+        Assert.True(viewModel.ShowNextVisit);
+        Assert.Equal("Иван Петров", viewModel.NextVisitClientText);
+
+        harness.Bookings.Page = (_, _, _, _) => Task.FromResult(Page());
+
+        await viewModel.AutoRefreshAsync();
+
+        Assert.False(viewModel.ShowHeroVisit);
+        Assert.False(viewModel.ShowNextVisit);
+        Assert.Equal(string.Empty, viewModel.NextVisitTimingText);
+        Assert.Equal(string.Empty, viewModel.NextVisitTimeRangeText);
+        Assert.Equal(string.Empty, viewModel.NextVisitClientText);
+        Assert.Equal(string.Empty, viewModel.NextVisitMetaText);
+    }
+
+    [Fact]
+    public async Task AutoRefreshAsync_FutureHero_ClearsNextVisit()
+    {
+        var harness = new Harness();
+        var inProgress = AtNow(1, BookingStatus.Confirmed, endMinutes: 90);
+        var future = Future(2, BookingStatus.Confirmed, startMinutes: 20);
+
+        harness.Bookings.Page = (scope, _, _, _) =>
+            Task.FromResult(scope == "upcoming" ? Page(inProgress, future) : Page());
+
+        await harness.ViewModel.ActivateAsync();
+
+        var viewModel = harness.ViewModel;
+
+        Assert.True(viewModel.ShowNextVisit);
+        Assert.Equal("Идёт визит", viewModel.HeroStatusText);
+
+        harness.Bookings.Page = (scope, _, _, _) =>
+            Task.FromResult(scope == "upcoming" ? Page(future) : Page());
+
+        await viewModel.AutoRefreshAsync();
+
+        Assert.True(viewModel.ShowHeroVisit);
+        Assert.Equal("Следующий клиент", viewModel.HeroStatusText);
+        Assert.False(viewModel.ShowNextVisit);
+        Assert.Equal(string.Empty, viewModel.NextVisitTimingText);
+        Assert.Equal(string.Empty, viewModel.NextVisitTimeRangeText);
+        Assert.Equal(string.Empty, viewModel.NextVisitClientText);
+        Assert.Equal(string.Empty, viewModel.NextVisitMetaText);
+    }
+
+    [Fact]
     public async Task ActivateAsync_Hero_UnderOneMinuteRemaining_ShowsLessThanMinute()
     {
         var harness = new Harness();
@@ -399,6 +590,11 @@ public sealed class BarberHomeViewModelTests
         Assert.Equal(string.Empty, viewModel.HeroTimeRangeText);
         Assert.Equal(string.Empty, viewModel.HeroClientText);
         Assert.Equal(string.Empty, viewModel.HeroMetaText);
+        Assert.False(viewModel.ShowNextVisit);
+        Assert.Equal(string.Empty, viewModel.NextVisitTimingText);
+        Assert.Equal(string.Empty, viewModel.NextVisitTimeRangeText);
+        Assert.Equal(string.Empty, viewModel.NextVisitClientText);
+        Assert.Equal(string.Empty, viewModel.NextVisitMetaText);
     }
 
     [Fact]
@@ -790,6 +986,11 @@ public sealed class BarberHomeViewModelTests
         Assert.Equal(string.Empty, viewModel.HeroTimeRangeText);
         Assert.Equal(string.Empty, viewModel.HeroClientText);
         Assert.Equal(string.Empty, viewModel.HeroMetaText);
+        Assert.False(viewModel.ShowNextVisit);
+        Assert.Equal(string.Empty, viewModel.NextVisitTimingText);
+        Assert.Equal(string.Empty, viewModel.NextVisitTimeRangeText);
+        Assert.Equal(string.Empty, viewModel.NextVisitClientText);
+        Assert.Equal(string.Empty, viewModel.NextVisitMetaText);
         Assert.False(viewModel.HomeAutoRetry.IsRunning);
 
         gate.SetResult(Page(Future(1, BookingStatus.Confirmed, startMinutes: 20)));
@@ -816,10 +1017,14 @@ public sealed class BarberHomeViewModelTests
         var harness = new Harness();
 
         harness.Bookings.Page = (scope, _, _, _) => Task.FromResult(scope == "upcoming"
-            ? Page(Future(1, BookingStatus.Confirmed, startMinutes: 20))
+            ? Page(
+                AtNow(1, BookingStatus.Confirmed, endMinutes: 90),
+                Future(2, BookingStatus.Confirmed, startMinutes: 20))
             : Page());
 
         await harness.ViewModel.ActivateAsync();
+
+        Assert.True(harness.ViewModel.ShowNextVisit);
 
         var names = new List<string?>();
         harness.ViewModel.PropertyChanged += (_, eventArgs) => names.Add(eventArgs.PropertyName);
@@ -847,6 +1052,11 @@ public sealed class BarberHomeViewModelTests
             nameof(BarberHomeViewModel.HeroTimeRangeText),
             nameof(BarberHomeViewModel.HeroClientText),
             nameof(BarberHomeViewModel.HeroMetaText),
+            nameof(BarberHomeViewModel.ShowNextVisit),
+            nameof(BarberHomeViewModel.NextVisitTimingText),
+            nameof(BarberHomeViewModel.NextVisitTimeRangeText),
+            nameof(BarberHomeViewModel.NextVisitClientText),
+            nameof(BarberHomeViewModel.NextVisitMetaText),
             nameof(BarberHomeViewModel.ShowNoUpcoming),
             nameof(BarberHomeViewModel.NoUpcomingText),
             nameof(BarberHomeViewModel.ShowAttention),
@@ -857,6 +1067,11 @@ public sealed class BarberHomeViewModelTests
         ];
 
         Assert.All(expected, name => Assert.True(names.Contains(name), name));
+        Assert.False(harness.ViewModel.ShowNextVisit);
+        Assert.Equal(string.Empty, harness.ViewModel.NextVisitTimingText);
+        Assert.Equal(string.Empty, harness.ViewModel.NextVisitTimeRangeText);
+        Assert.Equal(string.Empty, harness.ViewModel.NextVisitClientText);
+        Assert.Equal(string.Empty, harness.ViewModel.NextVisitMetaText);
     }
 
     [Fact]
@@ -897,6 +1112,11 @@ public sealed class BarberHomeViewModelTests
             nameof(BarberHomeViewModel.HeroTimeRangeText),
             nameof(BarberHomeViewModel.HeroClientText),
             nameof(BarberHomeViewModel.HeroMetaText),
+            nameof(BarberHomeViewModel.ShowNextVisit),
+            nameof(BarberHomeViewModel.NextVisitTimingText),
+            nameof(BarberHomeViewModel.NextVisitTimeRangeText),
+            nameof(BarberHomeViewModel.NextVisitClientText),
+            nameof(BarberHomeViewModel.NextVisitMetaText),
             nameof(BarberHomeViewModel.ShowNoUpcoming),
             nameof(BarberHomeViewModel.NoUpcomingText),
             nameof(BarberHomeViewModel.ShowAttention),

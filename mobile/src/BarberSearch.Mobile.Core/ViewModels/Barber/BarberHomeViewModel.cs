@@ -71,6 +71,11 @@ public sealed partial class BarberHomeViewModel : ObservableObject, IBarberCabin
     private string _heroTimeRangeText = string.Empty;
     private string _heroClientText = string.Empty;
     private string _heroMetaText = string.Empty;
+    private bool _hasNextVisit;
+    private string _nextVisitTimingText = string.Empty;
+    private string _nextVisitTimeRangeText = string.Empty;
+    private string _nextVisitClientText = string.Empty;
+    private string _nextVisitMetaText = string.Empty;
     private CancellationTokenSource? _loadCts;
     private int _generation;
     private ApiFailureKind _failureKind;
@@ -281,6 +286,32 @@ public sealed partial class BarberHomeViewModel : ObservableObject, IBarberCabin
     /// Услуга и салон карточки визита: «Стрижка · Klipp».
     /// </summary>
     public string HeroMetaText => _heroMetaText;
+
+    /// <summary>
+    /// Показывать блок следующего визита: карточка занята идущим визитом, а после него
+    /// сегодня есть ещё живой визит.
+    /// </summary>
+    public bool ShowNextVisit => _hasNextVisit;
+
+    /// <summary>
+    /// Время следующего визита: обратный отсчёт до его начала.
+    /// </summary>
+    public string NextVisitTimingText => _nextVisitTimingText;
+
+    /// <summary>
+    /// Интервал следующего визита в поясе салона: «10:00–11:00».
+    /// </summary>
+    public string NextVisitTimeRangeText => _nextVisitTimeRangeText;
+
+    /// <summary>
+    /// Имя клиента следующего визита; пустое имя заменено на «Клиент».
+    /// </summary>
+    public string NextVisitClientText => _nextVisitClientText;
+
+    /// <summary>
+    /// Услуга и салон следующего визита: «Стрижка · Klipp».
+    /// </summary>
+    public string NextVisitMetaText => _nextVisitMetaText;
 
     /// <summary>
     /// Показывать строку «следующих визитов нет»: день не пуст, но визитов впереди нет.
@@ -783,12 +814,21 @@ public sealed partial class BarberHomeViewModel : ObservableObject, IBarberCabin
     }
 
     /// <summary>
-    /// Выбирает визит для карточки: идущий сейчас, иначе ближайший будущий.
+    /// Выбирает визит для карточки: идущий сейчас, иначе ближайший будущий, и заполняет
+    /// блок следующего визита, когда карточка показывает идущий.
     /// </summary>
     /// <remarks>
+    /// <para>
     /// Остальные визиты упорядочены по началу, затем по идентификатору — тем же правилом,
     /// что и лента «Записи». Идущий визит всегда начинается раньше будущих, поэтому выбор
     /// одного из них по порядку и есть «сначала идущий, потом ближайший».
+    /// </para>
+    /// <para>
+    /// Блок следующего визита наполняется только при идущем визите в карточке: тогда это
+    /// первый по порядку визит с началом строго после текущего момента. Уже начавшиеся
+    /// визиты, в том числе пересекающиеся с идущим, в него не попадают. При будущем визите
+    /// в карточке блок скрыт, чтобы не повторять его.
+    /// </para>
     /// </remarks>
     /// <param name="remaining">Живые визиты дня.</param>
     /// <param name="now">Текущий момент чтения.</param>
@@ -812,10 +852,11 @@ public sealed partial class BarberHomeViewModel : ObservableObject, IBarberCabin
             return;
         }
 
+        var inProgress = hero.StartAt <= now;
         var timeZone = SalonClock.TryResolve(hero.Salon.TimeZoneId);
 
         _hasHero = true;
-        _heroStatusText = BarberCabinetText.HeroStatus(hero.StartAt <= now);
+        _heroStatusText = BarberCabinetText.HeroStatus(inProgress);
         _heroTimingText = BarberCabinetText.HeroTiming(
             hero.StartAt,
             hero.EndAt,
@@ -827,10 +868,71 @@ public sealed partial class BarberHomeViewModel : ObservableObject, IBarberCabin
             timeZone);
         _heroClientText = BarberCabinetText.HeroClient(hero.Customer.DisplayName);
         _heroMetaText = BarberCabinetText.HeroMeta(hero.Service.Name, hero.Salon.Name);
+
+        if (inProgress)
+        {
+            var next = ordered.FirstOrDefault(booking => booking.StartAt > now);
+
+            if (next is null)
+            {
+                ClearNextVisit();
+            }
+            else
+            {
+                ApplyNextVisit(next, now);
+            }
+        }
+        else
+        {
+            // Карточка показывает будущий визит: дублировать его блоком «следующий» нельзя.
+            ClearNextVisit();
+        }
     }
 
     /// <summary>
-    /// Снимает карточку визита: на сегодня впереди никого нет.
+    /// Заполняет блок следующего визита.
+    /// </summary>
+    /// <remarks>
+    /// Блок показывается только при идущем визите в карточке, поэтому следующий визит —
+    /// это первый по порядку живой визит с началом строго после текущего момента. Время,
+    /// клиент и строка услуги с салоном считаются теми же помощниками, что и у карточки.
+    /// </remarks>
+    /// <param name="booking">Следующий визит.</param>
+    /// <param name="now">Текущий момент чтения.</param>
+    private void ApplyNextVisit(BarberBookingResponse booking, DateTimeOffset now)
+    {
+        var timeZone = SalonClock.TryResolve(booking.Salon.TimeZoneId);
+
+        _hasNextVisit = true;
+        _nextVisitTimingText = BarberCabinetText.HeroTiming(
+            booking.StartAt,
+            booking.EndAt,
+            now,
+            timeZone);
+        _nextVisitTimeRangeText = SalonClock.FormatTimeRange(
+            booking.StartAt,
+            booking.EndAt,
+            timeZone);
+        _nextVisitClientText = BarberCabinetText.HeroClient(booking.Customer.DisplayName);
+        _nextVisitMetaText = BarberCabinetText.HeroMeta(
+            booking.Service.Name,
+            booking.Salon.Name);
+    }
+
+    /// <summary>
+    /// Скрывает блок следующего визита: карточка не идёт сейчас или впереди никого нет.
+    /// </summary>
+    private void ClearNextVisit()
+    {
+        _hasNextVisit = false;
+        _nextVisitTimingText = string.Empty;
+        _nextVisitTimeRangeText = string.Empty;
+        _nextVisitClientText = string.Empty;
+        _nextVisitMetaText = string.Empty;
+    }
+
+    /// <summary>
+    /// Снимает карточку визита и блок следующего визита: на сегодня впереди никого нет.
     /// </summary>
     private void ClearHero()
     {
@@ -840,10 +942,11 @@ public sealed partial class BarberHomeViewModel : ObservableObject, IBarberCabin
         _heroTimeRangeText = string.Empty;
         _heroClientText = string.Empty;
         _heroMetaText = string.Empty;
+        ClearNextVisit();
     }
 
     /// <summary>
-    /// Стирает сегодняшний день: счётчики, суммы и карточку визита.
+    /// Стирает сегодняшний день: счётчики, суммы, карточку визита и блок следующего визита.
     /// </summary>
     private void ResetDay()
     {
@@ -948,6 +1051,11 @@ public sealed partial class BarberHomeViewModel : ObservableObject, IBarberCabin
         OnPropertyChanged(nameof(HeroTimeRangeText));
         OnPropertyChanged(nameof(HeroClientText));
         OnPropertyChanged(nameof(HeroMetaText));
+        OnPropertyChanged(nameof(ShowNextVisit));
+        OnPropertyChanged(nameof(NextVisitTimingText));
+        OnPropertyChanged(nameof(NextVisitTimeRangeText));
+        OnPropertyChanged(nameof(NextVisitClientText));
+        OnPropertyChanged(nameof(NextVisitMetaText));
         OnPropertyChanged(nameof(ShowNoUpcoming));
         OnPropertyChanged(nameof(NoUpcomingText));
         OnPropertyChanged(nameof(ShowAttention));

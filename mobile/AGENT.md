@@ -1165,6 +1165,10 @@ base addresses, `ProductionEndpoints` the production one.
   loading, error and content states; the content shows the in-progress visit or the next one —
   status, remaining or countdown timing, the time range, the client and «service · salon» —
   otherwise «На сегодня всё» / «Следующих визитов нет», otherwise the empty-day text with its hint.
+  When the hero shows an in-progress visit and another visit remains today, a compact nested Card
+  panel below the client and meta presents the next visit: the «Следующий визит» / «Next visit»
+  label, the countdown, the time range, the client and «service · salon». It is visible only via
+  `ShowNextVisit`, carries no gesture or navigation, and keeps the hero non-tappable.
   There is no «Ещё сегодня» preview and no second navigation action in the hero; the card itself is
   not tappable. The «Сегодня» card shows a donut of today's money: a neutral track and three
   segments for «Сделано» (Completed today, the sum of prices), «Осталось» (Pending/Confirmed
@@ -1173,11 +1177,11 @@ base addresses, `ProductionEndpoints` the production one.
   middle. A legend beside the ring has three rows — a coloured dot, the label with its count
   (`Visits` for Done/Remaining, the `Cancellations` plural key for Cancelled) and the money —
   and wraps on narrow screens instead of truncating. The ring is decorative and excluded from
-  the accessibility tree; the legend and centre total stay readable. The card has no tiles;
-  «Открыть записи», which moved here from the hero and switches the cabinet to Bookings, stays
-  under the summary. The «Требуют внимания» block lists today's Pending bookings needing
-  confirmation and today's
-  Confirmed visits whose time has passed but are not closed; both rows lead to «Записи». A past
+  the accessibility tree; the legend and centre total stay readable. The card has no tiles and no
+  button: the removed «Открыть записи» no longer lives in «Сегодня», so reaching Bookings comes
+  only from the «Требуют внимания» rows and the cabinet tab bar. The «Требуют внимания» block
+  lists today's Pending bookings needing confirmation and today's Confirmed visits whose time has
+  passed but are not closed; both rows lead to «Записи». A past
   Pending visit counts as pending, not as unclosed; Cancelled and NoShow never reach attention.
   Home reads both `upcoming` and `past` scopes with page size 50, follows cursors up to 20 pages per scope,
   deduplicates by id (the `upcoming` row wins) and runs the reads concurrently; a failure of either
@@ -1204,10 +1208,11 @@ base addresses, `ProductionEndpoints` the production one.
   `house` mark. The donut is `Controls/DayDonutView`, a `GraphicsView` with an `IDrawable`; its
   shares come from `DoneShare`/`RemainingShare`/`CancelledShare`, and its `Success`/`Primary`/
   `Destructive`/`Muted` tokens (light and dark pairs) arrive by `AppThemeBinding`, so a theme
-  change repaints it without animation. Localization adds the hero labels, the `Cancellations`
-  plural key and the `PendingBookings` key beside the existing Home keys; the legend reuses the
-  existing «Сделано», «Осталось» and «Отмена» labels, and «Отмена» keeps its button translation
-  «Cancel». The `IBarberCabinetSection` contract is unchanged. Tests total 4753; the Android
+  change repaints it without animation. Localization adds the hero labels, the «Следующий визит» →
+  «Next visit» key, the `Cancellations` plural key and the `PendingBookings` key beside the
+  existing Home keys; the legend reuses the existing «Сделано», «Осталось» and «Отмена» labels,
+  and «Отмена» keeps its button translation «Cancel». The `IBarberCabinetSection` contract is
+  unchanged. Tests total 4760; the Android
   build with `-f net10.0-android` is 0 warnings / 0 errors.
 
 - **The cabinet keeps six sections behind a fixed bottom bar of five primary tabs, not a top

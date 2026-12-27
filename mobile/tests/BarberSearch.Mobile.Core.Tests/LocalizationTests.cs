@@ -244,6 +244,14 @@ public sealed class LocalizationTests
     }
 
     [Fact]
+    public void NextVisitLabel_English_TranslatesRussianSource()
+    {
+        using var _ = UseLocale(Locale.En);
+
+        Assert.Equal("Next visit", Loc.T("Следующий визит"));
+    }
+
+    [Fact]
     public async Task SetLocale_PersistsChoiceAndRaisesEvent()
     {
         var store = new InMemoryLocaleStore();
