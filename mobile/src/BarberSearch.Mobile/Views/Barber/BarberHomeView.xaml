@@ -3,22 +3,24 @@
     x:Class="BarberSearch.Mobile.Views.Barber.BarberHomeView"
     xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
     xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+    xmlns:controls="clr-namespace:BarberSearch.Mobile.Controls"
     xmlns:loc="clr-namespace:BarberSearch.Mobile.Localization"
     xmlns:vm="clr-namespace:BarberSearch.Mobile.Core.ViewModels.Barber;assembly=BarberSearch.Mobile.Core"
     x:DataType="vm:BarberHomeViewModel">
 
     <!--
         Раздел «Главная» кабинета мастера: приветствие, напоминание о проверке,
-        ближайший визит, сводка дня, блок «Требуют внимания» и два быстрых действия.
+        ближайший визит, сводка дня, блок «Требуют внимания» и действия кабинета.
         Это первая вкладка кабинета и экран, на который мастер попадает при запуске
         приложения (RoleLandingRoutes ведёт в кабинет).
 
         Верхняя карточка-герой называет день (TodayDateText) и держит взаимоисключающие
         состояния: первое чтение, ошибку с повтором, ближайший визит, «на сегодня всё»
         и пустой день. Заголовок-дата виден всегда, поэтому состояния не спорят за одно
-        место. Карточка «Сегодня» показывается только при ShowDaySummary: две равные
-        плитки «Сделано» и «Осталось» и кнопка «Открыть записи» внизу. Блок «Требуют
-        внимания» — Muted, как в статистике, с двумя строками-целями. Карточка-герой не
+        место. Карточка «Сегодня» показывается только при ShowDaySummary: кольцевая
+        диаграмма денежной сводки, легенда из трёх показателей и кнопка «Открыть записи»
+        внизу. Блок «Требуют внимания» — Muted, как в статистике, с двумя строками-целями.
+        Карточка-герой не
         нажимается: переход в «Записи» есть только у кнопки в «Сегодня» и у строк
         внимания; второго навигационного действия в герое нет.
 
@@ -205,10 +207,13 @@
             </Border>
 
             <!--
-                Карточка «Сегодня»: две равные плитки — «Сделано» и «Осталось».
-                Деньги — главное число (GeistSemiBold 22), число визитов — вторая строка.
-                Плитки Muted внутри белой карточки с рамкой Border; высота 88 pt, как у
-                плиток статистики, чтобы обе колонки оставались одной высоты.
+                Карточка «Сегодня»: кольцевая диаграмма денежной сводки из трёх
+                показателей — «Сделано», «Осталось» и «Отмена». Кольцо рисует
+                DayDonutView (нейтральная дорожка Muted и три сегмента Success, Primary,
+                Destructive); сумма дня стоит в центре кольца и переносится, чтобы не
+                обрезаться на 320 pt. Справа — легенда из трёх строк: цветная точка,
+                подпись со счётчиком и сумма. Кольцо декоративно и исключено из дерева
+                доступности; легенда и сумма в центре читаются диктором.
                 Кнопка «Открыть записи» живёт здесь, а не в карточке-герое.
             -->
             <Border
@@ -225,63 +230,164 @@
                         Text="{loc:Translate Key='Сегодня'}" />
 
                     <Grid
-                        ColumnDefinitions="*,*"
-                        ColumnSpacing="10">
+                        ColumnDefinitions="Auto,*"
+                        ColumnSpacing="12">
 
-                        <!-- Сделано: деньги и визиты. -->
-                        <Border
-                            BackgroundColor="{AppThemeBinding Light={StaticResource Muted}, Dark={StaticResource MutedDark}}"
-                            MinimumHeightRequest="88"
-                            Padding="12"
-                            Stroke="Transparent"
-                            StrokeShape="RoundRectangle 10"
-                            StrokeThickness="0">
-                            <VerticalStackLayout Spacing="2">
+                        <!--
+                            Кольцо и сумма дня в центре. Кольцо рисуется GraphicsView и
+                            не принимает касания; сумма — обычная Label, поэтому
+                            остаётся читаемой для диктора. Ширина Label меньше
+                            внутреннего диаметра кольца, а перенос строк не даёт длинной
+                            сумме вылезти за кольцо.
+                        -->
+                        <Grid
+                            HeightRequest="112"
+                            VerticalOptions="Center"
+                            WidthRequest="112">
+                            <controls:DayDonutView
+                                AutomationProperties.ExcludedWithChildren="True"
+                                CancelledColor="{AppThemeBinding Light={StaticResource Destructive}, Dark={StaticResource DestructiveDark}}"
+                                CancelledShare="{Binding CancelledShare}"
+                                DoneColor="{AppThemeBinding Light={StaticResource Success}, Dark={StaticResource SuccessDark}}"
+                                DoneShare="{Binding DoneShare}"
+                                HeightRequest="112"
+                                InputTransparent="True"
+                                RemainingColor="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource PrimaryDark}}"
+                                RemainingShare="{Binding RemainingShare}"
+                                TrackColor="{AppThemeBinding Light={StaticResource Muted}, Dark={StaticResource MutedDark}}"
+                                WidthRequest="112" />
+                            <Label
+                                FontFamily="GeistSemiBold"
+                                FontSize="14"
+                                HorizontalOptions="Center"
+                                HorizontalTextAlignment="Center"
+                                LineBreakMode="WordWrap"
+                                Text="{Binding TotalMoneyText}"
+                                VerticalOptions="Center"
+                                VerticalTextAlignment="Center"
+                                WidthRequest="70" />
+                        </Grid>
+
+                        <!-- Легенда: по строке на показатель, деньги и счётчик. -->
+                        <VerticalStackLayout
+                            Grid.Column="1"
+                            Spacing="10"
+                            VerticalOptions="Center">
+
+                            <!-- Сделано. -->
+                            <Grid
+                                ColumnDefinitions="Auto,*"
+                                ColumnSpacing="8"
+                                RowDefinitions="Auto,Auto">
+                                <Border
+                                    AutomationProperties.ExcludedWithChildren="True"
+                                    BackgroundColor="{AppThemeBinding Light={StaticResource Success}, Dark={StaticResource SuccessDark}}"
+                                    HeightRequest="10"
+                                    InputTransparent="True"
+                                    Margin="0,4,0,0"
+                                    Stroke="Transparent"
+                                    StrokeShape="RoundRectangle 5"
+                                    StrokeThickness="0"
+                                    VerticalOptions="Start"
+                                    WidthRequest="10" />
                                 <Label
+                                    Grid.Column="1"
                                     FontSize="12"
                                     LineBreakMode="WordWrap"
-                                    Text="{loc:Translate Key='Сделано'}"
-                                    TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
+                                    TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}">
+                                    <Label.FormattedText>
+                                        <FormattedString>
+                                            <Span Text="{loc:Translate Key='Сделано'}" />
+                                            <Span Text=" · " />
+                                            <Span Text="{Binding DoneVisitsText}" />
+                                        </FormattedString>
+                                    </Label.FormattedText>
+                                </Label>
                                 <Label
+                                    Grid.Row="1"
+                                    Grid.Column="1"
                                     FontFamily="GeistSemiBold"
-                                    FontSize="22"
+                                    FontSize="15"
                                     LineBreakMode="WordWrap"
                                     Text="{Binding DoneMoneyText}" />
-                                <Label
-                                    FontSize="12"
-                                    LineBreakMode="WordWrap"
-                                    Text="{Binding DoneVisitsText}"
-                                    TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
-                            </VerticalStackLayout>
-                        </Border>
+                            </Grid>
 
-                        <!-- Осталось: деньги и визиты. -->
-                        <Border
-                            Grid.Column="1"
-                            BackgroundColor="{AppThemeBinding Light={StaticResource Muted}, Dark={StaticResource MutedDark}}"
-                            MinimumHeightRequest="88"
-                            Padding="12"
-                            Stroke="Transparent"
-                            StrokeShape="RoundRectangle 10"
-                            StrokeThickness="0">
-                            <VerticalStackLayout Spacing="2">
+                            <!-- Осталось. -->
+                            <Grid
+                                ColumnDefinitions="Auto,*"
+                                ColumnSpacing="8"
+                                RowDefinitions="Auto,Auto">
+                                <Border
+                                    AutomationProperties.ExcludedWithChildren="True"
+                                    BackgroundColor="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource PrimaryDark}}"
+                                    HeightRequest="10"
+                                    InputTransparent="True"
+                                    Margin="0,4,0,0"
+                                    Stroke="Transparent"
+                                    StrokeShape="RoundRectangle 5"
+                                    StrokeThickness="0"
+                                    VerticalOptions="Start"
+                                    WidthRequest="10" />
                                 <Label
+                                    Grid.Column="1"
                                     FontSize="12"
                                     LineBreakMode="WordWrap"
-                                    Text="{loc:Translate Key='Осталось'}"
-                                    TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
+                                    TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}">
+                                    <Label.FormattedText>
+                                        <FormattedString>
+                                            <Span Text="{loc:Translate Key='Осталось'}" />
+                                            <Span Text=" · " />
+                                            <Span Text="{Binding RemainingVisitsText}" />
+                                        </FormattedString>
+                                    </Label.FormattedText>
+                                </Label>
                                 <Label
+                                    Grid.Row="1"
+                                    Grid.Column="1"
                                     FontFamily="GeistSemiBold"
-                                    FontSize="22"
+                                    FontSize="15"
                                     LineBreakMode="WordWrap"
                                     Text="{Binding RemainingMoneyText}" />
+                            </Grid>
+
+                            <!-- Отмена. -->
+                            <Grid
+                                ColumnDefinitions="Auto,*"
+                                ColumnSpacing="8"
+                                RowDefinitions="Auto,Auto">
+                                <Border
+                                    AutomationProperties.ExcludedWithChildren="True"
+                                    BackgroundColor="{AppThemeBinding Light={StaticResource Destructive}, Dark={StaticResource DestructiveDark}}"
+                                    HeightRequest="10"
+                                    InputTransparent="True"
+                                    Margin="0,4,0,0"
+                                    Stroke="Transparent"
+                                    StrokeShape="RoundRectangle 5"
+                                    StrokeThickness="0"
+                                    VerticalOptions="Start"
+                                    WidthRequest="10" />
                                 <Label
+                                    Grid.Column="1"
                                     FontSize="12"
                                     LineBreakMode="WordWrap"
-                                    Text="{Binding RemainingVisitsText}"
-                                    TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
-                            </VerticalStackLayout>
-                        </Border>
+                                    TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}">
+                                    <Label.FormattedText>
+                                        <FormattedString>
+                                            <Span Text="{loc:Translate Key='Отмена'}" />
+                                            <Span Text=" · " />
+                                            <Span Text="{Binding CancelledVisitsText}" />
+                                        </FormattedString>
+                                    </Label.FormattedText>
+                                </Label>
+                                <Label
+                                    Grid.Row="1"
+                                    Grid.Column="1"
+                                    FontFamily="GeistSemiBold"
+                                    FontSize="15"
+                                    LineBreakMode="WordWrap"
+                                    Text="{Binding CancelledMoneyText}" />
+                            </Grid>
+                        </VerticalStackLayout>
                     </Grid>
 
                     <!-- Полноширинная вторичная кнопка: 48 pt, Secondary/SecondaryForeground. -->

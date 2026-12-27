@@ -209,6 +209,40 @@ public sealed class LocalizationTests
         Assert.Equal(expected, Loc.Plural(PluralKey.PendingBookings, count));
     }
 
+    [Theory]
+    [InlineData(1, "1 отмена")]
+    [InlineData(2, "2 отмены")]
+    [InlineData(5, "5 отмен")]
+    [InlineData(11, "11 отмен")]
+    [InlineData(21, "21 отмена")]
+    public void Plural_Cancellations_Russian_UsesThreeForms(int count, string expected)
+    {
+        using var _ = UseLocale(Locale.Ru);
+
+        Assert.Equal(expected, Loc.Plural(PluralKey.Cancellations, count));
+    }
+
+    [Theory]
+    [InlineData(1, "1 cancellation")]
+    [InlineData(2, "2 cancellations")]
+    public void Plural_Cancellations_English_UsesSingularAndPlural(int count, string expected)
+    {
+        using var _ = UseLocale(Locale.En);
+
+        Assert.Equal(expected, Loc.Plural(PluralKey.Cancellations, count));
+    }
+
+    [Fact]
+    public void DaySummaryLabels_English_KeepExistingMapping()
+    {
+        using var _ = UseLocale(Locale.En);
+
+        // «Отмена» — подпись кнопки Cancel; легенда графика использует тот же ключ.
+        Assert.Equal("Cancel", Loc.T("Отмена"));
+        Assert.Equal("Done", Loc.T("Сделано"));
+        Assert.Equal("Remaining", Loc.T("Осталось"));
+    }
+
     [Fact]
     public async Task SetLocale_PersistsChoiceAndRaisesEvent()
     {

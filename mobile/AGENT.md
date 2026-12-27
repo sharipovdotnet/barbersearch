@@ -30,9 +30,9 @@ or reopens customer support requests in «Обращения». An administrator
 app launch and after sign-in.
 
 The professional cabinet is on the phone for a barber: one screen with six sections — «Главная»
-(the date, the current or next visit, today's «Сделано»/«Осталось» tiles and the
-«Требуют внимания» block), client bookings, statistics, the weekly schedule, the places of work
-and the public card. Its own fixed bottom bar has five primary tabs —
+(the date, the current or next visit, today's donut summary of «Сделано», «Осталось» and
+«Отмена» and the «Требуют внимания» block), client bookings, statistics, the weekly schedule,
+the places of work and the public card. Its own fixed bottom bar has five primary tabs —
 «Главная», «Записи», «Статистика», «Расписание» and «Ещё» — where the «Ещё» menu reaches «Салоны»,
 «Профиль» and the «Мой кабинет» exit. The cabinet is opened from «Профиль»; a barber also lands
 there at app launch and after sign-in, so the cabinet opens on its landing screen «Главная», while
@@ -1163,19 +1163,27 @@ base addresses, `ProductionEndpoints` the production one.
   status, remaining or countdown timing, the time range, the client and «service · salon» —
   otherwise «На сегодня всё» / «Следующих визитов нет», otherwise the empty-day text with its hint.
   There is no «Ещё сегодня» preview and no second navigation action in the hero; the card itself is
-  not tappable. The «Сегодня» card shows two tiles, «Сделано» (Completed today, the sum of prices)
-  and «Осталось» (Pending/Confirmed today whose `EndAt` is still ahead, the sum of prices), and
-  «Открыть записи», which moved here from the hero and switches the cabinet to Bookings. The
-  «Требуют внимания» block lists today's Pending bookings needing confirmation and today's
+  not tappable. The «Сегодня» card shows a donut of today's money: a neutral track and three
+  segments for «Сделано» (Completed today, the sum of prices), «Осталось» (Pending/Confirmed
+  today whose `EndAt` is still ahead, the sum of prices) and «Отмена» (Cancelled today, the sum
+  of prices; NoShow is ignored), split by the three monetary shares, with the total in the
+  middle. A legend beside the ring has three rows — a coloured dot, the label with its count
+  (`Visits` for Done/Remaining, the `Cancellations` plural key for Cancelled) and the money —
+  and wraps on narrow screens instead of truncating. The ring is decorative and excluded from
+  the accessibility tree; the legend and centre total stay readable. The card has no tiles;
+  «Открыть записи», which moved here from the hero and switches the cabinet to Bookings, stays
+  under the summary. The «Требуют внимания» block lists today's Pending bookings needing
+  confirmation and today's
   Confirmed visits whose time has passed but are not closed; both rows lead to «Записи». A past
-  Pending visit counts as pending, not as unclosed; Cancelled and NoShow are ignored. Home reads
-  both `upcoming` and `past` scopes with page size 50, follows cursors up to 20 pages per scope,
+  Pending visit counts as pending, not as unclosed; Cancelled and NoShow never reach attention.
+  Home reads both `upcoming` and `past` scopes with page size 50, follows cursors up to 20 pages per scope,
   deduplicates by id (the `upcoming` row wins) and runs the reads concurrently; a failure of either
   scope fails the whole load, with the same error and auto-retry states. The profile read stays
   concurrent and non-fatal: a failure keeps the previous name — the generic «Здравствуйте» until a
   name is known — and the previous verification state, and never becomes an error, while only the
   bookings reads can fail the section because without them there is nothing to show. An empty day
-  has no Completed, Pending or Confirmed booking; a retryable failure arms its `AutoRetryLoop`
+  has no Completed, Pending, Confirmed or Cancelled booking (a day with only NoShow stays empty);
+  a retryable failure arms its `AutoRetryLoop`
   (with «Пробуем снова…») only while the section is active; the first load shows a spinner, an
   empty day says «На сегодня записей нет.» with its hint, and after a failed first load «Повторить»
   retries immediately. There is no offline cache for Home: the day is read live, and a stale day
@@ -1190,9 +1198,14 @@ base addresses, `ProductionEndpoints` the production one.
   `BarberHomeView` and `BarberHomeViewModel` (both transient in `MauiProgram`) use the existing
   tokens and helpers; the hero helpers live in `BarberCabinetText`, the date uses
   `SalonClock.FormatDateCapitalized`, and the tab keeps the `Controls/CabinetIcons.House` lucide
-  `house` mark. Localization adds the hero and tile labels and the `PendingBookings` plural key
-  beside the existing Home keys. The `IBarberCabinetSection` contract is unchanged. Tests total
-  4722; the Android build with `-p:LocalBackend=true` is 0 warnings / 0 errors.
+  `house` mark. The donut is `Controls/DayDonutView`, a `GraphicsView` with an `IDrawable`; its
+  shares come from `DoneShare`/`RemainingShare`/`CancelledShare`, and its `Success`/`Primary`/
+  `Destructive`/`Muted` tokens (light and dark pairs) arrive by `AppThemeBinding`, so a theme
+  change repaints it without animation. Localization adds the hero labels, the `Cancellations`
+  plural key and the `PendingBookings` key beside the existing Home keys; the legend reuses the
+  existing «Сделано», «Осталось» and «Отмена» labels, and «Отмена» keeps its button translation
+  «Cancel». The `IBarberCabinetSection` contract is unchanged. Tests total 4733; the Android
+  build with `-p:LocalBackend=true` is 0 warnings / 0 errors.
 
 - **The cabinet keeps six sections behind a fixed bottom bar of five primary tabs, not a top
   segment strip or six Shell tabs.** The web cabinet keeps its navigation above the content, but on a phone

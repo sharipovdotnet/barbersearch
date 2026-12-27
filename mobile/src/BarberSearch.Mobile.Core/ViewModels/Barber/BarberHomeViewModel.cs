@@ -62,6 +62,8 @@ public sealed partial class BarberHomeViewModel : ObservableObject, IBarberCabin
     private decimal _doneMoney;
     private int _remainingCount;
     private decimal _remainingMoney;
+    private int _cancelledCount;
+    private decimal _cancelledMoney;
     private int _pendingCount;
     private int _unclosedCount;
     private bool _hasHero;
@@ -183,23 +185,26 @@ public sealed partial class BarberHomeViewModel : ObservableObject, IBarberCabin
     public bool ShowContent => !IsFirstLoading && _hasLoaded;
 
     /// <summary>
-    /// Показывать пустой день: содержимое есть, а живых записей на сегодня нет.
+    /// Показывать пустой день: содержимое есть, а записей на сегодня нет (одни неявки
+    /// не в счёт).
     /// </summary>
     /// <remarks>
-    /// Отменённые и неявки не делают день непустым: мастеру нечего делать с записью,
-    /// которой не будет.
+    /// Неявки не делают день непустым: мастеру нечего делать с записью, которой не будет.
+    /// Отмена же — третий показатель сводки дня, поэтому день с одной отменой не пуст.
     /// </remarks>
     public bool ShowEmpty => ShowContent
         && _doneCount == 0
         && _remainingCount == 0
+        && _cancelledCount == 0
         && _pendingCount == 0
         && _unclosedCount == 0;
 
     /// <summary>
-    /// Показывать сводку дня: содержимое есть и есть завершённые или оставшиеся визиты.
+    /// Показывать сводку дня: содержимое есть и есть завершённые, оставшиеся или отменённые
+    /// визиты.
     /// </summary>
     public bool ShowDaySummary => ShowContent
-        && (_doneCount > 0 || _remainingCount > 0);
+        && (_doneCount > 0 || _remainingCount > 0 || _cancelledCount > 0);
 
     /// <summary>
     /// Завершённые визиты дня: «1 визит».
@@ -220,6 +225,40 @@ public sealed partial class BarberHomeViewModel : ObservableObject, IBarberCabin
     /// Сумма оставшихся визитов дня: «4 800 ₽».
     /// </summary>
     public string RemainingMoneyText => BarberText.Price(_remainingMoney);
+
+    /// <summary>
+    /// Отменённые визиты дня: «1 отмена».
+    /// </summary>
+    public string CancelledVisitsText => Loc.Plural(PluralKey.Cancellations, _cancelledCount);
+
+    /// <summary>
+    /// Сумма отменённых визитов дня: «1 500 ₽».
+    /// </summary>
+    public string CancelledMoneyText => BarberText.Price(_cancelledMoney);
+
+    /// <summary>
+    /// Общая сумма дня: завершённые, оставшиеся и отменённые визиты.
+    /// </summary>
+    public string TotalMoneyText => BarberText.Price(TotalMoney);
+
+    /// <summary>
+    /// Денежная доля завершённых визитов в общей сумме дня, от 0 до 1.
+    /// </summary>
+    /// <remarks>
+    /// Доли считаются по деньгам, а не по числу визитов: кольцо диаграммы делит общую
+    /// сумму дня. При нулевой сумме все доли нулевые — кольцо показывает только дорожку.
+    /// </remarks>
+    public double DoneShare => ShareOf(_doneMoney);
+
+    /// <summary>
+    /// Денежная доля оставшихся визитов в общей сумме дня, от 0 до 1.
+    /// </summary>
+    public double RemainingShare => ShareOf(_remainingMoney);
+
+    /// <summary>
+    /// Денежная доля отменённых визитов в общей сумме дня, от 0 до 1.
+    /// </summary>
+    public double CancelledShare => ShareOf(_cancelledMoney);
 
     /// <summary>
     /// Есть текущий или следующий визит: карточка визита показывается.
@@ -299,6 +338,11 @@ public sealed partial class BarberHomeViewModel : ObservableObject, IBarberCabin
     /// Завершается, когда цикл повтора записей останавливается.
     /// </summary>
     internal Task HomeRetryCompletion => _homeAutoRetry.Completion;
+
+    /// <summary>
+    /// Общая сумма дня: завершённые, оставшиеся и отменённые визиты.
+    /// </summary>
+    private decimal TotalMoney => _doneMoney + _remainingMoney + _cancelledMoney;
 
     /// <inheritdoc />
     public void Initialize(Guid barberProfileId)
@@ -642,8 +686,9 @@ public sealed partial class BarberHomeViewModel : ObservableObject, IBarberCabin
     /// <remarks>
     /// <para>
     /// Записи сначала сливаются по идентификатору: «История» кладётся первой, поэтому
-    /// строка из «Ближайших» побеждает — она свежее. Отменённые и неявки не входят ни в
-    /// одно состояние: мастеру нечего делать с записью, которой не будет.
+    /// строка из «Ближайших» побеждает — она свежее. Отменённые входят третьим показателем
+    /// «Отмена» и в блок внимания не попадают, как и неявки: мастеру нечего делать с
+    /// записью, которой не будет.
     /// </para>
     /// <para>
     /// Завершённая запись — «Сделано» независимо от времени. Живые <c>Pending</c> и
@@ -671,6 +716,8 @@ public sealed partial class BarberHomeViewModel : ObservableObject, IBarberCabin
         _doneMoney = 0m;
         _remainingCount = 0;
         _remainingMoney = 0m;
+        _cancelledCount = 0;
+        _cancelledMoney = 0m;
         _pendingCount = 0;
         _unclosedCount = 0;
 
@@ -683,6 +730,10 @@ public sealed partial class BarberHomeViewModel : ObservableObject, IBarberCabin
                 case BookingStatus.Completed:
                     _doneCount++;
                     _doneMoney += booking.Price;
+                    break;
+                case BookingStatus.Cancelled:
+                    _cancelledCount++;
+                    _cancelledMoney += booking.Price;
                     break;
                 case BookingStatus.Pending:
                     _pendingCount++;
@@ -715,7 +766,7 @@ public sealed partial class BarberHomeViewModel : ObservableObject, IBarberCabin
     }
 
     /// <summary>
-    /// Кладёт сегодняшние живые записи скоупа в общий словарь по идентификатору.
+    /// Кладёт сегодняшние записи скоупа в общий словарь по идентификатору.
     /// </summary>
     /// <param name="byId">Словарь дня.</param>
     /// <param name="bookings">Записи скоупа.</param>
@@ -727,7 +778,7 @@ public sealed partial class BarberHomeViewModel : ObservableObject, IBarberCabin
     {
         foreach (var booking in bookings)
         {
-            if (booking.Status is BookingStatus.Cancelled or BookingStatus.NoShow)
+            if (booking.Status is BookingStatus.NoShow)
             {
                 continue;
             }
@@ -810,6 +861,8 @@ public sealed partial class BarberHomeViewModel : ObservableObject, IBarberCabin
         _doneMoney = 0m;
         _remainingCount = 0;
         _remainingMoney = 0m;
+        _cancelledCount = 0;
+        _cancelledMoney = 0m;
         _pendingCount = 0;
         _unclosedCount = 0;
         ClearHero();
@@ -894,6 +947,12 @@ public sealed partial class BarberHomeViewModel : ObservableObject, IBarberCabin
         OnPropertyChanged(nameof(DoneMoneyText));
         OnPropertyChanged(nameof(RemainingVisitsText));
         OnPropertyChanged(nameof(RemainingMoneyText));
+        OnPropertyChanged(nameof(CancelledVisitsText));
+        OnPropertyChanged(nameof(CancelledMoneyText));
+        OnPropertyChanged(nameof(TotalMoneyText));
+        OnPropertyChanged(nameof(DoneShare));
+        OnPropertyChanged(nameof(RemainingShare));
+        OnPropertyChanged(nameof(CancelledShare));
         OnPropertyChanged(nameof(ShowHeroVisit));
         OnPropertyChanged(nameof(HeroStatusText));
         OnPropertyChanged(nameof(HeroTimingText));
@@ -913,6 +972,18 @@ public sealed partial class BarberHomeViewModel : ObservableObject, IBarberCabin
     /// Сегодняшняя дата в поясе устройства по текущим часам.
     /// </summary>
     private DateOnly DeviceTodayNow() => DeviceToday(_timeProvider.GetUtcNow());
+
+    /// <summary>
+    /// Доля суммы в общей сумме дня; при нулевой сумме — ноль.
+    /// </summary>
+    /// <param name="money">Сумма одного показателя.</param>
+    /// <returns>Доля от 0 до 1.</returns>
+    private double ShareOf(decimal money)
+    {
+        var total = TotalMoney;
+
+        return total > 0m ? (double)(money / total) : 0d;
+    }
 
     /// <summary>
     /// Сегодняшняя дата в поясе устройства.

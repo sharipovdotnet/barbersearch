@@ -253,17 +253,22 @@ public sealed class BarberHomeViewModelTests
         Assert.Equal(Loc.Plural(PluralKey.Visits, 0), viewModel.DoneVisitsText);
         Assert.Equal(Loc.Plural(PluralKey.Visits, 0), viewModel.RemainingVisitsText);
         Assert.Equal(BarberText.Price(0m), viewModel.RemainingMoneyText);
+        Assert.Equal(Loc.Plural(PluralKey.Cancellations, 0), viewModel.CancelledVisitsText);
+        Assert.Equal(BarberText.Price(0m), viewModel.CancelledMoneyText);
+        Assert.Equal(BarberText.Price(0m), viewModel.TotalMoneyText);
+        Assert.Equal(0d, viewModel.DoneShare);
+        Assert.Equal(0d, viewModel.RemainingShare);
+        Assert.Equal(0d, viewModel.CancelledShare);
     }
 
     [Fact]
-    public async Task ActivateAsync_TerminalOnlyDay_IsEmpty()
+    public async Task ActivateAsync_NoShowOnlyDay_IsEmpty()
     {
         var harness = new Harness();
-        var cancelled = AtNow(1, BookingStatus.Cancelled, endMinutes: 0);
-        var noShow = AtNow(2, BookingStatus.NoShow, endMinutes: 0);
+        var noShow = AtNow(1, BookingStatus.NoShow, endMinutes: 0);
 
         harness.Bookings.Page = (scope, _, _, _) =>
-            Task.FromResult(scope == "past" ? Page(cancelled, noShow) : Page());
+            Task.FromResult(scope == "past" ? Page(noShow) : Page());
 
         await harness.ViewModel.ActivateAsync();
 
@@ -275,6 +280,83 @@ public sealed class BarberHomeViewModelTests
         Assert.False(viewModel.ShowNoUpcoming);
         Assert.False(viewModel.ShowHeroVisit);
         Assert.False(viewModel.ShowAttention);
+        Assert.Equal(Loc.Plural(PluralKey.Cancellations, 0), viewModel.CancelledVisitsText);
+        Assert.Equal(BarberText.Price(0m), viewModel.CancelledMoneyText);
+        Assert.Equal(BarberText.Price(0m), viewModel.TotalMoneyText);
+        Assert.Equal(0d, viewModel.DoneShare);
+        Assert.Equal(0d, viewModel.RemainingShare);
+        Assert.Equal(0d, viewModel.CancelledShare);
+    }
+
+    [Fact]
+    public async Task ActivateAsync_CancelledBookings_CountAndSumBesideDoneAndRemaining()
+    {
+        var harness = new Harness();
+        var completed = AtNow(1, BookingStatus.Completed, endMinutes: 0, price: 1500m);
+        var confirmed = Future(2, BookingStatus.Confirmed, startMinutes: 20, price: 2400m);
+        var cancelledPast = AtNow(3, BookingStatus.Cancelled, endMinutes: 0, price: 500m);
+        var cancelledUpcoming = Future(4, BookingStatus.Cancelled, startMinutes: 30, price: 200m);
+        var noShow = AtNow(5, BookingStatus.NoShow, endMinutes: 0, price: 999m);
+
+        harness.Bookings.Page = (scope, _, _, _) => Task.FromResult(scope switch
+        {
+            "upcoming" => Page(confirmed, cancelledUpcoming, noShow),
+            "past" => Page(completed, cancelledPast),
+            _ => Page(),
+        });
+
+        await harness.ViewModel.ActivateAsync();
+
+        var viewModel = harness.ViewModel;
+
+        Assert.Equal(Loc.Plural(PluralKey.Visits, 1), viewModel.DoneVisitsText);
+        Assert.Equal(BarberText.Price(1500m), viewModel.DoneMoneyText);
+        Assert.Equal(Loc.Plural(PluralKey.Visits, 1), viewModel.RemainingVisitsText);
+        Assert.Equal(BarberText.Price(2400m), viewModel.RemainingMoneyText);
+        Assert.Equal(Loc.Plural(PluralKey.Cancellations, 2), viewModel.CancelledVisitsText);
+        Assert.Equal(BarberText.Price(700m), viewModel.CancelledMoneyText);
+        Assert.Equal(BarberText.Price(4600m), viewModel.TotalMoneyText);
+        Assert.Equal(1500d / 4600d, viewModel.DoneShare, 10);
+        Assert.Equal(2400d / 4600d, viewModel.RemainingShare, 10);
+        Assert.Equal(700d / 4600d, viewModel.CancelledShare, 10);
+        Assert.Equal(
+            1d,
+            viewModel.DoneShare + viewModel.RemainingShare + viewModel.CancelledShare,
+            10);
+        Assert.False(viewModel.ShowEmpty);
+        Assert.True(viewModel.ShowDaySummary);
+        Assert.True(viewModel.ShowHeroVisit);
+        Assert.False(viewModel.ShowAttention);
+    }
+
+    [Fact]
+    public async Task ActivateAsync_CancelledOnlyDay_IsNotEmptyShowsSummaryAndNoUpcoming()
+    {
+        var harness = new Harness();
+        var cancelled = AtNow(1, BookingStatus.Cancelled, endMinutes: 0, price: 700m);
+
+        harness.Bookings.Page = (scope, _, _, _) =>
+            Task.FromResult(scope == "past" ? Page(cancelled) : Page());
+
+        await harness.ViewModel.ActivateAsync();
+
+        var viewModel = harness.ViewModel;
+
+        Assert.True(viewModel.ShowContent);
+        Assert.False(viewModel.ShowEmpty);
+        Assert.True(viewModel.ShowDaySummary);
+        Assert.True(viewModel.ShowNoUpcoming);
+        Assert.False(viewModel.ShowHeroVisit);
+        Assert.False(viewModel.ShowAttention);
+        Assert.Equal("Следующих визитов нет", viewModel.NoUpcomingText);
+        Assert.Equal(Loc.Plural(PluralKey.Visits, 0), viewModel.DoneVisitsText);
+        Assert.Equal(Loc.Plural(PluralKey.Visits, 0), viewModel.RemainingVisitsText);
+        Assert.Equal(Loc.Plural(PluralKey.Cancellations, 1), viewModel.CancelledVisitsText);
+        Assert.Equal(BarberText.Price(700m), viewModel.CancelledMoneyText);
+        Assert.Equal(BarberText.Price(700m), viewModel.TotalMoneyText);
+        Assert.Equal(0d, viewModel.DoneShare);
+        Assert.Equal(0d, viewModel.RemainingShare);
+        Assert.Equal(1d, viewModel.CancelledShare, 10);
     }
 
     [Fact]
@@ -305,6 +387,12 @@ public sealed class BarberHomeViewModelTests
         Assert.Equal(BarberText.Price(0m), viewModel.DoneMoneyText);
         Assert.Equal(Loc.Plural(PluralKey.Visits, 0), viewModel.RemainingVisitsText);
         Assert.Equal(BarberText.Price(0m), viewModel.RemainingMoneyText);
+        Assert.Equal(Loc.Plural(PluralKey.Cancellations, 0), viewModel.CancelledVisitsText);
+        Assert.Equal(BarberText.Price(0m), viewModel.CancelledMoneyText);
+        Assert.Equal(BarberText.Price(0m), viewModel.TotalMoneyText);
+        Assert.Equal(0d, viewModel.DoneShare);
+        Assert.Equal(0d, viewModel.RemainingShare);
+        Assert.Equal(0d, viewModel.CancelledShare);
         Assert.Equal(Loc.Plural(PluralKey.PendingBookings, 0), viewModel.PendingAttentionText);
         Assert.Equal(Loc.Plural(PluralKey.UnclosedVisits, 0), viewModel.UnclosedAttentionText);
         Assert.Equal(string.Empty, viewModel.HeroStatusText);
@@ -714,6 +802,12 @@ public sealed class BarberHomeViewModelTests
         Assert.Equal(BarberText.Price(0m), viewModel.DoneMoneyText);
         Assert.Equal(Loc.Plural(PluralKey.Visits, 0), viewModel.RemainingVisitsText);
         Assert.Equal(BarberText.Price(0m), viewModel.RemainingMoneyText);
+        Assert.Equal(Loc.Plural(PluralKey.Cancellations, 0), viewModel.CancelledVisitsText);
+        Assert.Equal(BarberText.Price(0m), viewModel.CancelledMoneyText);
+        Assert.Equal(BarberText.Price(0m), viewModel.TotalMoneyText);
+        Assert.Equal(0d, viewModel.DoneShare);
+        Assert.Equal(0d, viewModel.RemainingShare);
+        Assert.Equal(0d, viewModel.CancelledShare);
         Assert.Equal(Loc.Plural(PluralKey.PendingBookings, 0), viewModel.PendingAttentionText);
         Assert.Equal(Loc.Plural(PluralKey.UnclosedVisits, 0), viewModel.UnclosedAttentionText);
         Assert.Equal(string.Empty, viewModel.HeroStatusText);
@@ -768,6 +862,12 @@ public sealed class BarberHomeViewModelTests
             nameof(BarberHomeViewModel.DoneMoneyText),
             nameof(BarberHomeViewModel.RemainingVisitsText),
             nameof(BarberHomeViewModel.RemainingMoneyText),
+            nameof(BarberHomeViewModel.CancelledVisitsText),
+            nameof(BarberHomeViewModel.CancelledMoneyText),
+            nameof(BarberHomeViewModel.TotalMoneyText),
+            nameof(BarberHomeViewModel.DoneShare),
+            nameof(BarberHomeViewModel.RemainingShare),
+            nameof(BarberHomeViewModel.CancelledShare),
             nameof(BarberHomeViewModel.ShowHeroVisit),
             nameof(BarberHomeViewModel.HeroStatusText),
             nameof(BarberHomeViewModel.HeroTimingText),
@@ -813,6 +913,12 @@ public sealed class BarberHomeViewModelTests
             nameof(BarberHomeViewModel.DoneMoneyText),
             nameof(BarberHomeViewModel.RemainingVisitsText),
             nameof(BarberHomeViewModel.RemainingMoneyText),
+            nameof(BarberHomeViewModel.CancelledVisitsText),
+            nameof(BarberHomeViewModel.CancelledMoneyText),
+            nameof(BarberHomeViewModel.TotalMoneyText),
+            nameof(BarberHomeViewModel.DoneShare),
+            nameof(BarberHomeViewModel.RemainingShare),
+            nameof(BarberHomeViewModel.CancelledShare),
             nameof(BarberHomeViewModel.ShowHeroVisit),
             nameof(BarberHomeViewModel.HeroStatusText),
             nameof(BarberHomeViewModel.HeroTimingText),
@@ -867,6 +973,44 @@ public sealed class BarberHomeViewModelTests
         Assert.True(viewModel.ShowContent);
         Assert.Equal(Loc.Plural(PluralKey.Visits, 2), viewModel.RemainingVisitsText);
         Assert.Equal(BarberText.Price(5400m), viewModel.RemainingMoneyText);
+    }
+
+    [Fact]
+    public async Task AutoRefreshAsync_NewCancellation_UpdatesSummaryAndNotifies()
+    {
+        var harness = new Harness();
+        var confirmed = Future(1, BookingStatus.Confirmed, startMinutes: 20, price: 2400m);
+        var cancelled = AtNow(2, BookingStatus.Cancelled, endMinutes: 0, price: 600m);
+
+        harness.Bookings.Page = (scope, _, _, _) =>
+            Task.FromResult(scope == "upcoming" ? Page(confirmed) : Page());
+
+        await harness.ViewModel.ActivateAsync();
+
+        var viewModel = harness.ViewModel;
+        var names = new List<string?>();
+
+        viewModel.PropertyChanged += (_, eventArgs) => names.Add(eventArgs.PropertyName);
+
+        harness.Bookings.Page = (scope, _, _, _) => Task.FromResult(scope switch
+        {
+            "upcoming" => Page(confirmed, cancelled),
+            _ => Page(),
+        });
+
+        await viewModel.AutoRefreshAsync();
+
+        Assert.Equal(Loc.Plural(PluralKey.Cancellations, 1), viewModel.CancelledVisitsText);
+        Assert.Equal(BarberText.Price(600m), viewModel.CancelledMoneyText);
+        Assert.Equal(BarberText.Price(3000m), viewModel.TotalMoneyText);
+        Assert.Equal(0.8d, viewModel.RemainingShare, 10);
+        Assert.Equal(0.2d, viewModel.CancelledShare, 10);
+        Assert.Contains(nameof(BarberHomeViewModel.CancelledVisitsText), names);
+        Assert.Contains(nameof(BarberHomeViewModel.CancelledMoneyText), names);
+        Assert.Contains(nameof(BarberHomeViewModel.TotalMoneyText), names);
+        Assert.Contains(nameof(BarberHomeViewModel.DoneShare), names);
+        Assert.Contains(nameof(BarberHomeViewModel.RemainingShare), names);
+        Assert.Contains(nameof(BarberHomeViewModel.CancelledShare), names);
     }
 
     [Fact]

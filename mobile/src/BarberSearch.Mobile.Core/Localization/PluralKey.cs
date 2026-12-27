@@ -62,6 +62,11 @@ public enum PluralKey
     Visits,
 
     /// <summary>
+    /// Отмены в сводке «Главной»: «1 отмена», «2 отмены», «5 отмен».
+    /// </summary>
+    Cancellations,
+
+    /// <summary>
     /// Попытки подтверждения личности: «1 попытка», «2 попытки», «5 попыток».
     /// </summary>
     Attempts,
