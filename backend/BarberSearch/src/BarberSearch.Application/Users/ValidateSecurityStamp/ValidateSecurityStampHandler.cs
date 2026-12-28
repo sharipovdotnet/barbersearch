@@ -11,8 +11,15 @@ namespace BarberSearch.Application.Users.ValidateSecurityStamp;
 /// <remarks>
 /// <para>
 /// Обращается к репозиторию ровно один раз — <see cref="IUserRepository.GetSecurityStampAsync"/>,
-/// который читает узкий <c>SELECT is_active, security_stamp … WHERE id = …</c> без <c>Include</c>
-/// и без отслеживания (R-11). Агрегат пользователя и коллекция избранного не загружаются.
+/// который читает узкий <c>SELECT is_active, security_stamp, is_email_verified,
+/// email_verification_deadline … WHERE id = …</c> без <c>Include</c> и без отслеживания (R-11).
+/// Агрегат пользователя и коллекция избранного не загружаются.
+/// </para>
+/// <para>
+/// Помимо активности и отпечатка проверяется обязательное подтверждение email: если адрес
+/// не подтверждён и срок <c>EmailVerificationDeadline</c> наступил, уже выданные JWT и cookie
+/// перестают приниматься. «Сейчас» берётся из <see cref="TimeProvider"/>: в тестах время
+/// управляемое. После подтверждения адреса срок очищается, и следующий же запрос проходит.
 /// </para>
 /// <para>
 /// «Пользователь не найден», «деактивирован» и «отпечаток устарел» — это не ошибки запроса,
@@ -25,19 +32,24 @@ namespace BarberSearch.Application.Users.ValidateSecurityStamp;
 public class ValidateSecurityStampHandler : IQueryHandler<bool, ValidateSecurityStampQuery>
 {
     private readonly IUserRepository _users;
+    private readonly TimeProvider _timeProvider;
     private readonly ILogger<ValidateSecurityStampHandler> _logger;
 
     public ValidateSecurityStampHandler(
         IUserRepository users,
+        TimeProvider timeProvider,
         ILogger<ValidateSecurityStampHandler> logger)
     {
+        ArgumentNullException.ThrowIfNull(timeProvider);
+
         _users = users;
+        _timeProvider = timeProvider;
         _logger = logger;
     }
 
     /// <summary>
-    /// Возвращает <c>true</c>, только если пользователь существует, активен и его
-    /// <c>SecurityStamp</c> совпадает с предъявленным.
+    /// Возвращает <c>true</c>, только если пользователь существует, активен, его
+    /// <c>SecurityStamp</c> совпадает с предъявленным и доступ не закрыт неподтверждённым email.
     /// </summary>
     public async Task<Result<bool, Failure>> Handle(
         ValidateSecurityStampQuery query,
@@ -69,6 +81,15 @@ public class ValidateSecurityStampHandler : IQueryHandler<bool, ValidateSecurity
         {
             _logger.LogWarning(
                 "Security stamp check failed: the token of user {UserId} is stale.",
+                query.UserId);
+
+            return false;
+        }
+
+        if (stamp.IsEmailVerificationExpired(_timeProvider.GetUtcNow()))
+        {
+            _logger.LogWarning(
+                "Security stamp check failed: the email verification deadline of user {UserId} has expired.",
                 query.UserId);
 
             return false;

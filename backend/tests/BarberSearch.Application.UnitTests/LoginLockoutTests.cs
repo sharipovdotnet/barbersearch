@@ -140,6 +140,74 @@ public class LoginLockoutTests
         Assert.Equal(context.User.Id, result.Value.Id);
     }
 
+    [Fact]
+    public async Task Login_WithExpiredEmailVerification_ReturnsEmailVerificationExpired()
+    {
+        var deadline = LoginStart.AddDays(3);
+        var context = CreateContext(emailVerificationDeadline: deadline);
+        context.Clock.UtcNow = deadline;
+
+        var updateCallsBefore = context.Repository.UpdateCallCount;
+
+        var result = await context.Handler.Handle(
+            new LoginUserCommand(context.User.Email.Value, CorrectPassword),
+            CancellationToken.None);
+
+        AssertFailure(result, "auth.login.emailVerificationExpired");
+        Assert.Equal(ErrorType.UNAUTHORIZED, result.Error.Errors[0].Type);
+
+        // Вход не записан: ни LastLoginAt, ни сохранения, ни нового security stamp.
+        Assert.Null(context.User.LastLoginAt);
+        Assert.Equal(updateCallsBefore, context.Repository.UpdateCallCount);
+    }
+
+    [Fact]
+    public async Task Login_WithExpiredEmailVerificationAndWrongPassword_ReturnsInvalidCredentials()
+    {
+        var deadline = LoginStart.AddDays(3);
+        var context = CreateContext(emailVerificationDeadline: deadline);
+        context.Clock.UtcNow = deadline;
+
+        var result = await context.Handler.Handle(
+            new LoginUserCommand(context.User.Email.Value, "wrong-password"),
+            CancellationToken.None);
+
+        // Код про подтверждение email выдаётся только при верном пароле: иначе он
+        // подсказывал бы существование аккаунта.
+        AssertFailure(result, "auth.login.invalidCredentials");
+    }
+
+    [Fact]
+    public async Task Login_BeforeEmailVerificationDeadline_Succeeds()
+    {
+        var deadline = LoginStart.AddDays(3);
+        var context = CreateContext(emailVerificationDeadline: deadline);
+        context.Clock.UtcNow = deadline.AddTicks(-1);
+
+        var result = await context.Handler.Handle(
+            new LoginUserCommand(context.User.Email.Value, CorrectPassword),
+            CancellationToken.None);
+
+        Assert.True(result.IsSuccess);
+        Assert.NotNull(context.User.LastLoginAt);
+    }
+
+    [Fact]
+    public async Task Login_AfterEmailConfirmed_SucceedsEvenAfterTheOldDeadline()
+    {
+        var deadline = LoginStart.AddDays(3);
+        var context = CreateContext(emailVerificationDeadline: deadline);
+        Assert.True(context.User.MarkEmailAsVerified().IsSuccess);
+        context.Clock.UtcNow = deadline.AddYears(1);
+
+        var result = await context.Handler.Handle(
+            new LoginUserCommand(context.User.Email.Value, CorrectPassword),
+            CancellationToken.None);
+
+        Assert.True(result.IsSuccess);
+        Assert.NotNull(context.User.LastLoginAt);
+    }
+
     private static async Task LockAccountAsync(TestContext context)
     {
         for (var attempt = 1; attempt <= Constants.MAX_FAILED_LOGIN_ATTEMPTS; attempt++)
@@ -166,13 +234,14 @@ public class LoginLockoutTests
         Assert.Equal(expectedCode, result.Error.Errors[0].Code);
     }
 
-    private static TestContext CreateContext()
+    private static TestContext CreateContext(DateTimeOffset? emailVerificationDeadline = null)
     {
         var user = User.Create(
             "user@example.com",
             "hash:" + CorrectPassword,
             "Ivan",
-            "Petrov").Value;
+            "Petrov",
+            emailVerificationDeadline: emailVerificationDeadline).Value;
 
         var repository = new FakeUserRepository();
         repository.Add(user);

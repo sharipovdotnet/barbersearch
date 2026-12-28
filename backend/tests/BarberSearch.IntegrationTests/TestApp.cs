@@ -428,7 +428,8 @@ public sealed class TestApp : IAsyncDisposable
     public async Task<User> CreateUserAsync(
         string email,
         UserRole role = UserRole.Customer,
-        string password = Password)
+        string password = Password,
+        DateTimeOffset? emailVerificationDeadline = null)
     {
         var hasher = new PasswordHasher<User>();
         var created = User.Create(
@@ -436,7 +437,8 @@ public sealed class TestApp : IAsyncDisposable
             hasher.HashPassword(null!, password),
             "Integration",
             "Test",
-            role);
+            role,
+            emailVerificationDeadline: emailVerificationDeadline);
 
         if (created.IsFailure)
         {

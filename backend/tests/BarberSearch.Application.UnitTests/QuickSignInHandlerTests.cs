@@ -441,6 +441,49 @@ public class QuickSignInHandlerTests
     }
 
     [Fact]
+    public async Task Unlock_WhenEmailVerificationDeadlineExpired_ReturnsFailureAndKeepsTheBinding()
+    {
+        var deadline = Now.AddDays(3);
+        var user = CreateActiveUser(deadline);
+        var context = CreateUnlockContext(user);
+        var device = CreateDevice(user.Id);
+        context.Devices.Seed(device);
+        context.Clock.UtcNow = deadline;
+
+        var result = await UnlockAsync(context, device.DeviceId, DeviceKey, Pin);
+
+        Assert.True(result.IsFailure);
+        var error = Assert.Single(result.Error.Errors);
+        Assert.Equal(ApiErrorCodes.Auth.EmailVerificationExpired, error.Code);
+        Assert.Equal(ErrorType.UNAUTHORIZED, error.Type);
+
+        // Аккаунт не «использовал» привязку: ни счётчик, ни last_used_at не меняются.
+        var stored = context.Devices.Find(device.DeviceId)!;
+        Assert.Equal(0, stored.FailedAttempts);
+        Assert.Equal(Now, stored.LastUsedAt);
+        Assert.Null(stored.RevokedAt);
+        Assert.Equal(0, context.Devices.UpdateCalls);
+    }
+
+    [Fact]
+    public async Task Unlock_AfterEmailConfirmed_SucceedsEvenAfterTheOldDeadline()
+    {
+        var deadline = Now.AddDays(3);
+        var user = CreateActiveUser(deadline);
+        var context = CreateUnlockContext(user);
+        var device = CreateDevice(user.Id);
+        context.Devices.Seed(device);
+        Assert.True(user.MarkEmailAsVerified().IsSuccess);
+        context.Clock.UtcNow = deadline.AddDays(1);
+
+        var result = await UnlockAsync(context, device.DeviceId, DeviceKey, Pin);
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal(QuickSignInUnlockStatus.Success, result.Value.Status);
+        Assert.Equal(user.Id, result.Value.User!.Id);
+    }
+
+    [Fact]
     public async Task Unlock_DoesNotWriteThePinToTheLog()
     {
         var context = CreateUnlockContext();
@@ -739,12 +782,13 @@ public class QuickSignInHandlerTests
             $"hash:{(pin ?? Pin)}{Pepper}",
             now ?? Now).Value;
 
-    private static User CreateActiveUser()
+    private static User CreateActiveUser(DateTimeOffset? emailVerificationDeadline = null)
         => User.Create(
             $"user-{Guid.NewGuid():N}@example.com",
             "hash:password",
             "Ivan",
-            "Petrov").Value;
+            "Petrov",
+            emailVerificationDeadline: emailVerificationDeadline).Value;
 
     /// <summary>
     /// Ключ устройства ровно из <see cref="Constants.QUICK_SIGN_IN_DEVICE_KEY_BYTES"/> байт.

@@ -199,6 +199,42 @@ public class RefreshTokenTests
     }
 
     [Fact]
+    public async Task Refresh_WithExpiredEmailVerification_ReturnsUnauthorized()
+    {
+        var deadline = new DateTimeOffset(2026, 10, 22, 12, 0, 0, TimeSpan.Zero);
+        var context = new Context(deadline);
+        var first = await context.IssueAsync();
+        context.Clock.UtcNow = deadline;
+
+        var result = await context.Refresher.Handle(
+            new RefreshSessionCommand(first.Token, LifetimeDays),
+            CancellationToken.None);
+
+        Assert.True(result.IsFailure);
+        Assert.Equal(ErrorType.UNAUTHORIZED, result.Error.Errors[0].Type);
+        Assert.Equal(
+            RefreshTokenErrorCodes.EmailVerificationExpired,
+            result.Error.Errors[0].Code);
+    }
+
+    [Fact]
+    public async Task Refresh_AfterEmailConfirmed_SucceedsEvenAfterTheOldDeadline()
+    {
+        var deadline = new DateTimeOffset(2026, 10, 22, 12, 0, 0, TimeSpan.Zero);
+        var context = new Context(deadline);
+        var first = await context.IssueAsync();
+        Assert.True(context.User.MarkEmailAsVerified().IsSuccess);
+        context.Clock.UtcNow = deadline.AddDays(1);
+
+        var result = await context.Refresher.Handle(
+            new RefreshSessionCommand(first.Token, LifetimeDays),
+            CancellationToken.None);
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal(context.User.Id, result.Value.User.Id);
+    }
+
+    [Fact]
     public async Task ChangeRole_RevokesAllRefreshTokens()
     {
         var context = new Context();
@@ -380,13 +416,14 @@ public class RefreshTokenTests
 
     private sealed class Context
     {
-        public Context()
+        public Context(DateTimeOffset? emailVerificationDeadline = null)
         {
             User = User.Create(
                 $"user-{Guid.NewGuid():N}@example.com",
                 "hash:password",
                 "First",
-                "Last").Value;
+                "Last",
+                emailVerificationDeadline: emailVerificationDeadline).Value;
 
             Users.Add(User);
         }

@@ -2,6 +2,7 @@ using BarberSearch.Application.Abstractions;
 using BarberSearch.Application.Common;
 using BarberSearch.Application.Users;
 using BarberSearch.Application.Users.LoginUser;
+using BarberSearch.Contracts.Common;
 using BarberSearch.Domain;
 using BarberSearch.Domain.Users;
 using CSharpFunctionalExtensions;
@@ -29,6 +30,12 @@ namespace BarberSearch.Application.QuickSignIn.UnlockQuickSignIn;
 /// <para>
 /// Неактивный аккаунт получает <c>401 auth.login.inactive</c>, как и обычный вход, при этом
 /// ни счётчик, ни <c>last_used_at</c> не меняются: сначала проверка активности, потом запись.
+/// </para>
+/// <para>
+/// Аккаунт с истёкшим сроком подтверждения email получает
+/// <c>401 auth.login.emailVerificationExpired</c>, как и обычный вход; привязка при этом
+/// не расходуется и её метки не меняются. После подтверждения адреса вход по коду снова
+/// работает: срок хранится в самом аккаунте и проверяется на каждом открытии.
 /// </para>
 /// <para>
 /// Код, ключ и хеши в журнал не попадают: в лог идёт только идентификатор привязки.
@@ -181,6 +188,18 @@ public sealed class UnlockQuickSignInHandler
                     return new Failure(Error.Unauthorized(
                         "auth.login.inactive",
                         Messages.ACCOUNT_DEACTIVATED));
+                }
+
+                if (user.IsEmailVerificationExpired(now))
+                {
+                    // Привязка тоже не расходуется: доступ закрыт не из-за кода, а из-за email.
+                    _logger.LogWarning(
+                        "Quick sign-in for device {DeviceId} was rejected: the email verification deadline has expired.",
+                        device.DeviceId);
+
+                    return new Failure(Error.Unauthorized(
+                        ApiErrorCodes.Auth.EmailVerificationExpired,
+                        "Email address is not verified and access to the account is closed."));
                 }
 
                 device.ResetFailures(now);

@@ -146,7 +146,26 @@ public class User : AggregateRoot
     /// </summary>
     public string? AvatarRejectionReason { get; private set; }
 
+    /// <summary>
+    /// Подтверждён ли email. Неподтверждённый адрес блокирует доступ после
+    /// <see cref="EmailVerificationDeadline"/>: проверка входит в security-stamp на каждом
+    /// запросе и в обработчики входа, refresh-токена и быстрого входа.
+    /// </summary>
     public bool IsEmailVerified { get; private set; }
+
+    /// <summary>
+    /// Момент, начиная с которого неподтверждённый email закрывает доступ к аккаунту;
+    /// <c>null</c> — срок не задан (адрес уже подтверждён либо аккаунт создан до появления срока).
+    /// </summary>
+    /// <remarks>
+    /// Срок задаётся при создании пользователя как «сейчас + 3 дня»
+    /// (<c>EmailVerificationLifetime.GRACE_PERIOD</c>). Фонового воркера нет: блокировка
+    /// вычисляется из этого значения при каждом входе и проверке сессии, а подтверждение
+    /// адреса обнуляет срок и сразу возвращает доступ. У подтверждённого аккаунта значение
+    /// всегда <c>null</c>.
+    /// </remarks>
+    public DateTimeOffset? EmailVerificationDeadline { get; private set; }
+
     public bool IsPhoneVerified { get; private set; }
 
     public UserRole Role { get; private set; }
@@ -219,7 +238,8 @@ public class User : AggregateRoot
         string firstName,
         string lastName,
         UserRole role = UserRole.Customer,
-        UserConsent? consent = null)
+        UserConsent? consent = null,
+        DateTimeOffset? emailVerificationDeadline = null)
     {
         var errors = DomainErrors.Collect();
 
@@ -241,7 +261,8 @@ public class User : AggregateRoot
             SecurityStamp = NewSecurityStamp(),
             ConsentPolicyVersion = consent?.PolicyVersion,
             ConsentedAt = consent?.ConsentedAt,
-            ConsentIp = consent?.IpAddress
+            ConsentIp = consent?.IpAddress,
+            EmailVerificationDeadline = emailVerificationDeadline
         };
     }
 
@@ -657,10 +678,10 @@ public class User : AggregateRoot
     /// <remarks>
     /// <para>
     /// Один доменный шаг: адрес нормализуется и проверяется, затем помечается подтверждённым
-    /// (<see cref="IsEmailVerified"/> остаётся мягким флагом — вход он не блокирует), а отпечаток
-    /// учётных данных ротируется, поэтому все выданные cookie и access-токены перестают
-    /// проходить проверку. Отзыв refresh-токенов — задача Application: у домена нет доступа
-    /// к чужому агрегату.
+    /// (<see cref="IsEmailVerified"/>), срок подтверждения <see cref="EmailVerificationDeadline"/>
+    /// очищается, а отпечаток учётных данных ротируется, поэтому все выданные cookie и
+    /// access-токены перестают проходить проверку. Отзыв refresh-токенов — задача Application:
+    /// у домена нет доступа к чужому агрегату.
     /// </para>
     /// <para>
     /// Синтаксис проверяется до сравнения с текущим адресом: кривой ввод не должен получать
@@ -690,6 +711,7 @@ public class User : AggregateRoot
 
         Email = parsedEmail!;
         IsEmailVerified = true;
+        EmailVerificationDeadline = null;
 
         // Ротация stamp — единственный механизм, который гасит уже выданные cookie и
         // access-токены; без неё старая сессия пережила бы смену адреса (AGENT.md §17.10).
@@ -706,6 +728,7 @@ public class User : AggregateRoot
         }
 
         IsEmailVerified = true;
+        EmailVerificationDeadline = null;
         MarkUpdated();
 
         return DomainErrors.Ok();
@@ -841,6 +864,40 @@ public class User : AggregateRoot
     /// </remarks>
     public bool IsLockedOut(DateTimeOffset now)
         => LockoutEnd is { } lockoutEnd && lockoutEnd > now;
+
+    /// <summary>
+    /// Закрыт ли доступ к аккаунту из-за неподтверждённого email на момент <paramref name="now"/>.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Условие: адрес не подтверждён, срок задан и наступил. Сравнение нестрогое: в момент
+    /// <see cref="EmailVerificationDeadline"/> доступ уже закрыт. Подтверждённый адрес не
+    /// блокируется никогда, даже если в строке остался старый срок.
+    /// </para>
+    /// <para>
+    /// Статическая перегрузка нужна узкой проекции (<c>UserSecurityStamp</c>), которая не
+    /// материализует агрегат: у неё есть только флаг и срок, а правило должно жить в одном
+    /// месте — здесь. Часы приходят параметром, домен не читает <c>TimeProvider</c> (R-27).
+    /// </para>
+    /// </remarks>
+    /// <param name="isEmailVerified">Подтверждён ли email.</param>
+    /// <param name="emailVerificationDeadline">Срок подтверждения; <c>null</c> — срока нет.</param>
+    /// <param name="now">Текущий момент в UTC.</param>
+    public static bool IsEmailVerificationExpired(
+        bool isEmailVerified,
+        DateTimeOffset? emailVerificationDeadline,
+        DateTimeOffset now)
+        => !isEmailVerified
+           && emailVerificationDeadline is { } deadline
+           && now >= deadline;
+
+    /// <summary>
+    /// Закрыт ли доступ к этому аккаунту из-за неподтверждённого email на момент
+    /// <paramref name="now"/>.
+    /// </summary>
+    /// <param name="now">Текущий момент в UTC.</param>
+    public bool IsEmailVerificationExpired(DateTimeOffset now)
+        => IsEmailVerificationExpired(IsEmailVerified, EmailVerificationDeadline, now);
 
     /// <summary>
     /// Регистрирует неудачную попытку входа и, начиная с

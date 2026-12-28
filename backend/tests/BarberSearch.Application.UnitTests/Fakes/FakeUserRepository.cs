@@ -241,7 +241,11 @@ public sealed class FakeUserRepository : IUserRepository, IFakeTransactionPartic
         }
 
         return Task.FromResult<Result<UserSecurityStamp, Failure>>(
-            new UserSecurityStamp(user.IsActive, user.SecurityStamp));
+            new UserSecurityStamp(
+                user.IsActive,
+                user.SecurityStamp,
+                user.IsEmailVerified,
+                user.EmailVerificationDeadline));
     }
 
     /// <summary>

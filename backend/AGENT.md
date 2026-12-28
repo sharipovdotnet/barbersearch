@@ -4,8 +4,8 @@
 > Code state: **15 projects**. The slice history (R-01…R-54 and later stages) lives in the
 > commit and PR history. §9.13 lists the open minor issues only; the closed history is in
 > `CODE-REVIEW.md`.
-> Tests: **888 domain + 1520 application + 689 infrastructure** unit tests, all green locally
-> (2026-12-23); the whole integration project **501 tests** is green on a local PostgreSQL 18
+> Tests: **897 domain + 1547 application + 689 infrastructure** unit tests, all green locally
+> (2026-12-28); the whole integration project **508 tests** is green on a local PostgreSQL 18
 > via `BARBERSEARCH_TEST_POSTGRES` (the VSTest testhost cannot open its parent process handle
 > in this sandbox, so `dotnet test` runs with `-p:BaseOutputPath=<temp>`, §5.2).
 > `dotnet ef migrations has-pending-model-changes` reports no pending changes.
@@ -52,8 +52,8 @@ the repo; Application, Infrastructure and Web exist — current state in §8.
 | **Git repository root** | `D:\Projects\barbersearch` — **one level ABOVE the workspace** |
 | Remote | `https://github.com/sharipovdotnet/barbersearch.git` |
 | Default branch | `main` — the only trunk; every branch is cut from the freshly fetched `origin/main`, and no "working branch" is pinned here (§13) |
-| Domain tests | `tests\BarberSearch.Domain.UnitTests` (in the `.sln`; 888 xunit tests) |
-| Application tests | `tests\BarberSearch.Application.UnitTests` (in the `.sln`; 1520 xunit tests, fakes instead of a database) |
+| Domain tests | `tests\BarberSearch.Domain.UnitTests` (in the `.sln`; 897 xunit tests) |
+| Application tests | `tests\BarberSearch.Application.UnitTests` (in the `.sln`; 1547 xunit tests, fakes instead of a database) |
 | Infrastructure tests | `tests\BarberSearch.Infrastructure.UnitTests` (in the `.sln`; 689 xunit tests, no database) |
 | Integration tests | `tests\BarberSearch.IntegrationTests` (in the `.sln`; 501 xunit tests, real PostgreSQL via Testcontainers `postgres:18` or `BARBERSEARCH_TEST_POSTGRES`) |
 | Domain glossary | `GLOSSARY.md` at the **git root** (`D:\Projects\barbersearch\GLOSSARY.md`) |
@@ -151,7 +151,7 @@ backend/                                  ← workspace root
         │
         ├── BarberSearch.Infrastructure.Postgresql/   ← Npgsql provider, DbContext, configs, repositories
         │   ├── Configurations/           ← 32 × IEntityTypeConfiguration<T>
-        │   ├── Migrations/               ← 54 migrations + ApplicationDbContextModelSnapshot
+        │   ├── Migrations/               ← 57 migrations + ApplicationDbContextModelSnapshot
         │   ├── Repositories/             ← RepositoryBase<T> + 26 repository implementations
         │   ├── ApplicationDbContext.cs   ← 32 DbSet + ApplyConfigurationsFromAssembly + extensions
         │   ├── DependencyInjection.cs    ← AddPostgresInfrastructure / AddRepositories
@@ -1129,7 +1129,7 @@ The rules below were pushed to the application layer because the aggregate canno
 | Swagger / health | ✅ `AddOpenApi` + `UseSwaggerUI`; `/health/live`, `/health/ready` |
 | Ops | ✅ `Dockerfile`/`Dockerfile.migrations`, `docker-compose.yml`, `Directory.Build.props`, `global.json`, `.editorconfig`, CI (`.github/workflows/backend-ci.yml`: build, tests, migrations model check, образы `barbersearch-api`/`barbersearch-migrations` в GHCR + efbundle на main), deploy workflow (`.github/workflows/deploy.yml` — Environment с approval, `deploy/release.sh`); фактический выкат — отдельный шаг оператора (`DEPLOY.md`) |
 
-**Миграции (54):** `InitialCreate`, `AddRefreshTokens`, `AddSecurityStamp`,
+**Миграции (57):** `InitialCreate`, `AddRefreshTokens`, `AddSecurityStamp`,
 `AddReadIndexes`, `AddSearchKeysetIndex`, `AddCrossAggregateForeignKeys`, `NormalizeUserEmail`,
 `AddOptimisticConcurrency`, `DeferrablePrimarySalonConstraint`, `AddUrlLengthLimits`,
 `AddUserLockout`, `AddAuditLog`, `AddReviewModerationIndex`,
@@ -1146,7 +1146,8 @@ The rules below were pushed to the application layer because the aggregate canno
 `AddSpecializationCategoryAndHairServiceSpecialization`, `AddBarberProfileBuffer`, `AddSalonType`,
 `AddSalonWorkingHours`, `AddQuickSignInDevices`, `AddStringLengthLimits`,
 `ConvertEnumColumnsToNames`, `AddBarberWorkPhone`,
-`AddBarberRequestDecisionPushNotifications`, `AddSupportRequests`, `AddOutboxIdempotency`.
+`AddBarberRequestDecisionPushNotifications`, `AddSupportRequests`, `AddOutboxIdempotency`,
+`AddUserSync`, `AddBookingRescheduleIdempotency`, `AddEmailVerificationDeadline`.
 
 **`AddSalonWorkingHours` (2026-12-03).** Adds `salon_working_hours` — the salon's weekly hours, a
 child table of `salons` (`day_of_week`, `start_time`, `end_time`, `is_day_off`, `created_at`,
@@ -1214,7 +1215,8 @@ for it is a separate decision (§15.2), and the current query relies on the exis
 `ux_email_verification_tokens_active` (`UNIQUE (user_id) WHERE consumed_at IS NULL AND
 revoked_at IS NULL`) и `ix_email_verification_tokens_expires_at`. Открытый токен не хранится —
 только SHA-256; TTL 24 часа, кулдаун переотправки 60 секунд, ретенция уборки 30 дней. Backfill не
-нужен: таблица новая, существующие аккаунты остаются неподтверждёнными (мягкий флаг, §3.1).
+нужен: таблица новая; срок подтверждения существующих неподтверждённых аккаунтов задаёт
+отдельная миграция `AddEmailVerificationDeadline` (§17.16).
 `Down` удаляет таблицу. Проверено накатом, откатом и повторным накатом на локальной
 `barbersearch` (§17.11).
 
@@ -1427,6 +1429,12 @@ max-age=0, must-revalidate` и сильный `ETag` (issue-90, §17.15), все
 Backfill не нужен: таблицы новые, существующие таблицы не меняются; `Down` удаляет
 `support_messages`, затем `support_requests`. Обращения и сообщения в `audit_log` не входят;
 подробности модели, API, Telegram-пинга и ретенции — §22.
+
+**`AddEmailVerificationDeadline` (2026-12-28, обязательное подтверждение email).** Добавляет
+`users.email_verification_deadline timestamptz NULL`. Backfill задаёт
+`NOW() + INTERVAL '3 days'` существующим неподтверждённым пользователям (`is_email_verified =
+FALSE`) — трёхдневное окно отсчитывается от деплоя, — а подтверждённым оставляет `NULL`.
+`Down` удаляет колонку. Подробности — §17.16.
 
 **Границы слоёв:** `Domain` не знает EF Core, ASP.NET и JSON; `Application` — команды, запросы
 и абстракции репозиториев; `Infrastructure` — EF-конфигурации, миграции и реализации;
@@ -3038,7 +3046,7 @@ Conventions:
   `consentPolicyVersion`/`consentedAt`, the consent fields are deliberately outside the `User`
   audit allowlist (the journal is a change log, not a consent registry), and no log line carries
   the registration body or the IP.
-- **Email verification (2026-11-09, slice email-verification).** Two endpoints, both under the
+- **Email verification (2026-11-09, slice email-verification).** Three endpoints, all under the
   `auth` rate limit (10/min per IP). `POST api/auth/email-verification` is a cookie mutation of the
   signed-in user: the id comes from `sub` (`ICurrentUser.RequireUserId`), it keeps the global
   antiforgery filter, and it answers `204` on success. `POST api/auth/email-verification/confirm`
@@ -3057,8 +3065,18 @@ Conventions:
   calls the request command after a successful `CreateUser` and **ignores** its failure (warning
   only): the response contract stays `201 { id }` and registration works on a server without
   mail. The admin endpoint `POST api/users/{id}/email-verification` is unchanged — it remains the
-  manual bypass. The `VerifiedEmail` policy is still declared but applied to no endpoint: the flag
-  is soft (§3.1). Flow, TTL/cooldown, transaction and cleanup are in §17.11.
+  manual bypass and also clears the deadline (2026-12-28). The anonymous
+  `POST api/auth/email-verification/resend` (`{ email }`) is the recovery path for an account whose
+  3-day window has expired: `204` for any address, `409 auth.emailVerification.unavailable` only
+  when mail/`App:PublicUrl` are globally unconfigured. Since 2026-12-28 the flag is no longer soft:
+  an unverified address loses access when `EmailVerificationDeadline` arrives — `401
+  auth.login.emailVerificationExpired` on login/quick sign-in, `401
+  auth.refresh.emailVerificationExpired` on refresh, and the security-stamp validator rejects
+  already-issued JWT/cookie. The `VerifiedEmail` policy is still declared but applied to no
+  endpoint: enforcement lives in the security-stamp validator and the login/refresh/quick-sign-in
+  handlers, not in a policy. Deadline, migration/backfill, restore-on-confirm, anonymous resend and
+  admin-created accounts are in §17.16; the original flow, TTL/cooldown, transaction and cleanup
+  are in §17.11.
 - **Password reset (2026-11-09, slice password-reset).** Two anonymous endpoints, both under the
   `auth` rate limit (10/min per IP) and both with `[SkipCookieAntiforgery]`: `POST
   api/auth/password-reset` takes `{ email }` and `POST api/auth/password-reset/confirm` takes
@@ -4033,7 +4051,7 @@ activity of the barber service and takes the price from it.
 |---|---|
 | `Shared` | `ErrorType.UNAUTHORIZED` / `FORBIDDEN`, фабрики `Error.Unauthorized/Forbidden` |
 | `Domain` | `User.ChangePasswordHash` — смена пароля и перехеширование; `Users/UserConsent` — запись согласия (#42); `RefreshTokens/RefreshToken` — хеш, срок, отзыв, `replaced_by`; `EmailVerifications/EmailVerificationToken` — одноразовый токен подтверждения email; `PasswordResets/PasswordResetToken` — одноразовый токен сброса пароля (§17.12) |
-| `Application` | `Users/IPasswordService`, `Users/PasswordVerification`, `Users/LoginUser/*`, `Users/ChangePassword/*`, `Users/Passwords/*` (`IPasswordPolicy`, `PasswordPolicy` + словарь top-10k); `Privacy/PrivacyPolicy` — текущая редакция Политики (#42); `RefreshTokens/*` — `IRefreshTokenRepository`, `RefreshTokenGenerator`, Issue/RefreshSession/Revoke handlers; `EmailVerifications/*` — токен, письмо, request/confirm/cleanup, `IEmailVerificationTokenRepository`, `IEmailSender`, `EmailOptions`; `PasswordResets/*` — `PasswordResetTokenGenerator`, `PasswordResetLifetime`, `PasswordResetMessage`, request/confirm/cleanup, `IPasswordResetTokenRepository` |
+| `Application` | `Users/IPasswordService`, `Users/PasswordVerification`, `Users/LoginUser/*`, `Users/ChangePassword/*`, `Users/Passwords/*` (`IPasswordPolicy`, `PasswordPolicy` + словарь top-10k); `Privacy/PrivacyPolicy` — текущая редакция Политики (#42); `RefreshTokens/*` — `IRefreshTokenRepository`, `RefreshTokenGenerator`, Issue/RefreshSession/Revoke handlers; `EmailVerifications/*` — токен, письмо, request/confirm/cleanup и `RequestEmailVerificationByEmail`, `IEmailVerificationTokenRepository`, `IEmailSender`, `EmailOptions`; `PasswordResets/*` — `PasswordResetTokenGenerator`, `PasswordResetLifetime`, `PasswordResetMessage`, request/confirm/cleanup, `IPasswordResetTokenRepository` |
 | `Contracts` | `Auth/Login`, `Auth/Register`, `Auth/Me`, `Auth/Csrf`, `Auth/Refresh`, `Auth/Logout`, `Auth/ChangePassword`, `Auth/EmailVerification`, `Auth/PasswordReset` |
 | `Infrastructure` | `Configurations/RefreshTokenConfiguration`, `Repositories/RefreshTokenRepository`, `Migrations/*_AddRefreshTokens`, `Migrations/*_AddUserConsent`, `Configurations/EmailVerificationTokenConfiguration`, `Repositories/EmailVerificationTokenRepository`, `Migrations/*_AddEmailVerificationTokens`, `Configurations/PasswordResetTokenConfiguration`, `Repositories/PasswordResetTokenRepository`, `Migrations/*_AddPasswordResetTokens` |
 | `Web` | `Auth/AuthOptions`, `ClaimsPrincipalFactory`, `SecurityStampValidator`, `JwtTokenIssuer`, `PasswordService`, `AuthenticationExtensions`, `AuthCookiePolicy`, `RefreshTokenCookie`, `AntiforgeryValidation`, `CookieMutationAntiforgeryFilter`, `SkipCookieAntiforgeryAttribute`, `AuthorizationExtensions`, `AuthorizationPolicies`, `AuthProblemDetails`, `ValidateAntiforgeryHeaderAttribute`, `Auth/RefreshTokenCleanupService`, `Auth/EmailVerificationTokenCleanupService`, `Auth/PasswordResetTokenCleanupService`, `Emails/EmailDispatchService`, `Controllers/AuthController`; транспорт — `BarberSearch.Infrastructure.Email/SmtpEmailSender` (§19) |
@@ -4050,16 +4068,17 @@ activity of the barber service and takes the price from it.
 
 | Метод | Маршрут | Доступ | Что делает |
 |---|---|---|---|
-| POST | `api/auth/register` | аноним, rate limit | создаёт `Customer`; роль из тела не принимается; обязателен `consentVersion` (`auth.register.consentRequired` / `auth.register.consentVersion`), сервер сам ставит UTC-время и IP; после успешного создания сам заказывает письмо, сбой почты не меняет `201 { id }` |
+| POST | `api/auth/register` | аноним, rate limit | создаёт `Customer`; роль из тела не принимается; обязателен `consentVersion` (`auth.register.consentRequired` / `auth.register.consentVersion`), сервер сам ставит UTC-время и IP; после успешного создания сам заказывает письмо, сбой почты не меняет `201 { id }`; пользователь создаётся со сроком подтверждения email `now + 3 дня` (§17.16) |
 | POST | `api/auth/email-verification` | аутентификация, rate limit, antiforgery | высылает письмо со ссылкой `/verify-email?token=…`; `409 auth.emailVerification.cooldown` / `unavailable`; письмо пишется в outbox в транзакции с токеном и уходит через диспетчер (§19) |
+| POST | `api/auth/email-verification/resend` | аноним, rate limit, без antiforgery | `{ email }` → `204` для неизвестного, неактивного, подтверждённого, пустого/кривого адреса и кулдауна (анти-энумерация); `409 auth.emailVerification.unavailable` только при глобально ненастроенных почте или `App:PublicUrl`; новый токен 24 ч существующим путём, срок подтверждения не продлевается; работает для уже заблокированного аккаунта (§17.16) |
 | POST | `api/auth/email-verification/confirm` | аноним, rate limit, без antiforgery | подтверждает адрес по токену из тела: `204`; битый/истёкший/использованный токен — `400 auth.emailVerification.invalid`; повторный клик и уже подтверждённый адрес — `204` |
 | POST | `api/auth/email-change` | аутентификация, rate limit, antiforgery | `{ newEmail, currentPassword }` → `204`; в outbox в одной транзакции с токеном пишутся два письма: ссылка `/confirm-email-change?token=…` на новый адрес и уведомление без токена на текущий; `400 user.changeEmail.newEmail` / `user.changeEmail.sameEmail` (`invalidField = "newEmail"`), `400 auth.emailChange.invalidCurrentPassword` (`invalidField = "currentPassword"`), `409 user.changeEmail.emailTaken`, `409 auth.emailChange.cooldown` / `auth.emailChange.unavailable`; адрес меняется только после перехода по ссылке |
 | POST | `api/auth/email-change/confirm` | аноним, rate limit, без antiforgery | `{ token }` → `204`; идемпотентен: повторный клик по уже применённой ссылке — тоже `204`; битый/неизвестный/просроченный/использованный/отозванный токен — `400 auth.emailChange.invalid`; занятый адрес — `409 user.changeEmail.emailTaken`; меняет адрес, помечает его подтверждённым, ротирует security stamp и отзывает все refresh-токены (все сессии завершаются, авто-входа нет) |
 | POST | `api/auth/password-reset` | аноним, rate limit, без antiforgery | `{ email }` → `204` для любого адреса (существующего, неизвестного, неактивного, пустого, кривого); тихие кулдаун 60 с и сбой SMTP — тоже `204`; `409 auth.passwordReset.unavailable` (почта или `App:PublicUrl` не настроены), `429`; письмо со ссылкой `/reset-password?token=…` действует 30 минут |
 | POST | `api/auth/password-reset/confirm` | аноним, rate limit, без antiforgery | `{ token, newPassword }` → `204`; одноразовый: повторный/неизвестный/истёкший/отозванный токен, отсутствующий или неактивный пользователь — `400 auth.passwordReset.invalid`; пароль вне политики — `400 auth.password.*` (`invalidField = "newPassword"`), токен остаётся рабочим; завершает все сессии, авто-входа нет |
-| POST | `api/auth/login` | аноним, rate limit | 200 + `accessToken` (JWT, 15 минут) + `refreshToken` (тело, `Auth:RefreshTokenDays`) |
-| POST | `api/auth/login/cookie` | аноним, rate limit, antiforgery | 204 + HttpOnly access-cookie (8 часов) + HttpOnly refresh-cookie |
-| POST | `api/auth/refresh` | аноним, rate limit; antiforgery только для cookie | ротирует refresh: cookie-ветка — 204 + новые cookie (`rememberMe` — постоянная или сессионная access-cookie), тело — 200 + новые access/refresh без cookie |
+| POST | `api/auth/login` | аноним, rate limit | 200 + `accessToken` (JWT, 15 минут) + `refreshToken` (тело, `Auth:RefreshTokenDays`); неподтверждённый email после срока — `401 auth.login.emailVerificationExpired` (§17.16) |
+| POST | `api/auth/login/cookie` | аноним, rate limit, antiforgery | 204 + HttpOnly access-cookie (8 часов) + HttpOnly refresh-cookie; неподтверждённый email после срока — тот же `401` |
+| POST | `api/auth/refresh` | аноним, rate limit; antiforgery только для cookie | ротирует refresh: cookie-ветка — 204 + новые cookie (`rememberMe` — постоянная или сессионная access-cookie), тело — 200 + новые access/refresh без cookie; просроченный срок подтверждения email — `401 auth.refresh.emailVerificationExpired` |
 | POST | `api/auth/logout` | аноним, rate limit; antiforgery только для cookie | отзывает refresh и гасит cookie; внешний клиент передаёт refresh в теле |
 | POST | `api/auth/change-password` | аутентификация; antiforgery только для cookie | меняет пароль и отзывает все refresh-токены |
 | GET | `api/auth/me` | аутентификация | claims текущего пользователя |
@@ -4218,7 +4237,9 @@ cookie и остаток refresh-срока в `TokenResponse`. Бизнес-«�
 ### 17.5 Защита
 
 - `FallbackPolicy` требует аутентификации для всего, что не помечено `[AllowAnonymous]`.
-- Политики: `AdminOnly`, `BarberOnly`, `VerifiedEmail`.
+- Политики: `AdminOnly`, `BarberOnly`, `VerifiedEmail` (объявлена, но ни к одному эндпоинту не
+  применена: обязательное подтверждение email закрывает доступ в security-stamp и обработчиках
+  входа/refresh/быстрого входа, §17.16).
 - `AdminOnly` — на `POST api/users`, `ChangeRole`, `LinkBarberProfile`, активацию/деактивацию,
   подтверждение email/телефона и `RecordLogin`. Публичная регистрация вынесена в
   `api/auth/register` и всегда создаёт `Customer`.
@@ -4309,7 +4330,9 @@ cookie и остаток refresh-срока в `TokenResponse`. Бизнес-«�
   фильтр работает как для остальных записей. `POST api/auth/email-verification/confirm`
   маркер имеет: ссылку открывают в другом браузере, ambient-идентичности нет, а секрет — сам
   токен; привязывать antiforgery-пару не к чему, это тот же случай, что у `register`.
-  Оба действия под политикой `auth` (10/мин на IP).
+  Все три действия под политикой `auth` (10/мин на IP); анонимная
+  `POST api/auth/email-verification/resend` тоже без antiforgery — адрес в теле,
+  ambient-идентичности нет (§17.16).
 - **Сброс пароля: без CSRF, без оракула.** Оба эндпоинта анонимные и оба помечены
   `[SkipCookieAntiforgery]`: `request` работает с email из тела, а не с текущей сессией, а
   `confirm` авторизуется одноразовым токеном, который открывают в другом браузере; ambient-
@@ -4402,7 +4425,10 @@ ProblemDetails (без 302), старый refresh `401`, `login` с новым �
 6. **Подтверждение email/телефона.** ✅ Email можно подтвердить самостоятельно с 2026-11-09:
    регистрация заказывает письмо со ссылкой `/verify-email?token=…`, `POST
    api/auth/email-verification/confirm` подтверждает адрес; из кабинета письмо можно
-   переотправить (`POST api/auth/email-verification`, кулдаун 60 с). Админский
+   переотправить (`POST api/auth/email-verification`, кулдаун 60 с). С 2026-12-28
+   подтверждение обязательно: неподтверждённый email после 3 дней закрывает доступ, а анонимная
+   переотправка `POST api/auth/email-verification/resend` доступна и заблокированному аккаунту
+   (§17.16). Админский
    `POST api/users/{id}/email-verification` остаётся ручным обходом. Телефон пока
    подтверждается только администратором — сценария с SMS в продукте нет.
 7. **`POST api/users/{id}/logins`** оставлен только для администратора: обычный вход фиксирует
@@ -4553,6 +4579,7 @@ WHERE id = @id AND revoked_at IS NULL` с проверкой `rowsAffected` (R-0
 без замены — `401 auth.refresh.revoked`, неизвестный — `401 auth.refresh.invalid`. Пользователь
 перечитывается на каждом refresh: деактивированный получает `401 auth.refresh.inactive`, все его
 токены отзываются, а claims нового access-токена отражают актуальную роль и `BarberProfileId`.
+Неподтверждённый email с истёкшим сроком — `401 auth.refresh.emailVerificationExpired` (§17.16).
 
 **Ветки.** Браузер: refresh в HttpOnly-cookie `barbersearch.refresh` (Development) /
 `__Host-barbersearch-refresh` (Production), `Path=/`, `Secure` вне Development, `SameSite` из
@@ -4626,18 +4653,20 @@ reuse-detection. `ExecuteDelete` идёт мимо change tracker, поэтом�
 и `security_stamp` он вызывает `ValidateSecurityStampQuery` / `ValidateSecurityStampHandler`
 (`Application/Users/ValidateSecurityStamp/`), обращений к репозиторию из Web нет. Обработчик
 делает единственный вызов `IUserRepository.GetSecurityStampAsync`, сравнивает claim с
-`User.SecurityStamp` (ordinal) и требует `IsActive`; пользователь не найден → тоже `false`.
-Запрос — узкий `SELECT is_active, security_stamp FROM users WHERE id = @id`, `AsNoTracking`,
+`User.SecurityStamp` (ordinal), требует `IsActive` и проверяет обязательное подтверждение email:
+неподтверждённый адрес с наступившим сроком (`EmailVerificationDeadline`) отклоняется (§17.16);
+пользователь не найден → тоже `false`. Запрос — узкий `SELECT is_active, security_stamp,
+is_email_verified, email_verification_deadline FROM users WHERE id = @id`, `AsNoTracking`,
 без `Include`, без материализации агрегата и без коллекции избранного (R-11). Подключён в
 `JwtBearerEvents.OnTokenValidated` и `CookieAuthenticationEvents.OnValidatePrincipal`.
-Несовпадение, отсутствие claim/пользователя или деактивация:
+Несовпадение, отсутствие claim/пользователя, деактивация или истёкший срок подтверждения email:
 
 - **JWT** — `context.Fail(...)`; `401` ProblemDetails отдаёт уже настроенный `OnChallenge`.
   `[AllowAnonymous]`-эндпоинт при этом продолжает выполняться: тело в событии не пишется.
 - **cookie** — `RejectPrincipal()` + `SignOutAsync` (cookie удаляется), `401` ProblemDetails
   формирует `OnRedirectToLogin`; 302 на страницу входа нет.
 
-Проверка — один узкий индексный SELECT двух колонок по первичному ключу на каждый
+Проверка — один узкий индексный SELECT четырёх колонок по первичному ключу на каждый
 аутентифицированный запрос, без кэша: отзыв применяется на следующем же запросе. Это осознанная
 цена: гарантия немедленного отзыва важнее сэкономленного round-trip, а TTL или интервал
 «раз в N минут» дали бы окно, в котором смена пароля/роли и деактивация ещё не действуют.
@@ -4646,10 +4675,11 @@ reuse-detection. `ExecuteDelete` идёт мимо change tracker, поэтом�
 **Ограничения.**
 - Токены и cookie, выданные до этой миграции, не содержат claim `security_stamp` и после деплоя
   отклоняются — пользователи один раз перелогинятся. Это ожидаемая цена отзыва старых сессий.
-- Проверка читает `GetSecurityStampAsync`: только `is_active` и `security_stamp`, `AsNoTracking`,
-  без `Include` и без коллекции `favorite_barbers` (R-11). Остаётся один round-trip в БД на
-  каждый аутентифицированный запрос — это принятая цена немедленного отзыва; кэш и проверка
-  «раз в N минут» сознательно не вводились (см. выше).
+- Проверка читает `GetSecurityStampAsync`: `is_active`, `security_stamp`, `is_email_verified` и
+  `email_verification_deadline` (§17.16), `AsNoTracking`, без `Include` и без коллекции
+  `favorite_barbers` (R-11). Остаётся один round-trip в БД на каждый аутентифицированный
+  запрос — это принятая цена немедленного отзыва; кэш и проверка «раз в N минут» сознательно не
+  вводились (см. выше).
 - Перехеширование пароля при входе (`LoginUserHandler` → `ChangePasswordHash`) тоже ротирует
   stamp: остальные сессии пользователя завершаются. Событие редкое и безопасное, но его нужно
   помнить.
@@ -4667,9 +4697,11 @@ reuse-detection. `ExecuteDelete` идёт мимо change tracker, поэтом�
 
 **Зачем.** Раньше адрес мог подтвердить только администратор, а писем в проекте не было вовсе.
 Срез добавляет самостоятельный сценарий: зарегистрировался → сервер сам выслал письмо → переход
-по ссылке подтверждает адрес; из кабинета письмо можно переотправить. Флаг `IsEmailVerified` —
-сигнал доверия, а не шлагбаум (§3.1): ни один эндпоинт не закрыт политикой `VerifiedEmail`,
-вход, запись и отзывы работают без подтверждения.
+по ссылке подтверждает адрес; из кабинета письмо можно переотправить. С 2026-12-28 подтверждение
+обязательно: неподтверждённый адрес закрывает доступ после трёхдневного срока
+(`EmailVerificationDeadline`), а подтверждение сразу возвращает его — §17.16. Политика
+`VerifiedEmail` по-прежнему объявлена, но ни к одному эндпоинту не применена: блокировка живёт в
+security-stamp и обработчиках входа/refresh/быстрого входа.
 
 **Схема.** Таблица `email_verification_tokens` (миграция `AddEmailVerificationTokens`):
 `id` UUIDv7 PK, `user_id` FK → `users` `ON DELETE CASCADE`, `token_hash` (`text`,
@@ -4711,8 +4743,9 @@ auth.emailVerification.cooldown`, а коллизию хеша оставляе�
 auth.emailVerification.invalid`; 2) `GetByHashAsync` → нет → тот же код; 3) пользователь по
 `token.UserId` → нет → тот же код; 4) уже подтверждён → `204` (проверка раньше срока токена:
 старая ссылка на подтверждённый адрес не отвечает 400); 5) токен истёк/использован/отозван →
-`400 invalid`; 6) в одной транзакции `user.MarkEmailAsVerified()` + `token.Consume(now)`, оба
-репозитория; 7) `204`. `user.IsActive` не проверяется: владение адресом не зависит от состояния
+`400 invalid`; 6) в одной транзакции `user.MarkEmailAsVerified()` (флаг подтверждения, срок
+`EmailVerificationDeadline = null`) + `token.Consume(now)`, оба репозитория; 7) `204`.
+`user.IsActive` не проверяется: владение адресом не зависит от состояния
 аккаунта, а деактивированный пользователь всё равно не войдёт. Гонка двух подтверждений:
 проигранный `SaveChanges` на `xmin` перечитывает пользователя, и если он уже подтверждён,
 ответ — `204`, а не `500`.
@@ -4738,7 +4771,8 @@ auth.emailVerification.invalid`; 2) `GetByHashAsync` → нет → тот же 
 само как `user.updated` с `actorUserId = null` (confirm анонимный); отдельных записей срез не
 добавляет.
 
-**Регистрация.** `POST api/auth/register` после успешного `CreateUser` вызывает
+**Регистрация.** `CreateUserHandler` ставит пользователю срок подтверждения `now + 3 дня`
+(§17.16), поэтому `POST api/auth/register` после успешного `CreateUser` вызывает
 `RequestEmailVerificationCommand` и игнорирует `Failure` (только warning в лог). Контракт
 `201 { id }` не меняется, сбой или отсутствие почты регистрацию не валят — сервер без
 настроенного `Email` полностью работоспособен.
@@ -4951,9 +4985,10 @@ email и сброса пароля: в `FailureProblemDetails` нет `ErrorType
 недоступная почта — `409`; у анонимного confirm нет ambient-идентичности, а секрет — сам
 одноразовый токен, тогда как `request` — cookie-мутация и antiforgery у неё не отключается.
 
-**Ограничения (осознанные).** 0) `IsEmailVerified` остаётся мягким флагом сигнала доверия:
-подтверждение смены его включает, но ни один эндпоинт не закрыт политикой `VerifiedEmail`, и
-вход/запись/отзывы по-прежнему работают без подтверждения. 1) Активные verification-токены **старого** адреса не отзываются:
+**Ограничения (осознанные).** 0) `IsEmailVerified` больше не мягкий флаг: неподтверждённый адрес
+после трёхдневного срока закрывает доступ (§17.16). `ChangeEmail` подтверждает новый адрес и
+очищает `EmailVerificationDeadline`, поэтому после смены адреса аккаунт не блокируется; политика
+`VerifiedEmail` по-прежнему ни к одному эндпоинту не применена. 1) Активные verification-токены **старого** адреса не отзываются:
 после смены адрес уже подтверждён, а проверка `IsEmailVerified` стоит раньше срока токена,
 поэтому повторный клик по старой ссылке отвечает `204` и ничего не меняет. 2) Ожидающий адрес в
 профиле не показывается: `pendingEmail` не добавляется, отмены заявки и предзаполнения логина нет
@@ -5199,6 +5234,55 @@ License) и Magick.NET (тяжёлый). `SkiaSharp` живёт только в 
 сценариев); всего **2102** зелёных; `has-pending-model-changes` чисто (миграций нет).
 E2E в CI против MinIO — **309 passed / 6 skipped** (`frontend-e2e`); frontend-тесты и бандл —
 frontend `AGENT.md` §15.
+
+### 17.16 Обязательное подтверждение email и 3-дневный срок (added 2026-12-28)
+
+**Срок.** `CreateUserHandler` создаёт любого пользователя (и самостоятельная регистрация, и
+админский `POST api/users`) с `EmailVerificationDeadline = now + 3 дня`
+(`EmailVerificationLifetime.GRACE_PERIOD`). Колонка `users.email_verification_deadline
+timestamptz NULL` (миграция `AddEmailVerificationDeadline`, §8) хранит срок: backfill задаёт
+`NOW() + INTERVAL '3 days'` существующим неподтверждённым (`is_email_verified = false`) — окно
+отсчитывается от деплоя, — а подтверждённым оставляет `NULL`. Пока срок не наступил,
+неподтверждённый пользователь работает как раньше; в момент срока (`now >= deadline`, сравнение
+нестрогое) доступ закрывается. Фонового воркера нет: состояние вычисляется из сохранённого
+срока при каждой проверке (`User.IsEmailVerificationExpired`, статическая перегрузка — для узкой
+проекции `UserSecurityStamp`).
+
+**Где закрывается доступ.** 1) `LoginUserHandler` — при верном пароле `401
+auth.login.emailVerificationExpired` (при неверном — прежний `auth.login.invalidCredentials`,
+существование адреса не раскрывается), то же для cookie-входа; 2) `RefreshSessionHandler` —
+`401 auth.refresh.emailVerificationExpired`; 3) `UnlockQuickSignInHandler` — `401
+auth.login.emailVerificationExpired`, привязка при этом не расходуется; 4) уже выданные JWT и
+cookie — `ValidateSecurityStampHandler` читает в узком `SELECT` ещё `is_email_verified` и
+`email_verification_deadline` (`UserSecurityStamp`) и отклоняет сессию при истёкшем сроке.
+`IsActive` и `AdminUserStatus.Unverified`/`CountUnverifiedAsync` не меняются: последние
+по-прежнему считают `is_email_verified = false`, включая просроченных.
+
+**Восстановление.** `MarkEmailAsVerified()` очищает срок (`EmailVerificationDeadline = null`) и
+сразу возвращает доступ — без воркера и без ротации stamp; так работают confirm, подтверждение
+сброса пароля и админское `POST api/users/{id}/email-verification`. `ChangeEmail` тоже ставит
+`IsEmailVerified = true` и очищает срок. Подтверждённые пользователи не блокируются никогда,
+даже если в строке остался старый срок.
+
+**Анонимная переотправка.** `POST api/v{version}/auth/email-verification/resend`
+(`ResendEmailVerificationRequest { email }`, `RequestEmailVerificationByEmailHandler`) —
+анонимный, `auth`-лимит, `[SkipCookieAntiforgery]`: пользователь с истёкшим сроком уже не может
+войти и воспользоваться авторизованной переотправкой. `204` для неизвестного, неактивного, уже
+подтверждённого, пустого/невалидного адреса и для кулдауна (анти-энумерация); `409
+auth.emailVerification.unavailable` — единственный отказ, только когда почта или `App:PublicUrl`
+не настроены глобально, и проверяется до поиска пользователя. Токен выпускается существующим
+путём (24 часа, отзыв активного, письмо в outbox в одной транзакции), срок
+`EmailVerificationDeadline` не читается и не продлевается; работает и для уже заблокированного
+аккаунта. Аутентифицированный `POST api/auth/email-verification` остаётся.
+
+**Админские аккаунты.** `POST api/users` создаёт пользователя через тот же `CreateUserHandler`,
+поэтому срок 3 дня получает и он; однако письмо подтверждения этим путём не заказывается
+автоматически (в отличие от регистрации). Пользователь может воспользоваться анонимным resend;
+админское ручное подтверждение снимает срок.
+
+**Политика.** `VerifiedEmail` по-прежнему объявлена, но не применена ни к одному эндпоинту:
+блокировка живёт в security-stamp и обработчиках входа/refresh/быстрого входа, а не в
+авторизационной политике.
 
 ---
 
@@ -5514,8 +5598,10 @@ docker compose start mailpit  # следующий тик досылает пи�
 обратным знаком: `isClientOwner && IClientSurface.IsMobileApp`. Действие сотрудника салона и
 действие клиента с веба письма не создают — там работает push. Адресат обязателен:
 подтверждённый адрес (`User.IsEmailVerified`) и непустой `Email`; неподтверждённый адрес мог
-быть введён с опечаткой, и детали чужого визита ушли бы постороннему. Нет пользователя,
-адреса или подтверждения — молчаливый пропуск, а не ошибка команды.
+быть введён с опечаткой, и детали чужого визита ушли бы постороннему. Это правило не зависит от
+обязательного подтверждения входа: в трёхдневном окне неподтверждённый аккаунт ещё действует,
+а письмо всё равно не уходит (§17.16). Нет пользователя, адреса или подтверждения — молчаливый
+пропуск, а не ошибка команды.
 
 Строка `email_outbox` пишется **после** сохранения перехода (у отмены — после `UpdateAsync`,
 у переноса — после коммита `IUnitOfWork`), в том же scope запроса. Сбой чтения снимка,
