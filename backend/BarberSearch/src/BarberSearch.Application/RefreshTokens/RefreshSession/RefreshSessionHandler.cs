@@ -126,6 +126,17 @@ public class RefreshSessionHandler : ICommandHandler<RefreshSessionResult, Refre
             return Unauthorized("auth.refresh.inactive", Messages.ACCOUNT_DEACTIVATED);
         }
 
+        if (user.IsEmailVerificationExpired(now))
+        {
+            _logger.LogWarning(
+                "Refresh attempt for user {UserId} whose email verification deadline has expired.",
+                user.Id);
+
+            return Unauthorized(
+                RefreshTokenErrorCodes.EmailVerificationExpired,
+                "Email address is not verified and access to the account is closed.");
+        }
+
         var rawToken = RefreshTokenGenerator.CreateToken();
 
         var replacementResult = RefreshToken.Create(

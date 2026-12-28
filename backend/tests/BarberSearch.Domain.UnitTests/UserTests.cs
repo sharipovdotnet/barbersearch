@@ -695,6 +695,124 @@ public class UserTests
     }
 
     [Fact]
+    public void Create_WithEmailVerificationDeadline_StoresIt()
+    {
+        var deadline = new DateTimeOffset(2026, 12, 30, 12, 0, 0, TimeSpan.Zero);
+
+        var user = User.Create(
+            "deadline@example.com",
+            "hash",
+            "Ivan",
+            "Petrov",
+            emailVerificationDeadline: deadline).Value;
+
+        Assert.Equal(deadline, user.EmailVerificationDeadline);
+        Assert.False(user.IsEmailVerified);
+    }
+
+    [Fact]
+    public void Create_WithoutEmailVerificationDeadline_LeavesItNull()
+    {
+        var user = CreateValidUser();
+
+        Assert.Null(user.EmailVerificationDeadline);
+    }
+
+    [Fact]
+    public void IsEmailVerificationExpired_AtDeadline_IsExpired()
+    {
+        var deadline = new DateTimeOffset(2026, 12, 30, 12, 0, 0, TimeSpan.Zero);
+        var user = User.Create(
+            "deadline@example.com",
+            "hash",
+            "Ivan",
+            "Petrov",
+            emailVerificationDeadline: deadline).Value;
+
+        // Граница включительная: в момент срока доступ уже закрыт.
+        Assert.True(user.IsEmailVerificationExpired(deadline));
+        Assert.True(User.IsEmailVerificationExpired(false, deadline, deadline));
+    }
+
+    [Fact]
+    public void IsEmailVerificationExpired_OneTickBeforeDeadline_IsNotExpired()
+    {
+        var deadline = new DateTimeOffset(2026, 12, 30, 12, 0, 0, TimeSpan.Zero);
+        var user = User.Create(
+            "deadline@example.com",
+            "hash",
+            "Ivan",
+            "Petrov",
+            emailVerificationDeadline: deadline).Value;
+
+        Assert.False(user.IsEmailVerificationExpired(deadline.AddTicks(-1)));
+        Assert.False(User.IsEmailVerificationExpired(false, deadline, deadline.AddTicks(-1)));
+    }
+
+    [Fact]
+    public void IsEmailVerificationExpired_VerifiedUser_IsNeverExpired()
+    {
+        var deadline = new DateTimeOffset(2026, 12, 30, 12, 0, 0, TimeSpan.Zero);
+        var user = User.Create(
+            "deadline@example.com",
+            "hash",
+            "Ivan",
+            "Petrov",
+            emailVerificationDeadline: deadline).Value;
+
+        // Даже со старым сроком в строке подтверждённый адрес не блокируется.
+        Assert.False(User.IsEmailVerificationExpired(true, deadline, deadline.AddYears(1)));
+
+        Assert.True(user.MarkEmailAsVerified().IsSuccess);
+        Assert.False(user.IsEmailVerificationExpired(deadline.AddYears(1)));
+    }
+
+    [Fact]
+    public void IsEmailVerificationExpired_WithoutDeadline_IsNotExpired()
+    {
+        var user = CreateValidUser();
+
+        Assert.False(user.IsEmailVerificationExpired(DateTimeOffset.UtcNow.AddYears(100)));
+        Assert.False(User.IsEmailVerificationExpired(false, null, DateTimeOffset.UtcNow));
+    }
+
+    [Fact]
+    public void MarkEmailAsVerified_ClearsEmailVerificationDeadline()
+    {
+        var deadline = new DateTimeOffset(2026, 12, 30, 12, 0, 0, TimeSpan.Zero);
+        var user = User.Create(
+            "deadline@example.com",
+            "hash",
+            "Ivan",
+            "Petrov",
+            emailVerificationDeadline: deadline).Value;
+
+        var result = user.MarkEmailAsVerified();
+
+        Assert.True(result.IsSuccess);
+        Assert.True(user.IsEmailVerified);
+        Assert.Null(user.EmailVerificationDeadline);
+    }
+
+    [Fact]
+    public void MarkEmailAsVerified_WhenAlreadyVerified_IsStillSuccessfulAndKeepsDeadlineNull()
+    {
+        var deadline = new DateTimeOffset(2026, 12, 30, 12, 0, 0, TimeSpan.Zero);
+        var user = User.Create(
+            "deadline@example.com",
+            "hash",
+            "Ivan",
+            "Petrov",
+            emailVerificationDeadline: deadline).Value;
+        Assert.True(user.MarkEmailAsVerified().IsSuccess);
+
+        var result = user.MarkEmailAsVerified();
+
+        Assert.True(result.IsSuccess);
+        Assert.Null(user.EmailVerificationDeadline);
+    }
+
+    [Fact]
     public void ChangePasswordHash_WithValidHash_ReplacesIt()
     {
         var user = CreateValidUser();
@@ -1009,9 +1127,28 @@ public class UserTests
 
         Assert.True(result.IsSuccess);
 
-        // Флаг остаётся мягким (§3.1): владение адресом доказано ссылкой из письма,
-        // но вход он по-прежнему не блокирует.
+        // Владение адресом доказано ссылкой из письма: флаг ставится, срок подтверждения
+        // очищается, поэтому аккаунт не закрывается по старому сроку.
         Assert.True(user.IsEmailVerified);
+    }
+
+    [Fact]
+    public void ChangeEmail_ClearsEmailVerificationDeadline()
+    {
+        var deadline = new DateTimeOffset(2026, 12, 30, 12, 0, 0, TimeSpan.Zero);
+        var user = User.Create(
+            "barber@example.com",
+            "hash",
+            "Ivan",
+            "Petrov",
+            emailVerificationDeadline: deadline).Value;
+
+        var result = user.ChangeEmail("new@example.com");
+
+        Assert.True(result.IsSuccess);
+        Assert.True(user.IsEmailVerified);
+        Assert.Null(user.EmailVerificationDeadline);
+        Assert.False(user.IsEmailVerificationExpired(deadline.AddYears(1)));
     }
 
     [Fact]

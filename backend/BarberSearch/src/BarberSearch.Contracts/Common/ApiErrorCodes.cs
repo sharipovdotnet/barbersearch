@@ -66,6 +66,17 @@ public static class ApiErrorCodes
         public const string LockedOut = "auth.login.lockedOut";
 
         /// <summary>
+        /// Вход закрыт: email не подтверждён, а срок подтверждения истёк; <c>401</c>.
+        /// </summary>
+        /// <remarks>
+        /// Возвращается только при верном пароле, как и <see cref="LockedOut"/>: при неверном
+        /// пароле закрытый аккаунт отвечает <c>auth.login.invalidCredentials</c>. Тот же код
+        /// используют быстрый вход и (отдельным кодом <c>auth.refresh.emailVerificationExpired</c>)
+        /// ротация refresh-токена. Доступ возвращается сразу после подтверждения адреса.
+        /// </remarks>
+        public const string EmailVerificationExpired = "auth.login.emailVerificationExpired";
+
+        /// <summary>
         /// Регистрация без согласия на обработку персональных данных; <c>400</c>.
         /// </summary>
         /// <remarks>

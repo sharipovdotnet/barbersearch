@@ -133,6 +133,14 @@ public class UserConfiguration : IEntityTypeConfiguration<User>
             .HasMaxLength(Constants.MAX_PHOTO_REJECTION_REASON_LENGTH);
 
         builder.Property(x => x.IsEmailVerified).HasColumnName("is_email_verified");
+
+        // Срок обязательного подтверждения email: nullable timestamptz. У подтверждённых
+        // аккаунтов и у созданных до среза значение NULL; миграция AddEmailVerificationDeadline
+        // проставляет неподтверждённым строкам запас в 3 дня от момента миграции. Индекса нет:
+        // срок читается по первичному ключу в проверке security stamp, а не сканируется запросом.
+        builder.Property(x => x.EmailVerificationDeadline)
+            .HasColumnName("email_verification_deadline");
+
         builder.Property(x => x.IsPhoneVerified).HasColumnName("is_phone_verified");
         builder.Property(x => x.Role).HasColumnName("role").HasConversion<string>();
         builder.Property(x => x.IsActive).HasColumnName("is_active");

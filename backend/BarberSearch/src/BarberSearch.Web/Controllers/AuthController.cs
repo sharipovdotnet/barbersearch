@@ -7,6 +7,7 @@ using BarberSearch.Application.EmailChanges.ConfirmEmailChange;
 using BarberSearch.Application.EmailChanges.RequestEmailChange;
 using BarberSearch.Application.EmailVerifications.ConfirmEmailVerification;
 using BarberSearch.Application.EmailVerifications.RequestEmailVerification;
+using BarberSearch.Application.EmailVerifications.RequestEmailVerificationByEmail;
 using BarberSearch.Application.PasswordResets.ConfirmPasswordReset;
 using BarberSearch.Application.PasswordResets.RequestPasswordReset;
 using BarberSearch.Application.RefreshTokens;
@@ -156,6 +157,47 @@ public class AuthController : ApiController
             new RequestEmailVerificationCommand(userId.Value),
             cancellationToken));
     }
+
+    /// <summary>
+    /// Переотправляет письмо со ссылкой подтверждения email по адресу из тела запроса.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Действие анонимное и не опирается на текущую сессию: адрес берётся из тела, а не из
+    /// <c>ICurrentUser</c>. Оно нужно заблокированному аккаунту, у которого после истечения
+    /// трёхдневного срока уже нет рабочей сессии, а токен из письма живёт 24 часа. Поэтому
+    /// <c>[SkipCookieAntiforgery]</c> обязателен и безопасен: у запроса нет
+    /// ambient-идентичности, к которой можно привязать antiforgery-пару, а секрет (одноразовый
+    /// токен) живёт только в письме. Это тот же случай, что у регистрации, подтверждения email
+    /// и сброса пароля.
+    /// </para>
+    /// <para>
+    /// Ответ <c>204</c> одинаков для существующего, несуществующего, неактивного, уже
+    /// подтверждённого, пустого и кривого адреса: по ответу нельзя выяснить, есть ли аккаунт.
+    /// Тихий кулдаун 60 секунд и сбой SMTP тоже дают <c>204</c>. Единственный отказ — глобальный
+    /// <c>409 auth.emailVerification.unavailable</c>, когда почта или <c>App:PublicUrl</c> не
+    /// настроены; он возвращается до поиска пользователя и одинаков для любого адреса, поэтому
+    /// тоже не раскрывает существование аккаунта. Настоящий <c>429</c> приходит от rate limiter.
+    /// </para>
+    /// <para>
+    /// Обработчик работает и для аккаунта, у которого трёхдневный срок подтверждения уже истёк,
+    /// и не продлевает этот срок: он снимается только переходом по ссылке. Повторная отправка
+    /// отзывает прежний активный токен и ставит в outbox письмо с новым токеном в той же
+    /// транзакции.
+    /// </para>
+    /// </remarks>
+    [AllowAnonymous]
+    [EnableRateLimiting(RateLimitSettings.AuthPolicyName)]
+    // Запрос анонимный и не несёт ambient-идентичности: привязывать токен не к чему.
+    [SkipCookieAntiforgery]
+    [HttpPost("email-verification/resend")]
+    public async Task<ActionResult> ResendEmailVerification(
+        [FromBody] ResendEmailVerificationRequest request,
+        [FromServices] ICommandHandler<RequestEmailVerificationByEmailCommand> handler,
+        CancellationToken cancellationToken)
+        => ToActionResult(await handler.Handle(
+            new RequestEmailVerificationByEmailCommand(request.Email ?? string.Empty),
+            cancellationToken));
 
     /// <summary>
     /// Подтверждает адрес электронной почты по одноразовой ссылке из письма.

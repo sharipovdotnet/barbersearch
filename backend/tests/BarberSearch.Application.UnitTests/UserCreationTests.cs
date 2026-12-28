@@ -1,4 +1,5 @@
 using System.Net;
+using BarberSearch.Application.EmailVerifications;
 using BarberSearch.Application.Privacy;
 using BarberSearch.Application.UnitTests.Fakes;
 using BarberSearch.Application.Users.CreateUser;
@@ -35,6 +36,24 @@ public class UserCreationTests
         Assert.True(result.IsSuccess);
         var user = Assert.Single(repository.Users);
         Assert.Equal("user@example.com", user.Email.Value);
+    }
+
+    [Fact]
+    public async Task Create_SetsEmailVerificationDeadlineToThreeDaysFromNow()
+    {
+        var repository = new FakeUserRepository();
+        var handler = CreateHandler(repository);
+
+        var result = await handler.Handle(
+            new CreateUserCommand("user@example.com", "hash", "Ivan", "Petrov"),
+            CancellationToken.None);
+
+        Assert.True(result.IsSuccess);
+        var user = Assert.Single(repository.Users);
+        Assert.Equal(
+            Now + EmailVerificationLifetime.GRACE_PERIOD,
+            user.EmailVerificationDeadline);
+        Assert.Equal(TimeSpan.FromDays(3), EmailVerificationLifetime.GRACE_PERIOD);
     }
 
     [Fact]

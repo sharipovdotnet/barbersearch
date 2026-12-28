@@ -2109,6 +2109,10 @@ namespace BarberSearch.Infrastructure.Postgresql.Migrations
                         .HasColumnType("citext")
                         .HasColumnName("email");
 
+                    b.Property<DateTimeOffset?>("EmailVerificationDeadline")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("email_verification_deadline");
+
                     b.Property<int>("FailedLoginAttempts")
                         .HasColumnType("integer")
                         .HasColumnName("failed_login_attempts");

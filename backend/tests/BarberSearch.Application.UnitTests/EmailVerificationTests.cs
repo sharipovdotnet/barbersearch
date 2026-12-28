@@ -3,6 +3,7 @@ using BarberSearch.Application.EmailVerifications;
 using BarberSearch.Application.EmailVerifications.CleanupEmailVerificationTokens;
 using BarberSearch.Application.EmailVerifications.ConfirmEmailVerification;
 using BarberSearch.Application.EmailVerifications.RequestEmailVerification;
+using BarberSearch.Application.EmailVerifications.RequestEmailVerificationByEmail;
 using BarberSearch.Application.Emails;
 using BarberSearch.Application.Notifications;
 using BarberSearch.Application.UnitTests.Fakes;
@@ -294,6 +295,238 @@ public class EmailVerificationTests
     }
 
     [Fact]
+    public async Task ResendByEmail_ForUnknownEmail_ReturnsSuccessAndSendsNothing()
+    {
+        var context = new Context();
+
+        var result = await context.ResendByEmail.Handle(
+            new RequestEmailVerificationByEmailCommand("unknown@example.com"),
+            CancellationToken.None);
+
+        Assert.True(result.IsSuccess);
+        Assert.Empty(context.StoredTokens);
+        Assert.Empty(context.Outbox.Messages);
+        Assert.Equal(0, context.UnitOfWork.CommitCount);
+    }
+
+    [Fact]
+    public async Task ResendByEmail_WhenRepositoryReportsInvalidEmail_ReturnsSuccessAndSendsNothing()
+    {
+        var context = new Context();
+        context.Users.GetByEmailBehavior = _ => new Failure(Error.Validation(
+            ApiErrorCodes.User.EmailInvalid,
+            "Email is invalid."));
+
+        var result = await context.ResendByEmail.Handle(
+            new RequestEmailVerificationByEmailCommand(Context.Email),
+            CancellationToken.None);
+
+        Assert.True(result.IsSuccess);
+        Assert.Empty(context.StoredTokens);
+        Assert.Empty(context.Outbox.Messages);
+    }
+
+    [Fact]
+    public async Task ResendByEmail_ForInactiveUser_ReturnsSuccessAndSendsNothing()
+    {
+        var context = new Context();
+        Assert.True(context.User.Deactivate().IsSuccess);
+
+        var result = await context.ResendByEmail.Handle(
+            new RequestEmailVerificationByEmailCommand(Context.Email),
+            CancellationToken.None);
+
+        Assert.True(result.IsSuccess);
+        Assert.Empty(context.StoredTokens);
+        Assert.Empty(context.Outbox.Messages);
+        Assert.Equal(0, context.Tokens.AddCallCount);
+    }
+
+    [Fact]
+    public async Task ResendByEmail_ForAlreadyVerifiedUser_ReturnsSuccessAndSendsNothing()
+    {
+        var context = new Context();
+        Assert.True(context.User.MarkEmailAsVerified().IsSuccess);
+
+        var result = await context.ResendByEmail.Handle(
+            new RequestEmailVerificationByEmailCommand(Context.Email),
+            CancellationToken.None);
+
+        Assert.True(result.IsSuccess);
+        Assert.Empty(context.StoredTokens);
+        Assert.Empty(context.Outbox.Messages);
+        Assert.Equal(0, context.Tokens.AddCallCount);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    public async Task ResendByEmail_WithBlankEmail_ReturnsSuccessWithoutRepositoryCalls(
+        string email)
+    {
+        var context = new Context();
+
+        var result = await context.ResendByEmail.Handle(
+            new RequestEmailVerificationByEmailCommand(email),
+            CancellationToken.None);
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal(0, context.Users.GetByEmailCallCount);
+        Assert.Empty(context.StoredTokens);
+        Assert.Empty(context.Outbox.Messages);
+    }
+
+    [Fact]
+    public async Task ResendByEmail_WithTooLongEmail_ReturnsSuccessWithoutRepositoryCalls()
+    {
+        var context = new Context();
+        var email = new string('a', 250) + "@example.com";
+
+        var result = await context.ResendByEmail.Handle(
+            new RequestEmailVerificationByEmailCommand(email),
+            CancellationToken.None);
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal(0, context.Users.GetByEmailCallCount);
+        Assert.Empty(context.StoredTokens);
+        Assert.Empty(context.Outbox.Messages);
+    }
+
+    [Theory]
+    [InlineData(false, "http://localhost:5173/")]
+    [InlineData(true, null)]
+    [InlineData(true, "   ")]
+    public async Task ResendByEmail_WhenEmailIsNotConfigured_ReturnsUnavailableBeforeUserLookup(
+        bool emailEnabled,
+        string? publicUrl)
+    {
+        var context = new Context(emailEnabled: emailEnabled, publicUrl: publicUrl);
+
+        // Даже для несуществующего адреса отказ одинаков: 409 не должен быть оракулом.
+        var result = await context.ResendByEmail.Handle(
+            new RequestEmailVerificationByEmailCommand("unknown@example.com"),
+            CancellationToken.None);
+
+        Assert.True(result.IsFailure);
+        Assert.Equal(ErrorType.CONFLICT, result.Error.Errors[0].Type);
+        Assert.Equal("auth.emailVerification.unavailable", result.Error.Errors[0].Code);
+        Assert.Equal(0, context.Users.GetByEmailCallCount);
+        Assert.Empty(context.StoredTokens);
+        Assert.Empty(context.Outbox.Messages);
+    }
+
+    [Fact]
+    public async Task ResendByEmail_WithinCooldown_ReturnsSuccessAndSendsNothing()
+    {
+        var context = new Context();
+        context.SeedToken(Now.AddSeconds(-59));
+
+        var result = await context.ResendByEmail.Handle(
+            new RequestEmailVerificationByEmailCommand(Context.Email),
+            CancellationToken.None);
+
+        Assert.True(result.IsSuccess);
+        Assert.Single(context.StoredTokens);
+        Assert.Empty(context.Outbox.Messages);
+        Assert.Equal(0, context.Tokens.AddCallCount);
+        Assert.Equal(0, context.UnitOfWork.CommitCount);
+    }
+
+    [Fact]
+    public async Task ResendByEmail_ForEligibleUnverifiedUser_QueuesTokenAndLetterInOneTransaction()
+    {
+        var context = new Context();
+
+        var result = await context.ResendByEmail.Handle(
+            new RequestEmailVerificationByEmailCommand($"  {Context.Email.ToUpperInvariant()}  "),
+            CancellationToken.None);
+
+        Assert.True(result.IsSuccess);
+
+        // Адрес нормализован до поиска: тот же канонический вид, что в «таблице».
+        Assert.Equal(Context.Email, context.Users.LastGetByEmail);
+
+        var message = Assert.Single(context.Outbox.Messages);
+        Assert.Equal(Context.Email, message.To);
+        Assert.Equal(EmailVerificationMessage.SUBJECT, message.Subject);
+
+        var match = Regex.Match(
+            message.HtmlBody,
+            @"href=""(http://localhost:5173/verify-email\?token=([A-Za-z0-9_-]+))""");
+        Assert.True(match.Success, message.HtmlBody);
+
+        var rawToken = match.Groups[2].Value;
+        var stored = Assert.Single(context.StoredTokens);
+        Assert.Equal(EmailVerificationTokenGenerator.ComputeHash(rawToken), stored.TokenHash);
+        Assert.Equal(context.User.Id, stored.UserId);
+        Assert.Equal(Now, stored.IssuedAt);
+        Assert.Equal(Now + EmailVerificationLifetime.TOKEN_LIFETIME, stored.ExpiresAt);
+        Assert.Equal(stored.Id.ToString("D"), Assert.Single(context.Outbox.Rows).DeduplicationKey);
+
+        // Токен и письмо — в одной транзакции; из запроса транспорт не вызывается.
+        Assert.True(context.Tokens.AddInTransaction);
+        Assert.True(context.Outbox.AddInTransaction);
+        Assert.Equal(1, context.UnitOfWork.CommitCount);
+        Assert.Equal(0, context.Sender.SendCallCount);
+    }
+
+    [Fact]
+    public async Task ResendByEmail_ForUserWhoseDeadlineExpired_StillQueuesLetterAndDoesNotExtendDeadline()
+    {
+        var deadline = Now.AddDays(-1);
+        var context = new Context(emailVerificationDeadline: deadline);
+
+        // Срок подтверждения уже истёк — это и есть смысл анонимной переотправки.
+        var result = await context.ResendByEmail.Handle(
+            new RequestEmailVerificationByEmailCommand(Context.Email),
+            CancellationToken.None);
+
+        Assert.True(result.IsSuccess);
+        Assert.Single(context.StoredTokens);
+        Assert.Single(context.Outbox.Messages);
+
+        // Трёхдневное окно не продлевается: оно снимается только подтверждением адреса.
+        Assert.Equal(deadline, context.StoredUser.EmailVerificationDeadline);
+    }
+
+    [Fact]
+    public async Task ResendByEmail_WhenConcurrentRequestWonCooldownRace_ReturnsSuccessWithoutLetter()
+    {
+        var context = new Context();
+        context.Tokens.AddBehavior = _ => UnitResult.Failure(new Failure(Error.Conflict(
+            ApiErrorCodes.Auth.EmailVerificationCooldown,
+            "Another active email verification token was issued concurrently.")));
+
+        var result = await context.ResendByEmail.Handle(
+            new RequestEmailVerificationByEmailCommand(Context.Email),
+            CancellationToken.None);
+
+        // Проигранная гонка не должна раскрывать существование аккаунта через 409.
+        Assert.True(result.IsSuccess);
+        Assert.Equal(1, context.UnitOfWork.RollbackCount);
+        Assert.Empty(context.StoredTokens);
+        Assert.Empty(context.Outbox.Messages);
+    }
+
+    [Fact]
+    public async Task ResendByEmail_WhenUserLookupFailsWithAnotherError_PropagatesFailure()
+    {
+        var context = new Context();
+        context.Users.GetByEmailBehavior = _ => new Failure(Error.Failure(
+            "database.unavailable",
+            "The database is unavailable."));
+
+        var result = await context.ResendByEmail.Handle(
+            new RequestEmailVerificationByEmailCommand(Context.Email),
+            CancellationToken.None);
+
+        Assert.True(result.IsFailure);
+        Assert.Equal("database.unavailable", result.Error.Errors[0].Code);
+        Assert.Empty(context.StoredTokens);
+        Assert.Empty(context.Outbox.Messages);
+    }
+
+    [Fact]
     public async Task Confirm_WithValidToken_VerifiesUserAndConsumesTokenInsideTransaction()
     {
         var context = new Context();
@@ -538,9 +771,17 @@ public class EmailVerificationTests
     /// </summary>
     private sealed class Context
     {
-        public Context(bool emailEnabled = true, string? publicUrl = "http://localhost:5173/")
+        public Context(
+            bool emailEnabled = true,
+            string? publicUrl = "http://localhost:5173/",
+            DateTimeOffset? emailVerificationDeadline = null)
         {
-            User = User.Create(Email, "hash", "Иван", "Петров").Value;
+            User = User.Create(
+                Email,
+                "hash",
+                "Иван",
+                "Петров",
+                emailVerificationDeadline: emailVerificationDeadline).Value;
             Users.Add(User);
 
             Tokens = new FakeEmailVerificationTokenRepository();
@@ -551,15 +792,26 @@ public class EmailVerificationTests
 
             Sender.IsAvailable = emailEnabled;
 
+            var appOptions = new AppOptions { PublicUrl = publicUrl };
+
             Requester = new RequestEmailVerificationHandler(
                 Users,
                 Tokens,
                 Outbox,
                 UnitOfWork,
                 Sender,
-                new AppOptions { PublicUrl = publicUrl },
+                appOptions,
                 Clock,
                 NullLogger<RequestEmailVerificationHandler>.Instance);
+
+            ResendByEmail = new RequestEmailVerificationByEmailHandler(
+                Users,
+                Tokens,
+                Sender,
+                appOptions,
+                Clock,
+                Requester,
+                NullLogger<RequestEmailVerificationByEmailHandler>.Instance);
 
             Confirmer = new ConfirmEmailVerificationHandler(
                 Users,
@@ -586,6 +838,8 @@ public class EmailVerificationTests
         public User User { get; }
 
         public RequestEmailVerificationHandler Requester { get; }
+
+        public RequestEmailVerificationByEmailHandler ResendByEmail { get; }
 
         public ConfirmEmailVerificationHandler Confirmer { get; }
 

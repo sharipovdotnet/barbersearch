@@ -28,6 +28,12 @@ namespace BarberSearch.Application.Users.LoginUser;
 /// существование адреса перебором нельзя: при неверном пароле заблокированный аккаунт
 /// отвечает так же, как обычный, — <c>auth.login.invalidCredentials</c>.
 /// </para>
+/// <para>
+/// Неподтверждённый email закрывает вход после <c>EmailVerificationDeadline</c>: при верном
+/// пароле такой аккаунт получает <c>401 auth.login.emailVerificationExpired</c>, при неверном —
+/// прежний <c>auth.login.invalidCredentials</c>. После подтверждения адреса срок очищается,
+/// и вход снова работает без перезапуска и фонового воркера.
+/// </para>
 /// </remarks>
 public class LoginUserHandler : ICommandHandler<AuthenticatedUser, LoginUserCommand>
 {
@@ -134,6 +140,17 @@ public class LoginUserHandler : ICommandHandler<AuthenticatedUser, LoginUserComm
             return new Failure(Error.Unauthorized(
                 ApiErrorCodes.Auth.LockedOut,
                 "The account is temporarily locked after repeated failed sign-in attempts."));
+        }
+
+        if (user.IsEmailVerificationExpired(now))
+        {
+            _logger.LogWarning(
+                "Login attempt for user {UserId} whose email verification deadline has expired.",
+                user.Id);
+
+            return new Failure(Error.Unauthorized(
+                ApiErrorCodes.Auth.EmailVerificationExpired,
+                "Email address is not verified and access to the account is closed."));
         }
 
         if (verification == PasswordVerification.SuccessRehashNeeded)

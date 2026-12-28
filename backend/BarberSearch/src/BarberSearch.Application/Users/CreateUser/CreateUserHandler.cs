@@ -1,4 +1,5 @@
 using BarberSearch.Application.Abstractions;
+using BarberSearch.Application.EmailVerifications;
 using BarberSearch.Application.Privacy;
 using BarberSearch.Contracts.Common;
 using BarberSearch.Domain.Users;
@@ -18,6 +19,13 @@ namespace BarberSearch.Application.Users.CreateUser;
 /// При <c>RequireConsent</c> сервер сам решает, можно ли создать аккаунт: клиентская проверка
 /// галочки — только удобство. Время согласия берётся из <see cref="TimeProvider"/>, IP
 /// приходит из команды; клиентское время не принимается.
+/// </para>
+/// <para>
+/// Создание задаёт срок подтверждения email — «сейчас + 3 дня»
+/// (<see cref="EmailVerificationLifetime.GRACE_PERIOD"/>). Оба пути, самостоятельная регистрация
+/// и административное создание пользователя, идут через этот обработчик, поэтому срок получает
+/// каждый новый аккаунт. Часы те же, что у согласия: «сейчас» один раз читается из
+/// <see cref="TimeProvider"/>.
 /// </para>
 /// </remarks>
 public class CreateUserHandler : ICommandHandler<Guid, CreateUserCommand>
@@ -55,6 +63,7 @@ public class CreateUserHandler : ICommandHandler<Guid, CreateUserCommand>
         CreateUserCommand command,
         CancellationToken cancellationToken)
     {
+        var now = _timeProvider.GetUtcNow();
         UserConsent? consent = null;
 
         if (command.RequireConsent)
@@ -80,7 +89,7 @@ public class CreateUserHandler : ICommandHandler<Guid, CreateUserCommand>
 
             var createdConsent = UserConsent.Create(
                 requestedVersion,
-                _timeProvider.GetUtcNow(),
+                now,
                 command.ClientIp);
             if (createdConsent.IsFailure)
             {
@@ -96,7 +105,8 @@ public class CreateUserHandler : ICommandHandler<Guid, CreateUserCommand>
             command.FirstName,
             command.LastName,
             command.Role,
-            consent);
+            consent,
+            emailVerificationDeadline: now + EmailVerificationLifetime.GRACE_PERIOD);
         if (user.IsFailure)
         {
             return user.Error;

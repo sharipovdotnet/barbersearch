@@ -53,12 +53,16 @@ public sealed class UserRepository : RepositoryBase<User>, IUserRepository
     }
 
     /// <summary>
-    /// Один узкий SELECT по первичному ключу: только <c>is_active</c> и <c>security_stamp</c>.
+    /// Один узкий SELECT по первичному ключу: <c>is_active</c>, <c>security_stamp</c>,
+    /// <c>is_email_verified</c> и <c>email_verification_deadline</c>.
     /// </summary>
     /// <remarks>
     /// Ни <c>Include(FavoriteBarbers)</c>, ни материализации агрегата: проверке security stamp
-    /// не нужен ни один столбец пользователя, кроме этих двух (R-11). Проекция в позиционный
-    /// record транслируется EF Core в плоский <c>SELECT is_active, security_stamp … WHERE id = …</c>.
+    /// не нужен ни один столбец пользователя, кроме этих четырёх (R-11). Два последних — срок
+    /// подтверждения email: проверка обязательного подтверждения выполняется на каждом запросе
+    /// в той же проекции, без загрузки агрегата. Проекция в позиционный record транслируется
+    /// EF Core в плоский <c>SELECT is_active, security_stamp, is_email_verified,
+    /// email_verification_deadline … WHERE id = …</c>.
     /// </remarks>
     public async Task<Result<UserSecurityStamp, Failure>> GetSecurityStampAsync(
         Guid id,
@@ -67,7 +71,11 @@ public sealed class UserRepository : RepositoryBase<User>, IUserRepository
         var stamp = await Context.Users
             .AsNoTracking()
             .Where(x => x.Id == id)
-            .Select(x => new UserSecurityStamp(x.IsActive, x.SecurityStamp))
+            .Select(x => new UserSecurityStamp(
+                x.IsActive,
+                x.SecurityStamp,
+                x.IsEmailVerified,
+                x.EmailVerificationDeadline))
             .SingleOrDefaultAsync(cancellationToken);
 
         if (stamp is null)
