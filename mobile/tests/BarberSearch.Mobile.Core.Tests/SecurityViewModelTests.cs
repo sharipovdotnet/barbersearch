@@ -65,7 +65,8 @@ public sealed class SecurityViewModelTests
         Assert.True(harness.ViewModel.ShowResendButton);
         Assert.True(harness.ViewModel.CanResend);
         Assert.Equal("Отправить письмо ещё раз", harness.ViewModel.ResendButtonText);
-        Assert.Contains("Подтвердите его по ссылке из письма", harness.ViewModel.VerificationDescription);
+        Assert.Contains("Подтвердите email по ссылке из письма в течение 3 дней", harness.ViewModel.VerificationDescription);
+        Assert.Contains("иначе аккаунт будет заблокирован", harness.ViewModel.VerificationDescription);
     }
 
     [Fact]
