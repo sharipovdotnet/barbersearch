@@ -394,7 +394,7 @@
   "Пароль изменён. Остальные сессии входа завершены — здесь вы остались.": "Password changed. Your other sign-in sessions have ended — you stayed signed in here.",
   "Не удалось отправить письмо. Попробуйте позже.": "Could not send the email. Try again later.",
   "Адрес подтверждён: на него можно получать письма о записях.": "The address is verified: booking emails can be sent to it.",
-  "Адрес пока не подтверждён. Подтвердите его по ссылке из письма — пароль и вход это не ограничивает.": "The address isn't verified yet. Confirm it via the link in the email — this doesn't restrict your password or sign-in.",
+  "Адрес пока не подтверждён. Подтвердите email по ссылке из письма в течение 3 дней, иначе аккаунт будет заблокирован.": "The address isn't verified yet. Confirm your email via the link in the message within 3 days; otherwise, your account will be blocked.",
   "Отправить письмо ещё раз": "Send the email again",
   "Пароль изменён": "Password changed",
   "Войдите снова с новым паролем.": "Sign in again with the new password.",
