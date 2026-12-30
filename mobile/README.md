@@ -831,12 +831,19 @@ the tab and its state survive, unlike a language change. The selected segment is
 remembering the colours of the click.
 
 The web design system has the same `.dark` tokens but no toggle yet (frontend/AGENT.md §7.4), so the
-mobile switch is the first place the dark palette is reachable. On Android 24–34 the status and
-navigation bars are coloured from the same theme (`Theming/PlatformTheme` with the
-`Platforms/Android` implementation, including the icon colour); from Android 15 the system draws the
-status bar itself in edge-to-edge mode, so it keeps its own colour. iOS takes the window's
-appearance from the same theme. `tests/BarberSearch.Mobile.Core.Tests/ThemingTests.cs` covers the
-stored codes, the System default and the write/read round-trip.
+mobile switch is the first place the dark palette is reachable. The status and navigation bars are
+coloured from the same theme (`Theming/PlatformTheme` with the `Platforms/Android` implementation,
+including the icon colour): on Android 24–34 through
+`SetStatusBarColor`/`SetNavigationBarColor`, and from Android 15, where the system draws the bars
+edge-to-edge and ignores those calls, through the window background behind the transparent bars.
+Shell pages draw an `AppBarLayout` over the status bar, and MAUI's stock `MauiAppBarLayout` style
+would paint an opaque `colorPrimary` there, hiding that background and leaving the clock and icons
+unreadable; the app overrides the style in `Platforms/Android/Resources/values/styles.xml` with a
+transparent background so the theme colour shows through. The master cabinet hides the Shell nav bar
+and paints its own page background under the transparent status bar, which is why the icons had to
+follow the theme on that page too. iOS takes the window's appearance from the same theme.
+`tests/BarberSearch.Mobile.Core.Tests/ThemingTests.cs` covers the stored codes, the System default
+and the write/read round-trip.
 
 ## Offline cache (stage 1)
 

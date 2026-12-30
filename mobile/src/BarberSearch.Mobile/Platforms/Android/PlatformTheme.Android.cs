@@ -14,15 +14,17 @@ namespace BarberSearch.Mobile.Theming;
 /// <c>Platforms/Android/Resources/values/colors.xml</c>.
 /// </para>
 /// <para>
-/// Начиная с Android 15 окно рисуется edge-to-edge, а <c>SetStatusBarColor</c> система
-/// игнорирует: полосу статус-бара и её значки она рисует сама, и подменить цвет без
-/// перевода приложения на собственный night mode нельзя. Поэтому на 15+ вызов
-/// пропускается целиком: переключить одни значки значило бы получить тёмные значки на
-/// тёмной полосе. На 24–34 цвет полос и значков выставляется как раньше.
+/// Начиная с Android 15 окно рисуется edge-to-edge: <c>SetStatusBarColor</c> система
+/// игнорирует, системные панели прозрачны, и под ними виден фон окна. Поэтому фон decor view
+/// красится в цвет темы на всех версиях — он же служит подложкой под прозрачным
+/// <c>AppBarLayout</c> Shell (стиль <c>MauiAppBarLayout</c> переопределён в
+/// <c>styles.xml</c>), иначе непрозрачный <c>colorPrimary</c> закрывал бы фон статус-бара,
+/// и тёмные значки терялись бы на тёмной полосе. На 24–34 те же цвета дополнительно
+/// передаются в <c>SetStatusBarColor</c>/<c>SetNavigationBarColor</c>.
 /// </para>
 /// <para>
-/// Заодно переключается цвет значков: на светлом фоне они тёмные, на тёмном — светлые.
-/// Без этого приложение выглядело бы сломанным на границе с системой.
+/// Вместе с фоном переключается и цвет значков: на светлом фоне они тёмные, на тёмном —
+/// светлые. Без этого приложение выглядело бы сломанным на границе с системой.
 /// </para>
 /// </remarks>
 public static partial class PlatformTheme
@@ -33,12 +35,6 @@ public static partial class PlatformTheme
 
     private static partial void ApplyPlatform(bool isDark)
     {
-        // На 35+ полоса статус-бара принадлежит системе: не трогаем ни цвет, ни значки.
-        if (OperatingSystem.IsAndroidVersionAtLeast(35))
-        {
-            return;
-        }
-
         if (Microsoft.Maui.ApplicationModel.Platform.CurrentActivity is not Activity activity
             || activity.Window is not { } window
             || window.DecorView is not { } decorView)
@@ -48,8 +44,16 @@ public static partial class PlatformTheme
 
         var barColor = isDark ? DarkBar : LightBar;
 
-        window.SetStatusBarColor(barColor);
-        window.SetNavigationBarColor(barColor);
+        // Фон окна нужен на всех версиях: на 15+ он виден под прозрачными системными панелями,
+        // а на младших — под прозрачным AppBarLayout Shell (MauiAppBarLayout в styles.xml).
+        decorView.SetBackgroundColor(barColor);
+
+        if (!OperatingSystem.IsAndroidVersionAtLeast(35))
+        {
+            // На 24–34 системные панели ещё красятся напрямую.
+            window.SetStatusBarColor(barColor);
+            window.SetNavigationBarColor(barColor);
+        }
 
         var controller = WindowCompat.GetInsetsController(window, decorView);
 

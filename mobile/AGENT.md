@@ -640,12 +640,19 @@ base addresses, `ProductionEndpoints` the production one.
   next to the RU/EN pair at the top of «Профиль» and shares `SegmentButton`/`SegmentButtonSelected`
   with it; those styles are theme-aware, while the old code-behind painted the selected language
   with `Muted`/`Foreground` directly and would have kept the light shade after switching to dark.
-  Android's system bars sit outside `AppThemeBinding`: on API 24–34 `PlatformTheme` colours them and
-  flips the icon appearance at startup (`MainActivity`) and on every `RequestedThemeChanged`. From
-  Android 15 the system draws the status bar itself in edge-to-edge mode and ignores
-  `SetStatusBarColor`, so `PlatformTheme` leaves the whole call out on 35+ — toggling only the icons
-  there would put dark icons on the platform's dark bar. iOS takes the window's user-interface style
-  from the same theme and needs no platform code.
+  Android's system bars sit outside `AppThemeBinding`: `PlatformTheme` colours the window
+  background and flips the icon appearance at startup (`MainActivity`) and on every
+  `RequestedThemeChanged`. On API 24–34 it also sets `SetStatusBarColor`/`SetNavigationBarColor`;
+  from Android 15 the bars are drawn edge-to-edge and those calls are ignored, so the window
+  background shows through them. Shell pages put an `AppBarLayout` over the status bar, and MAUI's
+  stock `MauiAppBarLayout` style paints it with an opaque `colorPrimary`, which hides that
+  background and leaves the clock and icons unreadable;
+  `Platforms/Android/Resources/values/styles.xml` overrides the style with a transparent background
+  so the theme colour shows in both themes and after an in-app switch. The master cabinet hides the
+  Shell nav bar and paints its own page background under the transparent status bar, so its clock
+  and icons sit directly on the page; that is why the icon appearance had to be fixed, while the
+  Shell's app bar is why the transparent override was needed. iOS takes the window's
+  user-interface style from the same theme and needs no platform code.
 - **The production stand is the default address; a local backend is a build flag.** The app names
   one address, and after the deploy that is `https://klipp.pro/` (`ProductionEndpoints` in Core): one
   origin behind Caddy, SPA at `/`, API at `/api`, TLS on the default port — so iOS needs no ATS
