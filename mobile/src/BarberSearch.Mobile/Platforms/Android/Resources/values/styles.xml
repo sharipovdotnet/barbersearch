@@ -6,4 +6,14 @@
         в values-v31/styles.xml.
     -->
     <style name="Theme.Klipp.Splash" parent="Maui.SplashTheme" />
+
+    <!--
+        MAUI вешает этот стиль на AppBarLayout Shell и заливает его ?attr/colorPrimary, поэтому
+        непрозрачная полоса закрывает статус-бар, который PlatformTheme красит фоном окна по
+        текущей теме. Делаем фон прозрачным, чтобы полоса следовала теме приложения: values-night
+        не подходит, MAUI переключает UserAppTheme, а не ночной режим системы.
+    -->
+    <style name="MauiAppBarLayout" parent="ThemeOverlay.AppCompat.Dark.ActionBar">
+        <item name="android:background">@android:color/transparent</item>
+    </style>
 </resources>
