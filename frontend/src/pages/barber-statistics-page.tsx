@@ -92,7 +92,7 @@ export function BarberStatisticsPage() {
               <BarberUnreadBell />
             </header>
 
-            <BarberCabinetNav active="statistics" />
+            <BarberCabinetNav active="statistics" userId={user.id} />
 
             <BarberStatisticsScreen
               key={user.barberProfileId}

@@ -49,8 +49,9 @@ test.describe('профиль барбера', () => {
       `/barbers/${fixtures.profileBarber.profileId}`
     )
 
-    // Пять разделов кабинета: записи, статистика, расписание, салоны и профиль.
-    await expect(profile.nav.getByRole('link')).toHaveCount(5)
+    // Шесть разделов кабинета: записи, статистика, расписание, салоны, профиль
+    // и поддержка.
+    await expect(profile.nav.getByRole('link')).toHaveCount(6)
     await expect(profile.navLink('Статистика')).toHaveAttribute(
       'href',
       '/barber/statistics'
@@ -58,6 +59,12 @@ test.describe('профиль барбера', () => {
     await expect(profile.navLink('Профиль')).toHaveAttribute(
       'aria-current',
       'page'
+    )
+    await expect(
+      profile.nav.getByRole('link', { name: /^Поддержка/ })
+    ).toHaveAttribute(
+      'href',
+      '/barber/support'
     )
   })
 

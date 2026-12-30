@@ -125,7 +125,7 @@ public sealed class MessagesViewModelTests
         Assert.True(viewModel.ShowComposer);
         Assert.False(viewModel.ShowTopicPicker);
         Assert.Equal("Оплата", viewModel.VisibleTopicLabel);
-        Assert.Equal("Ожидает ответа клиента", viewModel.VisibleStatusLabel);
+        Assert.Equal("Ожидает вашего ответа", viewModel.VisibleStatusLabel);
 
         var message = Assert.Single(viewModel.Messages);
 
@@ -366,7 +366,7 @@ public sealed class MessagesViewModelTests
 
         Assert.True(viewModel.ShowThread);
         Assert.Single(viewModel.Messages);
-        Assert.Equal("Ожидает ответа клиента", viewModel.VisibleStatusLabel);
+        Assert.Equal("Ожидает вашего ответа", viewModel.VisibleStatusLabel);
         Assert.Null(viewModel.LoadError);
         Assert.False(viewModel.ShowLoadError);
         Assert.Null(viewModel.MessageError);
@@ -917,7 +917,7 @@ public sealed class MessagesViewModelTests
         Assert.False(viewModel.CanRetryMessage);
         Assert.Equal("Текст", viewModel.Draft);
         Assert.True(viewModel.IsActiveChatOpen);
-        Assert.Equal("Ожидает ответа клиента", viewModel.VisibleStatusLabel);
+        Assert.Equal("Ожидает вашего ответа", viewModel.VisibleStatusLabel);
         Assert.Equal(2, harness.Api.ActiveCalls);
     }
 
@@ -1155,7 +1155,7 @@ public sealed class MessagesViewModelTests
         Assert.Null(viewModel.MessageError);
         Assert.False(viewModel.CanRetryMessage);
         Assert.Equal("Текст", viewModel.Draft);
-        Assert.Equal("Ожидает ответа клиента", viewModel.VisibleStatusLabel);
+        Assert.Equal("Ожидает вашего ответа", viewModel.VisibleStatusLabel);
         Assert.Equal(2, viewModel.Messages.Count);
         Assert.Equal(2, harness.Api.ActiveCalls);
     }
@@ -1657,7 +1657,7 @@ public sealed class MessagesViewModelTests
         Assert.Null(viewModel.MessageError);
         Assert.False(viewModel.CanRetryMessage);
         Assert.Equal("Текст", viewModel.Draft);
-        Assert.Equal("Ожидает ответа клиента", viewModel.VisibleStatusLabel);
+        Assert.Equal("Ожидает вашего ответа", viewModel.VisibleStatusLabel);
         Assert.Equal(2, viewModel.Messages.Count);
         Assert.Equal(2, harness.Api.ActiveCalls);
     }
@@ -1694,7 +1694,7 @@ public sealed class MessagesViewModelTests
         Assert.False(viewModel.CanRetryMessage);
         Assert.Equal("Текст", viewModel.Draft);
         Assert.True(viewModel.IsActiveChatOpen);
-        Assert.Equal("Ожидает ответа клиента", viewModel.VisibleStatusLabel);
+        Assert.Equal("Ожидает вашего ответа", viewModel.VisibleStatusLabel);
         Assert.Equal(2, harness.Api.ActiveCalls);
     }
 

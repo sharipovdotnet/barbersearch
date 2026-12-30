@@ -1,10 +1,11 @@
 namespace BarberSearch.Mobile.Controls;
 
 /// <summary>
-/// Контуры разделов и вкладок кабинета мастера — те же lucide, что в навигации кабинета на
-/// вебе (<c>frontend/src/components/barber/barber-cabinet-nav.tsx</c>), плюс знак
-/// «Статистика» для нижней панели телефона. У вкладки «Ещё» контура в этом списке нет:
-/// её три точки рисует вариант <c>IsEllipsis</c> вкладки <see cref="CabinetTab"/>.
+/// Контуры разделов, вкладок и действий кабинета мастера — те же lucide, что в навигации
+/// кабинета на вебе (<c>frontend/src/components/barber/barber-cabinet-nav.tsx</c>), плюс знак
+/// «Статистика» для нижней панели телефона и <c>life_buoy</c> для строки «Поддержка». У
+/// вкладки «Ещё» контура в этом списке нет: её три точки рисует вариант <c>IsEllipsis</c>
+/// вкладки <see cref="CabinetTab"/>.
 /// </summary>
 /// <remarks>
 /// Строки — SVG-пути на холсте 24×24, собранные из фигур lucide: прямоугольники и круги
@@ -42,4 +43,11 @@ internal static class CabinetIcons
     /// <summary>«Профиль»: lucide <c>user-round</c>.</summary>
     public const string UserRound =
         "M17 8a5 5 0 1 1-10 0 5 5 0 0 1 10 0 M20 21a8 8 0 0 0-16 0";
+
+    /// <summary>«Поддержка»: lucide <c>life-buoy</c> — тот же знак, что у карточки поддержки в хабе.</summary>
+    public const string LifeBuoy =
+        "M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0 "
+        + "M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0 "
+        + "M4.93 4.93l4.24 4.24 M14.83 9.17l4.24-4.24 "
+        + "M14.83 14.83l4.24 4.24 M9.17 14.83l-4.24 4.24";
 }

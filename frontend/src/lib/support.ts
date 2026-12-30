@@ -105,6 +105,20 @@ export const SUPPORT_STATUS_LABELS: Record<SupportRequestStatus, string> = {
   Closed: 'Закрыто',
 }
 
+/**
+ * Подписи статусов для кабинета клиента и мастера (сторона заявителя):
+ * `AwaitingCustomer` — последним ответил оператор, ход за пользователем.
+ * Админка и очередь поддержки остаются на `SUPPORT_STATUS_LABELS`.
+ */
+export const SUPPORT_REQUESTER_STATUS_LABELS: Record<
+  SupportRequestStatus,
+  string
+> = {
+  AwaitingSupport: 'Ожидает ответа поддержки',
+  AwaitingCustomer: 'Ожидает вашего ответа',
+  Closed: 'Закрыто',
+}
+
 /** Предел текста сообщения — тот же, что в домене (1..2000 после trim). */
 export const SUPPORT_MESSAGE_MAX_LENGTH = 2000
 

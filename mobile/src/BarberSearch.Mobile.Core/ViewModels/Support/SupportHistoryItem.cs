@@ -24,7 +24,7 @@ public sealed class SupportHistoryItem
 
         Id = summary.Id;
         TopicLabel = SupportText.Topic(summary.Topic);
-        StatusLabel = SupportText.Status(summary.Status);
+        StatusLabel = SupportText.RequesterStatus(summary.Status);
         CreatedText = SupportText.HistoryCreated(summary.CreatedAt, timeZone);
         UpdatedText = SupportText.HistoryUpdated(summary.LastMessageAt, timeZone);
         PreviewText = SupportText.Preview(summary);

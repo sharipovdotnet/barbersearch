@@ -344,7 +344,7 @@ public sealed partial class SupportRequestViewModel : ObservableObject
             _detail = detail;
             _offlineSavedAt = null;
             TopicLabel = SupportText.Topic(detail.Topic);
-            StatusLabel = SupportText.Status(detail.Status);
+        StatusLabel = SupportText.RequesterStatus(detail.Status);
             IsClosed = detail.Status == SupportRequestStatus.Closed;
             SupportMessageSync.Sync(Messages, detail.Messages);
             NotifyViewState();
@@ -458,7 +458,7 @@ public sealed partial class SupportRequestViewModel : ObservableObject
             _detail = detail;
             _offlineSavedAt = result.FromCache ? result.SavedAt : null;
             TopicLabel = SupportText.Topic(detail.Topic);
-            StatusLabel = SupportText.Status(detail.Status);
+        StatusLabel = SupportText.RequesterStatus(detail.Status);
             IsClosed = detail.Status == SupportRequestStatus.Closed;
             SupportMessageSync.Sync(Messages, detail.Messages);
             NotifyViewState();

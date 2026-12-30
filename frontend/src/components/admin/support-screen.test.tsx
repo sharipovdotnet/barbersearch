@@ -150,6 +150,37 @@ const WAITING_DETAIL: AdminSupportRequestDetail = {
   ],
 }
 
+const BARBER_CUSTOMER: AdminSupportRequestDetail['customer'] = {
+  ...CUSTOMER,
+  email: 'barber@barbersearch.test',
+  role: 'Barber',
+}
+
+const BARBER_SUMMARY: AdminSupportRequestSummary = {
+  ...AWAITING_SUMMARY,
+  customer: {
+    id: BARBER_CUSTOMER.id,
+    email: BARBER_CUSTOMER.email,
+    fullName: BARBER_CUSTOMER.fullName,
+    role: BARBER_CUSTOMER.role,
+  },
+}
+
+const BARBER_MESSAGE: AdminSupportMessage = {
+  ...CUSTOMER_MESSAGE,
+  author: {
+    ...CUSTOMER_MESSAGE.author,
+    email: BARBER_CUSTOMER.email,
+    role: 'Barber',
+  },
+}
+
+const BARBER_DETAIL: AdminSupportRequestDetail = {
+  ...DETAIL,
+  customer: BARBER_CUSTOMER,
+  messages: [BARBER_MESSAGE],
+}
+
 type SentMessage = {
   requestId: string
   body: string
@@ -1218,5 +1249,42 @@ describe('SupportScreen', () => {
     expect(
       within(dialog).queryByRole('link', { name: 'Открыть брони' })
     ).not.toBeInTheDocument()
+  })
+
+  it('обращение мастера: «Мастер» в контексте, авторе сообщения и ответе', async () => {
+    mockSupport({
+      rows: [BARBER_SUMMARY],
+      detail: BARBER_DETAIL,
+    })
+
+    openAt(`/admin/support/${REQUEST_ID}`)
+    renderScreen()
+
+    const dialog = await screen.findByRole('dialog', { name: 'Иван Петров' })
+
+    expect(
+      within(dialog).getByRole('region', { name: 'Мастер' })
+    ).toBeInTheDocument()
+    expect(
+      within(dialog).getByText('Мастер: Иван Петров')
+    ).toBeInTheDocument()
+    expect(
+      within(dialog).getByRole('heading', { name: 'Ответ мастеру' })
+    ).toBeInTheDocument()
+    expect(within(dialog).getByLabelText('Ваш ответ')).toHaveAttribute(
+      'placeholder',
+      'Напишите ответ мастеру…'
+    )
+  })
+
+  it('в очереди последнее сообщение мастера подписано «Мастер:»', async () => {
+    mockSupport({ rows: [BARBER_SUMMARY] })
+
+    openAt('/admin/support')
+    renderScreen()
+
+    const row = await screen.findByRole('link', { name: /Иван Петров/ })
+
+    expect(row).toHaveTextContent('Мастер: Не могу отменить запись')
   })
 })

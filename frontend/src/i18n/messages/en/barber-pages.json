@@ -119,5 +119,8 @@
   "Часы работы сохранены.": "Working hours saved.",
   "Часы сохранены. За новую рамку вышли: {barbers}. Попросите их поправить график.": "Hours saved. These barbers now fall outside the new frame: {barbers}. Ask them to fix their schedule.",
   "{name} ({days})": "{name} ({days})",
-  "Не удалось сохранить часы работы.": "Could not save the working hours."
+  "Не удалось сохранить часы работы.": "Could not save the working hours.",
+  "Опишите вопрос — поддержка ответит здесь. Переписка сохранится.": "Describe your question — support will reply here. The conversation will be saved.",
+  "Загружаем поддержку…": "Loading support…",
+  "Поддержка, непрочитанных: {count}": "Support, unread: {count}"
 }

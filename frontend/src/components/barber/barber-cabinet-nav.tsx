@@ -3,23 +3,32 @@ import {
   CalendarCheck,
   CalendarClock,
   ChartNoAxesColumn,
+  LifeBuoy,
   MapPin,
   UserRound,
   type LucideIcon,
 } from 'lucide-react'
 
+import { useSupportUnread } from '@/hooks/use-support-unread'
 import {
   BARBER_CABINET_PATH,
   BARBER_PROFILE_PATH,
   BARBER_SALONS_PATH,
   BARBER_SCHEDULE_PATH,
   BARBER_STATISTICS_PATH,
+  BARBER_SUPPORT_PATH,
 } from '@/lib/barber-cabinet-path'
 import { isPlainClick, navigate } from '@/lib/router'
 import { cn } from '@/lib/utils'
 import { useI18n } from '@/i18n'
 
-type Section = 'bookings' | 'statistics' | 'schedule' | 'salons' | 'profile'
+type Section =
+  | 'bookings'
+  | 'statistics'
+  | 'schedule'
+  | 'salons'
+  | 'profile'
+  | 'support'
 
 const ITEMS: readonly {
   section: Section
@@ -57,19 +66,34 @@ const ITEMS: readonly {
     label: 'Профиль',
     icon: UserRound,
   },
+  {
+    section: 'support',
+    href: BARBER_SUPPORT_PATH,
+    label: 'Поддержка',
+    icon: LifeBuoy,
+  },
 ]
 
 /**
- * Пять разделов кабинета барбера: записи клиентов, статистика, расписание, салоны
- * и профиль.
+ * Шесть разделов кабинета барбера: записи клиентов, статистика, расписание, салоны,
+ * профиль и поддержка.
  *
  * Ссылки настоящие, поэтому средний клик и «открыть в новой вкладке» работают;
- * `aria-current` помечает текущий раздел. На 320 px пять подписей в строку не
- * влезают, поэтому там сетка `grid-cols-3` (3 + 2) с ячейками 44 px; с `sm:` —
- * прежняя строка `inline-flex` с переносом.
+ * `aria-current` помечает текущий раздел. На 320 px шесть подписей в строку не
+ * влезают, поэтому там сетка `grid-cols-3` (3 + 3) с ячейками 44 px; с `sm:` —
+ * прежняя строка `inline-flex` с переносом. У «Поддержки» тот же бейдж
+ * непрочитанных, что у «Сообщений» в кабинете клиента: число видно, а доступное
+ * имя ссылки хранит точный счётчик.
  */
-export function BarberCabinetNav({ active }: { active: Section }) {
+export function BarberCabinetNav({
+  active,
+  userId,
+}: {
+  active: Section
+  userId: string
+}) {
   const { t } = useI18n()
+  const supportUnread = useSupportUnread(userId)
 
   return (
     <nav aria-label={t('Разделы кабинета мастера')} className="mb-5">
@@ -77,6 +101,10 @@ export function BarberCabinetNav({ active }: { active: Section }) {
         {ITEMS.map((item) => {
           const Icon = item.icon
           const isCurrent = item.section === active
+          const unreadCount =
+            item.section === 'support' ? supportUnread.count : null
+          const hasUnread = unreadCount !== null && unreadCount > 0
+          const label = t(item.label)
 
           return (
             <li key={item.section} className="min-w-0 sm:flex-none">
@@ -84,7 +112,7 @@ export function BarberCabinetNav({ active }: { active: Section }) {
                 href={item.href}
                 aria-current={isCurrent ? 'page' : undefined}
                 className={cn(
-                  'flex h-11 min-w-0 items-center justify-center gap-1.5 rounded-md px-1 text-sm transition-colors outline-none focus-visible:ring-3 focus-visible:ring-ring/50 sm:h-8 sm:gap-2 sm:px-3',
+                  'relative flex h-11 min-w-0 items-center justify-center gap-1.5 rounded-md px-1 text-sm transition-colors outline-none focus-visible:ring-3 focus-visible:ring-ring/50 sm:h-8 sm:gap-2 sm:px-3',
                   isCurrent
                     ? 'bg-background font-medium text-foreground shadow-sm'
                     : 'text-muted-foreground hover:text-foreground'
@@ -97,7 +125,27 @@ export function BarberCabinetNav({ active }: { active: Section }) {
                 }}
               >
                 <Icon className="hidden size-4 shrink-0 sm:block" aria-hidden />
-                <span className="truncate">{t(item.label)}</span>
+                <span
+                  aria-hidden={hasUnread ? true : undefined}
+                  className="truncate"
+                >
+                  {label}
+                </span>
+                {hasUnread && (
+                  <span className="sr-only">
+                    {t('Поддержка, непрочитанных: {count}', {
+                      count: unreadCount,
+                    })}
+                  </span>
+                )}
+                {hasUnread && (
+                  <span
+                    aria-hidden
+                    className="absolute -top-1 -right-1 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-xs leading-none font-medium text-primary-foreground tabular-nums sm:static sm:ml-1"
+                  >
+                    {unreadCount > 99 ? '99+' : unreadCount}
+                  </span>
+                )}
               </a>
             </li>
           )

@@ -22,7 +22,8 @@ The Klipp client mobile app for iOS and Android on .NET MAUI (.NET 10).
 The user searches for a barber, opens the card and the free slots, books an appointment, sees
 their bookings, and — on Android — receives a push reminder an hour before a confirmed visit.
 The «Сообщения» tab is a hub: its nested «Поддержка» page carries the customer's support chat,
-its history and the read-only closed requests.
+its history and the read-only closed requests. A master reaches the same support chat from the
+cabinet's «Ещё» menu.
 
 An administrator opens the moderation queues and the support inbox from the phone (§5): reviews,
 photos, profiles awaiting verification and requests to become a professional, and answers, closes
@@ -34,7 +35,7 @@ The professional cabinet is on the phone for a barber: one screen with six secti
 «Отмена» and the «Требуют внимания» block), client bookings, statistics, the weekly schedule,
 the places of work and the public card. Its own fixed bottom bar has five primary tabs —
 «Главная», «Записи», «Статистика», «Расписание» and «Ещё» — where the «Ещё» menu reaches «Салоны»,
-«Профиль» and the «Мой кабинет» exit. The cabinet is opened from «Профиль»; a barber also lands
+«Профиль», «Поддержка» and the «Мой кабинет» exit. The cabinet is opened from «Профиль»; a barber also lands
 there at app launch and after sign-in, so the cabinet opens on its landing screen «Главная», while
 a customer stays on «Поиск». Statistics is an inline section, and the thin `barber-statistics`
 route page remains for direct opening. The admin statistics section stays on the web. The web also
@@ -2453,6 +2454,28 @@ base addresses, `ProductionEndpoints` the production one.
   cell and keeps its 14,0 padding, command and accessible description. Selection is unchanged: the
   same `BackgroundColor`/`TextColor` theme bindings and the `IsSelected` `DataTrigger`. No new
   colour, font, icon, package or localization key enters the app.
+
+- **The master cabinet reaches the same support chat from «Ещё», with the support unread count on
+  the «Поддержка» row and on the «Ещё» tab.** «Поддержка» is a menu-row action, not a cabinet
+  section: it sits above «Мой кабинет» with the lucide `life_buoy` `CabinetIcons.LifeBuoy` and
+  pushes the existing `SupportPage` over the cabinet, so the Shell back stack returns to the
+  cabinet. The «Ещё» gate is unchanged: the row appears only where the cabinet itself is ready
+  (Barber role with a profile), and the approval state is not part of it. `SupportRoutes` in Core owns
+  the three support routes and the `source=cabinet` query that travels from the chat through
+  `SupportHistoryPage` to `SupportRequestPage`: there the bottom button reads «Назад к истории»
+  and pops to the history instead of the customer `//messages` hub. The customer flow passes no
+  source and keeps its wording and destination. The count is the same singleton
+  `ISupportUnreadService` the client `Messages` tab uses: `BarberCabinetViewModel` takes it as the
+  last optional constructor parameter and exposes `SupportUnreadCount`/`HasSupportUnread`/
+  `SupportUnreadBadgeText`; `RefreshUnreadAsync` refreshes it, so the cabinet's appearing,
+  resume and 60-second timer refresh it the same way as the bell and failures stay silent.
+  `CabinetTab` and `CabinetMenuRow` gained an optional `BadgeText` drawn as the same #CE0000
+  `DestructiveSolid` pill with white digits as the client badge, on the More tab and on the
+  Support row; the accessible description becomes «…, непрочитанных: N». The client
+  `SupportBadgeShellRenderer`/Messages tab badge is untouched. The chat, its offline cache and
+  outbox, read mark and poll timer are reused as-is. Localization adds «Назад к истории» and
+  the generic unread format key; 28 new tests cover the route/source rules, the cabinet badge
+  states and the English wording.
 
 ### Offline reading (stage 1)
 

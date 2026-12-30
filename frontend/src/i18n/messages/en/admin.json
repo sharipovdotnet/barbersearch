@@ -48,5 +48,8 @@
   "Вопрос решён. Закрываю обращение — если что-то останется, напишите новое.": "The issue is resolved. I am closing the request — if anything remains, please write a new one.",
   "Ждут ответа": "Awaiting reply",
   "Ждёт клиента": "Awaiting client",
-  "У клиента уже есть активное обращение.": "The client already has an active support request."
+  "У клиента уже есть активное обращение.": "The client already has an active support request.",
+  "Ответ мастеру": "Reply to the barber",
+  "Напишите ответ мастеру…": "Write a reply to the barber…",
+  "Закрытое обращение не принимает сообщения. Переоткройте, чтобы ответить, или мастер начнёт новое.": "A closed request does not accept messages. Reopen it to reply, or the barber will start a new one."
 }

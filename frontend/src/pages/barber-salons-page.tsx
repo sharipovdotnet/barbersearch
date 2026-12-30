@@ -171,7 +171,7 @@ function BarberSalonsScreen({
         <BarberUnreadBell />
       </header>
 
-      <BarberCabinetNav active="salons" />
+      <BarberCabinetNav active="salons" userId={userId} />
 
       {status === 'ready' && (
         <div className="flex flex-wrap items-center gap-2">

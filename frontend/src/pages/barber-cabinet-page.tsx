@@ -118,7 +118,10 @@ export function BarberCabinetPage() {
             <BarberProfileMissingGate />
           </div>
         ) : (
-          <BarberBookingsScreen barberProfileId={user.barberProfileId} />
+          <BarberBookingsScreen
+            barberProfileId={user.barberProfileId}
+            userId={user.id}
+          />
         )
       )}
     </div>
@@ -148,8 +151,10 @@ function cabinetScheduleRange(today: string): ScheduleDateRange {
  */
 function BarberBookingsScreen({
   barberProfileId,
+  userId,
 }: {
   barberProfileId: string
+  userId: string
 }) {
   const { t } = useI18n()
   const [view, setView] = useState<BarberCabinetView>('day')
@@ -497,7 +502,7 @@ function BarberBookingsScreen({
   return (
     <div className="space-y-5">
       <BarberCabinetHeading />
-      <BarberCabinetNav active="bookings" />
+      <BarberCabinetNav active="bookings" userId={userId} />
 
       <div className="flex flex-col gap-2 rounded-xl border bg-card px-3 py-3 sm:flex-row sm:items-center sm:justify-between">
         <p className="text-sm text-muted-foreground">

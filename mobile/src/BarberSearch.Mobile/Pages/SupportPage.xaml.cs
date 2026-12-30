@@ -2,6 +2,7 @@ using System.Collections.Specialized;
 using System.ComponentModel;
 using BarberSearch.Mobile.Core.Auth;
 using BarberSearch.Mobile.Core.Localization;
+using BarberSearch.Mobile.Core.Navigation;
 using BarberSearch.Mobile.Core.Offline;
 using BarberSearch.Mobile.Core.Support;
 using BarberSearch.Mobile.Core.Sync;
@@ -14,9 +15,10 @@ namespace BarberSearch.Mobile.Pages;
 /// </summary>
 /// <remarks>
 /// <para>
-/// Страница вложенная: открывается карточкой «Поддержка» из хаба «Сообщения», поэтому
-/// полоса вкладок скрыта, а возврат ведёт на хаб. Сам чат остаётся отдельным экраном,
-/// как и на вебе (<c>/account/messages/support</c>).
+/// Страница вложенная: открывается карточкой «Поддержка» из хаба «Сообщения» или строкой
+/// «Поддержка» из меню «Ещё» кабинета мастера, поэтому полоса вкладок скрыта, а возврат
+/// ведёт в стек, из которого пришли. Сам чат остаётся отдельным экраном, как и на вебе
+/// (<c>/account/messages/support</c>).
 /// </para>
 /// <para>
 /// Страница сама владеет таймером опроса: Core не знает про диспетчер MAUI. Таймер идёт
@@ -29,12 +31,12 @@ namespace BarberSearch.Mobile.Pages;
 /// отписываемся.
 /// </para>
 /// </remarks>
-public partial class SupportPage : ContentPage
+public partial class SupportPage : ContentPage, IQueryAttributable
 {
     /// <summary>
     /// Маршрут страницы поддержки в Shell.
     /// </summary>
-    public const string Route = "support";
+    public const string Route = SupportRoutes.Support;
 
     private const int PollIntervalSeconds = 7;
 
@@ -53,6 +55,7 @@ public partial class SupportPage : ContentPage
     private bool _isNavigating;
     private bool _scrollScheduled;
     private bool _suppressAnnouncements;
+    private bool _fromCabinet;
 
     /// <summary>
     /// Создаёт страницу поддержки.
@@ -91,6 +94,23 @@ public partial class SupportPage : ContentPage
         _viewModel.PropertyChanged += OnViewModelPropertyChanged;
         _viewModel.Messages.CollectionChanged += OnMessagesChanged;
         MessagesList.Loaded += OnMessagesListLoaded;
+    }
+
+    /// <summary>
+    /// Запоминает, открыт ли чат из кабинета мастера.
+    /// </summary>
+    /// <remarks>
+    /// Один и тот же чат обслуживает и клиента, и мастера. Источник нужен только для
+    /// возврата из истории закрытых обращений: клиентская кнопка там ведёт в хаб
+    /// «Сообщений», а мастеру — на шаг назад, к чату и кабинету. Без параметра страница
+    /// ведёт себя как клиентская.
+    /// </remarks>
+    /// <param name="query">Параметры маршрута.</param>
+    public void ApplyQueryAttributes(IDictionary<string, object> query)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+
+        _fromCabinet = SupportRoutes.IsCabinetSource(query);
     }
 
     /// <summary>
@@ -211,7 +231,7 @@ public partial class SupportPage : ContentPage
             // вид кнопки не мелькает под анимацией.
             HistoryButton.IsEnabled = false;
 
-            await Shell.Current.GoToAsync(SupportHistoryPage.Route);
+            await Shell.Current.GoToAsync(SupportRoutes.HistoryUri(_fromCabinet));
         }
         finally
         {

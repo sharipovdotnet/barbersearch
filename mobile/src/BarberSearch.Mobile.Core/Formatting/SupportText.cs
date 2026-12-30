@@ -66,6 +66,18 @@ public static class SupportText
     };
 
     /// <summary>
+    /// Подписи статусов для кабинета клиента и мастера (сторона заявителя):
+    /// <see cref="SupportRequestStatus.AwaitingCustomer"/> — ход за пользователем.
+    /// Очередь и карточка поддержки в админке остаются на <see cref="Statuses"/>.
+    /// </summary>
+    private static readonly Dictionary<SupportRequestStatus, string> RequesterStatuses = new()
+    {
+        [SupportRequestStatus.AwaitingSupport] = "Ожидает ответа поддержки",
+        [SupportRequestStatus.AwaitingCustomer] = "Ожидает вашего ответа",
+        [SupportRequestStatus.Closed] = "Закрыто",
+    };
+
+    /// <summary>
     /// Подписи автора сообщения; значения API остаются английскими.
     /// </summary>
     private static readonly Dictionary<SupportMessageSender, string> Senders = new()
@@ -89,6 +101,14 @@ public static class SupportText
     /// <returns>Подпись; неизвестный статус показывается как есть.</returns>
     public static string Status(SupportRequestStatus status) =>
         Loc.T(Statuses.TryGetValue(status, out var text) ? text : status.ToString());
+
+    /// <summary>
+    /// Подпись статуса обращения для заявителя (клиент или мастер).
+    /// </summary>
+    /// <param name="status">Статус из ответа API.</param>
+    /// <returns>Подпись; неизвестный статус показывается как есть.</returns>
+    public static string RequesterStatus(SupportRequestStatus status) =>
+        Loc.T(RequesterStatuses.TryGetValue(status, out var text) ? text : status.ToString());
 
     /// <summary>
     /// Подпись автора сообщения: «Вы» или «Поддержка».

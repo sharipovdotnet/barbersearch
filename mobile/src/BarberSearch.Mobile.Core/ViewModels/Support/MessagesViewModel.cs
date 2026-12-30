@@ -325,7 +325,7 @@ public sealed partial class MessagesViewModel : ObservableObject
     /// </summary>
     public string? VisibleStatusLabel =>
         VisibleDetail is { } detail
-            ? SupportText.Status(detail.Status)
+        ? SupportText.RequesterStatus(detail.Status)
             : TryGetPendingCreate(out var operation, out _)
                 ? OutboxText.Status(operation.Status)
                 : null;

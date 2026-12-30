@@ -1,3 +1,4 @@
+using BarberSearch.Mobile.Core.Localization;
 using Microsoft.Maui.Controls.Shapes;
 
 namespace BarberSearch.Mobile.Controls;
@@ -46,6 +47,16 @@ public partial class CabinetMenuRow : ContentView
         propertyChanged: OnIconDataChanged);
 
     /// <summary>
+    /// Биндинг-свойство <see cref="BadgeText"/>.
+    /// </summary>
+    public static readonly BindableProperty BadgeTextProperty = BindableProperty.Create(
+        nameof(BadgeText),
+        typeof(string),
+        typeof(CabinetMenuRow),
+        string.Empty,
+        propertyChanged: OnBadgeTextChanged);
+
+    /// <summary>
     /// Создаёт строку меню с пустой подписью и без контура.
     /// </summary>
     public CabinetMenuRow() => InitializeComponent();
@@ -73,17 +84,37 @@ public partial class CabinetMenuRow : ContentView
         set => SetValue(IconDataProperty, value);
     }
 
+    /// <summary>
+    /// Подпись бейджа непрочитанных; пустая строка скрывает бейдж.
+    /// </summary>
+    /// <remarks>
+    /// Строка «Поддержка» показывает тот же счётчик, что вкладка «Сообщения» клиента:
+    /// число до 99 или «99+». С бейджем описание строки для диктора получает число
+    /// непрочитанных, потому что сам бейдж исключён из дерева доступности.
+    /// </remarks>
+    public string BadgeText
+    {
+        get => (string)GetValue(BadgeTextProperty);
+        set => SetValue(BadgeTextProperty, value);
+    }
+
     private static void OnTitleChanged(BindableObject bindable, object oldValue, object newValue)
     {
         var row = (CabinetMenuRow)bindable;
         var title = newValue as string ?? string.Empty;
 
         row.TitleLabel.Text = title;
+        row.UpdateSemanticDescription();
+    }
 
-        if (!string.IsNullOrEmpty(title))
-        {
-            SemanticProperties.SetDescription(row.TapButton, title);
-        }
+    private static void OnBadgeTextChanged(BindableObject bindable, object oldValue, object newValue)
+    {
+        var row = (CabinetMenuRow)bindable;
+        var badge = newValue as string ?? string.Empty;
+
+        row.BadgeLabel.Text = badge;
+        row.Badge.IsVisible = badge.Length > 0;
+        row.UpdateSemanticDescription();
     }
 
     private static void OnIconDataChanged(BindableObject bindable, object oldValue, object newValue)
@@ -94,6 +125,26 @@ public partial class CabinetMenuRow : ContentView
         row.Icon.Data = string.IsNullOrWhiteSpace(data)
             ? null
             : IconConverter.ConvertFromInvariantString(data) as Geometry;
+    }
+
+    /// <summary>
+    /// Описание единственной кликабельной цели строки: подпись и, если есть, число
+    /// непрочитанных.
+    /// </summary>
+    private void UpdateSemanticDescription()
+    {
+        var title = Title;
+
+        if (string.IsNullOrEmpty(title))
+        {
+            return;
+        }
+
+        var description = string.IsNullOrEmpty(BadgeText)
+            ? title
+            : Loc.T("{0}, непрочитанных: {1}", title, BadgeText);
+
+        SemanticProperties.SetDescription(TapButton, description);
     }
 
     private void OnRowClicked(object? sender, EventArgs e) =>

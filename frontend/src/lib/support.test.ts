@@ -7,6 +7,7 @@ import {
   SUPPORT_HISTORY_PAGE_SIZE,
   SUPPORT_MESSAGE_MAX_LENGTH,
   SUPPORT_TOPICS,
+  SUPPORT_REQUESTER_STATUS_LABELS,
   SUPPORT_STATUS_LABELS,
   SUPPORT_TOPIC_LABELS,
   createSupportRequest,
@@ -537,6 +538,11 @@ describe('константы и подписи поддержки', () => {
     expect(SUPPORT_STATUS_LABELS).toStrictEqual({
       AwaitingSupport: 'Ожидает ответа поддержки',
       AwaitingCustomer: 'Ожидает ответа клиента',
+      Closed: 'Закрыто',
+    })
+    expect(SUPPORT_REQUESTER_STATUS_LABELS).toStrictEqual({
+      AwaitingSupport: 'Ожидает ответа поддержки',
+      AwaitingCustomer: 'Ожидает вашего ответа',
       Closed: 'Закрыто',
     })
     expect(SUPPORT_HISTORY_PAGE_SIZE).toBe(10)

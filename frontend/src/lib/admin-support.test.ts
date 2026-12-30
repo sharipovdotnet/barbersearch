@@ -17,6 +17,7 @@ import {
   fetchAdminSupportRequests,
   getAdminSupportCustomerName,
   getAdminSupportMessageAuthorName,
+  getAdminSupportRequesterLabel,
   isAdminSupportUnauthorized,
   markAdminSupportRequestRead,
   reopenAdminSupportRequest,
@@ -454,6 +455,12 @@ describe('подписи, авторы и шаблоны ответа', () => {
     expect(
       getAdminSupportCustomerName({ ...CUSTOMER, fullName: '  ' })
     ).toBe(CUSTOMER.email)
+  })
+
+  it('автор-мастер называется «Мастер», остальные — «Клиент»', () => {
+    expect(getAdminSupportRequesterLabel('Barber')).toBe('Мастер')
+    expect(getAdminSupportRequesterLabel('Customer')).toBe('Клиент')
+    expect(getAdminSupportRequesterLabel('Admin')).toBe('Клиент')
   })
 
   it('автор оператора — имя администратора, удалённый — «Оператор»', () => {

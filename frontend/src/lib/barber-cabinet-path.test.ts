@@ -9,6 +9,7 @@ import {
   BARBER_SALONS_PATH,
   BARBER_SCHEDULE_PATH,
   BARBER_STATISTICS_PATH,
+  BARBER_SUPPORT_PATH,
   isBarberCabinetPath,
   isBarberImportPath,
   isBarberNotificationsPath,
@@ -17,6 +18,7 @@ import {
   isBarberSalonsPath,
   isBarberSchedulePath,
   isBarberStatisticsPath,
+  isBarberSupportPath,
 } from '@/lib/barber-cabinet-path'
 
 describe('адреса кабинета барбера', () => {
@@ -52,6 +54,7 @@ describe('адреса кабинета барбера', () => {
     expect(isBarberCabinetPath('/barber/salons')).toBe(false)
     expect(isBarberCabinetPath('/barber/profile')).toBe(false)
     expect(isBarberCabinetPath('/barber/statistics')).toBe(false)
+    expect(isBarberCabinetPath('/barber/support')).toBe(false)
   })
 
   it('статистика — пятый раздел с точным адресом', () => {
@@ -62,12 +65,22 @@ describe('адреса кабинета барбера', () => {
     expect(isBarberStatisticsPath('/barber')).toBe(false)
   })
 
+  it('поддержка — шестой раздел с точным адресом', () => {
+    expect(BARBER_SUPPORT_PATH).toBe('/barber/support')
+    expect(isBarberSupportPath('/barber/support')).toBe(true)
+    expect(isBarberSupportPath('/barber/support/')).toBe(false)
+    expect(isBarberSupportPath('/barber/support/x')).toBe(false)
+    expect(isBarberSupportPath('/barber/support2')).toBe(false)
+    expect(isBarberSupportPath('/barber')).toBe(false)
+  })
+
   it('остальные предикаты не перехватывают профиль', () => {
     expect(isBarberSchedulePath('/barber/profile')).toBe(false)
     expect(isBarberSalonsPath('/barber/profile')).toBe(false)
     expect(isBarberOnboardingPath('/barber/profile')).toBe(false)
     expect(isBarberImportPath('/barber/profile')).toBe(false)
     expect(isBarberNotificationsPath('/barber/profile')).toBe(false)
+    expect(isBarberSupportPath('/barber/profile')).toBe(false)
   })
 
   it('остальные предикаты не перехватывают уведомления', () => {
@@ -75,5 +88,6 @@ describe('адреса кабинета барбера', () => {
     expect(isBarberSalonsPath('/barber/notifications')).toBe(false)
     expect(isBarberOnboardingPath('/barber/notifications')).toBe(false)
     expect(isBarberImportPath('/barber/notifications')).toBe(false)
+    expect(isBarberSupportPath('/barber/notifications')).toBe(false)
   })
 })

@@ -10,6 +10,7 @@ using BarberSearch.Mobile.Core.Formatting;
 using BarberSearch.Mobile.Core.Localization;
 using BarberSearch.Mobile.Core.Media;
 using BarberSearch.Mobile.Core.Offline;
+using BarberSearch.Mobile.Core.Support;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 
@@ -58,6 +59,12 @@ public sealed partial class BarberCabinetViewModel : ObservableObject
     private readonly IBarberScheduleApi? _scheduleApi;
     private readonly TimeProvider _timeProvider;
     private readonly BarberSearchApiOptions? _apiOptions;
+
+    /// <summary>
+    /// Общий счётчик непрочитанных сообщений поддержки; <c>null</c> — вход «Поддержка»
+    /// остаётся без бейджа, а кабинет работает как прежде.
+    /// </summary>
+    private readonly ISupportUnreadService? _supportUnread;
 
     /// <summary>
     /// Чтение гейта и счётчика с переходом на локальный кэш; <c>null</c> — экран ходит в API
@@ -140,6 +147,11 @@ public sealed partial class BarberCabinetViewModel : ObservableObject
     /// <param name="apiOptions">
     /// Базовый адрес для абсолютного URL аватара; <c>null</c> — аватар не показывается.
     /// </param>
+    /// <param name="supportUnread">
+    /// Счётчик непрочитанных сообщений поддержки для строки «Поддержка» и вкладки «Ещё»;
+    /// <c>null</c> — бейджа поддержки нет. Параметр необязательный и стоит последним, чтобы
+    /// существующие вызовы (DI и тесты) не менялись.
+    /// </param>
     public BarberCabinetViewModel(
         IAccountApi accountApi,
         IBarberNotificationsApi notificationsApi,
@@ -149,7 +161,8 @@ public sealed partial class BarberCabinetViewModel : ObservableObject
         IBarberProfileApi? profileApi = null,
         IBarberScheduleApi? scheduleApi = null,
         TimeProvider? timeProvider = null,
-        BarberSearchApiOptions? apiOptions = null)
+        BarberSearchApiOptions? apiOptions = null,
+        ISupportUnreadService? supportUnread = null)
     {
         ArgumentNullException.ThrowIfNull(accountApi);
         ArgumentNullException.ThrowIfNull(notificationsApi);
@@ -163,6 +176,7 @@ public sealed partial class BarberCabinetViewModel : ObservableObject
         _scheduleApi = scheduleApi;
         _timeProvider = timeProvider ?? TimeProvider.System;
         _apiOptions = apiOptions;
+        _supportUnread = supportUnread;
 
         _autoRetry = autoRetry ?? new AutoRetryLoop();
         _autoRetry.StateChanged += OnAutoRetryStateChanged;
@@ -357,6 +371,26 @@ public sealed partial class BarberCabinetViewModel : ObservableObject
     public string UnreadBadgeText => BarberProfileText.BadgeCount(UnreadCount);
 
     /// <summary>
+    /// Число непрочитанных сообщений поддержки для входа «Поддержка» в меню «Ещё».
+    /// </summary>
+    /// <remarks>
+    /// Счётчик общий с клиентской вкладкой «Сообщения»: это тот же singleton
+    /// <see cref="ISupportUnreadService"/>, поэтому бейдж мастера и бейдж вкладки не
+    /// расходятся, а сервис сам следит за сессией и кэшем.
+    /// </remarks>
+    public int SupportUnreadCount => _supportUnread?.Count ?? 0;
+
+    /// <summary>
+    /// Есть ли непрочитанные сообщения поддержки: бейдж показывается только тогда.
+    /// </summary>
+    public bool HasSupportUnread => SupportUnreadCount > 0;
+
+    /// <summary>
+    /// Подпись бейджа поддержки: пустая строка при нуле, до 99 цифрами, дальше «99+».
+    /// </summary>
+    public string SupportUnreadBadgeText => _supportUnread?.BadgeText ?? string.Empty;
+
+    /// <summary>
     /// Пометка о показанных сохранённых данных; <c>null</c>, когда на экране только свежее.
     /// </summary>
     /// <remarks>
@@ -429,6 +463,40 @@ public sealed partial class BarberCabinetViewModel : ObservableObject
         }
 
         UpdateOfflineNotice();
+
+        // Счётчик поддержки обновляется вместе со счётчиком уведомлений: страница зовёт
+        // этот метод на появлении, возврате из фона и по минутному таймеру, поэтому бейдж
+        // «Поддержки» в меню «Ещё» живёт по тем же правилам, что и колокольчик.
+        await RefreshSupportUnreadAsync(cancellationToken);
+    }
+
+    /// <summary>
+    /// Тихо обновляет счётчик непрочитанных сообщений поддержки и сообщает об изменении
+    /// свойств бейджа.
+    /// </summary>
+    /// <param name="cancellationToken">Токен отмены.</param>
+    /// <returns>Задача чтения счётчика.</returns>
+    private async Task RefreshSupportUnreadAsync(CancellationToken cancellationToken = default)
+    {
+        if (_supportUnread is not null)
+        {
+            try
+            {
+                // Сервис сам гасит сетевые и сессионные сбои; страховка нужна, чтобы даже
+                // неожиданное исключение не превратило кабинет в экран ошибки.
+                await _supportUnread.RefreshAsync(cancellationToken);
+            }
+            catch (Exception)
+            {
+                // Бейдж поддержки — подсказка, а не данные кабинета.
+            }
+        }
+
+        // Свойства считаются из сервиса при чтении, поэтому после чтения им нужно явное
+        // уведомление: иначе привязка не перечитает счётчик.
+        OnPropertyChanged(nameof(SupportUnreadCount));
+        OnPropertyChanged(nameof(HasSupportUnread));
+        OnPropertyChanged(nameof(SupportUnreadBadgeText));
     }
 
     /// <summary>

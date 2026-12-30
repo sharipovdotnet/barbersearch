@@ -10,7 +10,7 @@ import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { SupportChat } from '@/components/account/support-chat'
+import { SupportChat } from '@/components/support/support-chat'
 import { SUPPORT_CHAT_POLL_INTERVAL_MS } from '@/hooks/use-support-chat'
 import { problemDetails } from '@/test/msw/handlers'
 import { server } from '@/test/msw/server'
@@ -274,7 +274,7 @@ describe('SupportChat: активное обращение', () => {
     expect(within(log).getByText('Вы')).toBeInTheDocument()
     expect(within(log).getByText('Поддержка')).toBeInTheDocument()
     expect(log.querySelectorAll('time')).toHaveLength(2)
-    expect(screen.getByText('Ожидает ответа клиента')).toBeInTheDocument()
+    expect(screen.getByText('Ожидает вашего ответа')).toBeInTheDocument()
     expect(
       screen.getByRole('textbox', { name: 'Ваше сообщение' })
     ).toBeInTheDocument()
@@ -507,7 +507,7 @@ describe('SupportChat: активное обращение', () => {
     expect(
       await within(log).findByText('Проверяю вашу запись')
     ).toBeInTheDocument()
-    expect(screen.getByText('Ожидает ответа клиента')).toBeInTheDocument()
+    expect(screen.getByText('Ожидает вашего ответа')).toBeInTheDocument()
     expect(activeCalls).toBeGreaterThan(1)
   })
 

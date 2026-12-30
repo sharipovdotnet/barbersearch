@@ -81,6 +81,7 @@ export function SupportDetail({
   const isBusy = sending || actionPending !== null
   const canSend = !isClosed && draft.trim() !== '' && !isBusy
   const customerName = getAdminSupportCustomerName(request.customer)
+  const isBarberRequester = request.customer.role === 'Barber'
 
   async function submitReply(): Promise<void> {
     if (!canSend) {
@@ -301,14 +302,20 @@ export function SupportDetail({
 
         <div className="grid min-w-0 gap-5 lg:grid-cols-[minmax(0,1fr)_22rem] xl:grid-cols-[minmax(0,1fr)_26rem]">
           <div className="flex min-w-0 flex-col gap-5">
-            <Thread request={request} customerName={customerName} />
+            <Thread
+              request={request}
+              customerName={customerName}
+              isBarberRequester={isBarberRequester}
+            />
 
             <section
               aria-labelledby="support-reply-heading"
               className="min-w-0 space-y-3 border-t pt-4"
             >
               <h3 id="support-reply-heading" className="text-sm font-medium">
-                {t('Ответ клиенту')}
+                {isBarberRequester
+                  ? t('Ответ мастеру')
+                  : t('Ответ клиенту')}
               </h3>
 
               <div
@@ -341,7 +348,11 @@ export function SupportDetail({
                   value={draft}
                   maxLength={ADMIN_SUPPORT_MESSAGE_MAX_LENGTH}
                   disabled={isClosed}
-                  placeholder={t('Напишите ответ клиенту…')}
+                  placeholder={
+                    isBarberRequester
+                      ? t('Напишите ответ мастеру…')
+                      : t('Напишите ответ клиенту…')
+                  }
                   aria-invalid={replyError !== null ? true : undefined}
                   aria-describedby={
                     replyDescribedBy === '' ? undefined : replyDescribedBy
@@ -467,9 +478,13 @@ export function SupportDetail({
               )}
 
               <p className="text-xs text-muted-foreground">
-                {t(
-                  'Закрытое обращение не принимает сообщения. Переоткройте, чтобы ответить, или клиент начнёт новое.'
-                )}
+                {isBarberRequester
+                  ? t(
+                      'Закрытое обращение не принимает сообщения. Переоткройте, чтобы ответить, или мастер начнёт новое.'
+                    )
+                  : t(
+                      'Закрытое обращение не принимает сообщения. Переоткройте, чтобы ответить, или клиент начнёт новое.'
+                    )}
               </p>
             </section>
           </div>
@@ -488,9 +503,11 @@ export function SupportDetail({
 function Thread({
   request,
   customerName,
+  isBarberRequester,
 }: {
   request: AdminSupportRequestDetail
   customerName: string
+  isBarberRequester: boolean
 }) {
   const { t } = useI18n()
   const logRef = useRef<HTMLDivElement>(null)
@@ -524,6 +541,7 @@ function Thread({
               key={message.id}
               message={message}
               customerName={customerName}
+              isBarberRequester={isBarberRequester}
             />
           ))}
         </ol>
@@ -536,9 +554,11 @@ function Thread({
 function MessageBubble({
   message,
   customerName,
+  isBarberRequester,
 }: {
   message: AdminSupportMessage
   customerName: string
+  isBarberRequester: boolean
 }) {
   const { t } = useI18n()
   const isCustomer = message.sender === 'Customer'
@@ -571,7 +591,9 @@ function MessageBubble({
           )}
         >
           {isCustomer
-            ? t('Клиент: {name}', { name: customerName })
+            ? isBarberRequester
+              ? t('Мастер: {name}', { name: customerName })
+              : t('Клиент: {name}', { name: customerName })
             : authorName === null
               ? t('Оператор')
               : t('Оператор: {name}', { name: authorName })}

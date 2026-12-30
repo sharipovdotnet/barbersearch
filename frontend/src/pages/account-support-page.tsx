@@ -3,7 +3,7 @@ import { ArrowLeft } from 'lucide-react'
 
 import { AccountAccess } from '@/components/account/account-gates'
 import { AccountShell } from '@/components/account/account-shell'
-import { SupportChat } from '@/components/account/support-chat'
+import { SupportChat } from '@/components/support/support-chat'
 import { buttonVariants } from '@/components/ui/button'
 import { useI18n } from '@/i18n'
 import { ACCOUNT_MESSAGES_PATH } from '@/lib/account-path'

@@ -88,6 +88,7 @@ export function BarberProfilePage() {
           <BarberProfileScreen
             key={user.barberProfileId}
             barberProfileId={user.barberProfileId}
+            userId={user.id}
           />
         )
       )}
@@ -97,8 +98,10 @@ export function BarberProfilePage() {
 
 function BarberProfileScreen({
   barberProfileId,
+  userId,
 }: {
   barberProfileId: string
+  userId: string
 }) {
   const { t } = useI18n()
   const { status, profile, error, isRefreshing, reload } =
@@ -127,7 +130,7 @@ function BarberProfileScreen({
         <BarberUnreadBell />
       </header>
 
-      <BarberCabinetNav active="profile" />
+      <BarberCabinetNav active="profile" userId={userId} />
 
       {announcement && (
         <div
