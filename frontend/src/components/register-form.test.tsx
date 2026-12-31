@@ -13,15 +13,7 @@ import { RegisterForm } from '@/components/register-form'
 import { SessionProvider } from '@/components/session-provider'
 import { FIELD_LIMITS } from '@/lib/field-limits'
 import { PRIVACY_POLICY_VERSION } from '@/lib/legal'
-import {
-  MAX_USERNAME_HINT,
-  MAX_USERNAME_INVALID_MESSAGE,
-} from '@/lib/max-username'
 import type { AuthIntent } from '@/lib/register-path'
-import {
-  TELEGRAM_USERNAME_HINT,
-  TELEGRAM_USERNAME_INVALID_MESSAGE,
-} from '@/lib/telegram-username'
 import { noContent, problemDetails, testUser } from '@/test/msw/handlers'
 import { countRequests } from '@/test/msw/requests'
 import { server } from '@/test/msw/server'
@@ -41,6 +33,14 @@ const SERVER_TOO_LONG_CODES = [
   ['user.firstName.tooLong', FIELD_LIMITS.userFirstName, 'register-first-name-error'],
   ['user.lastName.tooLong', FIELD_LIMITS.userLastName, 'register-last-name-error'],
 ] as const
+
+// Пояснение над полями формы: у клиентского и мастерского сценария свой текст.
+const REGISTRATION_NOTES: Record<AuthIntent, string> = {
+  client:
+    'Для регистрации нужны только имя, email и пароль. Остальные данные профиля, включая телефон, Telegram и Max, можно будет заполнить после успешной регистрации.',
+  master:
+    'Для регистрации нужны только имя, email и пароль. Остальные данные профиля мастера, включая телефон, Telegram и Max, можно будет заполнить после успешной регистрации.',
+}
 
 /** Форма живёт внутри настоящей сессии: успех регистрации — это `signIn` из провайдера. */
 function renderForm(intent?: AuthIntent) {
@@ -140,6 +140,8 @@ describe('RegisterForm', () => {
       expect(requestBody).not.toBeNull()
     })
 
+    // Полей Telegram и Max в форме больше нет, но контракт запроса сохраняет их
+    // и принимает `null`.
     expect(requestBody).toMatchObject({
       email: 'anna@example.com',
       telegramUsername: null,
@@ -149,181 +151,44 @@ describe('RegisterForm', () => {
     expect(PRIVACY_POLICY_VERSION).toBe(EXPECTED_CONSENT_VERSION)
   })
 
-  it('поле Telegram необязательно и объясняет, зачем оно нужно', () => {
-    renderForm()
+  it.each<AuthIntent>(['client', 'master'])(
+    '%s: не показывает поля Telegram и Max',
+    (intent) => {
+      renderForm(intent)
 
-    expect(screen.getByLabelText('Telegram')).toHaveValue('')
-    expect(screen.getByText(TELEGRAM_USERNAME_HINT)).toBeInTheDocument()
-  })
+      expect(screen.queryByLabelText('Telegram')).not.toBeInTheDocument()
+      expect(screen.queryByLabelText('Max')).not.toBeInTheDocument()
+      expect(
+        document.querySelector('input[name="telegramUsername"]')
+      ).toBeNull()
+      expect(document.querySelector('input[name="maxUsername"]')).toBeNull()
+    }
+  )
 
-  it('отправляет имя Telegram в каноническом виде', async () => {
-    const user = userEvent.setup()
-    let requestBody: unknown = null
+  it.each<[AuthIntent, string]>([
+    ['client', REGISTRATION_NOTES.client],
+    ['master', REGISTRATION_NOTES.master],
+  ])(
+    '%s: показывает пояснение о заполнении профиля после регистрации',
+    (intent, note) => {
+      renderForm(intent)
 
-    server.use(
-      http.post('/api/v1/auth/register', async ({ request }) => {
-        requestBody = await request.json()
+      const text = screen.getByText(note)
 
-        return HttpResponse.json(
-          { id: '22222222-2222-4222-8222-222222222222' },
-          { status: 201 }
+      expect(text.tagName).toBe('P')
+      expect(text.closest('form')).not.toBeNull()
+      // Пояснение стоит выше полей, а не дублирует подпись какого-либо из них.
+      expect(
+        text.compareDocumentPosition(screen.getByLabelText('Имя')) &
+          Node.DOCUMENT_POSITION_FOLLOWING
+      ).toBeTruthy()
+      expect(
+        screen.queryByText(
+          REGISTRATION_NOTES[intent === 'master' ? 'client' : 'master']
         )
-      }),
-      http.get('/api/v1/auth/me', () => HttpResponse.json(testUser))
-    )
-
-    renderForm()
-    await fillValidForm(user)
-    await user.type(screen.getByLabelText('Telegram'), '  @Ivan_Barber ')
-    await user.click(screen.getByRole('checkbox', { name: /Я согласен/ }))
-    await user.click(screen.getByRole('button', { name: 'Зарегистрироваться' }))
-
-    await waitFor(() => {
-      expect(requestBody).not.toBeNull()
-    })
-
-    expect(requestBody).toMatchObject({
-      telegramUsername: 'ivan_barber',
-    })
-  })
-
-  it('неверное имя Telegram: ошибка у поля, запрос не отправляется', async () => {
-    const user = userEvent.setup()
-    const registerCalls = countRequests('/api/v1/auth/register')
-
-    renderForm()
-    await fillValidForm(user)
-    await user.type(screen.getByLabelText('Telegram'), 'тим')
-    await user.click(screen.getByRole('checkbox', { name: /Я согласен/ }))
-    await user.click(screen.getByRole('button', { name: 'Зарегистрироваться' }))
-
-    expect(screen.getByText(TELEGRAM_USERNAME_INVALID_MESSAGE)).toHaveAttribute(
-      'id',
-      'register-telegram-username-error'
-    )
-    expect(screen.getByLabelText('Telegram')).toHaveAttribute(
-      'aria-invalid',
-      'true'
-    )
-    expect(registerCalls()).toBe(0)
-  })
-
-  it('серверный код user.telegramUsername показывается у поля Telegram', async () => {
-    const user = userEvent.setup()
-
-    server.use(
-      http.post('/api/v1/auth/register', () =>
-        HttpResponse.json(
-          problemDetails(400, { errorCodes: ['user.telegramUsername'] }),
-          { status: 400 }
-        )
-      )
-    )
-
-    renderForm()
-    await fillValidForm(user)
-    await user.type(screen.getByLabelText('Telegram'), 'anna_barber')
-    await user.click(screen.getByRole('checkbox', { name: /Я согласен/ }))
-    await user.click(screen.getByRole('button', { name: 'Зарегистрироваться' }))
-
-    const error = await screen.findByText(TELEGRAM_USERNAME_INVALID_MESSAGE)
-
-    expect(error).toHaveAttribute('id', 'register-telegram-username-error')
-    expect(
-      screen.queryByText('Не удалось создать аккаунт. Попробуйте ещё раз.')
-    ).not.toBeInTheDocument()
-    expect(
-      screen.getByRole('button', { name: 'Зарегистрироваться' })
-    ).toBeEnabled()
-  })
-
-  it('поле Max необязательно и объясняет, зачем оно нужно', () => {
-    renderForm()
-
-    expect(screen.getByLabelText('Max')).toHaveValue('')
-    expect(screen.getByText(MAX_USERNAME_HINT)).toBeInTheDocument()
-  })
-
-  it('отправляет имя Max в каноническом виде', async () => {
-    const user = userEvent.setup()
-    let requestBody: unknown = null
-
-    server.use(
-      http.post('/api/v1/auth/register', async ({ request }) => {
-        requestBody = await request.json()
-
-        return HttpResponse.json(
-          { id: '22222222-2222-4222-8222-222222222222' },
-          { status: 201 }
-        )
-      }),
-      http.get('/api/v1/auth/me', () => HttpResponse.json(testUser))
-    )
-
-    renderForm()
-    await fillValidForm(user)
-    await user.type(screen.getByLabelText('Max'), '  @Ivan_Max ')
-    await user.click(screen.getByRole('checkbox', { name: /Я согласен/ }))
-    await user.click(screen.getByRole('button', { name: 'Зарегистрироваться' }))
-
-    await waitFor(() => {
-      expect(requestBody).not.toBeNull()
-    })
-
-    expect(requestBody).toMatchObject({
-      maxUsername: 'ivan_max',
-    })
-  })
-
-  it('неверное имя Max: ошибка у поля, запрос не отправляется', async () => {
-    const user = userEvent.setup()
-    const registerCalls = countRequests('/api/v1/auth/register')
-
-    renderForm()
-    await fillValidForm(user)
-    await user.type(screen.getByLabelText('Max'), 'макс')
-    await user.click(screen.getByRole('checkbox', { name: /Я согласен/ }))
-    await user.click(screen.getByRole('button', { name: 'Зарегистрироваться' }))
-
-    expect(screen.getByText(MAX_USERNAME_INVALID_MESSAGE)).toHaveAttribute(
-      'id',
-      'register-max-username-error'
-    )
-    expect(screen.getByLabelText('Max')).toHaveAttribute(
-      'aria-invalid',
-      'true'
-    )
-    expect(registerCalls()).toBe(0)
-  })
-
-  it('серверный код user.maxUsername показывается у поля Max', async () => {
-    const user = userEvent.setup()
-
-    server.use(
-      http.post('/api/v1/auth/register', () =>
-        HttpResponse.json(
-          problemDetails(400, { errorCodes: ['user.maxUsername'] }),
-          { status: 400 }
-        )
-      )
-    )
-
-    renderForm()
-    await fillValidForm(user)
-    await user.type(screen.getByLabelText('Max'), 'anna_max')
-    await user.click(screen.getByRole('checkbox', { name: /Я согласен/ }))
-    await user.click(screen.getByRole('button', { name: 'Зарегистрироваться' }))
-
-    const error = await screen.findByText(MAX_USERNAME_INVALID_MESSAGE)
-
-    expect(error).toHaveAttribute('id', 'register-max-username-error')
-    expect(
-      screen.queryByText('Не удалось создать аккаунт. Попробуйте ещё раз.')
-    ).not.toBeInTheDocument()
-    expect(
-      screen.getByRole('button', { name: 'Зарегистрироваться' })
-    ).toBeEnabled()
-  })
+      ).not.toBeInTheDocument()
+    }
+  )
 
   it('устаревшая редакция Политики показывается общей ошибкой и не создаёт аккаунт', async () => {
     const user = userEvent.setup()

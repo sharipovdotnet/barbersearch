@@ -31,20 +31,8 @@ import {
   PRIVACY_POLICY_DATE,
   PRIVACY_POLICY_VERSION,
 } from '@/lib/legal'
-import {
-  MAX_USERNAME_HINT,
-  MAX_USERNAME_INVALID_MESSAGE,
-  maxUsernameError,
-  maxUsernameValue,
-} from '@/lib/max-username'
 import type { AuthIntent } from '@/lib/register-path'
 import { isPlainClick, navigate } from '@/lib/router'
-import {
-  TELEGRAM_USERNAME_HINT,
-  TELEGRAM_USERNAME_INVALID_MESSAGE,
-  telegramUsernameError,
-  telegramUsernameValue,
-} from '@/lib/telegram-username'
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
@@ -87,8 +75,6 @@ const FIELD_ORDER = [
   'firstName',
   'lastName',
   'email',
-  'telegramUsername',
-  'maxUsername',
   'password',
   'passwordRepeat',
   'consent',
@@ -105,8 +91,6 @@ type RegisterValues = {
   firstName: string
   lastName: string
   email: string
-  telegramUsername: string
-  maxUsername: string
   password: string
   passwordRepeat: string
   consent: boolean
@@ -161,18 +145,6 @@ function validate(values: RegisterValues): RegisterErrors {
     errors.email = t('Введите email.')
   } else if (email.length > MAX_EMAIL_LENGTH || !EMAIL_PATTERN.test(email)) {
     errors.email = t(EMAIL_ERROR)
-  }
-
-  const telegramError = telegramUsernameError(values.telegramUsername)
-
-  if (telegramError) {
-    errors.telegramUsername = telegramError
-  }
-
-  const maxError = maxUsernameError(values.maxUsername)
-
-  if (maxError) {
-    errors.maxUsername = maxError
   }
 
   if (!password) {
@@ -253,10 +225,6 @@ function describeRegisterFailure(error: unknown): RegisterFailure {
       fields.lastName = t(LAST_NAME_ERROR)
     } else if (code === 'user.lastName.tooLong') {
       fields.lastName = tooLong(FIELD_LIMITS.userLastName)
-    } else if (code === 'user.telegramUsername') {
-      fields.telegramUsername = t(TELEGRAM_USERNAME_INVALID_MESSAGE)
-    } else if (code === 'user.maxUsername') {
-      fields.maxUsername = t(MAX_USERNAME_INVALID_MESSAGE)
     } else if (code === 'auth.register.consentRequired') {
       fields.consent = t(CONSENT_REQUIRED_ERROR)
     } else if (code === 'auth.register.consentVersion') {
@@ -301,8 +269,6 @@ export function RegisterForm({
   const [firstName, setFirstName] = useState('')
   const [lastName, setLastName] = useState('')
   const [email, setEmail] = useState('')
-  const [telegramUsername, setTelegramUsername] = useState('')
-  const [maxUsername, setMaxUsername] = useState('')
   const [password, setPassword] = useState('')
   const [passwordRepeat, setPasswordRepeat] = useState('')
   const [isConsentGiven, setIsConsentGiven] = useState(false)
@@ -314,8 +280,6 @@ export function RegisterForm({
   const firstNameRef = useRef<HTMLInputElement>(null)
   const lastNameRef = useRef<HTMLInputElement>(null)
   const emailRef = useRef<HTMLInputElement>(null)
-  const telegramUsernameRef = useRef<HTMLInputElement>(null)
-  const maxUsernameRef = useRef<HTMLInputElement>(null)
   const passwordRef = useRef<HTMLInputElement>(null)
   const passwordRepeatRef = useRef<HTMLInputElement>(null)
   const consentRef = useRef<HTMLButtonElement>(null)
@@ -327,8 +291,6 @@ export function RegisterForm({
     firstName: firstNameRef,
     lastName: lastNameRef,
     email: emailRef,
-    telegramUsername: telegramUsernameRef,
-    maxUsername: maxUsernameRef,
     password: passwordRef,
     passwordRepeat: passwordRepeatRef,
   }
@@ -361,8 +323,6 @@ export function RegisterForm({
       firstName,
       lastName,
       email,
-      telegramUsername,
-      maxUsername,
       password,
       passwordRepeat,
       consent: isConsentGiven,
@@ -372,8 +332,11 @@ export function RegisterForm({
       password,
       firstName: firstName.trim(),
       lastName: lastName.trim(),
-      telegramUsername: telegramUsernameValue(telegramUsername),
-      maxUsername: maxUsernameValue(maxUsername),
+      // Имена Telegram и Max в форме регистрации не собираются: их заполняют
+      // в профиле пользователя или мастера. Контракт запроса сохраняет поля
+      // обязательными, поэтому передаём `null`.
+      telegramUsername: null,
+      maxUsername: null,
       consentVersion: PRIVACY_POLICY_VERSION,
     }
 
@@ -431,6 +394,15 @@ export function RegisterForm({
       aria-busy={isPending}
       onSubmit={handleSubmit}
     >
+      <p className="text-sm text-muted-foreground">
+        {intent === 'master'
+          ? t(
+              'Для регистрации нужны только имя, email и пароль. Остальные данные профиля мастера, включая телефон, Telegram и Max, можно будет заполнить после успешной регистрации.'
+            )
+          : t(
+              'Для регистрации нужны только имя, email и пароль. Остальные данные профиля, включая телефон, Telegram и Max, можно будет заполнить после успешной регистрации.'
+            )}
+      </p>
       <FieldGroup>
         <div className="grid gap-4 sm:grid-cols-2">
           <Field data-invalid={Boolean(errors.firstName)}>
@@ -508,78 +480,6 @@ export function RegisterForm({
             }}
           />
           <FieldError id="register-email-error">{errors.email}</FieldError>
-        </Field>
-
-        <Field data-invalid={Boolean(errors.telegramUsername)}>
-          <FieldLabel htmlFor="register-telegram-username">
-            {t('Telegram')}
-          </FieldLabel>
-          <Input
-            ref={telegramUsernameRef}
-            id="register-telegram-username"
-            name="telegramUsername"
-            type="text"
-            autoComplete="off"
-            spellCheck={false}
-            placeholder={t('@username')}
-            value={telegramUsername}
-            disabled={isPending}
-            aria-invalid={Boolean(errors.telegramUsername)}
-            aria-describedby={
-              errors.telegramUsername
-                ? 'register-telegram-username-hint register-telegram-username-error'
-                : 'register-telegram-username-hint'
-            }
-            onChange={(event) => {
-              setTelegramUsername(event.target.value)
-              setErrors((current) => ({
-                ...current,
-                telegramUsername: undefined,
-              }))
-              setFormError(null)
-            }}
-          />
-          <FieldDescription id="register-telegram-username-hint">
-            {t(TELEGRAM_USERNAME_HINT)}
-          </FieldDescription>
-          <FieldError id="register-telegram-username-error">
-            {errors.telegramUsername}
-          </FieldError>
-        </Field>
-
-        <Field data-invalid={Boolean(errors.maxUsername)}>
-          <FieldLabel htmlFor="register-max-username">{t('Max')}</FieldLabel>
-          <Input
-            ref={maxUsernameRef}
-            id="register-max-username"
-            name="maxUsername"
-            type="text"
-            autoComplete="off"
-            spellCheck={false}
-            placeholder={t('@username')}
-            value={maxUsername}
-            disabled={isPending}
-            aria-invalid={Boolean(errors.maxUsername)}
-            aria-describedby={
-              errors.maxUsername
-                ? 'register-max-username-hint register-max-username-error'
-                : 'register-max-username-hint'
-            }
-            onChange={(event) => {
-              setMaxUsername(event.target.value)
-              setErrors((current) => ({
-                ...current,
-                maxUsername: undefined,
-              }))
-              setFormError(null)
-            }}
-          />
-          <FieldDescription id="register-max-username-hint">
-            {t(MAX_USERNAME_HINT)}
-          </FieldDescription>
-          <FieldError id="register-max-username-error">
-            {errors.maxUsername}
-          </FieldError>
         </Field>
 
         <Field data-invalid={Boolean(errors.password)}>

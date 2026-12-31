@@ -27,6 +27,13 @@
                     Text="{loc:Translate Key='Создайте аккаунт, чтобы записываться к мастерам.'}"
                     TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
 
+                <!-- Telegram и Max спрашиваются позже в профиле: при регистрации нужны только имя, email и пароль. -->
+                <Label
+                    FontSize="12"
+                    LineBreakMode="WordWrap"
+                    Text="{loc:Translate Key='Для регистрации нужны только имя, email и пароль. Остальные данные профиля, включая телефон, Telegram и Max, можно будет заполнить после успешной регистрации.'}"
+                    TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
+
                 <Label Text="{loc:Translate Key='Имя'}" />
                 <Entry
                     IsEnabled="{Binding IsFormEnabled}"
@@ -62,42 +69,6 @@
                     IsVisible="{Binding HasEmailError}"
                     LineBreakMode="WordWrap"
                     Text="{Binding EmailError}"
-                    TextColor="{AppThemeBinding Light={StaticResource Destructive}, Dark={StaticResource DestructiveDark}}" />
-
-                <!-- Telegram необязателен: имя нужно для уведомлений, владение им здесь не проверяется. -->
-                <Label Text="{loc:Translate Key='Telegram'}" />
-                <Entry
-                    IsEnabled="{Binding IsFormEnabled}"
-                    Placeholder="@username"
-                    Text="{Binding TelegramUsername}" />
-                <Label
-                    FontSize="12"
-                    LineBreakMode="WordWrap"
-                    Text="{loc:Translate Key='Необязательно. Используется для уведомлений в Telegram.'}"
-                    TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
-                <Label
-                    FontSize="12"
-                    IsVisible="{Binding HasTelegramUsernameError}"
-                    LineBreakMode="WordWrap"
-                    Text="{Binding TelegramUsernameError}"
-                    TextColor="{AppThemeBinding Light={StaticResource Destructive}, Dark={StaticResource DestructiveDark}}" />
-
-                <!-- Max необязателен: имя нужно для уведомлений, владение им здесь не проверяется. -->
-                <Label Text="{loc:Translate Key='Max'}" />
-                <Entry
-                    IsEnabled="{Binding IsFormEnabled}"
-                    Placeholder="@username"
-                    Text="{Binding MaxUsername}" />
-                <Label
-                    FontSize="12"
-                    LineBreakMode="WordWrap"
-                    Text="{loc:Translate Key='Необязательно. Используется для уведомлений в Max.'}"
-                    TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
-                <Label
-                    FontSize="12"
-                    IsVisible="{Binding HasMaxUsernameError}"
-                    LineBreakMode="WordWrap"
-                    Text="{Binding MaxUsernameError}"
                     TextColor="{AppThemeBinding Light={StaticResource Destructive}, Dark={StaticResource DestructiveDark}}" />
 
                 <Label Text="{loc:Translate Key='Пароль'}" />

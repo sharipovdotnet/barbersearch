@@ -7,7 +7,6 @@ using BarberSearch.Domain;
 using BarberSearch.Mobile.Core.Api;
 using BarberSearch.Mobile.Core.Api.Auth;
 using BarberSearch.Mobile.Core.Auth;
-using BarberSearch.Mobile.Core.Formatting;
 using BarberSearch.Mobile.Core.Legal;
 using BarberSearch.Mobile.Core.Localization;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -83,10 +82,6 @@ public sealed partial class RegisterViewModel : ObservableObject
     private static string RateLimitText => Loc.T("Слишком много попыток регистрации. Подождите минуту и повторите.");
     private static string FallbackText => Loc.T("Не удалось создать аккаунт. Попробуйте ещё раз.");
     private static string NetworkText => Loc.T("Нет связи с сервером. Проверьте подключение и повторите попытку.");
-    private static string TelegramUsernameInvalidText => Loc.T(
-        "Имя пользователя Telegram — от 5 до 32 латинских букв, цифр и подчёркивания.");
-    private static string MaxUsernameInvalidText => Loc.T(
-        "Имя пользователя Max — от 5 до 32 латинских букв, цифр и подчёркивания.");
 
     /// <summary>
     /// Коды, которые сервер отдаёт на регистрацию; в Contracts объявлены не все.
@@ -103,8 +98,6 @@ public sealed partial class RegisterViewModel : ObservableObject
     private const string PasswordCommonCode = "auth.password.common";
     private const string PasswordEqualsEmailCode = "auth.password.equalsEmail";
     private const string PasswordEqualsNameCode = "auth.password.equalsName";
-    private const string TelegramUsernameCode = "user.telegramUsername";
-    private const string MaxUsernameCode = "user.maxUsername";
 
     private readonly IAuthApi _authApi;
     private readonly TokenSession _session;
@@ -173,18 +166,6 @@ public sealed partial class RegisterViewModel : ObservableObject
     private string _email = string.Empty;
 
     /// <summary>
-    /// Имя пользователя Telegram из формы; необязательно, пустое уходит как <c>null</c>.
-    /// </summary>
-    [ObservableProperty]
-    private string _telegramUsername = string.Empty;
-
-    /// <summary>
-    /// Имя пользователя MAX из формы; необязательно, пустое уходит как <c>null</c>.
-    /// </summary>
-    [ObservableProperty]
-    private string _maxUsername = string.Empty;
-
-    /// <summary>
     /// Пароль из формы; стирается после создания аккаунта.
     /// </summary>
     [ObservableProperty]
@@ -222,20 +203,6 @@ public sealed partial class RegisterViewModel : ObservableObject
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasEmailError))]
     private string? _emailError;
-
-    /// <summary>
-    /// Ошибка поля «Telegram».
-    /// </summary>
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HasTelegramUsernameError))]
-    private string? _telegramUsernameError;
-
-    /// <summary>
-    /// Ошибка поля «Max».
-    /// </summary>
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HasMaxUsernameError))]
-    private string? _maxUsernameError;
 
     /// <summary>
     /// Ошибка поля «Пароль».
@@ -329,16 +296,6 @@ public sealed partial class RegisterViewModel : ObservableObject
     public bool HasEmailError => !string.IsNullOrEmpty(EmailError);
 
     /// <summary>
-    /// Есть ошибка поля «Telegram».
-    /// </summary>
-    public bool HasTelegramUsernameError => !string.IsNullOrEmpty(TelegramUsernameError);
-
-    /// <summary>
-    /// Есть ошибка поля «Max».
-    /// </summary>
-    public bool HasMaxUsernameError => !string.IsNullOrEmpty(MaxUsernameError);
-
-    /// <summary>
     /// Есть ошибка поля «Пароль».
     /// </summary>
     public bool HasPasswordError => !string.IsNullOrEmpty(PasswordError);
@@ -411,8 +368,8 @@ public sealed partial class RegisterViewModel : ObservableObject
             FirstName.Trim(),
             LastName.Trim(),
             PrivacyPolicy.Version,
-            TelegramUsernameInput.ToCreateValue(TelegramUsername),
-            MaxUsernameInput.ToCreateValue(MaxUsername));
+            TelegramUsername: null,
+            MaxUsername: null);
 
         IsSubmitting = true;
 
@@ -532,12 +489,6 @@ public sealed partial class RegisterViewModel : ObservableObject
                 : null;
         PasswordError = DescribePassword(Password, email);
         PasswordRepeatError = PasswordRepeat == Password ? null : PasswordRepeatText;
-        TelegramUsernameError = TelegramUsernameInput.IsValid(TelegramUsername)
-            ? null
-            : TelegramUsernameInvalidText;
-        MaxUsernameError = MaxUsernameInput.IsValid(MaxUsername)
-            ? null
-            : MaxUsernameInvalidText;
         ConsentError = IsConsentGiven ? null : ConsentRequiredText;
 
         return !HasFirstNameError
@@ -545,8 +496,6 @@ public sealed partial class RegisterViewModel : ObservableObject
             && !HasEmailError
             && !HasPasswordError
             && !HasPasswordRepeatError
-            && !HasTelegramUsernameError
-            && !HasMaxUsernameError
             && !HasConsentError;
     }
 
@@ -666,14 +615,6 @@ public sealed partial class RegisterViewModel : ObservableObject
                     LastNameError = LastNameTooLongText;
                     hasFieldError = true;
                     break;
-                case TelegramUsernameCode:
-                    TelegramUsernameError = TelegramUsernameInvalidText;
-                    hasFieldError = true;
-                    break;
-                case MaxUsernameCode:
-                    MaxUsernameError = MaxUsernameInvalidText;
-                    hasFieldError = true;
-                    break;
                 case ApiErrorCodes.Auth.RegisterConsentRequired:
                     ConsentError = ConsentRequiredText;
                     hasFieldError = true;
@@ -756,26 +697,6 @@ public sealed partial class RegisterViewModel : ObservableObject
     {
         _ = value;
         EmailError = null;
-        FormError = null;
-    }
-
-    /// <summary>
-    /// Правка поля снимает ошибку под ним и общую ошибку формы.
-    /// </summary>
-    partial void OnTelegramUsernameChanged(string value)
-    {
-        _ = value;
-        TelegramUsernameError = null;
-        FormError = null;
-    }
-
-    /// <summary>
-    /// Правка поля снимает ошибку под ним и общую ошибку формы.
-    /// </summary>
-    partial void OnMaxUsernameChanged(string value)
-    {
-        _ = value;
-        MaxUsernameError = null;
         FormError = null;
     }
 

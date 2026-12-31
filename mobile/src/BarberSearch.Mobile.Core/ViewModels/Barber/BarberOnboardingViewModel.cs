@@ -72,8 +72,6 @@ public sealed partial class BarberOnboardingViewModel : ObservableObject
     private const string AlreadyExistsCode = "barberProfile.create.alreadyExists";
     private const string DuplicateSalonCode = "barberProfile.addSalon.duplicate";
     private const string MissingSalonCode = "barberProfile.addSalon.salonNotFound";
-    private const string TelegramUsernameCode = "barberProfile.telegramUsername";
-    private const string MaxUsernameCode = "barberProfile.maxUsername";
 
     private static string ReadFailedText => Loc.T("Не удалось проверить заявку.");
     private static string CreateFailedText => Loc.T("Не удалось создать профиль. Попробуйте ещё раз.");
@@ -89,10 +87,6 @@ public sealed partial class BarberOnboardingViewModel : ObservableObject
     private static string ExperienceRangeText => Loc.T("Опыт — от 1 до 70 лет.");
     private static string LanguagesRequiredText => Loc.T("Выберите хотя бы один язык.");
     private static string BioTooLongText => Loc.T("О себе — не длиннее 2000 символов.");
-    private static string TelegramUsernameInvalidText => Loc.T(
-        "Имя пользователя Telegram — от 5 до 32 латинских букв, цифр и подчёркивания.");
-    private static string MaxUsernameInvalidText => Loc.T(
-        "Имя пользователя Max — от 5 до 32 латинских букв, цифр и подчёркивания.");
 
     private readonly IBarberProfileApi _profileApi;
     private readonly IBarberRequestsApi _requestsApi;
@@ -294,26 +288,6 @@ public sealed partial class BarberOnboardingViewModel : ObservableObject
     private string _phoneNumber = string.Empty;
 
     /// <summary>
-    /// Имя пользователя Telegram; необязательно, пустое уходит как <c>null</c>.
-    /// </summary>
-    /// <remarks>
-    /// Имя нужно для уведомлений в Telegram. Владение им здесь не подтверждается: это
-    /// адрес доставки, а не доказательство, и отдельный шаг проверки через бота сюда не входит.
-    /// </remarks>
-    [ObservableProperty]
-    private string _telegramUsername = string.Empty;
-
-    /// <summary>
-    /// Имя пользователя MAX; необязательно, пустое уходит как <c>null</c>.
-    /// </summary>
-    /// <remarks>
-    /// Имя нужно для уведомлений в MAX. Владение им здесь не подтверждается: это
-    /// адрес доставки, а не доказательство, и отдельный шаг проверки сюда не входит.
-    /// </remarks>
-    [ObservableProperty]
-    private string _maxUsername = string.Empty;
-
-    /// <summary>
     /// Опыт в годах строкой: поле ввода не умеет хранить число.
     /// </summary>
     [ObservableProperty]
@@ -336,18 +310,6 @@ public sealed partial class BarberOnboardingViewModel : ObservableObject
     /// </summary>
     [ObservableProperty]
     private string? _phoneNumberError;
-
-    /// <summary>
-    /// Ошибка поля «Telegram».
-    /// </summary>
-    [ObservableProperty]
-    private string? _telegramUsernameError;
-
-    /// <summary>
-    /// Ошибка поля «Max».
-    /// </summary>
-    [ObservableProperty]
-    private string? _maxUsernameError;
 
     /// <summary>
     /// Ошибка поля «Опыт, лет».
@@ -616,16 +578,6 @@ public sealed partial class BarberOnboardingViewModel : ObservableObject
     /// Есть ошибка поля «Рабочий телефон».
     /// </summary>
     public bool HasPhoneNumberError => PhoneNumberError is not null;
-
-    /// <summary>
-    /// Есть ошибка поля «Telegram».
-    /// </summary>
-    public bool HasTelegramUsernameError => TelegramUsernameError is not null;
-
-    /// <summary>
-    /// Есть ошибка поля «Max».
-    /// </summary>
-    public bool HasMaxUsernameError => MaxUsernameError is not null;
 
     /// <summary>
     /// Есть ошибка поля «Опыт».
@@ -1268,18 +1220,6 @@ public sealed partial class BarberOnboardingViewModel : ObservableObject
             hasError = true;
         }
 
-        if (!TelegramUsernameInput.IsValid(TelegramUsername))
-        {
-            TelegramUsernameError = TelegramUsernameInvalidText;
-            hasError = true;
-        }
-
-        if (!MaxUsernameInput.IsValid(MaxUsername))
-        {
-            MaxUsernameError = MaxUsernameInvalidText;
-            hasError = true;
-        }
-
         return !hasError;
     }
 
@@ -1304,8 +1244,8 @@ public sealed partial class BarberOnboardingViewModel : ObservableObject
             Goodies: null,
             LatePolicy: null,
             PhoneNumber: PhoneNumber.Trim(),
-            TelegramUsername: TelegramUsernameInput.ToCreateValue(TelegramUsername),
-            MaxUsername: MaxUsernameInput.ToCreateValue(MaxUsername));
+            TelegramUsername: null,
+            MaxUsername: null);
 
     /// <summary>
     /// Разбирает отказ создания: коды полей важнее общей строки.
@@ -1333,14 +1273,6 @@ public sealed partial class BarberOnboardingViewModel : ObservableObject
                     break;
                 case "barberProfile.phoneNumber":
                     PhoneNumberError = PhoneInvalidText;
-                    hasFieldError = true;
-                    break;
-                case TelegramUsernameCode:
-                    TelegramUsernameError = TelegramUsernameInvalidText;
-                    hasFieldError = true;
-                    break;
-                case MaxUsernameCode:
-                    MaxUsernameError = MaxUsernameInvalidText;
                     hasFieldError = true;
                     break;
                 case "barberProfile.languages.unknown":
@@ -1375,8 +1307,6 @@ public sealed partial class BarberOnboardingViewModel : ObservableObject
     {
         DisplayNameError = null;
         PhoneNumberError = null;
-        TelegramUsernameError = null;
-        MaxUsernameError = null;
         ExperienceError = null;
         LanguagesError = null;
         BioError = null;
@@ -1821,16 +1751,6 @@ public sealed partial class BarberOnboardingViewModel : ObservableObject
     partial void OnPhoneNumberChanged(string value) => ClearSubmitFeedback();
 
     /// <summary>
-    /// Имя Telegram изменилось: ошибка поля и общая ошибка снимаются.
-    /// </summary>
-    partial void OnTelegramUsernameChanged(string value) => ClearSubmitFeedback();
-
-    /// <summary>
-    /// Имя MAX изменилось: ошибка поля и общая ошибка снимаются.
-    /// </summary>
-    partial void OnMaxUsernameChanged(string value) => ClearSubmitFeedback();
-
-    /// <summary>
     /// Опыт изменился: ошибка поля и общая ошибка снимаются.
     /// </summary>
     partial void OnExperienceYearsChanged(string value) => ClearSubmitFeedback();
@@ -1851,18 +1771,6 @@ public sealed partial class BarberOnboardingViewModel : ObservableObject
     /// </summary>
     partial void OnPhoneNumberErrorChanged(string? value) =>
         OnPropertyChanged(nameof(HasPhoneNumberError));
-
-    /// <summary>
-    /// Ошибка поля «Telegram» появилась или исчезла.
-    /// </summary>
-    partial void OnTelegramUsernameErrorChanged(string? value) =>
-        OnPropertyChanged(nameof(HasTelegramUsernameError));
-
-    /// <summary>
-    /// Ошибка поля «Max» появилась или исчезла.
-    /// </summary>
-    partial void OnMaxUsernameErrorChanged(string? value) =>
-        OnPropertyChanged(nameof(HasMaxUsernameError));
 
     /// <summary>
     /// Ошибка поля «Опыт» появилась или исчезла.
@@ -1895,8 +1803,6 @@ public sealed partial class BarberOnboardingViewModel : ObservableObject
     {
         DisplayNameError = null;
         PhoneNumberError = null;
-        TelegramUsernameError = null;
-        MaxUsernameError = null;
         ExperienceError = null;
         LanguagesError = null;
         BioError = null;
