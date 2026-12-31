@@ -55,6 +55,12 @@ import {
   PHONE_MOBILE_PREFIX,
   validateWorkPhone,
 } from '@/lib/phone'
+import {
+  TELEGRAM_USERNAME_HINT,
+  telegramUsernameError,
+  telegramUsernameUpdateValue,
+  telegramUsernameValue,
+} from '@/lib/telegram-username'
 import { cn } from '@/lib/utils'
 
 /**
@@ -81,6 +87,7 @@ import { cn } from '@/lib/utils'
 type FormValues = {
   displayName: string
   phoneNumber: string
+  telegramUsername: string
   yearsOfExperience: string
   bufferMinutes: string
   grade: BarberGrade | ''
@@ -100,6 +107,7 @@ type ProfileErrors = Partial<Record<BarberProfileField, string>>
 const INITIAL_VALUES: FormValues = {
   displayName: '',
   phoneNumber: '',
+  telegramUsername: '',
   yearsOfExperience: '',
   bufferMinutes: '',
   grade: '',
@@ -133,6 +141,9 @@ const IDS = {
   phoneNumberError: 'barber-profile-phone-error',
   phoneNumberLocked: 'barber-profile-phone-locked',
   phoneNumberHint: 'barber-profile-phone-hint',
+  telegramUsername: 'barber-profile-telegram-username',
+  telegramUsernameError: 'barber-profile-telegram-username-error',
+  telegramUsernameHint: 'barber-profile-telegram-username-hint',
   yearsOfExperience: 'barber-profile-experience',
   yearsOfExperienceError: 'barber-profile-experience-error',
   yearsOfExperienceLocked: 'barber-profile-experience-locked',
@@ -200,6 +211,7 @@ function toEditValues(profile: BarberProfile): FormValues {
   return {
     displayName: profile.displayName,
     phoneNumber: profile.phoneNumber ?? '',
+    telegramUsername: profile.telegramUsername ?? '',
     yearsOfExperience: String(profile.yearsOfExperience),
     bufferMinutes: String(profile.bufferMinutes),
     grade: profile.grade,
@@ -308,6 +320,12 @@ function validate(
     errors.phoneNumber = phoneError
   }
 
+  const telegramError = telegramUsernameError(values.telegramUsername)
+
+  if (telegramError) {
+    errors.telegramUsername = telegramError
+  }
+
   if (!displayName) {
     errors.displayName = t(DISPLAY_NAME_REQUIRED_ERROR)
   } else if (displayName.length > BARBER_PROFILE_DISPLAY_NAME_MAX) {
@@ -356,6 +374,7 @@ function toDraft(
   return {
     displayName: values.displayName.trim(),
     phoneNumber: canonicalizeRussianMobilePhone(values.phoneNumber),
+    telegramUsername: telegramUsernameValue(values.telegramUsername),
     yearsOfExperience: years,
     grade,
     bio: toNullable(values.bio),
@@ -374,11 +393,16 @@ function toDraft(
 function toUpdateDraft(
   values: FormValues,
   years: number,
-  bufferMinutes: number
+  bufferMinutes: number,
+  baselineTelegramUsername: string
 ): BarberProfileUpdateDraft {
   return {
     displayName: values.displayName.trim(),
     phoneNumber: canonicalizeRussianMobilePhone(values.phoneNumber),
+    telegramUsername: telegramUsernameUpdateValue(
+      values.telegramUsername,
+      baselineTelegramUsername
+    ),
     yearsOfExperience: years,
     bio: toNullable(values.bio),
     languages: values.languages,
@@ -440,6 +464,7 @@ export function BarberProfileForm({
     if (
       key === 'displayName' ||
       key === 'phoneNumber' ||
+      key === 'telegramUsername' ||
       key === 'yearsOfExperience' ||
       key === 'bufferMinutes' ||
       key === 'grade' ||
@@ -486,7 +511,7 @@ export function BarberProfileForm({
       if (isEdit && initial) {
         await updateBarberProfile(
           initial.id,
-          toUpdateDraft(values, years, bufferMinutes)
+          toUpdateDraft(values, years, bufferMinutes, baseline.telegramUsername)
         )
         // baseline обновляется без перемонтирования: фокус и введённые значения
         // остаются на месте, а кнопка снова гаснет до следующей правки.
@@ -577,6 +602,36 @@ export function BarberProfileForm({
           )}
           <FieldError id={IDS.phoneNumberError}>
             {errors.phoneNumber}
+          </FieldError>
+        </Field>
+
+        <Field data-invalid={Boolean(errors.telegramUsername)}>
+          <FieldLabel htmlFor={IDS.telegramUsername}>
+            {t('Telegram')}
+          </FieldLabel>
+          <Input
+            id={IDS.telegramUsername}
+            name="telegramUsername"
+            type="text"
+            autoComplete="off"
+            spellCheck={false}
+            placeholder={t('@username')}
+            value={values.telegramUsername}
+            disabled={isPending}
+            aria-invalid={Boolean(errors.telegramUsername)}
+            aria-describedby={describedBy(
+              IDS.telegramUsernameHint,
+              errors.telegramUsername ? IDS.telegramUsernameError : undefined
+            )}
+            onChange={(event) => {
+              setValue('telegramUsername', event.target.value)
+            }}
+          />
+          <FieldDescription id={IDS.telegramUsernameHint}>
+            {t(TELEGRAM_USERNAME_HINT)}
+          </FieldDescription>
+          <FieldError id={IDS.telegramUsernameError}>
+            {errors.telegramUsername}
           </FieldError>
         </Field>
 

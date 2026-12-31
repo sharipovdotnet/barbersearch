@@ -40,6 +40,11 @@ export type BarberProfileUpdateDraft = {
    * текущее значение, `null`/пропуск поля на сервере означал бы «оставить как есть».
    */
   phoneNumber: string
+  /**
+   * Имя Telegram: `null` — «не менять», `''` — очистить, иначе новое значение
+   * в каноническом виде. Форма отправляет `null`, пока поле не трогали.
+   */
+  telegramUsername: string | null
   yearsOfExperience: number
   bio: string | null
   languages: Language[]

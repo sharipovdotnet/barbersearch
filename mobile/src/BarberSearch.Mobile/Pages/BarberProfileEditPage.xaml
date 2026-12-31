@@ -51,6 +51,25 @@
                     TextColor="{AppThemeBinding Light={StaticResource Destructive}, Dark={StaticResource DestructiveDark}}" />
             </VerticalStackLayout>
 
+            <!-- Telegram необязателен: имя нужно для уведомлений, владение им здесь не проверяется. -->
+            <VerticalStackLayout Spacing="4">
+                <Label Text="{loc:Translate Key='Telegram'}" />
+                <Entry
+                    Placeholder="@username"
+                    Text="{Binding TelegramUsername}" />
+                <Label
+                    FontSize="12"
+                    LineBreakMode="WordWrap"
+                    Text="{loc:Translate Key='Необязательно. Используется для уведомлений в Telegram.'}"
+                    TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
+                <Label
+                    FontSize="12"
+                    IsVisible="{Binding HasTelegramUsernameError}"
+                    LineBreakMode="WordWrap"
+                    Text="{Binding TelegramUsernameError}"
+                    TextColor="{AppThemeBinding Light={StaticResource Destructive}, Dark={StaticResource DestructiveDark}}" />
+            </VerticalStackLayout>
+
             <!-- Грейд только для чтения: его назначает администратор. -->
             <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
                 <Label

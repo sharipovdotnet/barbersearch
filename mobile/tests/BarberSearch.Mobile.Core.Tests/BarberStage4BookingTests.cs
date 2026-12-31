@@ -935,7 +935,9 @@ public sealed class BarberStage4BookingTests
             [],
             photos ?? [],
             0,
-            null);
+            null,
+            TelegramUsername: null,
+            IsTelegramUsernameVerified: false);
 
     private static BarberProfilePhotoResponse Photo(
         string url,

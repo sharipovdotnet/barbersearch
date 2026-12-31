@@ -945,7 +945,9 @@ public sealed class BookingConflictViewModelTests
             [],
             [],
             0,
-            null);
+            null,
+            TelegramUsername: null,
+            IsTelegramUsernameVerified: false);
     }
 
     private static BookingResponse BookingOf(BookingStatus status, DateTimeOffset? startAt = null)

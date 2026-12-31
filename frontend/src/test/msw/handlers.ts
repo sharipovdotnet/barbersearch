@@ -40,6 +40,8 @@ export const testBarberProfile: BarberProfile = {
   avatarUrl: null,
   displayName: 'Иван Петров',
   phoneNumber: '+79991234567',
+  telegramUsername: 'ivan_barber',
+  isTelegramUsernameVerified: false,
   grade: 'SeniorBarber',
   bio: 'Стригу с 2015 года.',
   yearsOfExperience: 10,

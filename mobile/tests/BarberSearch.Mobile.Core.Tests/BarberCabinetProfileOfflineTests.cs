@@ -434,7 +434,9 @@ public sealed class BarberCabinetProfileOfflineTests
             [],
             photos ?? [],
             0,
-            null);
+            null,
+            TelegramUsername: null,
+            IsTelegramUsernameVerified: false);
 
     private static BarberProfileServiceResponse Service(
         decimal price = 2400m,
@@ -508,7 +510,9 @@ public sealed class BarberCabinetProfileOfflineTests
             isAvatarBlocked,
             avatarStatus,
             rejectionReason,
-            new DateTimeOffset(2026, 1, 1, 9, 0, 0, TimeSpan.Zero));
+            new DateTimeOffset(2026, 1, 1, 9, 0, 0, TimeSpan.Zero),
+            TelegramUsername: null,
+            IsTelegramUsernameVerified: false);
 
     private static BarberSearchApiException ApiError(HttpStatusCode statusCode, string errorCode) =>
         new(statusCode, "Request failed.", [errorCode], new Dictionary<string, string[]>());

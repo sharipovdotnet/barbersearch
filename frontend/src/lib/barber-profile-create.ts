@@ -7,6 +7,7 @@ import { describeApiFailure } from '@/lib/errors'
 import { FIELD_LIMITS } from '@/lib/field-limits'
 import { WORK_PHONE_INVALID_MESSAGE } from '@/lib/phone'
 import { isCreatedId } from '@/lib/response-guards'
+import { TELEGRAM_USERNAME_INVALID_MESSAGE } from '@/lib/telegram-username'
 
 /**
  * Создание профиля барбера.
@@ -37,6 +38,8 @@ export type BarberProfileDraft = {
   yearsOfExperience: number
   grade: BarberGrade
   bio: string | null
+  /** Имя Telegram в каноническом виде; `null` — имя не задано. */
+  telegramUsername: string | null
   languages: Language[]
   certificatesAndTraining: string[]
   achievements: string[]
@@ -62,6 +65,7 @@ export async function createBarberProfile(
 export type BarberProfileField =
   | 'displayName'
   | 'phoneNumber'
+  | 'telegramUsername'
   | 'yearsOfExperience'
   | 'bufferMinutes'
   | 'grade'
@@ -102,6 +106,11 @@ const FIELD_ERRORS: readonly {
     code: 'barberProfile.phoneNumber',
     field: 'phoneNumber',
     message: WORK_PHONE_INVALID_MESSAGE,
+  },
+  {
+    code: 'barberProfile.telegramUsername',
+    field: 'telegramUsername',
+    message: TELEGRAM_USERNAME_INVALID_MESSAGE,
   },
   {
     code: 'barberProfile.yearsOfExperience',

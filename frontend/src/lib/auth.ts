@@ -33,6 +33,8 @@ export type RegistrationInput = {
   password: string
   firstName: string
   lastName: string
+  /** Каноническое имя Telegram; `null` — имя не задано. */
+  telegramUsername: string | null
   /**
    * Редакция Политики, которую подтвердил человек. Время и IP сервер ставит сам:
    * клиентское время не принимается, а без согласия сервер аккаунт не создаёт.

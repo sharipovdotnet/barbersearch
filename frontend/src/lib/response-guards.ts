@@ -841,6 +841,8 @@ export function isBarberProfile(value: unknown): value is BarberProfile {
     isNullableString(value.avatarUrl) &&
     isString(value.displayName) &&
     isNullableString(value.phoneNumber) &&
+    isNullableString(value.telegramUsername) &&
+    isBoolean(value.isTelegramUsernameVerified) &&
     isBarberGrade(value.grade) &&
     isNullableString(value.bio) &&
     isNumber(value.yearsOfExperience) &&

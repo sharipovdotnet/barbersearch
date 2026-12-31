@@ -254,7 +254,9 @@ public sealed class AccountProfileSyncTests
             false,
             PhotoModerationStatus.Approved,
             null,
-            updatedAt ?? Version);
+            updatedAt ?? Version,
+            TelegramUsername: null,
+            IsTelegramUsernameVerified: false);
 
     /// <summary>
     /// Собранный экран: сессия с парой, настоящий outbox в памяти и фальшивый API.

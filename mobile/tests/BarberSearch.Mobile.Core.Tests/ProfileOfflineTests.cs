@@ -418,7 +418,9 @@ public sealed class ProfileOfflineTests
             false,
             PhotoModerationStatus.Approved,
             null,
-            new DateTimeOffset(2026, 1, 10, 9, 0, 0, TimeSpan.Zero));
+            new DateTimeOffset(2026, 1, 10, 9, 0, 0, TimeSpan.Zero),
+            TelegramUsername: null,
+            IsTelegramUsernameVerified: false);
 
     private static BarberRequestResponse RequestOf(BarberRequestStatus status) =>
         new(

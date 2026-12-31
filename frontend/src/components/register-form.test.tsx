@@ -14,6 +14,10 @@ import { SessionProvider } from '@/components/session-provider'
 import { FIELD_LIMITS } from '@/lib/field-limits'
 import { PRIVACY_POLICY_VERSION } from '@/lib/legal'
 import type { AuthIntent } from '@/lib/register-path'
+import {
+  TELEGRAM_USERNAME_HINT,
+  TELEGRAM_USERNAME_INVALID_MESSAGE,
+} from '@/lib/telegram-username'
 import { noContent, problemDetails, testUser } from '@/test/msw/handlers'
 import { countRequests } from '@/test/msw/requests'
 import { server } from '@/test/msw/server'
@@ -134,9 +138,98 @@ describe('RegisterForm', () => {
 
     expect(requestBody).toMatchObject({
       email: 'anna@example.com',
+      telegramUsername: null,
       consentVersion: PRIVACY_POLICY_VERSION,
     })
     expect(PRIVACY_POLICY_VERSION).toBe(EXPECTED_CONSENT_VERSION)
+  })
+
+  it('поле Telegram необязательно и объясняет, зачем оно нужно', () => {
+    renderForm()
+
+    expect(screen.getByLabelText('Telegram')).toHaveValue('')
+    expect(screen.getByText(TELEGRAM_USERNAME_HINT)).toBeInTheDocument()
+  })
+
+  it('отправляет имя Telegram в каноническом виде', async () => {
+    const user = userEvent.setup()
+    let requestBody: unknown = null
+
+    server.use(
+      http.post('/api/v1/auth/register', async ({ request }) => {
+        requestBody = await request.json()
+
+        return HttpResponse.json(
+          { id: '22222222-2222-4222-8222-222222222222' },
+          { status: 201 }
+        )
+      }),
+      http.get('/api/v1/auth/me', () => HttpResponse.json(testUser))
+    )
+
+    renderForm()
+    await fillValidForm(user)
+    await user.type(screen.getByLabelText('Telegram'), '  @Ivan_Barber ')
+    await user.click(screen.getByRole('checkbox', { name: /Я согласен/ }))
+    await user.click(screen.getByRole('button', { name: 'Зарегистрироваться' }))
+
+    await waitFor(() => {
+      expect(requestBody).not.toBeNull()
+    })
+
+    expect(requestBody).toMatchObject({
+      telegramUsername: 'ivan_barber',
+    })
+  })
+
+  it('неверное имя Telegram: ошибка у поля, запрос не отправляется', async () => {
+    const user = userEvent.setup()
+    const registerCalls = countRequests('/api/v1/auth/register')
+
+    renderForm()
+    await fillValidForm(user)
+    await user.type(screen.getByLabelText('Telegram'), 'тим')
+    await user.click(screen.getByRole('checkbox', { name: /Я согласен/ }))
+    await user.click(screen.getByRole('button', { name: 'Зарегистрироваться' }))
+
+    expect(screen.getByText(TELEGRAM_USERNAME_INVALID_MESSAGE)).toHaveAttribute(
+      'id',
+      'register-telegram-username-error'
+    )
+    expect(screen.getByLabelText('Telegram')).toHaveAttribute(
+      'aria-invalid',
+      'true'
+    )
+    expect(registerCalls()).toBe(0)
+  })
+
+  it('серверный код user.telegramUsername показывается у поля Telegram', async () => {
+    const user = userEvent.setup()
+
+    server.use(
+      http.post('/api/v1/auth/register', () =>
+        HttpResponse.json(
+          problemDetails(400, { errorCodes: ['user.telegramUsername'] }),
+          { status: 400 }
+        )
+      )
+    )
+
+    renderForm()
+    await fillValidForm(user)
+    await user.type(screen.getByLabelText('Telegram'), 'anna_barber')
+    await user.click(screen.getByRole('checkbox', { name: /Я согласен/ }))
+    await user.click(screen.getByRole('button', { name: 'Зарегистрироваться' }))
+
+    const error = await screen.findByText(TELEGRAM_USERNAME_INVALID_MESSAGE)
+
+    expect(error).toHaveAttribute('id', 'register-telegram-username-error')
+    expect(
+      screen.queryByText('Не удалось создать аккаунт. Попробуйте ещё раз.')
+    ).not.toBeInTheDocument()
+    expect(
+      screen.getByRole('button', { name: 'Зарегистрироваться' })
+    ).toBeEnabled()
   })
 
   it('устаревшая редакция Политики показывается общей ошибкой и не создаёт аккаунт', async () => {

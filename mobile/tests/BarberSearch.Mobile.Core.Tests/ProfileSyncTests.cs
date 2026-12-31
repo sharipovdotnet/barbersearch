@@ -372,7 +372,9 @@ public sealed class ProfileSyncTests
             IsAvatarBlocked: false,
             AvatarModerationStatus: PhotoModerationStatus.Approved,
             AvatarRejectionReason: null,
-            UpdatedAt: Now);
+            UpdatedAt: Now,
+            TelegramUsername: null,
+            IsTelegramUsernameVerified: false);
 
     /// <summary>
     /// Подменённая очередь: хранит заданные строки и умеет падать на очистке.

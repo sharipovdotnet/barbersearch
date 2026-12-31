@@ -35,6 +35,8 @@ const PROFILE: BarberProfile = {
   avatarUrl: null,
   displayName: 'Тимур Барберов',
   phoneNumber: '+79991234567',
+  telegramUsername: null,
+  isTelegramUsernameVerified: false,
   grade: 'SeniorBarber',
   bio: null,
   yearsOfExperience: 8,

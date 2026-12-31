@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import { ApiError } from '@/lib/api'
 import { describeBarberProfileCreateError } from '@/lib/barber-profile-create'
+import { TELEGRAM_USERNAME_INVALID_MESSAGE } from '@/lib/telegram-username'
 
 /**
  * Перевод отказов `POST /api/v1/barber-profiles` в русский текст.
@@ -39,6 +40,18 @@ describe('describeBarberProfileCreateError', () => {
         apiError(400, ['barberProfile.yearsOfExperience'])
       )
     ).toMatchObject({ field: 'yearsOfExperience' })
+  })
+
+  it('barberProfile.telegramUsername — ошибка у поля Telegram', () => {
+    expect(
+      describeBarberProfileCreateError(
+        apiError(400, ['barberProfile.telegramUsername'])
+      )
+    ).toMatchObject({
+      field: 'telegramUsername',
+      message: TELEGRAM_USERNAME_INVALID_MESSAGE,
+      canRetry: false,
+    })
   })
 
   it('неизвестный грейд привязан к своему полю', () => {
