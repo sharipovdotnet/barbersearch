@@ -65,6 +65,113 @@ public sealed class BarberProfileEditViewModelTests
     }
 
     [Fact]
+    public void Initialize_ProfileWithTelegramUsername_FillsField()
+    {
+        var harness = new Harness();
+
+        harness.ViewModel.Initialize(
+            Profile() with { TelegramUsername = "ivan_barber" });
+
+        Assert.Equal("ivan_barber", harness.ViewModel.TelegramUsername);
+        Assert.Null(harness.ViewModel.TelegramUsernameError);
+        Assert.False(harness.ViewModel.HasTelegramUsernameError);
+    }
+
+    [Fact]
+    public async Task SaveAsync_TelegramUsernameChanged_SendsCanonicalValue()
+    {
+        var harness = new Harness();
+
+        harness.ViewModel.Initialize(
+            Profile() with { TelegramUsername = "old_name" });
+        harness.ViewModel.TelegramUsername = "  @New_Name  ";
+
+        await harness.ViewModel.SaveCommand.ExecuteAsync(null);
+
+        var request = Assert.Single(harness.Profile.UpdateRequests).Request;
+
+        Assert.Equal("new_name", request.TelegramUsername);
+    }
+
+    [Fact]
+    public async Task SaveAsync_TelegramUsernameCleared_SendsEmptyString()
+    {
+        var harness = new Harness();
+
+        harness.ViewModel.Initialize(
+            Profile() with { TelegramUsername = "ivan_barber" });
+        harness.ViewModel.TelegramUsername = "   ";
+
+        await harness.ViewModel.SaveCommand.ExecuteAsync(null);
+
+        var request = Assert.Single(harness.Profile.UpdateRequests).Request;
+
+        // Пустая строка, а не null: null в правке значит «не менять».
+        Assert.Equal(string.Empty, request.TelegramUsername);
+    }
+
+    [Fact]
+    public async Task SaveAsync_UntouchedTelegramUsername_KeepsSavedValue()
+    {
+        var harness = new Harness();
+
+        harness.ViewModel.Initialize(
+            Profile() with { TelegramUsername = "ivan_barber" });
+
+        await harness.ViewModel.SaveCommand.ExecuteAsync(null);
+
+        var request = Assert.Single(harness.Profile.UpdateRequests).Request;
+
+        Assert.Equal("ivan_barber", request.TelegramUsername);
+    }
+
+    [Theory]
+    [InlineData("ivan")]
+    [InlineData("иван_барбер")]
+    [InlineData("ivan-barber")]
+    [InlineData("@@ivan_barber")]
+    public async Task SaveAsync_InvalidTelegramUsername_ShowsFieldErrorWithoutRequest(
+        string value)
+    {
+        var harness = new Harness();
+
+        harness.ViewModel.Initialize(Profile());
+        harness.ViewModel.TelegramUsername = value;
+
+        await harness.ViewModel.SaveCommand.ExecuteAsync(null);
+
+        Assert.Equal(
+            "Имя пользователя Telegram — от 5 до 32 латинских букв, цифр и подчёркивания.",
+            harness.ViewModel.TelegramUsernameError);
+        Assert.True(harness.ViewModel.HasTelegramUsernameError);
+        Assert.Empty(harness.Profile.UpdateRequests);
+    }
+
+    [Fact]
+    public async Task SaveAsync_ServerTelegramCode_ShowsFieldErrorWithoutSaved()
+    {
+        var harness = new Harness();
+        var saved = 0;
+
+        harness.ViewModel.Initialize(Profile());
+        harness.ViewModel.Saved += (_, _) => saved++;
+
+        harness.Profile.Update = (_, _) => Task.FromException(
+            BarberCabinetApiError.Create(
+                HttpStatusCode.BadRequest,
+                "barberProfile.telegramUsername"));
+
+        await harness.ViewModel.SaveCommand.ExecuteAsync(null);
+
+        Assert.Equal(
+            "Имя пользователя Telegram — от 5 до 32 латинских букв, цифр и подчёркивания.",
+            harness.ViewModel.TelegramUsernameError);
+        Assert.True(harness.ViewModel.HasTelegramUsernameError);
+        Assert.Null(harness.ViewModel.FormError);
+        Assert.Equal(0, saved);
+    }
+
+    [Fact]
     public async Task SaveAsync_InvalidName_ShowsFieldErrorWithoutRequest()
     {
         var harness = new Harness();

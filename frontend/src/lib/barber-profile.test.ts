@@ -13,6 +13,7 @@ import {
   updateBarberService,
   type BarberProfileUpdateDraft,
 } from '@/lib/barber-profile'
+import { TELEGRAM_USERNAME_INVALID_MESSAGE } from '@/lib/telegram-username'
 import { testBarberProfile } from '@/test/msw/handlers'
 import { countRequests } from '@/test/msw/requests'
 import { server } from '@/test/msw/server'
@@ -34,6 +35,7 @@ const PROFILE_URL = `/api/v1/barber-profiles/${PROFILE_ID}`
 const DRAFT: BarberProfileUpdateDraft = {
   displayName: 'Иван Петров',
   phoneNumber: '+79991234567',
+  telegramUsername: 'ivan_barber',
   yearsOfExperience: 10,
   bio: 'Стригу с 2015 года.',
   languages: ['Ru', 'En'],
@@ -253,6 +255,16 @@ describe('describeBarberProfileError', () => {
         apiError(400, ['barberProfile.paymentMethods.unknown'])
       )
     ).toMatchObject({ field: 'paymentMethods' })
+
+    expect(
+      describeBarberProfileError(
+        apiError(400, ['barberProfile.telegramUsername'])
+      )
+    ).toMatchObject({
+      field: 'telegramUsername',
+      message: TELEGRAM_USERNAME_INVALID_MESSAGE,
+      canRetry: false,
+    })
   })
 
   it('409 duplicate — услуга уже есть в прайсе', () => {

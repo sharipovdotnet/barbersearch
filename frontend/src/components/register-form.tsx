@@ -33,6 +33,12 @@ import {
 } from '@/lib/legal'
 import type { AuthIntent } from '@/lib/register-path'
 import { isPlainClick, navigate } from '@/lib/router'
+import {
+  TELEGRAM_USERNAME_HINT,
+  TELEGRAM_USERNAME_INVALID_MESSAGE,
+  telegramUsernameError,
+  telegramUsernameValue,
+} from '@/lib/telegram-username'
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
@@ -75,6 +81,7 @@ const FIELD_ORDER = [
   'firstName',
   'lastName',
   'email',
+  'telegramUsername',
   'password',
   'passwordRepeat',
   'consent',
@@ -91,6 +98,7 @@ type RegisterValues = {
   firstName: string
   lastName: string
   email: string
+  telegramUsername: string
   password: string
   passwordRepeat: string
   consent: boolean
@@ -145,6 +153,12 @@ function validate(values: RegisterValues): RegisterErrors {
     errors.email = t('Введите email.')
   } else if (email.length > MAX_EMAIL_LENGTH || !EMAIL_PATTERN.test(email)) {
     errors.email = t(EMAIL_ERROR)
+  }
+
+  const telegramError = telegramUsernameError(values.telegramUsername)
+
+  if (telegramError) {
+    errors.telegramUsername = telegramError
   }
 
   if (!password) {
@@ -225,6 +239,8 @@ function describeRegisterFailure(error: unknown): RegisterFailure {
       fields.lastName = t(LAST_NAME_ERROR)
     } else if (code === 'user.lastName.tooLong') {
       fields.lastName = tooLong(FIELD_LIMITS.userLastName)
+    } else if (code === 'user.telegramUsername') {
+      fields.telegramUsername = t(TELEGRAM_USERNAME_INVALID_MESSAGE)
     } else if (code === 'auth.register.consentRequired') {
       fields.consent = t(CONSENT_REQUIRED_ERROR)
     } else if (code === 'auth.register.consentVersion') {
@@ -269,6 +285,7 @@ export function RegisterForm({
   const [firstName, setFirstName] = useState('')
   const [lastName, setLastName] = useState('')
   const [email, setEmail] = useState('')
+  const [telegramUsername, setTelegramUsername] = useState('')
   const [password, setPassword] = useState('')
   const [passwordRepeat, setPasswordRepeat] = useState('')
   const [isConsentGiven, setIsConsentGiven] = useState(false)
@@ -280,6 +297,7 @@ export function RegisterForm({
   const firstNameRef = useRef<HTMLInputElement>(null)
   const lastNameRef = useRef<HTMLInputElement>(null)
   const emailRef = useRef<HTMLInputElement>(null)
+  const telegramUsernameRef = useRef<HTMLInputElement>(null)
   const passwordRef = useRef<HTMLInputElement>(null)
   const passwordRepeatRef = useRef<HTMLInputElement>(null)
   const consentRef = useRef<HTMLButtonElement>(null)
@@ -291,6 +309,7 @@ export function RegisterForm({
     firstName: firstNameRef,
     lastName: lastNameRef,
     email: emailRef,
+    telegramUsername: telegramUsernameRef,
     password: passwordRef,
     passwordRepeat: passwordRepeatRef,
   }
@@ -323,6 +342,7 @@ export function RegisterForm({
       firstName,
       lastName,
       email,
+      telegramUsername,
       password,
       passwordRepeat,
       consent: isConsentGiven,
@@ -332,6 +352,7 @@ export function RegisterForm({
       password,
       firstName: firstName.trim(),
       lastName: lastName.trim(),
+      telegramUsername: telegramUsernameValue(telegramUsername),
       consentVersion: PRIVACY_POLICY_VERSION,
     }
 
@@ -466,6 +487,43 @@ export function RegisterForm({
             }}
           />
           <FieldError id="register-email-error">{errors.email}</FieldError>
+        </Field>
+
+        <Field data-invalid={Boolean(errors.telegramUsername)}>
+          <FieldLabel htmlFor="register-telegram-username">
+            {t('Telegram')}
+          </FieldLabel>
+          <Input
+            ref={telegramUsernameRef}
+            id="register-telegram-username"
+            name="telegramUsername"
+            type="text"
+            autoComplete="off"
+            spellCheck={false}
+            placeholder={t('@username')}
+            value={telegramUsername}
+            disabled={isPending}
+            aria-invalid={Boolean(errors.telegramUsername)}
+            aria-describedby={
+              errors.telegramUsername
+                ? 'register-telegram-username-hint register-telegram-username-error'
+                : 'register-telegram-username-hint'
+            }
+            onChange={(event) => {
+              setTelegramUsername(event.target.value)
+              setErrors((current) => ({
+                ...current,
+                telegramUsername: undefined,
+              }))
+              setFormError(null)
+            }}
+          />
+          <FieldDescription id="register-telegram-username-hint">
+            {t(TELEGRAM_USERNAME_HINT)}
+          </FieldDescription>
+          <FieldError id="register-telegram-username-error">
+            {errors.telegramUsername}
+          </FieldError>
         </Field>
 
         <Field data-invalid={Boolean(errors.password)}>

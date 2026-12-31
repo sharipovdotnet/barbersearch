@@ -7,6 +7,7 @@ using BarberSearch.Domain;
 using BarberSearch.Mobile.Core.Api;
 using BarberSearch.Mobile.Core.Api.Auth;
 using BarberSearch.Mobile.Core.Auth;
+using BarberSearch.Mobile.Core.Formatting;
 using BarberSearch.Mobile.Core.Legal;
 using BarberSearch.Mobile.Core.Localization;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -82,6 +83,8 @@ public sealed partial class RegisterViewModel : ObservableObject
     private static string RateLimitText => Loc.T("Слишком много попыток регистрации. Подождите минуту и повторите.");
     private static string FallbackText => Loc.T("Не удалось создать аккаунт. Попробуйте ещё раз.");
     private static string NetworkText => Loc.T("Нет связи с сервером. Проверьте подключение и повторите попытку.");
+    private static string TelegramUsernameInvalidText => Loc.T(
+        "Имя пользователя Telegram — от 5 до 32 латинских букв, цифр и подчёркивания.");
 
     /// <summary>
     /// Коды, которые сервер отдаёт на регистрацию; в Contracts объявлены не все.
@@ -98,6 +101,7 @@ public sealed partial class RegisterViewModel : ObservableObject
     private const string PasswordCommonCode = "auth.password.common";
     private const string PasswordEqualsEmailCode = "auth.password.equalsEmail";
     private const string PasswordEqualsNameCode = "auth.password.equalsName";
+    private const string TelegramUsernameCode = "user.telegramUsername";
 
     private readonly IAuthApi _authApi;
     private readonly TokenSession _session;
@@ -166,6 +170,12 @@ public sealed partial class RegisterViewModel : ObservableObject
     private string _email = string.Empty;
 
     /// <summary>
+    /// Имя пользователя Telegram из формы; необязательно, пустое уходит как <c>null</c>.
+    /// </summary>
+    [ObservableProperty]
+    private string _telegramUsername = string.Empty;
+
+    /// <summary>
     /// Пароль из формы; стирается после создания аккаунта.
     /// </summary>
     [ObservableProperty]
@@ -203,6 +213,13 @@ public sealed partial class RegisterViewModel : ObservableObject
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasEmailError))]
     private string? _emailError;
+
+    /// <summary>
+    /// Ошибка поля «Telegram».
+    /// </summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasTelegramUsernameError))]
+    private string? _telegramUsernameError;
 
     /// <summary>
     /// Ошибка поля «Пароль».
@@ -296,6 +313,11 @@ public sealed partial class RegisterViewModel : ObservableObject
     public bool HasEmailError => !string.IsNullOrEmpty(EmailError);
 
     /// <summary>
+    /// Есть ошибка поля «Telegram».
+    /// </summary>
+    public bool HasTelegramUsernameError => !string.IsNullOrEmpty(TelegramUsernameError);
+
+    /// <summary>
     /// Есть ошибка поля «Пароль».
     /// </summary>
     public bool HasPasswordError => !string.IsNullOrEmpty(PasswordError);
@@ -367,7 +389,8 @@ public sealed partial class RegisterViewModel : ObservableObject
             password,
             FirstName.Trim(),
             LastName.Trim(),
-            PrivacyPolicy.Version);
+            PrivacyPolicy.Version,
+            TelegramUsernameInput.ToCreateValue(TelegramUsername));
 
         IsSubmitting = true;
 
@@ -487,6 +510,9 @@ public sealed partial class RegisterViewModel : ObservableObject
                 : null;
         PasswordError = DescribePassword(Password, email);
         PasswordRepeatError = PasswordRepeat == Password ? null : PasswordRepeatText;
+        TelegramUsernameError = TelegramUsernameInput.IsValid(TelegramUsername)
+            ? null
+            : TelegramUsernameInvalidText;
         ConsentError = IsConsentGiven ? null : ConsentRequiredText;
 
         return !HasFirstNameError
@@ -494,6 +520,7 @@ public sealed partial class RegisterViewModel : ObservableObject
             && !HasEmailError
             && !HasPasswordError
             && !HasPasswordRepeatError
+            && !HasTelegramUsernameError
             && !HasConsentError;
     }
 
@@ -613,6 +640,10 @@ public sealed partial class RegisterViewModel : ObservableObject
                     LastNameError = LastNameTooLongText;
                     hasFieldError = true;
                     break;
+                case TelegramUsernameCode:
+                    TelegramUsernameError = TelegramUsernameInvalidText;
+                    hasFieldError = true;
+                    break;
                 case ApiErrorCodes.Auth.RegisterConsentRequired:
                     ConsentError = ConsentRequiredText;
                     hasFieldError = true;
@@ -695,6 +726,16 @@ public sealed partial class RegisterViewModel : ObservableObject
     {
         _ = value;
         EmailError = null;
+        FormError = null;
+    }
+
+    /// <summary>
+    /// Правка поля снимает ошибку под ним и общую ошибку формы.
+    /// </summary>
+    partial void OnTelegramUsernameChanged(string value)
+    {
+        _ = value;
+        TelegramUsernameError = null;
         FormError = null;
     }
 

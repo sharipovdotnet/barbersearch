@@ -678,7 +678,9 @@ public sealed class RescheduleBookingViewModelTests
             [],
             [],
             0,
-            null);
+            null,
+            TelegramUsername: null,
+            IsTelegramUsernameVerified: false);
 
     private static BarberProfileServiceResponse BarberService() =>
         new(

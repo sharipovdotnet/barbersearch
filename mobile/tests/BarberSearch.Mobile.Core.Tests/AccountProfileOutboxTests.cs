@@ -416,7 +416,9 @@ public sealed class AccountProfileOutboxTests
             false,
             PhotoModerationStatus.Approved,
             null,
-            new DateTimeOffset(2026, 1, 10, 9, 0, 0, TimeSpan.Zero));
+            new DateTimeOffset(2026, 1, 10, 9, 0, 0, TimeSpan.Zero),
+            TelegramUsername: null,
+            IsTelegramUsernameVerified: false);
 
     /// <summary>
     /// Тело сохранения профиля: все четыре поля уходят в <c>PUT</c> прямого пути.

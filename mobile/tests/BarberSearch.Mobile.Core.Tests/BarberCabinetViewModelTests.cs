@@ -311,7 +311,16 @@ public sealed class BarberCabinetViewModelTests
         await unreadStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
 
         gate.TrySetResult();
-        await Task.WhenAny(thirdCall.Task, Task.Delay(500));
+
+        try
+        {
+            await thirdCall.Task.WaitAsync(TimeSpan.FromMilliseconds(500));
+        }
+        catch (TimeoutException)
+        {
+            // Третьего чтения за 500 мс не было — это и проверяет тест.
+        }
+
         unreadRelease.TrySetResult();
         await reload;
 

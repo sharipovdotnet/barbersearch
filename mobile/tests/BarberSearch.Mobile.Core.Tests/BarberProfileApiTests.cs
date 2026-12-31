@@ -88,7 +88,8 @@ public sealed class BarberProfileApiTests
             null,
             null,
             Grade.SeniorBarber,
-            PhoneNumber: "+79991234567"));
+            PhoneNumber: "+79991234567",
+            TelegramUsername: "ivan_barber"));
 
         Assert.Equal(CreatedId, id);
         Assert.Equal(HttpMethod.Post, handler.LastMethod);
@@ -105,6 +106,7 @@ public sealed class BarberProfileApiTests
         Assert.Equal([PaymentMethod.Cash], parsed.PaymentMethods);
         Assert.Equal(Grade.SeniorBarber, parsed.Grade);
         Assert.Equal("+79991234567", parsed.PhoneNumber);
+        Assert.Equal("ivan_barber", parsed.TelegramUsername);
     }
 
     [Fact]
@@ -137,7 +139,8 @@ public sealed class BarberProfileApiTests
             "До 10 минут.",
             [],
             10,
-            "+79991234567");
+            "+79991234567",
+            TelegramUsername: "");
 
         await api.UpdateAsync(BarberProfileId, request);
 
@@ -155,6 +158,7 @@ public sealed class BarberProfileApiTests
         Assert.Equal(12, parsed.YearsOfExperience);
         Assert.Equal(10, parsed.BufferMinutes);
         Assert.Equal("+79991234567", parsed.PhoneNumber);
+        Assert.Equal(string.Empty, parsed.TelegramUsername);
     }
 
     [Fact]

@@ -434,7 +434,9 @@ public sealed class BarberCardOfflineTests
             [],
             [],
             0,
-            null);
+            null,
+            TelegramUsername: null,
+            IsTelegramUsernameVerified: false);
 
     private static BarberProfileServiceResponse Service() =>
         new(

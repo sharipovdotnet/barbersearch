@@ -7,6 +7,10 @@ import { BarberProfileForm } from '@/components/barber/barber-profile-form'
 import type { BarberProfilePrefill } from '@/components/barber/barber-profile-form'
 import type { BarberProfile } from '@/lib/catalog'
 import {
+  TELEGRAM_USERNAME_HINT,
+  TELEGRAM_USERNAME_INVALID_MESSAGE,
+} from '@/lib/telegram-username'
+import {
   noContent,
   problemDetails,
   testBarberProfile,
@@ -22,6 +26,7 @@ const PROFILE_URL = `/api/v1/barber-profiles/${testBarberProfile.id}`
 const EXPECTED_BODY = {
   displayName: 'Тимур Барберов',
   phoneNumber: '+79991234567',
+  telegramUsername: 'timur_barber',
   yearsOfExperience: 8,
   grade: 'SeniorBarber',
   bio: 'Стрижки и борода.',
@@ -62,6 +67,7 @@ async function clickOption(name: string) {
 async function fillValidForm() {
   change('Как вас представить', 'Тимур Барберов')
   change('Рабочий телефон', '+7 999 123-45-67')
+  change('Telegram', '  @Timur_Barber  ')
   change('Опыт, лет', '8')
   change('Грейд', 'SeniorBarber')
   change('О себе', 'Стрижки и борода.')
@@ -120,6 +126,32 @@ describe('BarberProfileForm', () => {
         'Похоже, в номере опечатка. Нужен российский мобильный номер, например +7 999 123-45-67.'
       )
     ).toBeInTheDocument()
+    expect(createCalls()).toBe(0)
+  })
+
+  it('поле Telegram с подсказкой: пустое значение допустимо', () => {
+    renderForm()
+
+    expect(screen.getByLabelText('Telegram')).toHaveValue('')
+    expect(screen.getByText(TELEGRAM_USERNAME_HINT)).toBeInTheDocument()
+  })
+
+  it('неверное имя Telegram: ошибка у поля, запросов нет', async () => {
+    const createCalls = countRequests(CREATE_URL)
+
+    renderForm()
+    change('Как вас представить', 'Тимур')
+    change('Рабочий телефон', '+7 999 123-45-67')
+    change('Опыт, лет', '5')
+    change('Грейд', 'Intern')
+    change('Telegram', 'тим')
+    await clickOption('Русский')
+    await submit()
+
+    expect(screen.getByText(TELEGRAM_USERNAME_INVALID_MESSAGE)).toHaveAttribute(
+      'id',
+      'barber-profile-telegram-username-error'
+    )
     expect(createCalls()).toBe(0)
   })
 
@@ -321,6 +353,7 @@ describe('BarberProfileForm', () => {
     expect(body).toStrictEqual({
       displayName: 'Тимур',
       phoneNumber: '+79991234567',
+      telegramUsername: null,
       yearsOfExperience: 1,
       grade: 'Intern',
       bio: null,
@@ -429,6 +462,7 @@ describe('BarberProfileForm', () => {
     expect(body).toStrictEqual({
       displayName: 'Тимур Барберов',
       phoneNumber: '+79991234567',
+      telegramUsername: null,
       yearsOfExperience: 8,
       grade: 'ArtDirector',
       bio: null,
@@ -511,6 +545,7 @@ describe('BarberProfileForm: правка профиля', () => {
     expect(screen.getByLabelText('Рабочий телефон')).toHaveValue('+79991234567')
     expect(screen.getByLabelText('Опыт, лет')).toHaveValue(10)
     expect(screen.getByLabelText('О себе')).toHaveValue('Стригу с 2015 года.')
+    expect(screen.getByLabelText('Telegram')).toHaveValue('ivan_barber')
     expect(screen.getByLabelText('Опоздания')).toHaveValue(
       'Жду максимум 10 минут.'
     )
@@ -593,7 +628,77 @@ describe('BarberProfileForm: правка профиля', () => {
       yearsOfExperience: 10,
       bio: 'Стрижки, борода и укладка.',
       latePolicy: '',
+      telegramUsername: null,
     })
+  })
+
+  it('намеренно очищенное имя Telegram уходит пустой строкой', async () => {
+    let body: unknown = null
+
+    server.use(
+      http.put(PROFILE_URL, async ({ request }) => {
+        body = await request.json()
+
+        return noContent()
+      })
+    )
+
+    const { onSaved } = renderEdit()
+
+    change('Telegram', '')
+    await userEvent.click(screen.getByRole('button', { name: 'Сохранить' }))
+
+    await waitFor(() => {
+      expect(onSaved).toHaveBeenCalledTimes(1)
+    })
+
+    expect(body).toHaveProperty('telegramUsername', '')
+  })
+
+  it('новое имя Telegram уходит в PUT в каноническом виде', async () => {
+    let body: unknown = null
+
+    server.use(
+      http.put(PROFILE_URL, async ({ request }) => {
+        body = await request.json()
+
+        return noContent()
+      })
+    )
+
+    const { onSaved } = renderEdit()
+
+    change('Telegram', ' @New_Barber ')
+    await userEvent.click(screen.getByRole('button', { name: 'Сохранить' }))
+
+    await waitFor(() => {
+      expect(onSaved).toHaveBeenCalledTimes(1)
+    })
+
+    expect(body).toHaveProperty('telegramUsername', 'new_barber')
+  })
+
+  it('400 barberProfile.telegramUsername показывается у поля Telegram', async () => {
+    server.use(
+      http.put(PROFILE_URL, () =>
+        HttpResponse.json(
+          problemDetails(400, {
+            errorCodes: ['barberProfile.telegramUsername'],
+          }),
+          { status: 400 }
+        )
+      )
+    )
+
+    const { onSaved } = renderEdit()
+
+    change('Telegram', '@New_Barber')
+    await userEvent.click(screen.getByRole('button', { name: 'Сохранить' }))
+
+    expect(
+      await screen.findByText(TELEGRAM_USERNAME_INVALID_MESSAGE)
+    ).toHaveAttribute('id', 'barber-profile-telegram-username-error')
+    expect(onSaved).not.toHaveBeenCalled()
   })
 
   it('правка телефона: каноническое значение уходит в PUT', async () => {

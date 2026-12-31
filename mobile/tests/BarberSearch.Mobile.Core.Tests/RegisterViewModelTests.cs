@@ -86,6 +86,93 @@ public sealed class RegisterViewModelTests
     }
 
     [Fact]
+    public async Task RegisterAsync_TelegramUsername_SendsCanonicalValue()
+    {
+        var harness = new Harness();
+
+        FillValid(harness.ViewModel);
+        harness.ViewModel.TelegramUsername = "  @Ivan_Barber  ";
+
+        await harness.ViewModel.RegisterCommand.ExecuteAsync(null);
+
+        Assert.Equal("ivan_barber", harness.AuthApi.LastRequest?.TelegramUsername);
+    }
+
+    [Fact]
+    public async Task RegisterAsync_EmptyTelegramUsername_SendsNull()
+    {
+        var harness = new Harness();
+
+        FillValid(harness.ViewModel);
+
+        await harness.ViewModel.RegisterCommand.ExecuteAsync(null);
+
+        Assert.Null(harness.AuthApi.LastRequest?.TelegramUsername);
+    }
+
+    [Theory]
+    [InlineData("ivan")]
+    [InlineData("иван_барбер")]
+    [InlineData("ivan-barber")]
+    [InlineData("ivan barber")]
+    [InlineData("@@ivan_barber")]
+    public async Task RegisterAsync_InvalidTelegramUsername_ShowsFieldErrorWithoutRequest(
+        string value)
+    {
+        var harness = new Harness();
+
+        FillValid(harness.ViewModel);
+        harness.ViewModel.TelegramUsername = value;
+
+        await harness.ViewModel.RegisterCommand.ExecuteAsync(null);
+
+        Assert.Equal(
+            "Имя пользователя Telegram — от 5 до 32 латинских букв, цифр и подчёркивания.",
+            harness.ViewModel.TelegramUsernameError);
+        Assert.True(harness.ViewModel.HasTelegramUsernameError);
+        Assert.Null(harness.ViewModel.FormError);
+        Assert.Equal(0, harness.AuthApi.RegisterCalls);
+    }
+
+    [Fact]
+    public async Task RegisterAsync_ServerTelegramCode_MapsToField()
+    {
+        var harness = new Harness();
+
+        harness.AuthApi.Register = _ => Task.FromException<Guid>(
+            ApiError(HttpStatusCode.BadRequest, "user.telegramUsername"));
+        FillValid(harness.ViewModel);
+
+        await harness.ViewModel.RegisterCommand.ExecuteAsync(null);
+
+        Assert.Equal(
+            "Имя пользователя Telegram — от 5 до 32 латинских букв, цифр и подчёркивания.",
+            harness.ViewModel.TelegramUsernameError);
+        Assert.True(harness.ViewModel.HasTelegramUsernameError);
+        Assert.Null(harness.ViewModel.FormError);
+        Assert.Equal(1, harness.AuthApi.RegisterCalls);
+    }
+
+    [Fact]
+    public async Task RegisterAsync_EditedTelegramField_ClearsItsError()
+    {
+        var harness = new Harness();
+
+        FillValid(harness.ViewModel);
+        harness.ViewModel.TelegramUsername = "ivan";
+
+        await harness.ViewModel.RegisterCommand.ExecuteAsync(null);
+
+        Assert.True(harness.ViewModel.HasTelegramUsernameError);
+
+        harness.ViewModel.TelegramUsername = "ivan_barber";
+
+        Assert.Null(harness.ViewModel.TelegramUsernameError);
+        Assert.False(harness.ViewModel.HasTelegramUsernameError);
+        Assert.Null(harness.ViewModel.FormError);
+    }
+
+    [Fact]
     public async Task RegisterAsync_EmptyForm_ShowsWordingFromWebAndKeepsNetworkIdle()
     {
         var harness = new Harness();

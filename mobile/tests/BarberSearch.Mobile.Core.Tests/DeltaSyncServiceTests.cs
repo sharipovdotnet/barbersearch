@@ -972,7 +972,9 @@ public sealed class DeltaSyncServiceTests
             false,
             PhotoModerationStatus.Approved,
             null,
-            Start);
+            Start,
+            TelegramUsername: null,
+            IsTelegramUsernameVerified: false);
 
     private static BookingResponse Booking(Guid id) =>
         new(

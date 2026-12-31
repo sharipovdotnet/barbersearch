@@ -80,6 +80,10 @@ export type BarberProfile = {
    * личного кабинета — тот живёт в `my-profile` и сюда не попадает.
    */
   phoneNumber: string | null
+  /** Имя Telegram в каноническом виде либо `null`; публичное поле карточки. */
+  telegramUsername: string | null
+  /** Подтверждено ли владение именем Telegram через бота. */
+  isTelegramUsernameVerified: boolean
   grade: BarberGrade
   bio: string | null
   yearsOfExperience: number

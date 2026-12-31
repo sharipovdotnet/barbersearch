@@ -412,7 +412,9 @@ public sealed class ProfileStage4OfflineTests
             false,
             PhotoModerationStatus.Approved,
             null,
-            new DateTimeOffset(2026, 1, 10, 9, 0, 0, TimeSpan.Zero));
+            new DateTimeOffset(2026, 1, 10, 9, 0, 0, TimeSpan.Zero),
+            TelegramUsername: null,
+            IsTelegramUsernameVerified: false);
 
     /// <summary>
     /// Подменённая очередь: хранит заданные строки и умеет падать на очистке.

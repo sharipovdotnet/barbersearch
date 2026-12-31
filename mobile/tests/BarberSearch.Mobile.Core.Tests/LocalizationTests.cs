@@ -28,6 +28,20 @@ public sealed class LocalizationTests
     }
 
     [Fact]
+    public void TelegramUsernameTexts_English_AreTranslated()
+    {
+        using var _ = UseLocale(Locale.En);
+
+        Assert.Equal("Telegram", Loc.T("Telegram"));
+        Assert.Equal(
+            "Optional. Used for Telegram notifications.",
+            Loc.T("Необязательно. Используется для уведомлений в Telegram."));
+        Assert.Equal(
+            "Telegram username must be 5 to 32 characters and contain only Latin letters, digits and underscores.",
+            Loc.T("Имя пользователя Telegram — от 5 до 32 латинских букв, цифр и подчёркивания."));
+    }
+
+    [Fact]
     public void HairServiceGroupTexts_English_UseWebWording()
     {
         using var _ = UseLocale(Locale.En);

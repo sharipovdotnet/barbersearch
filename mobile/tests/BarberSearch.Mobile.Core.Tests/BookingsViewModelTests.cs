@@ -2026,7 +2026,9 @@ public sealed class BookingsViewModelTests
             [],
             [],
             0,
-            null);
+            null,
+            TelegramUsername: null,
+            IsTelegramUsernameVerified: false);
 
     private static BarberProfileServiceResponse ServiceResponse() =>
         new(

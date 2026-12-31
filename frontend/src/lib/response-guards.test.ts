@@ -906,6 +906,45 @@ describe('avatarUrl в публичной карточке барбера', () =
   })
 })
 
+/** Поля имени Telegram в карточке барбера: имя может отсутствовать, флаг обязателен. */
+describe('telegramUsername в карточке барбера', () => {
+  it('принимает null и каноническое имя', () => {
+    expect(isBarberProfile(testBarberProfile)).toBe(true)
+    expect(
+      isBarberProfile({ ...testBarberProfile, telegramUsername: null })
+    ).toBe(true)
+    expect(
+      isBarberProfile({
+        ...testBarberProfile,
+        telegramUsername: 'ivan_barber',
+      })
+    ).toBe(true)
+  })
+
+  it('отвергает карточку без telegramUsername и с нестроковым значением', () => {
+    const { telegramUsername, ...withoutTelegram } = testBarberProfile
+
+    expect(telegramUsername).toBe('ivan_barber')
+    expect(isBarberProfile(withoutTelegram)).toBe(false)
+    expect(
+      isBarberProfile({ ...testBarberProfile, telegramUsername: 1 })
+    ).toBe(false)
+  })
+
+  it('требует boolean isTelegramUsernameVerified', () => {
+    const { isTelegramUsernameVerified, ...withoutFlag } = testBarberProfile
+
+    expect(isTelegramUsernameVerified).toBe(false)
+    expect(isBarberProfile(withoutFlag)).toBe(false)
+    expect(
+      isBarberProfile({
+        ...testBarberProfile,
+        isTelegramUsernameVerified: 'true',
+      })
+    ).toBe(false)
+  })
+})
+
 const BOOKING_AVATAR_URL =
   '/api/media/avatars/9e000000-0000-4000-8000-000000000115/0192f0c4e5b67c8d9a0b1c2d3e4f5a6b.jpg'
 

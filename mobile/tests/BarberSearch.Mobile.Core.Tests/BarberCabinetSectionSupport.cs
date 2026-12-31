@@ -323,7 +323,9 @@ internal static class BarberCabinetData
             additionalServices ?? [],
             photos ?? [],
             bufferMinutes,
-            null);
+            null,
+            TelegramUsername: null,
+            IsTelegramUsernameVerified: false);
 
     /// <summary>
     /// Профиль текущего пользователя с состоянием аватара.
@@ -354,7 +356,9 @@ internal static class BarberCabinetData
             isAvatarBlocked,
             avatarStatus,
             rejectionReason,
-            new DateTimeOffset(2026, 1, 1, 9, 0, 0, TimeSpan.Zero));
+            new DateTimeOffset(2026, 1, 1, 9, 0, 0, TimeSpan.Zero),
+            TelegramUsername: null,
+            IsTelegramUsernameVerified: false);
 
     /// <summary>
     /// Услуга справочника.
