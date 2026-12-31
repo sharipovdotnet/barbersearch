@@ -843,6 +843,7 @@ export function isBarberProfile(value: unknown): value is BarberProfile {
     isNullableString(value.phoneNumber) &&
     isNullableString(value.telegramUsername) &&
     isBoolean(value.isTelegramUsernameVerified) &&
+    isNullableString(value.maxUsername) &&
     isBarberGrade(value.grade) &&
     isNullableString(value.bio) &&
     isNumber(value.yearsOfExperience) &&

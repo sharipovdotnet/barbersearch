@@ -216,6 +216,54 @@ public sealed class AuthApiTests
     }
 
     [Fact]
+    public async Task RegisterAsync_MaxUsername_IsSentInBody()
+    {
+        const string createdJson = """{ "id": "0192f5a4-0000-7000-8000-000000000001" }""";
+
+        var handler = new RecordingHandler(HttpStatusCode.Created, createdJson);
+        using var httpClient = CreateClient(handler);
+        var api = new AuthApi(httpClient);
+
+        await api.RegisterAsync(new RegisterRequest(
+            "mobile-test@barbersearch.test",
+            "Mobile-test-1!",
+            "Ева",
+            "Клиентова",
+            "2026-11-11",
+            TelegramUsername: "ivan_barber",
+            MaxUsername: "ivan_max"));
+
+        using var body = JsonDocument.Parse(handler.LastBody!);
+
+        Assert.Equal(
+            "ivan_max",
+            body.RootElement.GetProperty("maxUsername").GetString());
+    }
+
+    [Fact]
+    public async Task RegisterAsync_NoMaxUsername_SendsNull()
+    {
+        const string createdJson = """{ "id": "0192f5a4-0000-7000-8000-000000000001" }""";
+
+        var handler = new RecordingHandler(HttpStatusCode.Created, createdJson);
+        using var httpClient = CreateClient(handler);
+        var api = new AuthApi(httpClient);
+
+        await api.RegisterAsync(new RegisterRequest(
+            "mobile-test@barbersearch.test",
+            "Mobile-test-1!",
+            "Ева",
+            "Клиентова",
+            "2026-11-11"));
+
+        using var body = JsonDocument.Parse(handler.LastBody!);
+
+        Assert.Equal(
+            JsonValueKind.Null,
+            body.RootElement.GetProperty("maxUsername").ValueKind);
+    }
+
+    [Fact]
     public async Task RegisterAsync_EmailTaken_TurnsIntoErrorCode()
     {
         const string problemJson = """

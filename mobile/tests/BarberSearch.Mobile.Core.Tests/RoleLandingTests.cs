@@ -131,7 +131,8 @@ public sealed class RoleLandingRoutesTests
             null,
             new DateTimeOffset(2026, 1, 10, 9, 0, 0, TimeSpan.Zero),
             TelegramUsername: null,
-            IsTelegramUsernameVerified: false);
+            IsTelegramUsernameVerified: false,
+            MaxUsername: null);
 }
 
 /// <summary>
@@ -361,7 +362,8 @@ public sealed class RoleLandingPlannerTests
             null,
             new DateTimeOffset(2026, 1, 10, 9, 0, 0, TimeSpan.Zero),
             TelegramUsername: null,
-            IsTelegramUsernameVerified: false);
+            IsTelegramUsernameVerified: false,
+            MaxUsername: null);
 
     /// <summary>
     /// Собранный планировщик: настоящая сессия над поддельным хранилищем токенов, кэш в памяти

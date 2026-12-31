@@ -954,7 +954,8 @@ public sealed class AccountProfileViewModelTests
             null,
             createdAt ?? new DateTimeOffset(2026, 1, 10, 9, 0, 0, TimeSpan.Zero),
             TelegramUsername: null,
-            IsTelegramUsernameVerified: false);
+            IsTelegramUsernameVerified: false,
+            MaxUsername: null);
 
     private static BarberSearchApiException ApiError(HttpStatusCode statusCode, string errorCode) =>
         new(statusCode, "Request failed.", [errorCode], new Dictionary<string, string[]>());

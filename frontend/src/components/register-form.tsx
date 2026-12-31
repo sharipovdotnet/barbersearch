@@ -31,6 +31,12 @@ import {
   PRIVACY_POLICY_DATE,
   PRIVACY_POLICY_VERSION,
 } from '@/lib/legal'
+import {
+  MAX_USERNAME_HINT,
+  MAX_USERNAME_INVALID_MESSAGE,
+  maxUsernameError,
+  maxUsernameValue,
+} from '@/lib/max-username'
 import type { AuthIntent } from '@/lib/register-path'
 import { isPlainClick, navigate } from '@/lib/router'
 import {
@@ -82,6 +88,7 @@ const FIELD_ORDER = [
   'lastName',
   'email',
   'telegramUsername',
+  'maxUsername',
   'password',
   'passwordRepeat',
   'consent',
@@ -99,6 +106,7 @@ type RegisterValues = {
   lastName: string
   email: string
   telegramUsername: string
+  maxUsername: string
   password: string
   passwordRepeat: string
   consent: boolean
@@ -159,6 +167,12 @@ function validate(values: RegisterValues): RegisterErrors {
 
   if (telegramError) {
     errors.telegramUsername = telegramError
+  }
+
+  const maxError = maxUsernameError(values.maxUsername)
+
+  if (maxError) {
+    errors.maxUsername = maxError
   }
 
   if (!password) {
@@ -241,6 +255,8 @@ function describeRegisterFailure(error: unknown): RegisterFailure {
       fields.lastName = tooLong(FIELD_LIMITS.userLastName)
     } else if (code === 'user.telegramUsername') {
       fields.telegramUsername = t(TELEGRAM_USERNAME_INVALID_MESSAGE)
+    } else if (code === 'user.maxUsername') {
+      fields.maxUsername = t(MAX_USERNAME_INVALID_MESSAGE)
     } else if (code === 'auth.register.consentRequired') {
       fields.consent = t(CONSENT_REQUIRED_ERROR)
     } else if (code === 'auth.register.consentVersion') {
@@ -286,6 +302,7 @@ export function RegisterForm({
   const [lastName, setLastName] = useState('')
   const [email, setEmail] = useState('')
   const [telegramUsername, setTelegramUsername] = useState('')
+  const [maxUsername, setMaxUsername] = useState('')
   const [password, setPassword] = useState('')
   const [passwordRepeat, setPasswordRepeat] = useState('')
   const [isConsentGiven, setIsConsentGiven] = useState(false)
@@ -298,6 +315,7 @@ export function RegisterForm({
   const lastNameRef = useRef<HTMLInputElement>(null)
   const emailRef = useRef<HTMLInputElement>(null)
   const telegramUsernameRef = useRef<HTMLInputElement>(null)
+  const maxUsernameRef = useRef<HTMLInputElement>(null)
   const passwordRef = useRef<HTMLInputElement>(null)
   const passwordRepeatRef = useRef<HTMLInputElement>(null)
   const consentRef = useRef<HTMLButtonElement>(null)
@@ -310,6 +328,7 @@ export function RegisterForm({
     lastName: lastNameRef,
     email: emailRef,
     telegramUsername: telegramUsernameRef,
+    maxUsername: maxUsernameRef,
     password: passwordRef,
     passwordRepeat: passwordRepeatRef,
   }
@@ -343,6 +362,7 @@ export function RegisterForm({
       lastName,
       email,
       telegramUsername,
+      maxUsername,
       password,
       passwordRepeat,
       consent: isConsentGiven,
@@ -353,6 +373,7 @@ export function RegisterForm({
       firstName: firstName.trim(),
       lastName: lastName.trim(),
       telegramUsername: telegramUsernameValue(telegramUsername),
+      maxUsername: maxUsernameValue(maxUsername),
       consentVersion: PRIVACY_POLICY_VERSION,
     }
 
@@ -523,6 +544,41 @@ export function RegisterForm({
           </FieldDescription>
           <FieldError id="register-telegram-username-error">
             {errors.telegramUsername}
+          </FieldError>
+        </Field>
+
+        <Field data-invalid={Boolean(errors.maxUsername)}>
+          <FieldLabel htmlFor="register-max-username">{t('Max')}</FieldLabel>
+          <Input
+            ref={maxUsernameRef}
+            id="register-max-username"
+            name="maxUsername"
+            type="text"
+            autoComplete="off"
+            spellCheck={false}
+            placeholder={t('@username')}
+            value={maxUsername}
+            disabled={isPending}
+            aria-invalid={Boolean(errors.maxUsername)}
+            aria-describedby={
+              errors.maxUsername
+                ? 'register-max-username-hint register-max-username-error'
+                : 'register-max-username-hint'
+            }
+            onChange={(event) => {
+              setMaxUsername(event.target.value)
+              setErrors((current) => ({
+                ...current,
+                maxUsername: undefined,
+              }))
+              setFormError(null)
+            }}
+          />
+          <FieldDescription id="register-max-username-hint">
+            {t(MAX_USERNAME_HINT)}
+          </FieldDescription>
+          <FieldError id="register-max-username-error">
+            {errors.maxUsername}
           </FieldError>
         </Field>
 

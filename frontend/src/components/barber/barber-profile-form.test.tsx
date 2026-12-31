@@ -7,6 +7,10 @@ import { BarberProfileForm } from '@/components/barber/barber-profile-form'
 import type { BarberProfilePrefill } from '@/components/barber/barber-profile-form'
 import type { BarberProfile } from '@/lib/catalog'
 import {
+  MAX_USERNAME_HINT,
+  MAX_USERNAME_INVALID_MESSAGE,
+} from '@/lib/max-username'
+import {
   TELEGRAM_USERNAME_HINT,
   TELEGRAM_USERNAME_INVALID_MESSAGE,
 } from '@/lib/telegram-username'
@@ -27,6 +31,7 @@ const EXPECTED_BODY = {
   displayName: 'Тимур Барберов',
   phoneNumber: '+79991234567',
   telegramUsername: 'timur_barber',
+  maxUsername: 'timur_max',
   yearsOfExperience: 8,
   grade: 'SeniorBarber',
   bio: 'Стрижки и борода.',
@@ -68,6 +73,7 @@ async function fillValidForm() {
   change('Как вас представить', 'Тимур Барберов')
   change('Рабочий телефон', '+7 999 123-45-67')
   change('Telegram', '  @Timur_Barber  ')
+  change('Max', '  @Timur_Max  ')
   change('Опыт, лет', '8')
   change('Грейд', 'SeniorBarber')
   change('О себе', 'Стрижки и борода.')
@@ -151,6 +157,32 @@ describe('BarberProfileForm', () => {
     expect(screen.getByText(TELEGRAM_USERNAME_INVALID_MESSAGE)).toHaveAttribute(
       'id',
       'barber-profile-telegram-username-error'
+    )
+    expect(createCalls()).toBe(0)
+  })
+
+  it('поле Max с подсказкой: пустое значение допустимо', () => {
+    renderForm()
+
+    expect(screen.getByLabelText('Max')).toHaveValue('')
+    expect(screen.getByText(MAX_USERNAME_HINT)).toBeInTheDocument()
+  })
+
+  it('неверное имя Max: ошибка у поля, запросов нет', async () => {
+    const createCalls = countRequests(CREATE_URL)
+
+    renderForm()
+    change('Как вас представить', 'Тимур')
+    change('Рабочий телефон', '+7 999 123-45-67')
+    change('Опыт, лет', '5')
+    change('Грейд', 'Intern')
+    change('Max', 'макс')
+    await clickOption('Русский')
+    await submit()
+
+    expect(screen.getByText(MAX_USERNAME_INVALID_MESSAGE)).toHaveAttribute(
+      'id',
+      'barber-profile-max-username-error'
     )
     expect(createCalls()).toBe(0)
   })
@@ -354,6 +386,7 @@ describe('BarberProfileForm', () => {
       displayName: 'Тимур',
       phoneNumber: '+79991234567',
       telegramUsername: null,
+      maxUsername: null,
       yearsOfExperience: 1,
       grade: 'Intern',
       bio: null,
@@ -463,6 +496,7 @@ describe('BarberProfileForm', () => {
       displayName: 'Тимур Барберов',
       phoneNumber: '+79991234567',
       telegramUsername: null,
+      maxUsername: null,
       yearsOfExperience: 8,
       grade: 'ArtDirector',
       bio: null,
@@ -546,6 +580,7 @@ describe('BarberProfileForm: правка профиля', () => {
     expect(screen.getByLabelText('Опыт, лет')).toHaveValue(10)
     expect(screen.getByLabelText('О себе')).toHaveValue('Стригу с 2015 года.')
     expect(screen.getByLabelText('Telegram')).toHaveValue('ivan_barber')
+    expect(screen.getByLabelText('Max')).toHaveValue('ivan_max')
     expect(screen.getByLabelText('Опоздания')).toHaveValue(
       'Жду максимум 10 минут.'
     )
@@ -629,6 +664,7 @@ describe('BarberProfileForm: правка профиля', () => {
       bio: 'Стрижки, борода и укладка.',
       latePolicy: '',
       telegramUsername: null,
+      maxUsername: null,
     })
   })
 
@@ -676,6 +712,75 @@ describe('BarberProfileForm: правка профиля', () => {
     })
 
     expect(body).toHaveProperty('telegramUsername', 'new_barber')
+  })
+
+  it('намеренно очищенное имя Max уходит пустой строкой', async () => {
+    let body: unknown = null
+
+    server.use(
+      http.put(PROFILE_URL, async ({ request }) => {
+        body = await request.json()
+
+        return noContent()
+      })
+    )
+
+    const { onSaved } = renderEdit()
+
+    change('Max', '')
+    await userEvent.click(screen.getByRole('button', { name: 'Сохранить' }))
+
+    await waitFor(() => {
+      expect(onSaved).toHaveBeenCalledTimes(1)
+    })
+
+    expect(body).toHaveProperty('maxUsername', '')
+  })
+
+  it('новое имя Max уходит в PUT в каноническом виде', async () => {
+    let body: unknown = null
+
+    server.use(
+      http.put(PROFILE_URL, async ({ request }) => {
+        body = await request.json()
+
+        return noContent()
+      })
+    )
+
+    const { onSaved } = renderEdit()
+
+    change('Max', ' @New_Max ')
+    await userEvent.click(screen.getByRole('button', { name: 'Сохранить' }))
+
+    await waitFor(() => {
+      expect(onSaved).toHaveBeenCalledTimes(1)
+    })
+
+    expect(body).toHaveProperty('maxUsername', 'new_max')
+  })
+
+  it('400 barberProfile.updateProfile.maxUsername показывается у поля Max', async () => {
+    server.use(
+      http.put(PROFILE_URL, () =>
+        HttpResponse.json(
+          problemDetails(400, {
+            errorCodes: ['barberProfile.updateProfile.maxUsername'],
+          }),
+          { status: 400 }
+        )
+      )
+    )
+
+    const { onSaved } = renderEdit()
+
+    change('Max', '@New_Max')
+    await userEvent.click(screen.getByRole('button', { name: 'Сохранить' }))
+
+    expect(
+      await screen.findByText(MAX_USERNAME_INVALID_MESSAGE)
+    ).toHaveAttribute('id', 'barber-profile-max-username-error')
+    expect(onSaved).not.toHaveBeenCalled()
   })
 
   it('400 barberProfile.telegramUsername показывается у поля Telegram', async () => {

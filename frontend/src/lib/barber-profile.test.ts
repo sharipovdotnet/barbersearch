@@ -13,6 +13,7 @@ import {
   updateBarberService,
   type BarberProfileUpdateDraft,
 } from '@/lib/barber-profile'
+import { MAX_USERNAME_INVALID_MESSAGE } from '@/lib/max-username'
 import { TELEGRAM_USERNAME_INVALID_MESSAGE } from '@/lib/telegram-username'
 import { testBarberProfile } from '@/test/msw/handlers'
 import { countRequests } from '@/test/msw/requests'
@@ -36,6 +37,7 @@ const DRAFT: BarberProfileUpdateDraft = {
   displayName: 'Иван Петров',
   phoneNumber: '+79991234567',
   telegramUsername: 'ivan_barber',
+  maxUsername: 'ivan_max',
   yearsOfExperience: 10,
   bio: 'Стригу с 2015 года.',
   languages: ['Ru', 'En'],
@@ -263,6 +265,16 @@ describe('describeBarberProfileError', () => {
     ).toMatchObject({
       field: 'telegramUsername',
       message: TELEGRAM_USERNAME_INVALID_MESSAGE,
+      canRetry: false,
+    })
+
+    expect(
+      describeBarberProfileError(
+        apiError(400, ['barberProfile.updateProfile.maxUsername'])
+      )
+    ).toMatchObject({
+      field: 'maxUsername',
+      message: MAX_USERNAME_INVALID_MESSAGE,
       canRetry: false,
     })
   })

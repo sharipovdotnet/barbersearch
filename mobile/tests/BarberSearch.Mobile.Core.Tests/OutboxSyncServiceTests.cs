@@ -1142,7 +1142,8 @@ public sealed class OutboxSyncServiceTests
             null,
             Start,
             TelegramUsername: null,
-            IsTelegramUsernameVerified: false);
+            IsTelegramUsernameVerified: false,
+            MaxUsername: null);
 
     private static SupportMessageResponse MessageResponse() =>
         new(Guid.NewGuid(), SupportMessageSender.Customer, "текст", Start);

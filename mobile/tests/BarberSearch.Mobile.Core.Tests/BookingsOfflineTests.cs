@@ -618,7 +618,8 @@ public sealed class BookingsOfflineTests
             0,
             null,
             TelegramUsername: null,
-            IsTelegramUsernameVerified: false);
+            IsTelegramUsernameVerified: false,
+            MaxUsername: null);
 
     private static BarberProfileServiceResponse ServiceResponse() =>
         new(

@@ -173,6 +173,93 @@ public sealed class RegisterViewModelTests
     }
 
     [Fact]
+    public async Task RegisterAsync_MaxUsername_SendsCanonicalValue()
+    {
+        var harness = new Harness();
+
+        FillValid(harness.ViewModel);
+        harness.ViewModel.MaxUsername = "  @Ivan_Max  ";
+
+        await harness.ViewModel.RegisterCommand.ExecuteAsync(null);
+
+        Assert.Equal("ivan_max", harness.AuthApi.LastRequest?.MaxUsername);
+    }
+
+    [Fact]
+    public async Task RegisterAsync_EmptyMaxUsername_SendsNull()
+    {
+        var harness = new Harness();
+
+        FillValid(harness.ViewModel);
+
+        await harness.ViewModel.RegisterCommand.ExecuteAsync(null);
+
+        Assert.Null(harness.AuthApi.LastRequest?.MaxUsername);
+    }
+
+    [Theory]
+    [InlineData("ivan")]
+    [InlineData("иван_макс")]
+    [InlineData("ivan-max")]
+    [InlineData("ivan max")]
+    [InlineData("@@ivan_max")]
+    public async Task RegisterAsync_InvalidMaxUsername_ShowsFieldErrorWithoutRequest(
+        string value)
+    {
+        var harness = new Harness();
+
+        FillValid(harness.ViewModel);
+        harness.ViewModel.MaxUsername = value;
+
+        await harness.ViewModel.RegisterCommand.ExecuteAsync(null);
+
+        Assert.Equal(
+            "Имя пользователя Max — от 5 до 32 латинских букв, цифр и подчёркивания.",
+            harness.ViewModel.MaxUsernameError);
+        Assert.True(harness.ViewModel.HasMaxUsernameError);
+        Assert.Null(harness.ViewModel.FormError);
+        Assert.Equal(0, harness.AuthApi.RegisterCalls);
+    }
+
+    [Fact]
+    public async Task RegisterAsync_ServerMaxCode_MapsToField()
+    {
+        var harness = new Harness();
+
+        harness.AuthApi.Register = _ => Task.FromException<Guid>(
+            ApiError(HttpStatusCode.BadRequest, "user.maxUsername"));
+        FillValid(harness.ViewModel);
+
+        await harness.ViewModel.RegisterCommand.ExecuteAsync(null);
+
+        Assert.Equal(
+            "Имя пользователя Max — от 5 до 32 латинских букв, цифр и подчёркивания.",
+            harness.ViewModel.MaxUsernameError);
+        Assert.True(harness.ViewModel.HasMaxUsernameError);
+        Assert.Null(harness.ViewModel.FormError);
+        Assert.Equal(1, harness.AuthApi.RegisterCalls);
+    }
+
+    [Fact]
+    public async Task RegisterAsync_EditedMaxField_ClearsItsError()
+    {
+        var harness = new Harness();
+
+        FillValid(harness.ViewModel);
+        harness.ViewModel.MaxUsername = "ivan";
+
+        await harness.ViewModel.RegisterCommand.ExecuteAsync(null);
+
+        Assert.True(harness.ViewModel.HasMaxUsernameError);
+
+        harness.ViewModel.MaxUsername = "ivan_max";
+
+        Assert.Null(harness.ViewModel.MaxUsernameError);
+        Assert.False(harness.ViewModel.HasMaxUsernameError);
+        Assert.Null(harness.ViewModel.FormError);
+    }
+
+    [Fact]
     public async Task RegisterAsync_EmptyForm_ShowsWordingFromWebAndKeepsNetworkIdle()
     {
         var harness = new Harness();

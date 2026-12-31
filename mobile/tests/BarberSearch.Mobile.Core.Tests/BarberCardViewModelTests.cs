@@ -2680,7 +2680,8 @@ public sealed class BarberCardViewModelTests
             0,
             null,
             TelegramUsername: null,
-            IsTelegramUsernameVerified: false);
+            IsTelegramUsernameVerified: false,
+            MaxUsername: null);
 
     private static BarberProfilePhotoResponse Photo(
         string url,

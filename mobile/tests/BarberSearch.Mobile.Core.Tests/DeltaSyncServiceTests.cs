@@ -974,7 +974,8 @@ public sealed class DeltaSyncServiceTests
             null,
             Start,
             TelegramUsername: null,
-            IsTelegramUsernameVerified: false);
+            IsTelegramUsernameVerified: false,
+            MaxUsername: null);
 
     private static BookingResponse Booking(Guid id) =>
         new(

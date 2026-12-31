@@ -418,7 +418,8 @@ public sealed class AccountProfileOutboxTests
             null,
             new DateTimeOffset(2026, 1, 10, 9, 0, 0, TimeSpan.Zero),
             TelegramUsername: null,
-            IsTelegramUsernameVerified: false);
+            IsTelegramUsernameVerified: false,
+            MaxUsername: null);
 
     /// <summary>
     /// Тело сохранения профиля: все четыре поля уходят в <c>PUT</c> прямого пути.

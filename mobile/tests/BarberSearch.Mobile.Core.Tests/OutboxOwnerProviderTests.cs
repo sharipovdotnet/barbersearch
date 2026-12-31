@@ -198,7 +198,8 @@ public sealed class OutboxOwnerProviderTests
             null,
             Now,
             TelegramUsername: null,
-            IsTelegramUsernameVerified: false);
+            IsTelegramUsernameVerified: false,
+            MaxUsername: null);
 
     private static string Jwt(Guid id) => JwtPayload(
         JsonSerializer.Serialize(new Dictionary<string, string> { ["sub"] = id.ToString() }));

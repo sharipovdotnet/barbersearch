@@ -51,6 +51,12 @@ import {
 } from '@/lib/barber-profile-labels'
 import type { BarberProfile } from '@/lib/catalog'
 import {
+  MAX_USERNAME_HINT,
+  maxUsernameError,
+  maxUsernameUpdateValue,
+  maxUsernameValue,
+} from '@/lib/max-username'
+import {
   canonicalizeRussianMobilePhone,
   PHONE_MOBILE_PREFIX,
   validateWorkPhone,
@@ -88,6 +94,7 @@ type FormValues = {
   displayName: string
   phoneNumber: string
   telegramUsername: string
+  maxUsername: string
   yearsOfExperience: string
   bufferMinutes: string
   grade: BarberGrade | ''
@@ -108,6 +115,7 @@ const INITIAL_VALUES: FormValues = {
   displayName: '',
   phoneNumber: '',
   telegramUsername: '',
+  maxUsername: '',
   yearsOfExperience: '',
   bufferMinutes: '',
   grade: '',
@@ -144,6 +152,9 @@ const IDS = {
   telegramUsername: 'barber-profile-telegram-username',
   telegramUsernameError: 'barber-profile-telegram-username-error',
   telegramUsernameHint: 'barber-profile-telegram-username-hint',
+  maxUsername: 'barber-profile-max-username',
+  maxUsernameError: 'barber-profile-max-username-error',
+  maxUsernameHint: 'barber-profile-max-username-hint',
   yearsOfExperience: 'barber-profile-experience',
   yearsOfExperienceError: 'barber-profile-experience-error',
   yearsOfExperienceLocked: 'barber-profile-experience-locked',
@@ -212,6 +223,7 @@ function toEditValues(profile: BarberProfile): FormValues {
     displayName: profile.displayName,
     phoneNumber: profile.phoneNumber ?? '',
     telegramUsername: profile.telegramUsername ?? '',
+    maxUsername: profile.maxUsername ?? '',
     yearsOfExperience: String(profile.yearsOfExperience),
     bufferMinutes: String(profile.bufferMinutes),
     grade: profile.grade,
@@ -326,6 +338,12 @@ function validate(
     errors.telegramUsername = telegramError
   }
 
+  const maxError = maxUsernameError(values.maxUsername)
+
+  if (maxError) {
+    errors.maxUsername = maxError
+  }
+
   if (!displayName) {
     errors.displayName = t(DISPLAY_NAME_REQUIRED_ERROR)
   } else if (displayName.length > BARBER_PROFILE_DISPLAY_NAME_MAX) {
@@ -375,6 +393,7 @@ function toDraft(
     displayName: values.displayName.trim(),
     phoneNumber: canonicalizeRussianMobilePhone(values.phoneNumber),
     telegramUsername: telegramUsernameValue(values.telegramUsername),
+    maxUsername: maxUsernameValue(values.maxUsername),
     yearsOfExperience: years,
     grade,
     bio: toNullable(values.bio),
@@ -394,7 +413,8 @@ function toUpdateDraft(
   values: FormValues,
   years: number,
   bufferMinutes: number,
-  baselineTelegramUsername: string
+  baselineTelegramUsername: string,
+  baselineMaxUsername: string
 ): BarberProfileUpdateDraft {
   return {
     displayName: values.displayName.trim(),
@@ -403,6 +423,7 @@ function toUpdateDraft(
       values.telegramUsername,
       baselineTelegramUsername
     ),
+    maxUsername: maxUsernameUpdateValue(values.maxUsername, baselineMaxUsername),
     yearsOfExperience: years,
     bio: toNullable(values.bio),
     languages: values.languages,
@@ -465,6 +486,7 @@ export function BarberProfileForm({
       key === 'displayName' ||
       key === 'phoneNumber' ||
       key === 'telegramUsername' ||
+      key === 'maxUsername' ||
       key === 'yearsOfExperience' ||
       key === 'bufferMinutes' ||
       key === 'grade' ||
@@ -511,7 +533,13 @@ export function BarberProfileForm({
       if (isEdit && initial) {
         await updateBarberProfile(
           initial.id,
-          toUpdateDraft(values, years, bufferMinutes, baseline.telegramUsername)
+          toUpdateDraft(
+            values,
+            years,
+            bufferMinutes,
+            baseline.telegramUsername,
+            baseline.maxUsername
+          )
         )
         // baseline обновляется без перемонтирования: фокус и введённые значения
         // остаются на месте, а кнопка снова гаснет до следующей правки.
@@ -632,6 +660,34 @@ export function BarberProfileForm({
           </FieldDescription>
           <FieldError id={IDS.telegramUsernameError}>
             {errors.telegramUsername}
+          </FieldError>
+        </Field>
+
+        <Field data-invalid={Boolean(errors.maxUsername)}>
+          <FieldLabel htmlFor={IDS.maxUsername}>{t('Max')}</FieldLabel>
+          <Input
+            id={IDS.maxUsername}
+            name="maxUsername"
+            type="text"
+            autoComplete="off"
+            spellCheck={false}
+            placeholder={t('@username')}
+            value={values.maxUsername}
+            disabled={isPending}
+            aria-invalid={Boolean(errors.maxUsername)}
+            aria-describedby={describedBy(
+              IDS.maxUsernameHint,
+              errors.maxUsername ? IDS.maxUsernameError : undefined
+            )}
+            onChange={(event) => {
+              setValue('maxUsername', event.target.value)
+            }}
+          />
+          <FieldDescription id={IDS.maxUsernameHint}>
+            {t(MAX_USERNAME_HINT)}
+          </FieldDescription>
+          <FieldError id={IDS.maxUsernameError}>
+            {errors.maxUsername}
           </FieldError>
         </Field>
 

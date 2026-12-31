@@ -56,6 +56,8 @@ public sealed partial class BarberProfileEditViewModel : ObservableObject
     private static string ForbiddenText => Loc.T("Нет прав на изменение профиля.");
     private static string TelegramUsernameInvalidText => Loc.T(
         "Имя пользователя Telegram — от 5 до 32 латинских букв, цифр и подчёркивания.");
+    private static string MaxUsernameInvalidText => Loc.T(
+        "Имя пользователя Max — от 5 до 32 латинских букв, цифр и подчёркивания.");
 
     /// <summary>
     /// Отказ сервера по диапазону перерыва: клиентской границы здесь нет, решает сервер.
@@ -111,6 +113,17 @@ public sealed partial class BarberProfileEditViewModel : ObservableObject
     /// </remarks>
     [ObservableProperty]
     private string _telegramUsername = string.Empty;
+
+    /// <summary>
+    /// Имя пользователя MAX; необязательно, пустое уходит пустой строкой и снимает имя.
+    /// </summary>
+    /// <remarks>
+    /// Загружается из карточки: <c>null</c> в запросе правки значит «не менять», поэтому
+    /// сохранённое имя приходит обратно тем же значением, а снять его можно только очисткой
+    /// поля — тогда на сервер уходит <c>""</c>.
+    /// </remarks>
+    [ObservableProperty]
+    private string _maxUsername = string.Empty;
 
     /// <summary>
     /// Опыт в годах строкой: поле ввода не умеет хранить число.
@@ -195,6 +208,12 @@ public sealed partial class BarberProfileEditViewModel : ObservableObject
     /// </summary>
     [ObservableProperty]
     private string? _telegramUsernameError;
+
+    /// <summary>
+    /// Ошибка поля «Max».
+    /// </summary>
+    [ObservableProperty]
+    private string? _maxUsernameError;
 
     /// <summary>
     /// Ошибка поля «Опыт, лет».
@@ -289,6 +308,11 @@ public sealed partial class BarberProfileEditViewModel : ObservableObject
     public bool HasTelegramUsernameError => TelegramUsernameError is not null;
 
     /// <summary>
+    /// Есть ошибка поля «Max».
+    /// </summary>
+    public bool HasMaxUsernameError => MaxUsernameError is not null;
+
+    /// <summary>
     /// Заполняет форму из карточки.
     /// </summary>
     /// <remarks>
@@ -305,6 +329,7 @@ public sealed partial class BarberProfileEditViewModel : ObservableObject
         DisplayName = profile.DisplayName;
         PhoneNumber = profile.PhoneNumber ?? string.Empty;
         TelegramUsername = profile.TelegramUsername ?? string.Empty;
+        MaxUsername = profile.MaxUsername ?? string.Empty;
         ExperienceYears = profile.YearsOfExperience.ToString(CultureInfo.InvariantCulture);
         BufferMinutes = profile.BufferMinutes.ToString(CultureInfo.InvariantCulture);
         Bio = profile.Bio ?? string.Empty;
@@ -400,6 +425,13 @@ public sealed partial class BarberProfileEditViewModel : ObservableObject
         OnPropertyChanged(nameof(HasTelegramUsernameError));
 
     /// <summary>
+    /// Ошибка поля «Max» появилась или исчезла.
+    /// </summary>
+    /// <param name="value">Текст ошибки.</param>
+    partial void OnMaxUsernameErrorChanged(string? value) =>
+        OnPropertyChanged(nameof(HasMaxUsernameError));
+
+    /// <summary>
     /// Проверяет поля и раскладывает ошибки по ним.
     /// </summary>
     /// <param name="years">Разобранный опыт, если проверка прошла.</param>
@@ -482,6 +514,12 @@ public sealed partial class BarberProfileEditViewModel : ObservableObject
             isValid = false;
         }
 
+        if (!MaxUsernameInput.IsValid(MaxUsername))
+        {
+            MaxUsernameError = MaxUsernameInvalidText;
+            isValid = false;
+        }
+
         if (AllListValues().Any(value => value.Length > MaxListItemLength))
         {
             FormError = ListItemTooLongText;
@@ -520,7 +558,8 @@ public sealed partial class BarberProfileEditViewModel : ObservableObject
             ToLines(AdditionalServices),
             ParseBufferMinutes(),
             PhoneNumber.Trim(),
-            TelegramUsernameInput.ToUpdateValue(TelegramUsername));
+            TelegramUsernameInput.ToUpdateValue(TelegramUsername),
+            MaxUsernameInput.ToUpdateValue(MaxUsername));
     }
 
     /// <summary>
@@ -568,6 +607,9 @@ public sealed partial class BarberProfileEditViewModel : ObservableObject
                 case "barberProfile.telegramUsername":
                     TelegramUsernameError = TelegramUsernameInvalidText;
                     return;
+                case "barberProfile.updateProfile.maxUsername":
+                    MaxUsernameError = MaxUsernameInvalidText;
+                    return;
                 case "barberProfile.bufferMinutes.range":
                     // Отказ относится к полю: общая строка формы только повторяла бы факт.
                     BufferError = BufferRangeText;
@@ -599,6 +641,7 @@ public sealed partial class BarberProfileEditViewModel : ObservableObject
         DisplayNameError = null;
         PhoneNumberError = null;
         TelegramUsernameError = null;
+        MaxUsernameError = null;
         ExperienceError = null;
         BufferError = null;
         LanguagesError = null;

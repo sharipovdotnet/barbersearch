@@ -945,6 +945,29 @@ describe('telegramUsername в карточке барбера', () => {
   })
 })
 
+/** Поле имени MAX в карточке барбера: имя может отсутствовать, флага подтверждения нет. */
+describe('maxUsername в карточке барбера', () => {
+  it('принимает null и каноническое имя', () => {
+    expect(isBarberProfile(testBarberProfile)).toBe(true)
+    expect(
+      isBarberProfile({ ...testBarberProfile, maxUsername: null })
+    ).toBe(true)
+    expect(
+      isBarberProfile({ ...testBarberProfile, maxUsername: 'ivan_max' })
+    ).toBe(true)
+  })
+
+  it('отвергает карточку без maxUsername и с нестроковым значением', () => {
+    const { maxUsername, ...withoutMax } = testBarberProfile
+
+    expect(maxUsername).toBe('ivan_max')
+    expect(isBarberProfile(withoutMax)).toBe(false)
+    expect(isBarberProfile({ ...testBarberProfile, maxUsername: 1 })).toBe(
+      false
+    )
+  })
+})
+
 const BOOKING_AVATAR_URL =
   '/api/media/avatars/9e000000-0000-4000-8000-000000000115/0192f0c4e5b67c8d9a0b1c2d3e4f5a6b.jpg'
 

@@ -755,7 +755,8 @@ public sealed class SyncConflictViewModelTests
                 null,
                 ServerVersion,
                 TelegramUsername: null,
-                IsTelegramUsernameVerified: false),
+                IsTelegramUsernameVerified: false,
+                MaxUsername: null),
             ApiJson.Options);
 
     private static string BookingJson(
