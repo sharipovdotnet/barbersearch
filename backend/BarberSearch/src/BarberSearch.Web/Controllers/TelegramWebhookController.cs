@@ -4,9 +4,12 @@ using System.Text;
 using BarberSearch.Application.Abstractions;
 using BarberSearch.Application.Notifications;
 using BarberSearch.Application.Notifications.LinkTelegramChat;
+using BarberSearch.Application.TelegramVerifications;
+using BarberSearch.Application.TelegramVerifications.VerifyTelegramUsername;
 using BarberSearch.Infrastructure.Telegram;
 using BarberSearch.Web.Auth;
 using BarberSearch.Web.Deployment;
+using CSharpFunctionalExtensions;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.ModelBinding;
@@ -61,10 +64,17 @@ public sealed class TelegramWebhookController : ControllerBase
     }
 
     /// <summary>
-    /// Принимает обновление и, если это <c>/start {code}</c>, привязывает чат.
+    /// Принимает обновление и, если это <c>/start {code}</c>, привязывает чат или подтверждает
+    /// имя Telegram по префиксу кода.
     /// </summary>
+    /// <remarks>
+    /// Маршрут однозначен по длине кода: код подтверждения имени начинается с <c>V</c> и
+    /// содержит 33 символа, код привязки — 32. Оба обработчика получают <c>update_id</c> и
+    /// отвечают за идемпотентность сами; вебхук в любом случае отвечает <c>200</c>.
+    /// </remarks>
     /// <param name="update">Обновление Bot API; пустое тело допускается.</param>
     /// <param name="handler">Обработчик привязки.</param>
+    /// <param name="verificationHandler">Обработчик подтверждения имени Telegram.</param>
     /// <param name="cancellationToken">Токен отмены.</param>
     [HttpPost]
     [SkipCookieAntiforgery]
@@ -72,6 +82,7 @@ public sealed class TelegramWebhookController : ControllerBase
     public async Task<IActionResult> Receive(
         [FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] TelegramWebhookUpdate? update,
         [FromServices] ICommandHandler<LinkTelegramChatCommand> handler,
+        [FromServices] ICommandHandler<VerifyTelegramUsernameCommand> verificationHandler,
         CancellationToken cancellationToken)
     {
         if (!IsSecretValid(
@@ -88,12 +99,26 @@ public sealed class TelegramWebhookController : ControllerBase
             return Ok();
         }
 
-        var command = new LinkTelegramChatCommand(
-            update.UpdateId,
-            chat.Id,
-            TelegramStartCommand.ExtractCode(update.Message.Text));
+        var code = TelegramStartCommand.ExtractCode(update.Message.Text);
 
-        var result = await handler.Handle(command, cancellationToken);
+        UnitResult<Failure> result;
+
+        if (TelegramVerificationCode.IsVerificationCode(code))
+        {
+            result = await verificationHandler.Handle(
+                new VerifyTelegramUsernameCommand(
+                    update.UpdateId,
+                    chat.Id,
+                    code,
+                    update.Message.From?.Username),
+                cancellationToken);
+        }
+        else
+        {
+            result = await handler.Handle(
+                new LinkTelegramChatCommand(update.UpdateId, chat.Id, code),
+                cancellationToken);
+        }
 
         if (result.IsFailure)
         {

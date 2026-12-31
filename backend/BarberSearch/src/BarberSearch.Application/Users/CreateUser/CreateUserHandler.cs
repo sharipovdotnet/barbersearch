@@ -106,7 +106,8 @@ public class CreateUserHandler : ICommandHandler<Guid, CreateUserCommand>
             command.LastName,
             command.Role,
             consent,
-            emailVerificationDeadline: now + EmailVerificationLifetime.GRACE_PERIOD);
+            emailVerificationDeadline: now + EmailVerificationLifetime.GRACE_PERIOD,
+            telegramUsername: command.TelegramUsername);
         if (user.IsFailure)
         {
             return user.Error;

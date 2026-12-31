@@ -50,8 +50,8 @@ public class UpdateUserProfileHandler : ICommandHandler<UpdateUserProfileCommand
         }
 
         // Проверка версии после владения и до мутации: совпала — обычная правка; не совпала,
-        // но запрошенное состояние уже равно текущему после нормализации (телефон — object-
-        // значение, аватар — trim/пустое → null) — успех без записи и без сдвига UpdatedAt;
+        // но запрошенное состояние уже равно текущему после нормализации (телефон и имя
+        // Telegram — object-значения, аватар — trim/пустое → null) — успех без записи и без сдвига UpdatedAt;
         // иначе — 409. При невалидном вводе сравнение не срабатывает и домен вернёт свой 400.
         if (command.ExpectedUpdatedAt is { } expected && expected != user.UpdatedAt)
         {
@@ -69,7 +69,8 @@ public class UpdateUserProfileHandler : ICommandHandler<UpdateUserProfileCommand
             command.FirstName,
             command.LastName,
             command.PhoneNumber,
-            command.AvatarUrl);
+            command.AvatarUrl,
+            telegramUsername: command.TelegramUsername);
         if (updated.IsFailure)
         {
             return updated.Error;
@@ -105,6 +106,22 @@ public class UpdateUserProfileHandler : ICommandHandler<UpdateUserProfileCommand
         if (phoneNumberError is not null || user.PhoneNumber != parsedPhoneNumber)
         {
             return false;
+        }
+
+        // null — «не менять»: старое значение не участвует в сравнении. Непустое значение
+        // сравнивается в каноническом виде; недопустимое не считается тем же состоянием,
+        // чтобы домен вернул свою ошибку валидации, а не успех без записи.
+        if (command.TelegramUsername is not null)
+        {
+            var telegramUsernameError = TelegramUsername.Validate(
+                command.TelegramUsername,
+                "user.updateProfile.telegramUsername",
+                nameof(command.TelegramUsername),
+                out var parsedTelegramUsername);
+            if (telegramUsernameError is not null || user.TelegramUsername != parsedTelegramUsername)
+            {
+                return false;
+            }
         }
 
         var avatarUrl = string.IsNullOrWhiteSpace(command.AvatarUrl)

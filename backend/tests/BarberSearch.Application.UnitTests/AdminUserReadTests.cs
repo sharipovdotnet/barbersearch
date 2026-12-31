@@ -361,5 +361,7 @@ public class AdminUserReadTests
             createdAt,
             AvatarUrl: null,
             IsAvatarBlocked: false,
-            AvatarModerationStatus: PhotoModerationStatus.Approved);
+            AvatarModerationStatus: PhotoModerationStatus.Approved,
+            TelegramUsername: null,
+            IsTelegramUsernameVerified: false);
 }

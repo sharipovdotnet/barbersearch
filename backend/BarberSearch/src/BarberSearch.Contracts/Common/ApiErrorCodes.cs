@@ -563,6 +563,17 @@ public static class ApiErrorCodes
         public const string NotFound = "barberProfile.notFound";
 
         /// <summary>
+        /// Имя Telegram профиля уже подтверждено, новый код не требуется; <c>409</c>.
+        /// </summary>
+        /// <remarks>
+        /// Повтор должен возвращать конфликт, а не выдавать ссылку: иначе интерфейс показал бы,
+        /// что владение именем ещё нужно доказывать, хотя оно уже подтверждено. Снять
+        /// подтверждение можно только сменой имени (домен сбрасывает флаг).
+        /// </remarks>
+        public const string TelegramVerificationAlreadyVerified =
+            "barberProfile.telegramVerification.alreadyVerified";
+
+        /// <summary>
         /// Идентификатор профиля в запросе пуст; <c>400</c>.
         /// </summary>
         public const string InvalidId = "barberProfile.id.invalid";
@@ -814,6 +825,17 @@ public static class ApiErrorCodes
         /// Пользователя с указанным идентификатором или email нет; <c>404</c>.
         /// </summary>
         public const string NotFound = "user.notFound";
+
+        /// <summary>
+        /// Имя Telegram пользователя уже подтверждено, новый код не требуется; <c>409</c>.
+        /// </summary>
+        /// <remarks>
+        /// Повтор должен возвращать конфликт, а не выдавать ссылку: иначе интерфейс показал бы,
+        /// что владение именем ещё нужно доказывать, хотя оно уже подтверждено. Снять
+        /// подтверждение можно только сменой имени (домен сбрасывает флаг).
+        /// </remarks>
+        public const string TelegramVerificationAlreadyVerified =
+            "user.telegramVerification.alreadyVerified";
 
         /// <summary>
         /// Пользователя нет в узкой проекции проверки security stamp; <c>404</c>.

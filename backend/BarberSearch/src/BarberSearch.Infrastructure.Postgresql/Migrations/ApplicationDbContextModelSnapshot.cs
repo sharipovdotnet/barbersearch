@@ -80,6 +80,12 @@ namespace BarberSearch.Infrastructure.Postgresql.Migrations
                         .HasColumnType("boolean")
                         .HasColumnName("is_active");
 
+                    b.Property<bool>("IsTelegramUsernameVerified")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("is_telegram_username_verified");
+
                     b.Property<bool>("IsVerified")
                         .HasColumnType("boolean")
                         .HasColumnName("is_verified");
@@ -109,6 +115,15 @@ namespace BarberSearch.Infrastructure.Postgresql.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("reviews_count");
 
+                    b.Property<string>("TelegramVerificationCodeHash")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("telegram_verification_code_hash");
+
+                    b.Property<DateTimeOffset?>("TelegramVerificationExpiresAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("telegram_verification_expires_at");
+
                     b.Property<DateTimeOffset>("UpdatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("updated_at");
@@ -131,6 +146,11 @@ namespace BarberSearch.Infrastructure.Postgresql.Migrations
 
                     NpgsqlIndexBuilderExtensions.HasMethod(b.HasIndex("Languages"), "gin");
 
+                    b.HasIndex("TelegramVerificationCodeHash")
+                        .IsUnique()
+                        .HasDatabaseName("ux_barber_profiles_telegram_verification_code_hash")
+                        .HasFilter("telegram_verification_code_hash IS NOT NULL");
+
                     b.HasIndex("UserId")
                         .IsUnique()
                         .HasDatabaseName("ux_barber_profiles_user_id");
@@ -146,6 +166,14 @@ namespace BarberSearch.Infrastructure.Postgresql.Migrations
                             t.HasCheckConstraint("ck_barber_profiles_rating", "(rating IS NULL) = (reviews_count = 0) AND (rating IS NULL OR rating BETWEEN 1.00 AND 5.00)");
 
                             t.HasCheckConstraint("ck_barber_profiles_reviews_count", "reviews_count >= 0");
+
+                            t.HasCheckConstraint("ck_barber_profiles_telegram_username", "telegram_username IS NULL OR (char_length(telegram_username) BETWEEN 5 AND 32 AND telegram_username ~ '^[a-z0-9_]+$')");
+
+                            t.HasCheckConstraint("ck_barber_profiles_telegram_username_verified", "NOT is_telegram_username_verified OR telegram_username IS NOT NULL");
+
+                            t.HasCheckConstraint("ck_barber_profiles_telegram_verification_code", "(telegram_verification_code_hash IS NULL) = (telegram_verification_expires_at IS NULL)");
+
+                            t.HasCheckConstraint("ck_barber_profiles_telegram_verification_code_hash", "telegram_verification_code_hash IS NULL OR telegram_verification_code_hash ~ '^[0-9a-f]{64}$'");
 
                             t.HasCheckConstraint("ck_barber_profiles_years_of_experience", "years_of_experience BETWEEN 1 AND 70");
                         });
@@ -2141,6 +2169,12 @@ namespace BarberSearch.Infrastructure.Postgresql.Migrations
                         .HasColumnType("boolean")
                         .HasColumnName("is_phone_verified");
 
+                    b.Property<bool>("IsTelegramUsernameVerified")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("is_telegram_username_verified");
+
                     b.Property<DateTimeOffset?>("LastFailedLoginAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("last_failed_login_at");
@@ -2176,6 +2210,15 @@ namespace BarberSearch.Infrastructure.Postgresql.Migrations
                         .HasColumnType("character varying(64)")
                         .HasColumnName("security_stamp");
 
+                    b.Property<string>("TelegramVerificationCodeHash")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("telegram_verification_code_hash");
+
+                    b.Property<DateTimeOffset?>("TelegramVerificationExpiresAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("telegram_verification_expires_at");
+
                     b.Property<DateTimeOffset>("UpdatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("updated_at");
@@ -2199,6 +2242,11 @@ namespace BarberSearch.Infrastructure.Postgresql.Migrations
                         .IsUnique()
                         .HasDatabaseName("ux_users_email");
 
+                    b.HasIndex("TelegramVerificationCodeHash")
+                        .IsUnique()
+                        .HasDatabaseName("ux_users_telegram_verification_code_hash")
+                        .HasFilter("telegram_verification_code_hash IS NOT NULL");
+
                     b.HasIndex("AvatarModerationStatus", "AvatarSubmittedAt", "Id")
                         .HasDatabaseName("ix_users_avatar_moderation_status_submitted_at")
                         .HasFilter("avatar_url IS NOT NULL");
@@ -2218,6 +2266,14 @@ namespace BarberSearch.Infrastructure.Postgresql.Migrations
                             t.HasCheckConstraint("ck_users_role", "role IN ('Customer', 'Barber', 'Admin')");
 
                             t.HasCheckConstraint("ck_users_security_stamp", "char_length(security_stamp) > 0");
+
+                            t.HasCheckConstraint("ck_users_telegram_username", "telegram_username IS NULL OR (char_length(telegram_username) BETWEEN 5 AND 32 AND telegram_username ~ '^[a-z0-9_]+$')");
+
+                            t.HasCheckConstraint("ck_users_telegram_username_verified", "NOT is_telegram_username_verified OR telegram_username IS NOT NULL");
+
+                            t.HasCheckConstraint("ck_users_telegram_verification_code", "(telegram_verification_code_hash IS NULL) = (telegram_verification_expires_at IS NULL)");
+
+                            t.HasCheckConstraint("ck_users_telegram_verification_code_hash", "telegram_verification_code_hash IS NULL OR telegram_verification_code_hash ~ '^[0-9a-f]{64}$'");
                         });
                 });
 
@@ -2471,6 +2527,24 @@ namespace BarberSearch.Infrastructure.Postgresql.Migrations
                                 .HasForeignKey("BarberProfileId");
                         });
 
+                    b.OwnsOne("BarberSearch.Domain.Common.ValueObjects.TelegramUsername", "TelegramUsername", b1 =>
+                        {
+                            b1.Property<Guid>("BarberProfileId")
+                                .HasColumnType("uuid");
+
+                            b1.Property<string>("Value")
+                                .HasMaxLength(32)
+                                .HasColumnType("character varying(32)")
+                                .HasColumnName("telegram_username");
+
+                            b1.HasKey("BarberProfileId");
+
+                            b1.ToTable("barber_profiles");
+
+                            b1.WithOwner()
+                                .HasForeignKey("BarberProfileId");
+                        });
+
                     b.OwnsOne("BarberSearch.Domain.BarberProfiles.ValueObjects.YearsOfExperience", "YearsOfExperience", b1 =>
                         {
                             b1.Property<Guid>("BarberProfileId")
@@ -2492,6 +2566,8 @@ namespace BarberSearch.Infrastructure.Postgresql.Migrations
                         .IsRequired();
 
                     b.Navigation("PhoneNumber");
+
+                    b.Navigation("TelegramUsername");
 
                     b.Navigation("YearsOfExperience")
                         .IsRequired();
@@ -2864,7 +2940,27 @@ namespace BarberSearch.Infrastructure.Postgresql.Migrations
                                 .HasForeignKey("UserId");
                         });
 
+                    b.OwnsOne("BarberSearch.Domain.Common.ValueObjects.TelegramUsername", "TelegramUsername", b1 =>
+                        {
+                            b1.Property<Guid>("UserId")
+                                .HasColumnType("uuid");
+
+                            b1.Property<string>("Value")
+                                .HasMaxLength(32)
+                                .HasColumnType("character varying(32)")
+                                .HasColumnName("telegram_username");
+
+                            b1.HasKey("UserId");
+
+                            b1.ToTable("users");
+
+                            b1.WithOwner()
+                                .HasForeignKey("UserId");
+                        });
+
                     b.Navigation("PhoneNumber");
+
+                    b.Navigation("TelegramUsername");
                 });
 
             modelBuilder.Entity("BarberSearch.Domain.WorkingSchedules.ScheduleOverride", b =>

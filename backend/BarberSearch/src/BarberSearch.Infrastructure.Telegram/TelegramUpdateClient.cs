@@ -241,7 +241,10 @@ public sealed class TelegramUpdateClient : ITelegramUpdateReceiver
                     payload.Message.Text,
                     payload.Message.Chat is null
                         ? null
-                        : new TelegramBotChat(payload.Message.Chat.Id));
+                        : new TelegramBotChat(payload.Message.Chat.Id),
+                    payload.Message.From is null
+                        ? null
+                        : new TelegramBotUser(payload.Message.From.Username));
 
             updates.Add(new TelegramBotUpdate(payload.UpdateId, message));
         }
@@ -268,8 +271,12 @@ public sealed class TelegramUpdateClient : ITelegramUpdateReceiver
 
     private sealed record TelegramUpdateMessagePayload(
         [property: JsonPropertyName("text")] string? Text,
-        [property: JsonPropertyName("chat")] TelegramUpdateChatPayload? Chat);
+        [property: JsonPropertyName("chat")] TelegramUpdateChatPayload? Chat,
+        [property: JsonPropertyName("from")] TelegramUpdateUserPayload? From);
 
     private sealed record TelegramUpdateChatPayload(
         [property: JsonPropertyName("id")] long Id);
+
+    private sealed record TelegramUpdateUserPayload(
+        [property: JsonPropertyName("username")] string? Username);
 }

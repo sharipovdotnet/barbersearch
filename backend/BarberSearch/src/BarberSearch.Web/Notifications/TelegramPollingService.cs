@@ -1,8 +1,11 @@
 using BarberSearch.Application.Abstractions;
 using BarberSearch.Application.Notifications;
 using BarberSearch.Application.Notifications.LinkTelegramChat;
+using BarberSearch.Application.TelegramVerifications;
+using BarberSearch.Application.TelegramVerifications.VerifyTelegramUsername;
 using BarberSearch.Contracts.Common;
 using BarberSearch.Infrastructure.Telegram;
+using CSharpFunctionalExtensions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -331,7 +334,9 @@ public sealed class TelegramPollingService : BackgroundService
     }
 
     /// <summary>
-    /// Обрабатывает одно обновление: только сообщения с чатом и командой <c>/start {code}</c>.
+    /// Обрабатывает одно обновление: только сообщения с чатом и командой <c>/start {code}</c>;
+    /// код подтверждения имени (префикс <c>V</c> и 33 символа) уходит в
+    /// <c>VerifyTelegramUsernameCommand</c>, остальные коды — в привязку чата.
     /// </summary>
     /// <returns>
     /// <c>true</c>, если обновление пропущено или обработано успешно; <c>false</c> — обработчик
@@ -356,14 +361,35 @@ public sealed class TelegramPollingService : BackgroundService
         }
 
         await using var scope = _scopeFactory.CreateAsyncScope();
-        var handler = scope.ServiceProvider
-            .GetRequiredService<ICommandHandler<LinkTelegramChatCommand>>();
 
-        var result = await handler
-            .Handle(
-                new LinkTelegramChatCommand(update.UpdateId, chat.Id, code),
-                cancellationToken)
-            .ConfigureAwait(false);
+        UnitResult<Failure> result;
+
+        if (TelegramVerificationCode.IsVerificationCode(code))
+        {
+            var verificationHandler = scope.ServiceProvider
+                .GetRequiredService<ICommandHandler<VerifyTelegramUsernameCommand>>();
+
+            result = await verificationHandler
+                .Handle(
+                    new VerifyTelegramUsernameCommand(
+                        update.UpdateId,
+                        chat.Id,
+                        code,
+                        update.Message.From?.Username),
+                    cancellationToken)
+                .ConfigureAwait(false);
+        }
+        else
+        {
+            var handler = scope.ServiceProvider
+                .GetRequiredService<ICommandHandler<LinkTelegramChatCommand>>();
+
+            result = await handler
+                .Handle(
+                    new LinkTelegramChatCommand(update.UpdateId, chat.Id, code),
+                    cancellationToken)
+                .ConfigureAwait(false);
+        }
 
         if (result.IsSuccess)
         {

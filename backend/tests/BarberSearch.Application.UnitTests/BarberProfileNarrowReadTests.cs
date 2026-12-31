@@ -34,7 +34,8 @@ public class BarberProfileNarrowReadTests
     private static BarberProfile CreateProfile(
         Guid userId,
         int bufferMinutes = 0,
-        string? phoneNumber = null)
+        string? phoneNumber = null,
+        string? telegramUsername = null)
         => BarberProfile.Create(
             userId,
             "Master Barber",
@@ -48,7 +49,8 @@ public class BarberProfileNarrowReadTests
             null,
             null,
             bufferMinutes: bufferMinutes,
-            phoneNumber: phoneNumber).Value;
+            phoneNumber: phoneNumber,
+            telegramUsername: telegramUsername).Value;
 
     private static (BarberProfile Profile, FakeBarberProfileRepository Repository, Guid OwnerId) CreateOwner()
     {
@@ -204,6 +206,146 @@ public class BarberProfileNarrowReadTests
 
         Assert.True(result.IsSuccess);
         Assert.Equal("+79991234567", profile.PhoneNumber?.Value);
+    }
+
+    [Fact]
+    public async Task UpdateProfile_ChangesTelegramUsernameToCanonicalValue()
+    {
+        var ownerId = Guid.CreateVersion7();
+        var profile = CreateProfile(ownerId, telegramUsername: "old_barber");
+        var repository = new FakeBarberProfileRepository();
+        repository.Add(profile);
+        var handler = new UpdateBarberProfileHandler(
+            repository,
+            NullLogger<UpdateBarberProfileHandler>.Instance,
+            new FakeCurrentUser(ownerId));
+        var request = new BarberProfileUpdateRequest(
+            DisplayName: "Updated Barber",
+            YearsOfExperience: 7,
+            Bio: "New bio",
+            Languages: [Language.Ru],
+            CertificatesAndTraining: [],
+            Achievements: [],
+            PaymentMethods: [],
+            CommunicationFormat: [],
+            Goodies: [],
+            LatePolicy: "10 minutes",
+            AdditionalServices: [],
+            TelegramUsername: "  @Ivan_Barber  ");
+
+        var result = await handler.Handle(
+            new UpdateBarberProfileCommand(profile.Id, request),
+            CancellationToken.None);
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal("ivan_barber", profile.TelegramUsername?.Value);
+        Assert.False(profile.IsTelegramUsernameVerified);
+        Assert.Equal(1, repository.UpdateCallCount);
+    }
+
+    [Fact]
+    public async Task UpdateProfile_WithoutTelegramUsername_KeepsStoredValue()
+    {
+        var ownerId = Guid.CreateVersion7();
+        var profile = CreateProfile(ownerId, telegramUsername: "ivan_barber");
+        var repository = new FakeBarberProfileRepository();
+        repository.Add(profile);
+        var handler = new UpdateBarberProfileHandler(
+            repository,
+            NullLogger<UpdateBarberProfileHandler>.Instance,
+            new FakeCurrentUser(ownerId));
+        var request = new BarberProfileUpdateRequest(
+            DisplayName: "Updated Barber",
+            YearsOfExperience: 7,
+            Bio: "New bio",
+            Languages: [Language.Ru],
+            CertificatesAndTraining: [],
+            Achievements: [],
+            PaymentMethods: [],
+            CommunicationFormat: [],
+            Goodies: [],
+            LatePolicy: "10 minutes",
+            AdditionalServices: []);
+
+        var result = await handler.Handle(
+            new UpdateBarberProfileCommand(profile.Id, request),
+            CancellationToken.None);
+
+        Assert.True(result.IsSuccess);
+        // null в запросе — «не менять»: старый клиент не знает о поле и не очищает имя.
+        Assert.Equal("ivan_barber", profile.TelegramUsername?.Value);
+    }
+
+    [Fact]
+    public async Task UpdateProfile_WithEmptyTelegramUsername_ClearsStoredValue()
+    {
+        var ownerId = Guid.CreateVersion7();
+        var profile = CreateProfile(ownerId, telegramUsername: "ivan_barber");
+        var repository = new FakeBarberProfileRepository();
+        repository.Add(profile);
+        var handler = new UpdateBarberProfileHandler(
+            repository,
+            NullLogger<UpdateBarberProfileHandler>.Instance,
+            new FakeCurrentUser(ownerId));
+        var request = new BarberProfileUpdateRequest(
+            DisplayName: "Updated Barber",
+            YearsOfExperience: 7,
+            Bio: "New bio",
+            Languages: [Language.Ru],
+            CertificatesAndTraining: [],
+            Achievements: [],
+            PaymentMethods: [],
+            CommunicationFormat: [],
+            Goodies: [],
+            LatePolicy: "10 minutes",
+            AdditionalServices: [],
+            TelegramUsername: "   ");
+
+        var result = await handler.Handle(
+            new UpdateBarberProfileCommand(profile.Id, request),
+            CancellationToken.None);
+
+        Assert.True(result.IsSuccess);
+        Assert.Null(profile.TelegramUsername);
+        Assert.False(profile.IsTelegramUsernameVerified);
+    }
+
+    [Fact]
+    public async Task UpdateProfile_WithInvalidTelegramUsername_ReturnsValidationAndDoesNotSave()
+    {
+        var ownerId = Guid.CreateVersion7();
+        var profile = CreateProfile(ownerId, telegramUsername: "ivan_barber");
+        var repository = new FakeBarberProfileRepository();
+        repository.Add(profile);
+        var handler = new UpdateBarberProfileHandler(
+            repository,
+            NullLogger<UpdateBarberProfileHandler>.Instance,
+            new FakeCurrentUser(ownerId));
+        var request = new BarberProfileUpdateRequest(
+            DisplayName: "Updated Barber",
+            YearsOfExperience: 7,
+            Bio: "New bio",
+            Languages: [Language.Ru],
+            CertificatesAndTraining: [],
+            Achievements: [],
+            PaymentMethods: [],
+            CommunicationFormat: [],
+            Goodies: [],
+            LatePolicy: "10 minutes",
+            AdditionalServices: [],
+            TelegramUsername: "not a telegram username");
+
+        var result = await handler.Handle(
+            new UpdateBarberProfileCommand(profile.Id, request),
+            CancellationToken.None);
+
+        Assert.True(result.IsFailure);
+        var error = Assert.Single(result.Error.Errors);
+        Assert.Equal(ErrorType.VALIDATION, error.Type);
+        Assert.Equal("barberProfile.telegramUsername", error.Code);
+        Assert.Equal("telegramUsername", error.InvalidField);
+        Assert.Equal("ivan_barber", profile.TelegramUsername?.Value);
+        Assert.Equal(0, repository.UpdateCallCount);
     }
 
     [Theory]

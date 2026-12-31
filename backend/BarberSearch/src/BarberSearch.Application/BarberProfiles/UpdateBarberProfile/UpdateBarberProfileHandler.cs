@@ -69,7 +69,10 @@ public class UpdateBarberProfileHandler : ICommandHandler<UpdateBarberProfileCom
             bufferMinutes: request.BufferMinutes ?? profile.BufferMinutes,
             // null = «не менять»: старый клиент не знает о рабочем телефоне. Пустое значение
             // домен отклонит: снять рабочий номер нельзя.
-            phoneNumber: request.PhoneNumber);
+            phoneNumber: request.PhoneNumber,
+            // null = «не менять»: старый клиент не знает о поле и не должен его очищать.
+            // Пустая строка явно снимает имя, непустое значение домен нормализует и проверит.
+            telegramUsername: request.TelegramUsername);
         if (updated.IsFailure)
         {
             return updated.Error;

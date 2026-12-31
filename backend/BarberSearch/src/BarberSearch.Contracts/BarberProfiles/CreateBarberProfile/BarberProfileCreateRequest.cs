@@ -19,6 +19,9 @@ namespace BarberSearch.Contracts.BarberProfiles.CreateBarberProfile;
 /// сдвигает следующий доступный старт, но не входит в длительность визита и в конец брони.
 /// <see cref="PhoneNumber"/> необязателен на уровне контракта ради старых клиентов, но
 /// обработчик создания требует его: новый профиль без рабочего телефона не создаётся.
+/// <see cref="TelegramUsername"/> необязателен: <c>null</c> — имя Telegram не задано,
+/// непустая строка нормализуется и проверяется доменом. Имя не подтверждено, пока владелец
+/// не докажет его отдельным шагом через бота.
 /// </remarks>
 public record BarberProfileCreateRequest(
     string DisplayName,
@@ -34,4 +37,5 @@ public record BarberProfileCreateRequest(
     Grade Grade = Grade.None,
     List<string>? AdditionalServices = null,
     int BufferMinutes = 0,
-    string? PhoneNumber = null);
+    string? PhoneNumber = null,
+    string? TelegramUsername = null);

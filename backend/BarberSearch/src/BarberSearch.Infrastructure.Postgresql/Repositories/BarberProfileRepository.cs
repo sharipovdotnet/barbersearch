@@ -89,6 +89,26 @@ public sealed class BarberProfileRepository : RepositoryBase<BarberProfile>, IBa
         return profile;
     }
 
+    public async Task<Result<BarberProfile?, Failure>> FindByTelegramVerificationCodeHashAsync(
+        string codeHash,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(codeHash))
+        {
+            return (BarberProfile?)null;
+        }
+
+        // Отслеживание включено: вызывающий подтвердит имя доменным методом и сохранит
+        // агрегат через UpdateAsync. Срок ожидания в SQL не проверяется — истёкший код
+        // разбирает домен, чтобы поиск не принимал решение за него.
+        var profile = await Context.BarberProfiles
+            .FirstOrDefaultAsync(
+                candidate => candidate.TelegramVerificationCodeHash == codeHash,
+                cancellationToken);
+
+        return profile;
+    }
+
     public Task<Result<BarberProfile, Failure>> GetWithSalonsAndSchedulesAsync(
         Guid id,
         CancellationToken cancellationToken = default)
@@ -2554,7 +2574,11 @@ public sealed class BarberProfileRepository : RepositoryBase<BarberProfile>, IBa
             profile.BufferMinutes,
             // Рабочий телефон мастера, а не личный телефон владельца: публичная и собственная
             // карточки используют одну проекцию, поэтому поле появляется в обеих.
-            profile.PhoneNumber?.Value);
+            profile.PhoneNumber?.Value,
+            // Имя Telegram — публичный адрес доставки мастера; ожидающий код и его хеш
+            // в карточку не попадают.
+            profile.TelegramUsername?.Value,
+            profile.IsTelegramUsernameVerified);
     }
 
     /// <summary>

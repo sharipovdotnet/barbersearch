@@ -27,6 +27,7 @@ using BarberSearch.Application.BarberProfiles.UpdateBarberProfileRating;
 using BarberSearch.Application.BarberProfiles.UpdateBarberProfileService;
 using BarberSearch.Application.BarberProfiles.VerifyBarberProfile;
 using BarberSearch.Application.PortfolioPhotos.UploadPortfolioPhoto;
+using BarberSearch.Application.TelegramVerifications.RequestBarberProfileTelegramVerification;
 using BarberSearch.Contracts.BarberProfiles.AddBarberProfilePhoto;
 using BarberSearch.Contracts.BarberProfiles.AddBarberProfileSalon;
 using BarberSearch.Contracts.BarberProfiles.AddBarberProfileService;
@@ -42,6 +43,7 @@ using BarberSearch.Contracts.BarberProfiles.UpdateBarberProfile;
 using BarberSearch.Contracts.BarberProfiles.UpdateBarberProfileRating;
 using BarberSearch.Contracts.BarberProfiles.UpdateBarberProfileService;
 using BarberSearch.Contracts.Common;
+using BarberSearch.Contracts.TelegramVerifications;
 using BarberSearch.Domain;
 using BarberSearch.Web.Auth;
 using BarberSearch.Web.Common;
@@ -157,6 +159,29 @@ public class BarberProfilesController : ApiController
         CancellationToken cancellationToken)
         => ToActionResult(await handler.Handle(
             new UpdateBarberProfileCommand(barberProfileId, request),
+            cancellationToken));
+
+    /// <summary>
+    /// Выдаёт одноразовый код подтверждения имени Telegram профиля барбера.
+    /// </summary>
+    /// <remarks>
+    /// Владение проверяет обработчик: чужой профиль — <c>403 auth.forbidden</c>,
+    /// несуществующий — <c>404 barberProfile.notFound</c>. Имя должно быть задано, иначе
+    /// <c>400 barberProfile.telegramVerification.usernameRequired</c>; уже подтверждённое —
+    /// <c>409 barberProfile.telegramVerification.alreadyVerified</c>; ненастроенный бот —
+    /// <c>409 notification.telegram.notConfigured</c>. Повторная выдача заменяет предыдущий
+    /// ожидающий код: в агрегате хранится только последний хеш.
+    /// </remarks>
+    /// <param name="barberProfileId">Идентификатор профиля барбера.</param>
+    /// <param name="handler">Обработчик выдачи кода.</param>
+    /// <param name="cancellationToken">Токен отмены.</param>
+    [HttpPost("{barberProfileId:guid}/telegram-verification")]
+    public async Task<ActionResult<TelegramUsernameVerificationResponse>> RequestTelegramVerification(
+        Guid barberProfileId,
+        [FromServices] ICommandHandler<TelegramUsernameVerificationResponse, RequestBarberProfileTelegramVerificationCommand> handler,
+        CancellationToken cancellationToken)
+        => ToActionResult(await handler.Handle(
+            new RequestBarberProfileTelegramVerificationCommand(barberProfileId),
             cancellationToken));
 
     /// <summary>

@@ -183,7 +183,9 @@ public sealed class SyncSnapshotReader : ISyncSnapshotReader
                 user.IsAvatarBlocked,
                 user.AvatarModerationStatus,
                 user.AvatarRejectionReason,
-                user.UpdatedAt))
+                user.UpdatedAt,
+                user.TelegramUsername == null ? null : user.TelegramUsername.Value,
+                user.IsTelegramUsernameVerified))
             .SingleOrDefaultAsync(cancellationToken);
 
         return profile is null

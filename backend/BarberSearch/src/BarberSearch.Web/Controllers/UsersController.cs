@@ -17,7 +17,9 @@ using BarberSearch.Application.Users.RemoveUserFavorite;
 using BarberSearch.Application.Users.UpdateUserProfile;
 using BarberSearch.Application.Users.UploadUserAvatar;
 using BarberSearch.Application.Sync;
+using BarberSearch.Application.TelegramVerifications.RequestUserTelegramVerification;
 using BarberSearch.Contracts.Common;
+using BarberSearch.Contracts.TelegramVerifications;
 using BarberSearch.Contracts.Users.ChangeUserRole;
 using BarberSearch.Contracts.Users.CreateUser;
 using BarberSearch.Contracts.Users.Favorites;
@@ -101,7 +103,8 @@ public class UsersController : ApiController
             passwordHasher.HashPassword(null!, request.Password),
             request.FirstName,
             request.LastName,
-            request.Role);
+            request.Role,
+            TelegramUsername: request.TelegramUsername);
 
         return ToCreatedResult(await handler.Handle(command, cancellationToken));
     }
@@ -120,6 +123,27 @@ public class UsersController : ApiController
         [FromServices] IQueryHandler<MyProfileResponse, GetMyProfileQuery> handler,
         CancellationToken cancellationToken)
         => ToActionResult(await handler.Handle(new GetMyProfileQuery(), cancellationToken));
+
+    /// <summary>
+    /// Выдаёт одноразовый код подтверждения имени Telegram текущего пользователя.
+    /// </summary>
+    /// <remarks>
+    /// Имя должно быть задано в профиле, иначе <c>400 user.telegramVerification.usernameRequired</c>;
+    /// уже подтверждённое имя — <c>409 user.telegramVerification.alreadyVerified</c>;
+    /// ненастроенный бот — <c>409 notification.telegram.notConfigured</c>. Повторная выдача
+    /// заменяет предыдущий ожидающий код: в агрегате хранится только последний хеш. Подтвердит
+    /// имя сообщение <c>/start {code}</c>, отправленное боту с нужного аккаунта Telegram.
+    /// </remarks>
+    /// <param name="handler">Обработчик выдачи кода.</param>
+    /// <param name="cancellationToken">Токен отмены.</param>
+    [Authorize]
+    [HttpPost("me/telegram-verification")]
+    public async Task<ActionResult<TelegramUsernameVerificationResponse>> RequestTelegramVerification(
+        [FromServices] ICommandHandler<TelegramUsernameVerificationResponse, RequestUserTelegramVerificationCommand> handler,
+        CancellationToken cancellationToken)
+        => ToActionResult(await handler.Handle(
+            new RequestUserTelegramVerificationCommand(),
+            cancellationToken));
 
     /// <summary>
     /// Избранные барберы текущего пользователя.
@@ -159,7 +183,8 @@ public class UsersController : ApiController
                 request.LastName,
                 request.PhoneNumber,
                 request.AvatarUrl,
-                request.ExpectedUpdatedAt),
+                request.ExpectedUpdatedAt,
+                request.TelegramUsername),
             cancellationToken);
 
         // current — профиль самого вызывающего: администратор, правящий чужой профиль,

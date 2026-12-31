@@ -45,6 +45,15 @@ namespace BarberSearch.Contracts.Users.Admin;
 /// <param name="AvatarRejectionReason">
 /// Причина отказа либо <c>null</c>. Текст администратора; в аудит и логи не попадает.
 /// </param>
+/// <param name="TelegramUsername">
+/// Имя пользователя Telegram в каноническом виде либо <c>null</c>, если имя не задано.
+/// Администратор видит его, чтобы связаться с человеком; имя — адрес доставки,
+/// а не доказательство владения.
+/// </param>
+/// <param name="IsTelegramUsernameVerified">
+/// Подтверждено ли владение текущим именем Telegram через бота. <c>false</c> и тогда,
+/// когда имени нет.
+/// </param>
 public record AdminUserDetailResponse(
     Guid Id,
     string Email,
@@ -67,4 +76,6 @@ public record AdminUserDetailResponse(
     DateTimeOffset? ConsentedAt,
     bool IsAvatarBlocked,
     PhotoModerationStatus AvatarModerationStatus,
-    string? AvatarRejectionReason);
+    string? AvatarRejectionReason,
+    string? TelegramUsername,
+    bool IsTelegramUsernameVerified);

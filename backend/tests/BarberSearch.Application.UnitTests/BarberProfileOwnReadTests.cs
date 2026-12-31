@@ -122,5 +122,7 @@ public class BarberProfileOwnReadTests
             [],
             [],
             0,
-            "+79991234567");
+            "+79991234567",
+            null,
+            false);
 }

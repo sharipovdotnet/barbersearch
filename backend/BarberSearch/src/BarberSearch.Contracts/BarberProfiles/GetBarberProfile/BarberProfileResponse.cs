@@ -53,6 +53,15 @@ namespace BarberSearch.Contracts.BarberProfiles.GetBarberProfile;
 /// личный телефон аккаунта (<c>User.PhoneNumber</c>) сюда не попадает. Поле отдаётся и
 /// публичной карточкой, поэтому клиенты могут его видеть.
 /// </param>
+/// <param name="TelegramUsername">
+/// Имя Telegram мастера в каноническом виде либо <c>null</c>, если имя не задано. Имя
+/// публичное: оно приходит и в публичной карточке, и в собственной карточке кабинета,
+/// чтобы клиент мог написать мастеру. Это адрес доставки, а не доказательство владения.
+/// </param>
+/// <param name="IsTelegramUsernameVerified">
+/// Подтверждено ли владение именем Telegram через бота: флаг сообщает, что владелец профиля
+/// прошёл подтверждение. <c>false</c> и тогда, когда имени нет; смена имени сбрасывает флаг.
+/// </param>
 public record BarberProfileResponse(
     Guid Id,
     Guid UserId,
@@ -78,4 +87,6 @@ public record BarberProfileResponse(
     IReadOnlyList<string> AdditionalServices,
     IReadOnlyList<BarberProfilePhotoResponse> Photos,
     int BufferMinutes,
-    string? PhoneNumber);
+    string? PhoneNumber,
+    string? TelegramUsername,
+    bool IsTelegramUsernameVerified);

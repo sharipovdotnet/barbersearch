@@ -32,6 +32,15 @@ namespace BarberSearch.Contracts.Users.Admin;
 /// Состояние проверки аватара. Админская строка показывает бейдж «На проверке» рядом
 /// с «Фото скрыто»; URL при этом остаётся сырым.
 /// </param>
+/// <param name="TelegramUsername">
+/// Имя пользователя Telegram в каноническом виде либо <c>null</c>, если имя не задано.
+/// Администратор видит его, чтобы связаться с человеком; имя — адрес доставки,
+/// а не доказательство владения.
+/// </param>
+/// <param name="IsTelegramUsernameVerified">
+/// Подтверждено ли владение текущим именем Telegram через бота. <c>false</c> и тогда,
+/// когда имени нет.
+/// </param>
 public record AdminUserResponse(
     Guid Id,
     string Email,
@@ -46,4 +55,6 @@ public record AdminUserResponse(
     DateTimeOffset CreatedAt,
     string? AvatarUrl,
     bool IsAvatarBlocked,
-    PhotoModerationStatus AvatarModerationStatus);
+    PhotoModerationStatus AvatarModerationStatus,
+    string? TelegramUsername,
+    bool IsTelegramUsernameVerified);
