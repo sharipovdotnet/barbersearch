@@ -125,7 +125,8 @@ internal sealed class TestData
         string? email = null,
         int durationMinutes = 30,
         int bufferMinutes = 0,
-        string? phoneNumber = null)
+        string? phoneNumber = null,
+        string? telegramUsername = null)
     {
         var user = await _app.CreateUserAsync(
             email ?? $"barber-{Guid.NewGuid():N}@barbersearch.test",
@@ -171,7 +172,8 @@ internal sealed class TestData
             goodies: null,
             latePolicy: null,
             bufferMinutes: bufferMinutes,
-            phoneNumber: phoneNumber));
+            phoneNumber: phoneNumber,
+            telegramUsername: telegramUsername));
 
         Require(profile.Verify());
         Require(profile.AddSalon(salon.Id, isPrimary: true));

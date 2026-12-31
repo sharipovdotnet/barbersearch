@@ -68,6 +68,23 @@ public interface IBarberProfileRepository
         CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Профиль с ожидающим подтверждением имени Telegram по хешу кода.
+    /// </summary>
+    /// <remarks>
+    /// Хеш идентифицирует ожидающее подтверждение, а не сам открытый код: в базе лежит
+    /// только SHA-256. Сущность отслеживается контекстом — вызывающий подтверждает
+    /// владение именем через доменный метод и сохраняет агрегат. Срок действия здесь
+    /// не фильтруется: истёкший код решает домен, чтобы неверный отправитель или
+    /// просроченный код не снимали ожидание до отдельного решения. <c>null</c> — строки
+    /// с таким хешем нет; это штатный ответ, а не <c>404</c>.
+    /// </remarks>
+    /// <param name="codeHash">SHA-256 от открытого кода в нижнем регистре.</param>
+    /// <param name="cancellationToken">Токен отмены.</param>
+    Task<Result<BarberProfile?, Failure>> FindByTelegramVerificationCodeHashAsync(
+        string codeHash,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Корень профиля с салонами и их расписанием. Сущность отслеживается контекстом.
     /// </summary>
     /// <remarks>

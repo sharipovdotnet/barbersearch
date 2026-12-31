@@ -12,12 +12,13 @@ namespace BarberSearch.Application.UnitTests;
 
 public class UserOwnershipTests
 {
-    private static User CreateUser()
+    private static User CreateUser(string? telegramUsername = null)
         => User.Create(
             $"user-{Guid.NewGuid():N}@example.com",
             "hash",
             "First",
-            "Last").Value;
+            "Last",
+            telegramUsername: telegramUsername).Value;
 
     private static BarberProfile CreateProfile()
         => BarberProfile.Create(
@@ -89,6 +90,113 @@ public class UserOwnershipTests
             CancellationToken.None);
 
         Assert.True(result.IsSuccess);
+    }
+
+    [Fact]
+    public async Task UpdateProfile_WithTelegramUsername_StoresCanonicalValue()
+    {
+        var user = CreateUser();
+        var repository = new FakeUserRepository();
+        repository.Add(user);
+        var handler = new UpdateUserProfileHandler(
+            repository,
+            new FakeCurrentUser(user.Id),
+            NullLogger<UpdateUserProfileHandler>.Instance);
+
+        var result = await handler.Handle(
+            new UpdateUserProfileCommand(
+                user.Id,
+                "Updated",
+                "Name",
+                null,
+                null,
+                TelegramUsername: "  @Ivan_Barber  "),
+            CancellationToken.None);
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal("ivan_barber", user.TelegramUsername?.Value);
+        Assert.False(user.IsTelegramUsernameVerified);
+    }
+
+    [Fact]
+    public async Task UpdateProfile_WithoutTelegramUsername_KeepsStoredValue()
+    {
+        var user = CreateUser("ivan_barber");
+        var repository = new FakeUserRepository();
+        repository.Add(user);
+        var handler = new UpdateUserProfileHandler(
+            repository,
+            new FakeCurrentUser(user.Id),
+            NullLogger<UpdateUserProfileHandler>.Instance);
+
+        var result = await handler.Handle(
+            new UpdateUserProfileCommand(
+                user.Id,
+                "Updated",
+                "Name",
+                null,
+                null,
+                TelegramUsername: null),
+            CancellationToken.None);
+
+        Assert.True(result.IsSuccess);
+        // null в команде — «не менять»: старый клиент не очищает имя.
+        Assert.Equal("ivan_barber", user.TelegramUsername?.Value);
+    }
+
+    [Fact]
+    public async Task UpdateProfile_WithEmptyTelegramUsername_ClearsStoredValue()
+    {
+        var user = CreateUser("ivan_barber");
+        var repository = new FakeUserRepository();
+        repository.Add(user);
+        var handler = new UpdateUserProfileHandler(
+            repository,
+            new FakeCurrentUser(user.Id),
+            NullLogger<UpdateUserProfileHandler>.Instance);
+
+        var result = await handler.Handle(
+            new UpdateUserProfileCommand(
+                user.Id,
+                "Updated",
+                "Name",
+                null,
+                null,
+                TelegramUsername: "   "),
+            CancellationToken.None);
+
+        Assert.True(result.IsSuccess);
+        Assert.Null(user.TelegramUsername);
+        Assert.False(user.IsTelegramUsernameVerified);
+    }
+
+    [Fact]
+    public async Task UpdateProfile_WithInvalidTelegramUsername_ReturnsValidation()
+    {
+        var user = CreateUser("ivan_barber");
+        var repository = new FakeUserRepository();
+        repository.Add(user);
+        var handler = new UpdateUserProfileHandler(
+            repository,
+            new FakeCurrentUser(user.Id),
+            NullLogger<UpdateUserProfileHandler>.Instance);
+
+        var result = await handler.Handle(
+            new UpdateUserProfileCommand(
+                user.Id,
+                "Updated",
+                "Name",
+                null,
+                null,
+                TelegramUsername: "not a telegram username"),
+            CancellationToken.None);
+
+        Assert.True(result.IsFailure);
+        var error = Assert.Single(result.Error.Errors);
+        Assert.Equal(ErrorType.VALIDATION, error.Type);
+        Assert.Equal("user.updateProfile.telegramUsername", error.Code);
+        Assert.Equal("telegramUsername", error.InvalidField);
+        Assert.Equal("ivan_barber", user.TelegramUsername?.Value);
     }
 
     [Fact]

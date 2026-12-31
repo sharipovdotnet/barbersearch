@@ -289,6 +289,94 @@ public class SyncHandlerTests
     }
 
     [Fact]
+    public async Task UpdateProfile_MismatchedVersion_WhenTelegramUsernameSameAfterNormalization_ReturnsSuccessWithoutWrite()
+    {
+        var user = CreateUser("ivan_barber");
+        user.UpdateProfile("First", "Last", "+79991234567", null, telegramUsername: "ivan_barber");
+        var updatedAt = user.UpdatedAt;
+        var repository = new FakeUserRepository();
+        repository.Add(user);
+        var handler = new UpdateUserProfileHandler(
+            repository,
+            new FakeCurrentUser(user.Id),
+            NullLogger<UpdateUserProfileHandler>.Instance);
+
+        var result = await handler.Handle(
+            new UpdateUserProfileCommand(
+                user.Id,
+                "First",
+                "Last",
+                "8 999 123-45-67",
+                null,
+                updatedAt.AddMinutes(-1),
+                "  @Ivan_Barber  "),
+            CancellationToken.None);
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal(0, repository.UpdateCallCount);
+        Assert.Equal(updatedAt, user.UpdatedAt);
+        Assert.Equal("ivan_barber", user.TelegramUsername?.Value);
+    }
+
+    [Fact]
+    public async Task UpdateProfile_MismatchedVersion_WhenTelegramUsernameDiffers_ReturnsConflictWithoutWrite()
+    {
+        var user = CreateUser("ivan_barber");
+        var repository = new FakeUserRepository();
+        repository.Add(user);
+        var handler = new UpdateUserProfileHandler(
+            repository,
+            new FakeCurrentUser(user.Id),
+            NullLogger<UpdateUserProfileHandler>.Instance);
+
+        var result = await handler.Handle(
+            new UpdateUserProfileCommand(
+                user.Id,
+                "First",
+                "Last",
+                null,
+                null,
+                user.UpdatedAt.AddMinutes(-1),
+                "other_barber"),
+            CancellationToken.None);
+
+        Assert.True(result.IsFailure);
+        Assert.Equal(ApiErrorCodes.User.UpdateConcurrencyConflict, result.Error.Errors[0].Code);
+        Assert.Equal(0, repository.UpdateCallCount);
+        Assert.Equal("ivan_barber", user.TelegramUsername?.Value);
+    }
+
+    [Fact]
+    public async Task UpdateProfile_MismatchedVersion_WhenTelegramUsernameInvalid_ReturnsConflictWithoutWrite()
+    {
+        var user = CreateUser("ivan_barber");
+        var repository = new FakeUserRepository();
+        repository.Add(user);
+        var handler = new UpdateUserProfileHandler(
+            repository,
+            new FakeCurrentUser(user.Id),
+            NullLogger<UpdateUserProfileHandler>.Instance);
+
+        var result = await handler.Handle(
+            new UpdateUserProfileCommand(
+                user.Id,
+                "First",
+                "Last",
+                null,
+                null,
+                user.UpdatedAt.AddMinutes(-1),
+                "not a valid username"),
+            CancellationToken.None);
+
+        // Невалидный ввод не считается «тем же состоянием»: сокращение не срабатывает.
+        // Домен вернёт свою 400-ошибку, когда версия совпадёт и обработчик дойдёт до мутации.
+        Assert.True(result.IsFailure);
+        Assert.Equal(ApiErrorCodes.User.UpdateConcurrencyConflict, result.Error.Errors[0].Code);
+        Assert.Equal(0, repository.UpdateCallCount);
+        Assert.Equal("ivan_barber", user.TelegramUsername?.Value);
+    }
+
+    [Fact]
     public async Task UpdateProfile_MismatchedVersion_WhenStateDiffers_ReturnsConflictWithoutWrite()
     {
         var user = CreateUser();
@@ -586,12 +674,13 @@ public class SyncHandlerTests
             new FakeCurrentUser(currentUserId),
             NullLogger<UpdateReviewHandler>.Instance);
 
-    private static User CreateUser()
+    private static User CreateUser(string? telegramUsername = null)
         => User.Create(
             $"sync-{Guid.NewGuid():N}@example.com",
             "hash",
             "First",
-            "Last").Value;
+            "Last",
+            telegramUsername: telegramUsername).Value;
 
     private static BarberProfile CreateProfile()
         => BarberProfile.Create(

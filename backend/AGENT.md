@@ -1111,6 +1111,46 @@ The rules below were pushed to the application layer because the aggregate canno
    signature and dimensions and `IPhotoStorage` persists the file, so `AddUploadedPhoto` sees
    only the resulting URL. The 10-photo, URL and sort-order invariants stay in the aggregate.
 
+### 7.7 Telegram username and ownership verification (added 2026-12-31)
+
+`User` and `BarberProfile` each own an optional `TelegramUsername?` (`Domain/Common/ValueObjects`).
+It is deliberately duplicated rather than shared: a master may publish a work Telegram account
+that differs from the account of their `User` login. The value object stores the canonical form
+without a leading `@`, trimmed and lower-cased; accepted values are 5..32 Latin letters, digits
+or underscores. `TelegramUsername.Validate` treats `null`/blank as "no username"; `Create`
+requires a value. Nullable `TelegramUsername` columns live in `users` and `barber_profiles`
+with check constraints on length/alphabet and flag consistency.
+
+Create paths accept the field optionally (registration, admin user creation and barber-profile
+creation), so old clients keep working. On update, `null` means "do not change", an empty/blank
+string clears the username, and any other value is validated and replaces it. Changing the
+canonical username clears ownership verification and any pending code; re-saving the same
+username preserves both. The flag and the username are returned by `GET users/me`, the admin
+user responses and the barber card (`BarberProfileResponse`); verification code state is never
+projected.
+
+Ownership verification (`/start` deep link from the bot):
+- `POST api/v1/users/me/telegram-verification` and
+  `POST api/v1/barber-profiles/{barberProfileId}/telegram-verification` issue a 10-minute
+  one-time code (prefix `V` + 32 base32 chars) and return `{ code, deepLink, expiresAt }`.
+  They answer 400 `*.telegramVerification.usernameRequired` without a username, 409
+  `*.telegramVerification.alreadyVerified` when already verified and 409
+  `notification.telegram.notConfigured` without a configured bot. The code is stored only as
+  SHA-256 (64 lower-case hex) together with `expiresAt` in the aggregate: there is no separate
+  token table, and a re-request replaces the pending hash.
+- The bot routes `/start` codes by prefix/length: `V` + 33 chars goes to
+  `VerifyTelegramUsernameCommand` (idempotent on `update_id`), all other codes keep the
+  existing chat-linking flow. The handler looks up the owner by hash (user, then barber
+  profile) and calls `VerifyTelegramUsername(senderUsername, now)`: success requires the
+  sender's `from.username` to match the stored canonical username and the code to be unexpired.
+  Wrong sender or expired code leaves the pending code intact and replies with a generic
+  failure; an unknown code replies "expired". The webhook still returns `200`, and replies
+  are best-effort (delivery failures are logged by stable code without username, chat or code).
+- The hash is a secret: it is excluded from API responses, audit allowlists, logs and bot
+  replies. The unique partial indexes `ux_users_telegram_verification_code_hash` and
+  `ux_barber_profiles_telegram_verification_code_hash` (migration `AddTelegramUsername`)
+  make one pending code identify at most one entity.
+
 ---
 
 ## 8. Current state

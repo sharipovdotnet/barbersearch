@@ -51,6 +51,28 @@ public class BarberProfileConfiguration : IEntityTypeConfiguration<BarberProfile
                 "ck_barber_profiles_buffer_minutes",
                 FormattableString.Invariant(
                     $"buffer_minutes BETWEEN {Constants.MIN_BUFFER_MINUTES} AND {Constants.MAX_BUFFER_MINUTES}"));
+
+            // Имя Telegram в каноническом виде: без ведущего «@» и только нижний регистр.
+            // Длина и алфавит повторяют правила домена, чтобы обход агрегата не записал в
+            // таблицу значение, которое домен потом не сможет прочитать и сравнить.
+            table.HasCheckConstraint(
+                "ck_barber_profiles_telegram_username",
+                FormattableString.Invariant(
+                    $"telegram_username IS NULL OR (char_length(telegram_username) BETWEEN {Constants.MIN_TELEGRAM_USERNAME_LENGTH} AND {Constants.MAX_TELEGRAM_USERNAME_LENGTH} AND telegram_username ~ '^[a-z0-9_]+$')"));
+            // Подтверждённым может быть только заданное имя: флаг без имени — противоречие.
+            table.HasCheckConstraint(
+                "ck_barber_profiles_telegram_username_verified",
+                "NOT is_telegram_username_verified OR telegram_username IS NOT NULL");
+            // Хеш кода и срок ожидания появляются и исчезают только вместе.
+            table.HasCheckConstraint(
+                "ck_barber_profiles_telegram_verification_code",
+                "(telegram_verification_code_hash IS NULL) = (telegram_verification_expires_at IS NULL)");
+            // Хеш — SHA-256 в нижнем регистре: 64 hex-символа. Проверка не даёт записать
+            // в колонку ожидающего кода строку, которую домен не примет.
+            table.HasCheckConstraint(
+                "ck_barber_profiles_telegram_verification_code_hash",
+                FormattableString.Invariant(
+                    $"telegram_verification_code_hash IS NULL OR telegram_verification_code_hash ~ '^[0-9a-f]{{{Constants.MAX_TOKEN_HASH_LENGTH}}}$'"));
         });
 
         builder.HasKey(x => x.Id).HasName("pk_barber_profiles");
@@ -109,6 +131,33 @@ public class BarberProfileConfiguration : IEntityTypeConfiguration<BarberProfile
                 .IsRequired(false);
         });
 
+        // Имя Telegram — такой же необязательный owned-тип, как рабочий телефон выше:
+        // профиль без имени хранит telegram_username IS NULL. Канонический вид (без «@»
+        // и в нижнем регистре) обеспечивает объект-значение TelegramUsername.
+        builder.OwnsOne(x => x.TelegramUsername, telegramUsername =>
+        {
+            telegramUsername.Property(username => username.Value)
+                .HasColumnName("telegram_username")
+                .HasMaxLength(Constants.MAX_TELEGRAM_USERNAME_LENGTH)
+                .IsRequired(false);
+        });
+
+        // Подтверждение имени Telegram: флаг NOT NULL с DEFAULT false — миграция
+        // AddTelegramUsername. У существующих профилей имени нет, подтверждать нечего.
+        builder.Property(x => x.IsTelegramUsernameVerified)
+            .HasColumnName("is_telegram_username_verified")
+            .IsRequired()
+            .HasDefaultValue(false);
+
+        // Ожидающий проверки код: в базе только SHA-256 и срок, открытый код не хранится.
+        // Пара колонок nullable и меняется только вместе (check выше). Секрет не входит
+        // в проекции ответов и в allowlist аудита.
+        builder.Property(x => x.TelegramVerificationCodeHash)
+            .HasColumnName("telegram_verification_code_hash")
+            .HasMaxLength(Constants.MAX_TOKEN_HASH_LENGTH);
+        builder.Property(x => x.TelegramVerificationExpiresAt)
+            .HasColumnName("telegram_verification_expires_at");
+
         // Списки строк и перечислений хранятся массивами Postgres: это компактно и
         // не требует отдельных таблиц, а фильтровать их позволяет GIN-индекс ниже.
         builder.PrimitiveCollection(x => x.Languages)
@@ -149,6 +198,14 @@ public class BarberProfileConfiguration : IEntityTypeConfiguration<BarberProfile
         builder.HasIndex(x => x.UserId)
             .IsUnique()
             .HasDatabaseName("ux_barber_profiles_user_id");
+
+        // Поиск ожидающего подтверждения по хешу кода. Частичный: профили без ожидающего
+        // кода в индекс не попадают. Уникальность — та же защита, что у хешей одноразовых
+        // токенов: коллизия CSPRNG не должна молча связать один код с двумя профилями.
+        builder.HasIndex(x => x.TelegramVerificationCodeHash)
+            .IsUnique()
+            .HasFilter("telegram_verification_code_hash IS NOT NULL")
+            .HasDatabaseName("ux_barber_profiles_telegram_verification_code_hash");
 
         // Индекс порядка выдачи поиска сознательно не объявлен в EF-модели: ORDER BY
         // (rating IS NULL), rating DESC, id требует expression-индекса, а HasIndex его

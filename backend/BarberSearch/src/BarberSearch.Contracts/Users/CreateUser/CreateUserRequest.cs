@@ -10,10 +10,13 @@ namespace BarberSearch.Contracts.Users.CreateUser;
 /// <c>CreateUserCommand</c> уходит уже готовый хеш, поэтому ни домен, ни Application
 /// пароля не видят. <see cref="Role"/> по умолчанию — <see cref="UserRole.Customer"/>:
 /// роль <c>Admin</c> не должна выдаваться по умолчанию.
+/// <see cref="TelegramUsername"/> необязателен: <c>null</c> — имя Telegram не задано,
+/// непустая строка нормализуется и проверяется доменом. Формат проверяет домен, а не слой Web.
 /// </remarks>
 public record CreateUserRequest(
     string Email,
     string Password,
     string FirstName,
     string LastName,
-    UserRole Role = UserRole.Customer);
+    UserRole Role = UserRole.Customer,
+    string? TelegramUsername = null);

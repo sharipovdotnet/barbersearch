@@ -105,6 +105,28 @@ public class CreateBarberProfileTests
     }
 
     [Fact]
+    public async Task Create_StoresTheCanonicalTelegramUsernameFromTheRequest()
+    {
+        var user = CreateBarber();
+        var profiles = new FakeBarberProfileRepository();
+        var users = new FakeUserRepository();
+        users.Add(user);
+        var unitOfWork = new FakeUnitOfWork(profiles, users);
+        var handler = CreateHandler(profiles, users, unitOfWork, new FakeCurrentUser(user.Id));
+
+        var result = await handler.Handle(
+            new CreateBarberProfileCommand(CreateRequest(telegramUsername: "  @Ivan_Barber  ")),
+            CancellationToken.None);
+
+        Assert.True(result.IsSuccess);
+
+        var profile = profiles.Find(result.Value);
+        Assert.NotNull(profile);
+        Assert.Equal("ivan_barber", profile!.TelegramUsername?.Value);
+        Assert.False(profile.IsTelegramUsernameVerified);
+    }
+
+    [Fact]
     public async Task Create_WithoutWorkPhone_ReturnsValidationAndDoesNotTouchRepositories()
     {
         var user = CreateBarber();
@@ -307,7 +329,8 @@ public class CreateBarberProfileTests
         string displayName = "Ivan the Barber",
         Grade grade = Grade.None,
         int bufferMinutes = 0,
-        string? phoneNumber = "9991234567")
+        string? phoneNumber = "9991234567",
+        string? telegramUsername = null)
         => new(
             displayName,
             5,
@@ -321,7 +344,8 @@ public class CreateBarberProfileTests
             "Wait 10 minutes max",
             grade,
             BufferMinutes: bufferMinutes,
-            PhoneNumber: phoneNumber);
+            PhoneNumber: phoneNumber,
+            TelegramUsername: telegramUsername);
 
     private static User CreateBarber()
         => User.Create(

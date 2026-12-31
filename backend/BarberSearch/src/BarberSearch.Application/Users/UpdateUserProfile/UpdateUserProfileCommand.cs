@@ -13,10 +13,15 @@ namespace BarberSearch.Application.Users.UpdateUserProfile;
 /// <param name="ExpectedUpdatedAt">
 /// Ожидаемая версия профиля, которую видел пользователь; <c>null</c> — безусловная правка.
 /// </param>
+/// <param name="TelegramUsername">
+/// Имя Telegram: <c>null</c> — не менять, пустая строка — снять, иначе новое имя.
+/// Формат проверяет домен.
+/// </param>
 public record UpdateUserProfileCommand(
     Guid UserId,
     string FirstName,
     string LastName,
     string? PhoneNumber,
     string? AvatarUrl,
-    DateTimeOffset? ExpectedUpdatedAt = null) : ICommand;
+    DateTimeOffset? ExpectedUpdatedAt = null,
+    string? TelegramUsername = null) : ICommand;

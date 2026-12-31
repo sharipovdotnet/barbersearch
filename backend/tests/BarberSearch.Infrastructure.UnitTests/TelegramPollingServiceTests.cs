@@ -1,6 +1,7 @@
 using BarberSearch.Application.Abstractions;
 using BarberSearch.Application.Notifications;
 using BarberSearch.Application.Notifications.LinkTelegramChat;
+using BarberSearch.Application.TelegramVerifications.VerifyTelegramUsername;
 using BarberSearch.Contracts.Common;
 using BarberSearch.Infrastructure.Telegram;
 using BarberSearch.Infrastructure.UnitTests.Fakes;
@@ -25,6 +26,10 @@ public class TelegramPollingServiceTests
     private static readonly long[] EXPECTED_CHAT_IDS = [404L, 505L, 606L];
     private static readonly string?[] EXPECTED_CODES = ["CODE4", "CODE5", "CODE6"];
     private static readonly string[] CONFLICT_SEQUENCE = ["getUpdates", "deleteWebhook"];
+    private static readonly string VerificationCode =
+        "V" + new string('A', 32);
+    private static readonly string LinkCodeWithVerificationPrefix =
+        "V" + new string('A', 31);
 
     [Theory]
     [InlineData(null)]
@@ -223,6 +228,58 @@ public class TelegramPollingServiceTests
     }
 
     [Fact]
+    public async Task Polling_routes_verification_codes_to_verification_handler_and_link_codes_to_link_handler()
+    {
+        var linkHandler = new FakeLinkHandler();
+        var verifyHandler = new FakeVerifyHandler();
+        var receiver = new FakeUpdateReceiver();
+        receiver.GetUpdatesResults.Enqueue(
+            Result.Success<IReadOnlyList<TelegramBotUpdate>, Failure>(
+            [
+                new TelegramBotUpdate(
+                    10,
+                    new TelegramBotMessage(
+                        $"/start {VerificationCode}",
+                        new TelegramBotChat(100),
+                        new TelegramBotUser("ivan_barber"))),
+                new TelegramBotUpdate(
+                    11,
+                    new TelegramBotMessage(
+                        $"/start {LinkCodeWithVerificationPrefix}",
+                        new TelegramBotChat(101),
+                        new TelegramBotUser("link_barber"))),
+                new TelegramBotUpdate(
+                    12,
+                    new TelegramBotMessage(
+                        "/start CODE12",
+                        new TelegramBotChat(102),
+                        new TelegramBotUser("plain_barber")))
+            ]));
+
+        using var provider = BuildProvider(linkHandler, verifyHandler);
+        var service = CreateService(
+            PollingOptions(),
+            receiver,
+            provider.GetRequiredService<IServiceScopeFactory>());
+
+        var outcome = await service.PollOnceAsync(CancellationToken.None);
+
+        Assert.Equal(TelegramPollOutcome.Processed, outcome);
+
+        var verification = Assert.Single(verifyHandler.Commands);
+        Assert.Equal(10, verification.UpdateId);
+        Assert.Equal(100, verification.ChatId);
+        Assert.Equal(VerificationCode, verification.Code);
+        Assert.Equal("ivan_barber", verification.SenderUsername);
+
+        Assert.Equal([11L, 12L], linkHandler.Commands.Select(command => command.UpdateId));
+        Assert.Equal([101L, 102L], linkHandler.Commands.Select(command => command.ChatId));
+        Assert.Equal(
+            [LinkCodeWithVerificationPrefix, "CODE12"],
+            linkHandler.Commands.Select(command => command.Code));
+    }
+
+    [Fact]
     public async Task Polling_startup_delete_failure_is_logged_and_does_not_throw()
     {
         var receiver = new FakeUpdateReceiver
@@ -269,13 +326,20 @@ public class TelegramPollingServiceTests
             new FakeTimeProvider(DateTimeOffset.UtcNow),
             logger ?? NullLogger<TelegramPollingService>.Instance);
 
-    private static ServiceProvider BuildProvider(FakeLinkHandler? handler = null)
+    private static ServiceProvider BuildProvider(
+        FakeLinkHandler? handler = null,
+        FakeVerifyHandler? verificationHandler = null)
     {
         var services = new ServiceCollection();
 
         if (handler is not null)
         {
             services.AddSingleton<ICommandHandler<LinkTelegramChatCommand>>(handler);
+        }
+
+        if (verificationHandler is not null)
+        {
+            services.AddSingleton<ICommandHandler<VerifyTelegramUsernameCommand>>(verificationHandler);
         }
 
         return services.BuildServiceProvider();
@@ -289,6 +353,23 @@ public class TelegramPollingServiceTests
 
         public Task<UnitResult<Failure>> Handle(
             LinkTelegramChatCommand command,
+            CancellationToken cancellationToken)
+        {
+            Commands.Add(command);
+
+            return Task.FromResult(
+                Respond?.Invoke(command) ?? UnitResult.Success<Failure>());
+        }
+    }
+
+    private sealed class FakeVerifyHandler : ICommandHandler<VerifyTelegramUsernameCommand>
+    {
+        public List<VerifyTelegramUsernameCommand> Commands { get; } = [];
+
+        public Func<VerifyTelegramUsernameCommand, UnitResult<Failure>>? Respond { get; set; }
+
+        public Task<UnitResult<Failure>> Handle(
+            VerifyTelegramUsernameCommand command,
             CancellationToken cancellationToken)
         {
             Commands.Add(command);

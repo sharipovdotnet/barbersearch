@@ -89,6 +89,47 @@ public class AuditTrailTests
     }
 
     [Fact]
+    public void Capture_WhenTelegramVerificationCodeChanges_LeavesHashAndExpiryOutOfPayload()
+    {
+        using var context = CreateContext();
+        var audit = CreateAudit();
+        var user = User.Create("ivan@example.com", PasswordHash, "Ivan", "Petrov").Value;
+
+        Assert.True(user.UpdateProfile(
+            "Ivan",
+            "Petrov",
+            phoneNumber: null,
+            avatarUrl: null,
+            telegramUsername: "ivan_barber").IsSuccess);
+
+        var codeHash = new string('a', 64);
+        var expiresAt = Now.AddMinutes(10);
+
+        Assert.True(user.IssueTelegramVerificationCode(codeHash, expiresAt, Now).IsSuccess);
+
+        var tracked = TrackUnchanged(context, user, context.Users);
+
+        Assert.True(tracked.ChangeRole(UserRole.Admin).IsSuccess);
+
+        audit.Capture(context);
+
+        // Смена роли даёт строку; ожидающий код — секрет и техническое состояние, поэтому
+        // ни его хеш, ни срок не должны появляться в payload даже рядом с другой правкой.
+        var row = Assert.Single(context.AuditLogs.Local);
+
+        Assert.Equal("user.updated", row.Action);
+        Assert.DoesNotContain(codeHash, row.Payload, StringComparison.Ordinal);
+        Assert.DoesNotContain(
+            "telegramVerificationCodeHash",
+            row.Payload,
+            StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(
+            "telegramVerificationExpiresAt",
+            row.Payload,
+            StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
     public void Capture_WhenUserRoleChanged_WritesChangesWithFromAndTo()
     {
         using var context = CreateContext();

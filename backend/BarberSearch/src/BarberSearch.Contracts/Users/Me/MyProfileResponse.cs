@@ -43,6 +43,15 @@ namespace BarberSearch.Contracts.Users.Me;
 /// клиент передаёт это значение обратно как <c>expectedUpdatedAt</c> правки профиля,
 /// а сервер сравнивает с ним текущее состояние. Поле аддитивно: старый JSON-клиент его игнорирует.
 /// </param>
+/// <param name="TelegramUsername">
+/// Имя пользователя Telegram в каноническом виде либо <c>null</c>, если имя не задано.
+/// Личное имя владельца: оно приходит только в собственном кабинете и в админских ответах,
+/// но не в публичных контрактах. Имя — адрес доставки, а не доказательство владения.
+/// </param>
+/// <param name="IsTelegramUsernameVerified">
+/// Подтверждено ли владение текущим именем Telegram через бота. <c>false</c> и тогда,
+/// когда имени нет; смена имени сбрасывает флаг.
+/// </param>
 public record MyProfileResponse(
     Guid Id,
     string Email,
@@ -59,4 +68,6 @@ public record MyProfileResponse(
     bool IsAvatarBlocked,
     PhotoModerationStatus AvatarModerationStatus,
     string? AvatarRejectionReason,
-    DateTimeOffset UpdatedAt);
+    DateTimeOffset UpdatedAt,
+    string? TelegramUsername,
+    bool IsTelegramUsernameVerified);

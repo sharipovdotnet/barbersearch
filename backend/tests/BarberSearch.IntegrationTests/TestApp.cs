@@ -429,7 +429,8 @@ public sealed class TestApp : IAsyncDisposable
         string email,
         UserRole role = UserRole.Customer,
         string password = Password,
-        DateTimeOffset? emailVerificationDeadline = null)
+        DateTimeOffset? emailVerificationDeadline = null,
+        string? telegramUsername = null)
     {
         var hasher = new PasswordHasher<User>();
         var created = User.Create(
@@ -438,7 +439,8 @@ public sealed class TestApp : IAsyncDisposable
             "Integration",
             "Test",
             role,
-            emailVerificationDeadline: emailVerificationDeadline);
+            emailVerificationDeadline: emailVerificationDeadline,
+            telegramUsername: telegramUsername);
 
         if (created.IsFailure)
         {

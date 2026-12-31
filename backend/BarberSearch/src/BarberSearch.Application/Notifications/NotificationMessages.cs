@@ -35,6 +35,23 @@ public static class NotificationMessages
     public const string TELEGRAM_CHAT_ALREADY_LINKED = "Этот чат уже подключён к другому кабинету.";
 
     /// <summary>
+    /// Ответ бота на успешное подтверждение имени Telegram.
+    /// </summary>
+    public const string TELEGRAM_USERNAME_VERIFIED = "Имя пользователя Telegram подтверждено.";
+
+    /// <summary>
+    /// Ответ бота, когда имя отправителя не совпало с подтверждаемым или код истёк.
+    /// </summary>
+    public const string TELEGRAM_USERNAME_VERIFICATION_FAILED =
+        "Не удалось подтвердить имя пользователя. Отправьте команду из нужного Telegram-аккаунта ещё раз.";
+
+    /// <summary>
+    /// Ответ бота, когда код подтверждения имени не найден: устарел или уже использован.
+    /// </summary>
+    public const string TELEGRAM_USERNAME_VERIFICATION_CODE_EXPIRED =
+        "Код подтверждения устарел. Получите новый в кабинете.";
+
+    /// <summary>
     /// Путь страницы уведомлений в кабинете барбера.
     /// </summary>
     public const string NOTIFICATIONS_PATH = "/barber/notifications";

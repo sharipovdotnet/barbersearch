@@ -4,14 +4,19 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using BarberSearch.Application.Notifications;
+using BarberSearch.Application.TelegramVerifications;
 using BarberSearch.Contracts.Common;
 using BarberSearch.Contracts.Notifications;
 using BarberSearch.Contracts.Notifications.CreateTelegramLink;
+using BarberSearch.Contracts.TelegramVerifications;
 using BarberSearch.Contracts.Notifications.UpdateNotificationSettings;
 using BarberSearch.Domain.Notifications;
 using BarberSearch.Domain.Users;
+using BarberSearch.Infrastructure.Postgresql;
 using BarberSearch.Web.Controllers;
 using CSharpFunctionalExtensions;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Shared;
 using Xunit;
 
@@ -361,6 +366,167 @@ public sealed class BarberNotificationApiTests
         Assert.Equal(ChatId, firstSettings.TelegramChatId);
     }
 
+    [Fact(Timeout = 180_000)]
+    public async Task Telegram_username_verification_confirms_the_matching_sender_for_user_and_barber()
+    {
+        var telegram = new CapturingTelegramSender();
+
+        await using var app = await TestApp.StartAsync(
+            _database,
+            TelegramConfiguration(),
+            telegramSender: telegram);
+
+        var data = new TestData(app);
+        using var webhookClient = app.CreateClient();
+
+        var userUsername = "verify_" + Guid.NewGuid().ToString("N")[..12];
+        var otherUsername = "other_" + Guid.NewGuid().ToString("N")[..12];
+        var user = await app.CreateUserAsync(
+            $"telegram-verify-user-{Guid.NewGuid():N}@barbersearch.test",
+            telegramUsername: userUsername);
+
+        await app.AuthenticateAsync(user.Email.Value);
+
+        using var request = await app.Client.PostAsync(
+            "api/users/me/telegram-verification",
+            null);
+        Assert.Equal(HttpStatusCode.OK, request.StatusCode);
+
+        var issued = await request.Content
+            .ReadFromJsonAsync<TelegramUsernameVerificationResponse>(JsonOptions);
+        Assert.NotNull(issued);
+        Assert.Equal(TelegramVerificationCode.LENGTH, issued.Code.Length);
+        Assert.StartsWith(TelegramVerificationCode.PREFIX, issued.Code, StringComparison.Ordinal);
+        Assert.Equal(
+            $"https://t.me/integration_test_bot?start={issued.Code}",
+            issued.DeepLink);
+        Assert.True(issued.ExpiresAt > DateTimeOffset.UtcNow);
+
+        using (var wrongSender = await SendWebhookAsync(
+                   webhookClient,
+                   WebhookSecret,
+                   9101,
+                   issued.Code,
+                   ChatId,
+                   fromUsername: otherUsername))
+        {
+            Assert.Equal(HttpStatusCode.OK, wrongSender.StatusCode);
+        }
+
+        Assert.Equal(
+            NotificationMessages.TELEGRAM_USERNAME_VERIFICATION_FAILED,
+            telegram.Messages[^1].Text);
+
+        await using (var scope = app.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            var stored = await db.Users
+                .AsNoTracking()
+                .SingleAsync(candidate => candidate.Id == user.Id);
+
+            Assert.False(stored.IsTelegramUsernameVerified);
+            Assert.NotNull(stored.TelegramVerificationCodeHash);
+        }
+
+        using (var verified = await SendWebhookAsync(
+                   webhookClient,
+                   WebhookSecret,
+                   9102,
+                   issued.Code,
+                   ChatId,
+                   fromUsername: userUsername))
+        {
+            Assert.Equal(HttpStatusCode.OK, verified.StatusCode);
+        }
+
+        Assert.Equal(
+            NotificationMessages.TELEGRAM_USERNAME_VERIFIED,
+            telegram.Messages[^1].Text);
+
+        await using (var scope = app.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            var stored = await db.Users
+                .AsNoTracking()
+                .SingleAsync(candidate => candidate.Id == user.Id);
+
+            Assert.True(stored.IsTelegramUsernameVerified);
+            Assert.Null(stored.TelegramVerificationCodeHash);
+            Assert.Null(stored.TelegramVerificationExpiresAt);
+        }
+
+        var messageCount = telegram.Messages.Count;
+
+        // Тот же update_id — Telegram ретраит: состояние не меняется и ответ снова 200.
+        using (var retry = await SendWebhookAsync(
+                   webhookClient,
+                   WebhookSecret,
+                   9102,
+                   issued.Code,
+                   ChatId,
+                   fromUsername: userUsername))
+        {
+            Assert.Equal(HttpStatusCode.OK, retry.StatusCode);
+        }
+
+        Assert.Equal(messageCount, telegram.Messages.Count);
+
+        using var alreadyVerified = await app.Client.PostAsync(
+            "api/users/me/telegram-verification",
+            null);
+        Assert.Equal(HttpStatusCode.Conflict, alreadyVerified.StatusCode);
+        Assert.Contains(
+            "user.telegramVerification.alreadyVerified",
+            await alreadyVerified.Content.ReadAsStringAsync());
+
+        var barberUsername = "verify_" + Guid.NewGuid().ToString("N")[..12];
+        var barber = await data.CreateBookableBarberAsync(
+            "Telegram Verify Barber",
+            telegramUsername: barberUsername);
+
+        await app.AuthenticateAsync(barber.User.Email.Value);
+
+        using var profileRequest = await app.Client.PostAsync(
+            $"api/barber-profiles/{barber.Profile.Id}/telegram-verification",
+            null);
+        Assert.Equal(HttpStatusCode.OK, profileRequest.StatusCode);
+
+        var profileIssued = await profileRequest.Content
+            .ReadFromJsonAsync<TelegramUsernameVerificationResponse>(JsonOptions);
+        Assert.NotNull(profileIssued);
+        Assert.Equal(TelegramVerificationCode.LENGTH, profileIssued.Code.Length);
+        Assert.StartsWith(
+            TelegramVerificationCode.PREFIX,
+            profileIssued.Code,
+            StringComparison.Ordinal);
+
+        using (var profileWebhook = await SendWebhookAsync(
+                   webhookClient,
+                   WebhookSecret,
+                   9103,
+                   profileIssued.Code,
+                   ChatId,
+                   fromUsername: barberUsername))
+        {
+            Assert.Equal(HttpStatusCode.OK, profileWebhook.StatusCode);
+        }
+
+        Assert.Equal(
+            NotificationMessages.TELEGRAM_USERNAME_VERIFIED,
+            telegram.Messages[^1].Text);
+
+        await using (var scope = app.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            var stored = await db.BarberProfiles
+                .AsNoTracking()
+                .SingleAsync(candidate => candidate.Id == barber.Profile.Id);
+
+            Assert.True(stored.IsTelegramUsernameVerified);
+            Assert.Null(stored.TelegramVerificationCodeHash);
+        }
+    }
+
     private static async Task<HttpResponseMessage> PutSettingsAsync(
         HttpClient client,
         bool isEnabled,
@@ -384,19 +550,27 @@ public sealed class BarberNotificationApiTests
         string? secret,
         long updateId,
         string code,
-        long chatId)
+        long chatId,
+        string? fromUsername = null)
     {
         ArgumentNullException.ThrowIfNull(client);
 
-        var json = $$"""
-            {
-              "update_id": {{updateId}},
-              "message": {
-                "text": "/start {{code}}",
-                "chat": { "id": {{chatId}} }
-              }
-            }
-            """;
+        var message = new Dictionary<string, object?>
+        {
+            ["text"] = $"/start {code}",
+            ["chat"] = new { id = chatId }
+        };
+
+        if (fromUsername is not null)
+        {
+            message["from"] = new { username = fromUsername };
+        }
+
+        var json = JsonSerializer.Serialize(new Dictionary<string, object?>
+        {
+            ["update_id"] = updateId,
+            ["message"] = message
+        });
 
         using var content = new StringContent(json, Encoding.UTF8, "application/json");
         using var request = new HttpRequestMessage(HttpMethod.Post, "api/telegram/webhook")

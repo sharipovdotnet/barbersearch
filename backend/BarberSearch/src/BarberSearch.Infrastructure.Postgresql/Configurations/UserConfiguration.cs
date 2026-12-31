@@ -53,6 +53,28 @@ public class UserConfiguration : IEntityTypeConfiguration<User>
                 "ck_users_avatar_rejection_reason",
                 FormattableString.Invariant(
                     $"avatar_rejection_reason IS NULL OR char_length(avatar_rejection_reason) BETWEEN 1 AND {Constants.MAX_PHOTO_REJECTION_REASON_LENGTH}"));
+
+            // Имя Telegram в каноническом виде: без ведущего «@» и только нижний регистр.
+            // Длина и алфавит повторяют правила домена, чтобы обход агрегата не записал в
+            // таблицу значение, которое домен потом не сможет прочитать и сравнить.
+            table.HasCheckConstraint(
+                "ck_users_telegram_username",
+                FormattableString.Invariant(
+                    $"telegram_username IS NULL OR (char_length(telegram_username) BETWEEN {Constants.MIN_TELEGRAM_USERNAME_LENGTH} AND {Constants.MAX_TELEGRAM_USERNAME_LENGTH} AND telegram_username ~ '^[a-z0-9_]+$')"));
+            // Подтверждённым может быть только заданное имя: флаг без имени — противоречие.
+            table.HasCheckConstraint(
+                "ck_users_telegram_username_verified",
+                "NOT is_telegram_username_verified OR telegram_username IS NOT NULL");
+            // Хеш кода и срок ожидания появляются и исчезают только вместе.
+            table.HasCheckConstraint(
+                "ck_users_telegram_verification_code",
+                "(telegram_verification_code_hash IS NULL) = (telegram_verification_expires_at IS NULL)");
+            // Хеш — SHA-256 в нижнем регистре: 64 hex-символа. Проверка не даёт записать
+            // в колонку ожидающего кода строку, которую домен не примет.
+            table.HasCheckConstraint(
+                "ck_users_telegram_verification_code_hash",
+                FormattableString.Invariant(
+                    $"telegram_verification_code_hash IS NULL OR telegram_verification_code_hash ~ '^[0-9a-f]{{{Constants.MAX_TOKEN_HASH_LENGTH}}}$'"));
         });
 
         builder.HasKey(x => x.Id).HasName("pk_users");
@@ -106,9 +128,35 @@ public class UserConfiguration : IEntityTypeConfiguration<User>
                 .HasMaxLength(PhoneNumber.MAX_INPUT_LENGTH)
                 .IsRequired(false);
         });
+        // Имя Telegram — такой же необязательный owned-тип: аккаунт без имени хранит
+        // telegram_username IS NULL. Значение в колонке уже каноническое (без «@» и в
+        // нижнем регистре), это обеспечивает объект-значение TelegramUsername.
+        builder.OwnsOne(x => x.TelegramUsername, telegramUsername =>
+        {
+            telegramUsername.Property(username => username.Value)
+                .HasColumnName("telegram_username")
+                .HasMaxLength(Constants.MAX_TELEGRAM_USERNAME_LENGTH)
+                .IsRequired(false);
+        });
         builder.Property(x => x.AvatarUrl)
             .HasColumnName("avatar_url")
             .HasMaxLength(Constants.MAX_URL_LENGTH);
+
+        // Подтверждение имени Telegram: флаг NOT NULL с DEFAULT false — миграция
+        // AddTelegramUsername. У существующих аккаунтов имени нет, подтверждать нечего.
+        builder.Property(x => x.IsTelegramUsernameVerified)
+            .HasColumnName("is_telegram_username_verified")
+            .IsRequired()
+            .HasDefaultValue(false);
+
+        // Ожидающий проверки код: в базе только SHA-256 и срок, открытый код не хранится.
+        // Пара колонок nullable и меняется только вместе (check выше). Секрет не входит
+        // в проекции ответов и в allowlist аудита.
+        builder.Property(x => x.TelegramVerificationCodeHash)
+            .HasColumnName("telegram_verification_code_hash")
+            .HasMaxLength(Constants.MAX_TOKEN_HASH_LENGTH);
+        builder.Property(x => x.TelegramVerificationExpiresAt)
+            .HasColumnName("telegram_verification_expires_at");
 
         // Административная блокировка аватара: NOT NULL с DEFAULT false — миграция
         // AddUserAvatarBlocked. Существующие строки получают false, то есть фото видимо.
@@ -194,6 +242,15 @@ public class UserConfiguration : IEntityTypeConfiguration<User>
         builder.HasIndex(x => x.Email)
             .IsUnique()
             .HasDatabaseName("ux_users_email");
+
+        // Поиск ожидающего подтверждения по хешу кода. Частичный: аккаунты без ожидающего
+        // кода (их большинство) в индекс не попадают.
+        // Уникальность — та же защита, что у хешей одноразовых токенов: коллизия CSPRNG
+        // не должна молча связать один код с двумя аккаунтами.
+        builder.HasIndex(x => x.TelegramVerificationCodeHash)
+            .IsUnique()
+            .HasFilter("telegram_verification_code_hash IS NOT NULL")
+            .HasDatabaseName("ux_users_telegram_verification_code_hash");
 
         builder.HasIndex(x => x.BarberProfileId)
             .HasDatabaseName("ix_users_barber_profile_id");

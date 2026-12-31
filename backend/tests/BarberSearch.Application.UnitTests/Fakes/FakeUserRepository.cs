@@ -137,6 +137,11 @@ public sealed class FakeUserRepository : IUserRepository, IFakeTransactionPartic
     public int UpdateCallCount { get; private set; }
 
     /// <summary>
+    /// Сколько раз обработчики искали пользователя по хешу кода подтверждения Telegram.
+    /// </summary>
+    public int FindByTelegramVerificationCodeHashCallCount { get; private set; }
+
+    /// <summary>
     /// Подмена сохранения пользователя: тест проверяет откат транзакции при ошибке записи.
     /// </summary>
     public Func<User, UnitResult<Failure>>? UpdateBehavior { get; set; }
@@ -297,6 +302,25 @@ public sealed class FakeUserRepository : IUserRepository, IFakeTransactionPartic
         return Task.FromResult<Result<User, Failure>>(user);
     }
 
+    /// <summary>
+    /// Поиск ожидающего подтверждения Telegram по хешу кода — без сроков и без 404:
+    /// отсутствие строки это <c>null</c>, как и в PostgreSQL-репозитории.
+    /// </summary>
+    public Task<Result<User?, Failure>> FindByTelegramVerificationCodeHashAsync(
+        string codeHash,
+        CancellationToken cancellationToken = default)
+    {
+        FindByTelegramVerificationCodeHashCallCount++;
+
+        if (string.IsNullOrWhiteSpace(codeHash))
+        {
+            return Task.FromResult<Result<User?, Failure>>((User?)null);
+        }
+
+        return Task.FromResult<Result<User?, Failure>>(
+            _users.Values.FirstOrDefault(user => user.TelegramVerificationCodeHash == codeHash));
+    }
+
     public Task<Result<IReadOnlyList<User>, Failure>> GetPagedAsync(
         int page,
         int pageSize,
@@ -426,7 +450,9 @@ public sealed class FakeUserRepository : IUserRepository, IFakeTransactionPartic
             user.ConsentedAt,
             user.IsAvatarBlocked,
             user.AvatarModerationStatus,
-            user.AvatarRejectionReason);
+            user.AvatarRejectionReason,
+            user.TelegramUsername?.Value,
+            user.IsTelegramUsernameVerified);
 
         return Task.FromResult<Result<AdminUserDetailResponse, Failure>>(detail);
     }
@@ -546,7 +572,9 @@ public sealed class FakeUserRepository : IUserRepository, IFakeTransactionPartic
                 user.IsAvatarBlocked,
                 user.AvatarModerationStatus,
                 user.AvatarRejectionReason,
-                user.UpdatedAt));
+                user.UpdatedAt,
+                user.TelegramUsername?.Value,
+                user.IsTelegramUsernameVerified));
     }
 
     /// <summary>

@@ -16,6 +16,9 @@ namespace BarberSearch.Contracts.BarberProfiles.UpdateBarberProfile;
 /// поле, не сбрасывает настроенный перерыв между клиентами в ноль.
 /// <see cref="PhoneNumber"/> = <c>null</c> означает «не менять»: старый клиент не знает
 /// о рабочем телефоне. Пустое значение — ошибка, снять рабочий телефон нельзя.
+/// <see cref="TelegramUsername"/> = <c>null</c> означает «не менять»: старый клиент не знает
+/// о поле и не должен его очищать. Пустая и пробельная строка явно снимают имя, непустая —
+/// нормализуется и заменяет текущее; формат проверяет домен.
 /// </remarks>
 public record BarberProfileUpdateRequest(
     string DisplayName,
@@ -30,4 +33,5 @@ public record BarberProfileUpdateRequest(
     string LatePolicy,
     List<string> AdditionalServices,
     int? BufferMinutes = null,
-    string? PhoneNumber = null);
+    string? PhoneNumber = null,
+    string? TelegramUsername = null);

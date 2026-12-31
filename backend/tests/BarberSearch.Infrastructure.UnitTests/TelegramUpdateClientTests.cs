@@ -79,6 +79,42 @@ public class TelegramUpdateClientTests
     }
 
     [Fact]
+    public async Task GetUpdates_maps_sender_username_and_missing_from_stays_null()
+    {
+        var handler = new RecordingHandler(_ => JsonResponse(
+            """
+            {
+              "ok": true,
+              "result": [
+                {
+                  "update_id": 20,
+                  "message": {
+                    "text": "/start VAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+                    "chat": {"id": 888},
+                    "from": {"username": "Ivan_Barber", "first_name": "Ivan"}
+                  }
+                },
+                {
+                  "update_id": 21,
+                  "message": {"text": "/start ABC", "chat": {"id": 889}}
+                }
+              ]
+            }
+            """));
+        var client = CreateClient(
+            new StubHttpClientFactory(handler),
+            ConfiguredOptions());
+
+        var result = await client.GetUpdatesAsync(0, 100);
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal(2, result.Value.Count);
+        Assert.Equal("Ivan_Barber", result.Value[0].Message?.From?.Username);
+        Assert.Equal(888, result.Value[0].Message?.Chat?.Id);
+        Assert.Null(result.Value[1].Message?.From);
+    }
+
+    [Fact]
     public async Task GetUpdates_ok_false_with_error_409_maps_to_webhook_conflict()
     {
         var handler = new RecordingHandler(_ => JsonResponse(

@@ -56,6 +56,11 @@ public class BarberProfile : AggregateRoot
     /// </summary>
     private const string LATE_POLICY_TOO_LONG_CODE = "barberProfile.latePolicy.tooLong";
 
+    /// <summary>
+    /// Длина SHA-256 в шестнадцатеричной записи для хеша кода подтверждения Telegram.
+    /// </summary>
+    private const int TELEGRAM_VERIFICATION_CODE_HASH_LENGTH = 64;
+
     public Guid UserId { get; private set; }
 
     /// <summary>
@@ -71,6 +76,54 @@ public class BarberProfile : AggregateRoot
     /// (<c>CreateBarberProfileHandler</c> требует его заранее).
     /// </remarks>
     public PhoneNumber? PhoneNumber { get; private set; }
+
+    /// <summary>
+    /// Имя пользователя Telegram в каноническом виде; <c>null</c> — имя не задано.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Хранится объект-значение
+    /// <see cref="BarberSearch.Domain.Common.ValueObjects.TelegramUsername"/>: в базе и в памяти
+    /// лежит только канонический вид без ведущего <c>@</c> и в нижнем регистре. Имя
+    /// необязательно: профиль может не иметь Telegram.
+    /// </para>
+    /// <para>
+    /// Имя — адрес доставки, а не доказательство владения: само по себе оно ничего не разрешает.
+    /// Подтверждение владения — отдельный шаг (<see cref="IssueTelegramVerificationCode"/> и
+    /// <see cref="VerifyTelegramUsername"/>): одноразовый код приходит только владельцу имени,
+    /// а в агрегате лежит лишь его SHA-256, поэтому утечка строки не даёт готового кода.
+    /// </para>
+    /// </remarks>
+    public TelegramUsername? TelegramUsername { get; private set; }
+
+    /// <summary>
+    /// Подтверждено ли владение текущим именем Telegram.
+    /// </summary>
+    /// <remarks>
+    /// Сбрасывается при смене канонического имени (в том числе при очистке) и при выдаче нового
+    /// кода. Повторная запись того же имени флаг сохраняет. Открытый код и его хеш здесь не
+    /// хранятся, поэтому утечка таблицы не даёт его подобрать или использовать.
+    /// </remarks>
+    public bool IsTelegramUsernameVerified { get; private set; }
+
+    /// <summary>
+    /// SHA-256 от ожидающего проверки кода в нижнем регистре; <c>null</c> — кода нет.
+    /// </summary>
+    /// <remarks>
+    /// Открытый код в домен и в базу не попадает: клиент получает его один раз, а сервер
+    /// сверяет только хеш. Поле не отдаётся публичным API. Очищается при успешном подтверждении
+    /// и при смене имени; неверный отправитель или истёкший срок ожидающий код не снимают.
+    /// </remarks>
+    public string? TelegramVerificationCodeHash { get; private set; }
+
+    /// <summary>
+    /// Срок действия ожидающего кода подтверждения; <c>null</c> — кода нет.
+    /// </summary>
+    /// <remarks>
+    /// Сравнивается строго: в момент срока код уже недействителен. Время приходит параметром
+    /// из Application — домен не читает часы.
+    /// </remarks>
+    public DateTimeOffset? TelegramVerificationExpiresAt { get; private set; }
 
     public DisplayName DisplayName { get; private set; } = null!;
 
@@ -199,7 +252,8 @@ public class BarberProfile : AggregateRoot
         Grade grade = Grade.None,
         List<string>? additionalServices = null,
         int bufferMinutes = 0,
-        string? phoneNumber = null)
+        string? phoneNumber = null,
+        string? telegramUsername = null)
     {
         if (!Enum.IsDefined(grade))
         {
@@ -226,7 +280,9 @@ public class BarberProfile : AggregateRoot
             paymentMethods,
             bufferMinutes,
             bio,
-            latePolicy);
+            latePolicy,
+            telegramUsername,
+            out var validTelegramUsername);
         if (inputResult.IsFailure)
         {
             return inputResult.Error;
@@ -238,6 +294,7 @@ public class BarberProfile : AggregateRoot
         {
             UserId = userId,
             PhoneNumber = validPhoneNumber,
+            TelegramUsername = validTelegramUsername,
             DisplayName = validDisplayName,
             YearsOfExperience = validYearsOfExperience,
             Bio = bio,
@@ -275,6 +332,14 @@ public class BarberProfile : AggregateRoot
     /// иначе клиент не сможет связаться с мастером. Допустимое значение заменяет текущее
     /// и хранится в каноническом виде <c>+7XXXXXXXXXX</c>.
     /// </para>
+    /// <para>
+    /// <paramref name="telegramUsername"/> = <c>null</c> означает «не менять»: старый клиент
+    /// не знает о поле и не должен его очищать. Пустая и пробельная строка явно снимают имя,
+    /// непустая — нормализуется и заменяет текущее; недопустимое значение даёт
+    /// <c>400 barberProfile.telegramUsername</c>. Флаг подтверждения и ожидающий код
+    /// сбрасываются только при смене канонического имени, повторная запись того же значения
+    /// их сохраняет.
+    /// </para>
     /// </remarks>
     public UnitResult<Failure> UpdateProfile(
         string displayName,
@@ -289,7 +354,8 @@ public class BarberProfile : AggregateRoot
         string? latePolicy,
         List<string>? additionalServices,
         int? bufferMinutes = null,
-        string? phoneNumber = null)
+        string? phoneNumber = null,
+        string? telegramUsername = null)
     {
         var inputResult = ValidateInput(
             displayName,
@@ -298,7 +364,9 @@ public class BarberProfile : AggregateRoot
             paymentMethods,
             bufferMinutes,
             bio,
-            latePolicy);
+            latePolicy,
+            telegramUsername,
+            out var parsedTelegramUsername);
         if (inputResult.IsFailure)
         {
             return inputResult.Error;
@@ -339,6 +407,17 @@ public class BarberProfile : AggregateRoot
         LatePolicy = latePolicy ?? string.Empty;
         PhoneNumber = validPhoneNumber;
 
+        // Смена канонического имени — это новое неподтверждённое имя: старый флаг и ожидающий
+        // код к нему не относятся. Повторная запись того же имени (кабинет присылает текущее
+        // значение обратно) сохраняет и флаг, и ожидающий код.
+        if (telegramUsername is not null && TelegramUsername != parsedTelegramUsername)
+        {
+            TelegramUsername = parsedTelegramUsername;
+            IsTelegramUsernameVerified = false;
+            TelegramVerificationCodeHash = null;
+            TelegramVerificationExpiresAt = null;
+        }
+
         if (bufferMinutes is { } newBufferMinutes)
         {
             BufferMinutes = newBufferMinutes;
@@ -352,6 +431,123 @@ public class BarberProfile : AggregateRoot
         Replace(_goodies, goodies);
         Replace(_additionalServices, NormalizeAdditionalServices(additionalServices));
 
+        MarkUpdated();
+
+        return DomainErrors.Ok();
+    }
+
+    /// <summary>
+    /// Выдаёт одноразовый код подтверждения владения именем Telegram: сохраняет только его
+    /// SHA-256 и срок, открытый код остаётся у клиента.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Код приходит пользователю в Telegram, поэтому владение именем доказывается ответом
+    /// отправителя. В агрегате хранятся лишь хеш (SHA-256 в нижнем регистре) и срок действия:
+    /// утечка таблицы не даёт готового кода, а домен никогда не видит открытый код.
+    /// </para>
+    /// <para>
+    /// Требуется заданное <see cref="TelegramUsername"/> — подтверждать нечего, если имени нет.
+    /// Хеш обязан быть ровно 64 строчными hex-символами, срок — строго позже
+    /// <paramref name="now"/>. Все ошибки собираются сразу; при любой из них состояние
+    /// не меняется. Успешная выдача снимает <see cref="IsTelegramUsernameVerified"/>: имя
+    /// считается подтверждённым только после <see cref="VerifyTelegramUsername"/>.
+    /// </para>
+    /// </remarks>
+    /// <param name="codeHash">SHA-256 от открытого кода; ровно 64 строчных hex-символа.</param>
+    /// <param name="expiresAt">Срок действия кода в UTC.</param>
+    /// <param name="now">Текущий момент в UTC.</param>
+    public UnitResult<Failure> IssueTelegramVerificationCode(
+        string codeHash,
+        DateTimeOffset expiresAt,
+        DateTimeOffset now)
+    {
+        var errors = DomainErrors.Collect();
+
+        if (TelegramUsername is null)
+        {
+            errors.Add(Error.Validation(
+                "barberProfile.telegramVerification.usernameRequired",
+                "A Telegram username must be set before a verification code can be issued.",
+                "telegramUsername"));
+        }
+
+        if (string.IsNullOrWhiteSpace(codeHash) ||
+            codeHash.Length != TELEGRAM_VERIFICATION_CODE_HASH_LENGTH ||
+            !codeHash.All(char.IsAsciiHexDigitLower))
+        {
+            errors.Add(Error.Validation(
+                "barberProfile.telegramVerification.codeHash",
+                $"""
+                 The Telegram verification code hash must be a
+                 {TELEGRAM_VERIFICATION_CODE_HASH_LENGTH}-character lower-case hexadecimal string.
+                 """,
+                nameof(codeHash)));
+        }
+
+        if (expiresAt <= now)
+        {
+            errors.Add(Error.Validation(
+                "barberProfile.telegramVerification.expiresAt",
+                "The Telegram verification code expiration time must be later than the current time.",
+                nameof(expiresAt)));
+        }
+
+        if (errors.Count != 0)
+        {
+            return new Failure(errors);
+        }
+
+        TelegramVerificationCodeHash = codeHash;
+        TelegramVerificationExpiresAt = expiresAt;
+        IsTelegramUsernameVerified = false;
+        MarkUpdated();
+
+        return DomainErrors.Ok();
+    }
+
+    /// <summary>
+    /// Подтверждает владение именем Telegram по имени отправителя сообщения.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Успех требует одновременно: заданное <see cref="TelegramUsername"/>, ожидающий код
+    /// (<see cref="TelegramVerificationCodeHash"/> и <see cref="TelegramVerificationExpiresAt"/>),
+    /// неистёкший срок (<c>now &lt; expiresAt</c>, строго) и совпадение
+    /// <paramref name="senderUsername"/> с текущим именем после нормализации. Открытый код
+    /// сверяет Application; домен проверяет владение именем и срок ожидания.
+    /// </para>
+    /// <para>
+    /// Любая несостоявшаяся проверка — одна ошибка
+    /// <c>barberProfile.telegramVerification.invalid</c> без подробностей: по ответу нельзя
+    /// понять, какое именно условие не выполнено. Неверный отправитель и истёкший срок
+    /// ожидающий код не потребляют и не очищают: код остаётся до успешной проверки либо
+    /// до смены имени.
+    /// </para>
+    /// </remarks>
+    /// <param name="senderUsername">Имя отправителя из Telegram; можно с ведущим <c>@</c>.</param>
+    /// <param name="now">Текущий момент в UTC.</param>
+    public UnitResult<Failure> VerifyTelegramUsername(string senderUsername, DateTimeOffset now)
+    {
+        var currentUsername = TelegramUsername;
+
+        if (currentUsername is null ||
+            TelegramVerificationCodeHash is null ||
+            TelegramVerificationExpiresAt is not { } expiresAt ||
+            now >= expiresAt ||
+            !string.Equals(
+                currentUsername.Value,
+                TelegramUsername.Normalize(senderUsername),
+                StringComparison.Ordinal))
+        {
+            return new Failure(Error.Validation(
+                "barberProfile.telegramVerification.invalid",
+                "The Telegram username could not be verified."));
+        }
+
+        IsTelegramUsernameVerified = true;
+        TelegramVerificationCodeHash = null;
+        TelegramVerificationExpiresAt = null;
         MarkUpdated();
 
         return DomainErrors.Ok();
@@ -1029,9 +1225,21 @@ public class BarberProfile : AggregateRoot
         IEnumerable<PaymentMethod>? paymentMethods,
         int? bufferMinutes,
         string? bio,
-        string? latePolicy)
+        string? latePolicy,
+        string? telegramUsername,
+        out TelegramUsername? parsedTelegramUsername)
     {
         var errors = DomainErrors.Collect();
+
+        var telegramUsernameError = TelegramUsername.Validate(
+            telegramUsername,
+            "barberProfile.telegramUsername",
+            nameof(telegramUsername),
+            out parsedTelegramUsername);
+        if (telegramUsernameError is not null)
+        {
+            errors.Add(telegramUsernameError);
+        }
 
         var displayNameResult = DisplayName.Create(displayName);
         if (displayNameResult.IsFailure)

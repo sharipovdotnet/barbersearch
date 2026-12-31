@@ -139,6 +139,11 @@ public sealed class FakeBarberProfileRepository : IBarberProfileRepository, IFak
     /// <summary>Сколько раз обработчик сохранял профиль через <see cref="UpdateAsync"/>.</summary>
     public int UpdateCallCount { get; private set; }
 
+    /// <summary>
+    /// Сколько раз обработчики искали профиль по хешу кода подтверждения Telegram.
+    /// </summary>
+    public int FindByTelegramVerificationCodeHashCallCount { get; private set; }
+
     /// <summary>Сколько раз обработчик вставлял профиль через <see cref="AddAsync"/>.</summary>
     public int AddCallCount { get; private set; }
 
@@ -225,6 +230,26 @@ public sealed class FakeBarberProfileRepository : IBarberProfileRepository, IFak
 
         return Task.FromResult<Result<BarberProfile?, Failure>>(
             _profiles.Values.FirstOrDefault(profile => profile.UserId == userId));
+    }
+
+    /// <summary>
+    /// Поиск ожидающего подтверждения Telegram по хешу кода — без сроков и без 404:
+    /// отсутствие строки это <c>null</c>, как и в PostgreSQL-репозитории.
+    /// </summary>
+    public Task<Result<BarberProfile?, Failure>> FindByTelegramVerificationCodeHashAsync(
+        string codeHash,
+        CancellationToken cancellationToken = default)
+    {
+        FindByTelegramVerificationCodeHashCallCount++;
+
+        if (string.IsNullOrWhiteSpace(codeHash))
+        {
+            return Task.FromResult<Result<BarberProfile?, Failure>>((BarberProfile?)null);
+        }
+
+        return Task.FromResult<Result<BarberProfile?, Failure>>(
+            _profiles.Values.FirstOrDefault(
+                profile => profile.TelegramVerificationCodeHash == codeHash));
     }
 
     public Task<Result<BarberProfile, Failure>> GetWithSalonsAndSchedulesAsync(

@@ -102,7 +102,8 @@ public class AuthController : ApiController
             UserRole.Customer,
             request.ConsentVersion,
             GetClientIpAddress(),
-            RequireConsent: true);
+            RequireConsent: true,
+            TelegramUsername: request.TelegramUsername);
 
         var created = await handler.Handle(command, cancellationToken);
 

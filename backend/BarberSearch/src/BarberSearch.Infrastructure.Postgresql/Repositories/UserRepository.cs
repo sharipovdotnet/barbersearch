@@ -181,6 +181,26 @@ public sealed class UserRepository : RepositoryBase<User>, IUserRepository
         return user;
     }
 
+    public async Task<Result<User?, Failure>> FindByTelegramVerificationCodeHashAsync(
+        string codeHash,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(codeHash))
+        {
+            return (User?)null;
+        }
+
+        // Отслеживание включено: вызывающий подтвердит имя доменным методом и сохранит
+        // агрегат через UpdateAsync. Срок ожидания в SQL не проверяется — истёкший код
+        // разбирает домен, чтобы поиск не принимал решение за него.
+        var user = await Context.Users
+            .FirstOrDefaultAsync(
+                candidate => candidate.TelegramVerificationCodeHash == codeHash,
+                cancellationToken);
+
+        return user;
+    }
+
     /// <summary>
     /// Страница пользователей, свежие сверху. Читается без отслеживания.
     /// </summary>
@@ -486,7 +506,9 @@ public sealed class UserRepository : RepositoryBase<User>, IUserRepository
                 user.IsAvatarBlocked,
                 user.AvatarModerationStatus,
                 user.AvatarRejectionReason,
-                user.UpdatedAt))
+                user.UpdatedAt,
+                user.TelegramUsername == null ? null : user.TelegramUsername.Value,
+                user.IsTelegramUsernameVerified))
             .SingleOrDefaultAsync(cancellationToken);
 
         if (profile is null)
@@ -758,7 +780,9 @@ public sealed class UserRepository : RepositoryBase<User>, IUserRepository
             user.CreatedAt,
             user.AvatarUrl,
             user.IsAvatarBlocked,
-            user.AvatarModerationStatus));
+            user.AvatarModerationStatus,
+            user.TelegramUsername == null ? null : user.TelegramUsername.Value,
+            user.IsTelegramUsernameVerified));
     }
 
     /// <summary>
@@ -804,7 +828,9 @@ public sealed class UserRepository : RepositoryBase<User>, IUserRepository
                    user.ConsentedAt,
                    user.IsAvatarBlocked,
                    user.AvatarModerationStatus,
-                   user.AvatarRejectionReason);
+                   user.AvatarRejectionReason,
+                   user.TelegramUsername == null ? null : user.TelegramUsername.Value,
+                   user.IsTelegramUsernameVerified);
     }
 
     private static AdminUserDetailResponse ToAdminDetailResponse(AdminUserDetailRow row)
@@ -836,7 +862,9 @@ public sealed class UserRepository : RepositoryBase<User>, IUserRepository
             row.ConsentedAt,
             row.IsAvatarBlocked,
             row.AvatarModerationStatus,
-            row.AvatarRejectionReason);
+            row.AvatarRejectionReason,
+            row.TelegramUsername,
+            row.IsTelegramUsernameVerified);
 
     /// <summary>
     /// Шаблон <c>ILIKE</c> для поиска по имени, фамилии и email.
@@ -955,5 +983,7 @@ public sealed class UserRepository : RepositoryBase<User>, IUserRepository
         DateTimeOffset? ConsentedAt,
         bool IsAvatarBlocked,
         PhotoModerationStatus AvatarModerationStatus,
-        string? AvatarRejectionReason);
+        string? AvatarRejectionReason,
+        string? TelegramUsername,
+        bool IsTelegramUsernameVerified);
 }

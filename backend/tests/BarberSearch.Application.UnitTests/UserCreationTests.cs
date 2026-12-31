@@ -39,6 +39,43 @@ public class UserCreationTests
     }
 
     [Fact]
+    public async Task Create_WithTelegramUsername_StoresCanonicalValue()
+    {
+        var repository = new FakeUserRepository();
+        var handler = CreateHandler(repository);
+
+        var result = await handler.Handle(
+            new CreateUserCommand(
+                "user@example.com",
+                "hash",
+                "Ivan",
+                "Petrov",
+                TelegramUsername: "  @Ivan_Barber  "),
+            CancellationToken.None);
+
+        Assert.True(result.IsSuccess);
+        var user = Assert.Single(repository.Users);
+        Assert.Equal("ivan_barber", user.TelegramUsername?.Value);
+        Assert.False(user.IsTelegramUsernameVerified);
+    }
+
+    [Fact]
+    public async Task Create_WithoutTelegramUsername_LeavesItUnset()
+    {
+        var repository = new FakeUserRepository();
+        var handler = CreateHandler(repository);
+
+        var result = await handler.Handle(
+            new CreateUserCommand("user@example.com", "hash", "Ivan", "Petrov"),
+            CancellationToken.None);
+
+        Assert.True(result.IsSuccess);
+        var user = Assert.Single(repository.Users);
+        Assert.Null(user.TelegramUsername);
+        Assert.False(user.IsTelegramUsernameVerified);
+    }
+
+    [Fact]
     public async Task Create_SetsEmailVerificationDeadlineToThreeDaysFromNow()
     {
         var repository = new FakeUserRepository();
