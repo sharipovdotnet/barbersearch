@@ -274,8 +274,8 @@ public sealed class AccountProfileOfflineTests
     private static MyProfileResponse ProfileOf(
         string firstName = "Ева",
         string? phoneNumber = "+79000000003",
-        string? telegramUsername = null,
-        string? maxUsername = null) =>
+        string? telegramUsername = "saved_tg",
+        string? maxUsername = "saved_max") =>
         new(
             Guid.CreateVersion7(),
             UserEmail,

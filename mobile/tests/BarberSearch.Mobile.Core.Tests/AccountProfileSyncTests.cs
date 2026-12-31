@@ -270,8 +270,8 @@ public sealed class AccountProfileSyncTests
     private static MyProfileResponse ProfileOf(
         string firstName = "Ева",
         DateTimeOffset? updatedAt = null,
-        string? telegramUsername = null,
-        string? maxUsername = null) =>
+        string? telegramUsername = "saved_tg",
+        string? maxUsername = "saved_max") =>
         new(
             OwnerId,
             UserEmail,

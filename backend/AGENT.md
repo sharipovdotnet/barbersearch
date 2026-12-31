@@ -1113,7 +1113,8 @@ The rules below were pushed to the application layer because the aggregate canno
 
 ### 7.7 Telegram username and ownership verification (added 2026-12-31)
 
-`User` and `BarberProfile` each own an optional `TelegramUsername?` (`Domain/Common/ValueObjects`).
+`User` and `BarberProfile` each own an optional `TelegramUsername?` and `MaxUsername?`
+(`Domain/Common/ValueObjects`).
 It is deliberately duplicated rather than shared: a master may publish a work Telegram account
 that differs from the account of their `User` login. The value object stores the canonical form
 without a leading `@`, trimmed and lower-cased; accepted values are 5..32 Latin letters, digits
@@ -1128,6 +1129,17 @@ canonical username clears ownership verification and any pending code; re-saving
 username preserves both. The flag and the username are returned by `GET users/me`, the admin
 user responses and the barber card (`BarberProfileResponse`); verification code state is never
 projected.
+
+On update only (`User.UpdateProfile`, `BarberProfile.UpdateProfile`) the merged profile must keep
+at least one messenger username: `TelegramUsername` or `MaxUsername`. If both are absent after
+`null`/blank/new values are applied, the aggregate returns one cross-field validation error —
+`400 user.updateProfile.usernameRequired` or
+`400 barberProfile.updateProfile.usernameRequired`
+(`At least one of the Telegram or Max usernames must be set.`) — and changes nothing. Creation
+paths stay permissive and no migration is needed. The shared check lives in
+`Domain/Common/MessengerUsernames`; `UpdateUserProfileHandler.IsSameProfile` does not treat a
+profile without both usernames as a concurrency no-op, so a stale-version request that would
+leave both empty is rejected by the domain validation instead of returning `409`.
 
 Ownership verification (`/start` deep link from the bot):
 - `POST api/v1/users/me/telegram-verification` and

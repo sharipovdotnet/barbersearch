@@ -24,7 +24,9 @@ public class BarberProfileTelegramUsernameTests
     private const string ValidHash =
         "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 
-    private static Result<BarberProfile, Failure> CreateProfile(string? telegramUsername = null)
+    private static Result<BarberProfile, Failure> CreateProfile(
+        string? telegramUsername = null,
+        string? maxUsername = null)
         => BarberProfile.Create(
             userId: Guid.CreateVersion7(),
             displayName: "Ivan the Barber",
@@ -37,10 +39,13 @@ public class BarberProfileTelegramUsernameTests
             communicationFormat: ["Chatty"],
             goodies: ["Coffee"],
             latePolicy: "Wait 10 minutes max",
-            telegramUsername: telegramUsername);
+            telegramUsername: telegramUsername,
+            maxUsername: maxUsername);
 
-    private static BarberProfile CreateValidProfile(string? telegramUsername = null)
-        => CreateProfile(telegramUsername).Value;
+    private static BarberProfile CreateValidProfile(
+        string? telegramUsername = null,
+        string? maxUsername = null)
+        => CreateProfile(telegramUsername, maxUsername).Value;
 
     private static UnitResult<Failure> UpdateTelegramUsername(
         BarberProfile profile,
@@ -61,7 +66,7 @@ public class BarberProfileTelegramUsernameTests
 
     private static BarberProfile CreateVerifiedProfile()
     {
-        var profile = CreateValidProfile(USERNAME);
+        var profile = CreateValidProfile(USERNAME, maxUsername: "max_barber");
         Assert.True(profile.IssueTelegramVerificationCode(ValidHash, ExpiresAt, Now).IsSuccess);
         Assert.True(profile.VerifyTelegramUsername(USERNAME, Now).IsSuccess);
 
@@ -227,6 +232,7 @@ public class BarberProfileTelegramUsernameTests
 
         Assert.True(result.IsSuccess);
         Assert.Null(profile.TelegramUsername);
+        Assert.Equal("max_barber", profile.MaxUsername?.Value);
         Assert.False(profile.IsTelegramUsernameVerified);
         Assert.Null(profile.TelegramVerificationCodeHash);
         Assert.Null(profile.TelegramVerificationExpiresAt);

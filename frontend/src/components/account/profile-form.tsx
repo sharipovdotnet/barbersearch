@@ -29,6 +29,10 @@ import {
   maxUsernameError,
   maxUsernameUpdateValue,
 } from '@/lib/max-username'
+import {
+  MESSENGER_USERNAMES_REQUIRED_MESSAGE,
+  messengerUsernamesError,
+} from '@/lib/messenger-usernames'
 import type { MyProfile } from '@/lib/my-profile'
 import {
   hasNationalPhoneDigits,
@@ -45,7 +49,9 @@ import {
 /**
  * Личные данные профиля.
  *
- * Редактируются имя, фамилия, телефон и необязательные имена Telegram и Max:
+ * Редактируются имя, фамилия, телефон и имена Telegram и Max: хотя бы одно из
+ * двух имён мессенджеров обязательно, можно заполнить одно или оба. Уже сохранённое
+ * и нетронутое имя считается заполненным.
  * email — это логин, и он меняется в отдельной карточке «Email» с подтверждением
  * по ссылке. Кнопка сохранения включается только при изменении, чтобы
  * «Сохранить» не выглядело обязательным.
@@ -147,6 +153,10 @@ function describeProfileError(error: unknown): {
         message: t(MAX_USERNAME_INVALID_MESSAGE),
       }
     }
+
+    if (error.hasCode('user.updateProfile.usernameRequired')) {
+      return { message: t(MESSENGER_USERNAMES_REQUIRED_MESSAGE) }
+    }
   }
 
   return { message: describeApiFailure(error, 'Не удалось сохранить профиль.') }
@@ -195,12 +205,16 @@ export function ProfileForm({ profile }: { profile: MyProfile }) {
       maxUsername: values.maxUsername.trim(),
     }
     const nextErrors = validate(trimmed)
+    const usernameError = messengerUsernamesError(
+      trimmed.telegramUsername,
+      trimmed.maxUsername
+    )
 
     setErrors(nextErrors)
-    setFormError(null)
+    setFormError(usernameError)
     setAnnouncement(null)
 
-    if (Object.keys(nextErrors).length > 0) {
+    if (Object.keys(nextErrors).length > 0 || usernameError) {
       return
     }
 

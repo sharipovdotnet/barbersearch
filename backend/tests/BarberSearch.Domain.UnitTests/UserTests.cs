@@ -8,7 +8,12 @@ namespace BarberSearch.Domain.UnitTests;
 public class UserTests
 {
     private static User CreateValidUser(string email = "barber@example.com")
-        => User.Create(email, "hash", "Ivan", "Petrov").Value;
+        => User.Create(
+            email,
+            "hash",
+            "Ivan",
+            "Petrov",
+            telegramUsername: "ivan_barber").Value;
 
     [Fact]
     public void Create_WithConsent_StoresAllThreeFields()

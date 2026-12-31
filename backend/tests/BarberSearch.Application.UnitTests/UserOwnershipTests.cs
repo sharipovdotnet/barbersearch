@@ -40,7 +40,7 @@ public class UserOwnershipTests
     [Fact]
     public async Task UpdateProfile_BySelf_Succeeds()
     {
-        var user = CreateUser();
+        var user = CreateUser("ivan_barber");
         var repository = new FakeUserRepository();
         repository.Add(user);
         var handler = new UpdateUserProfileHandler(
@@ -80,7 +80,7 @@ public class UserOwnershipTests
     [Fact]
     public async Task UpdateProfile_ByAdmin_Succeeds()
     {
-        var user = CreateUser();
+        var user = CreateUser("ivan_barber");
         var repository = new FakeUserRepository();
         repository.Add(user);
         var handler = new UpdateUserProfileHandler(
@@ -150,7 +150,7 @@ public class UserOwnershipTests
     [Fact]
     public async Task UpdateProfile_WithEmptyTelegramUsername_ClearsStoredValue()
     {
-        var user = CreateUser("ivan_barber");
+        var user = CreateUser("ivan_barber", "max_barber");
         var repository = new FakeUserRepository();
         repository.Add(user);
         var handler = new UpdateUserProfileHandler(
@@ -170,6 +170,7 @@ public class UserOwnershipTests
 
         Assert.True(result.IsSuccess);
         Assert.Null(user.TelegramUsername);
+        Assert.Equal("max_barber", user.MaxUsername?.Value);
         Assert.False(user.IsTelegramUsernameVerified);
     }
 
@@ -256,7 +257,7 @@ public class UserOwnershipTests
     [Fact]
     public async Task UpdateProfile_WithEmptyMaxUsername_ClearsStoredValue()
     {
-        var user = CreateUser(maxUsername: "ivan_barber");
+        var user = CreateUser("telegram_barber", "ivan_barber");
         var repository = new FakeUserRepository();
         repository.Add(user);
         var handler = new UpdateUserProfileHandler(
@@ -276,6 +277,7 @@ public class UserOwnershipTests
 
         Assert.True(result.IsSuccess);
         Assert.Null(user.MaxUsername);
+        Assert.Equal("telegram_barber", user.TelegramUsername?.Value);
     }
 
     [Fact]
@@ -305,6 +307,59 @@ public class UserOwnershipTests
         Assert.Equal("user.updateProfile.maxUsername", error.Code);
         Assert.Equal("maxUsername", error.InvalidField);
         Assert.Equal("ivan_barber", user.MaxUsername?.Value);
+    }
+
+    [Fact]
+    public async Task UpdateProfile_WithoutAnyUsername_ReturnsValidationAndDoesNotSave()
+    {
+        var user = CreateUser();
+        var repository = new FakeUserRepository();
+        repository.Add(user);
+        var handler = new UpdateUserProfileHandler(
+            repository,
+            new FakeCurrentUser(user.Id),
+            NullLogger<UpdateUserProfileHandler>.Instance);
+
+        var result = await handler.Handle(
+            new UpdateUserProfileCommand(user.Id, "Updated", "Name", null, null),
+            CancellationToken.None);
+
+        Assert.True(result.IsFailure);
+        var error = Assert.Single(result.Error.Errors);
+        Assert.Equal(ErrorType.VALIDATION, error.Type);
+        Assert.Equal("user.updateProfile.usernameRequired", error.Code);
+        Assert.Null(error.InvalidField);
+        Assert.Equal("First", user.FirstName);
+        Assert.Equal(0, repository.UpdateCallCount);
+    }
+
+    [Fact]
+    public async Task UpdateProfile_ClearingOnlyUsername_ReturnsValidationAndDoesNotSave()
+    {
+        var user = CreateUser(telegramUsername: "ivan_barber");
+        var repository = new FakeUserRepository();
+        repository.Add(user);
+        var handler = new UpdateUserProfileHandler(
+            repository,
+            new FakeCurrentUser(user.Id),
+            NullLogger<UpdateUserProfileHandler>.Instance);
+
+        var result = await handler.Handle(
+            new UpdateUserProfileCommand(
+                user.Id,
+                "Updated",
+                "Name",
+                null,
+                null,
+                TelegramUsername: "   "),
+            CancellationToken.None);
+
+        Assert.True(result.IsFailure);
+        var error = Assert.Single(result.Error.Errors);
+        Assert.Equal(ErrorType.VALIDATION, error.Type);
+        Assert.Equal("user.updateProfile.usernameRequired", error.Code);
+        Assert.Equal("ivan_barber", user.TelegramUsername?.Value);
+        Assert.Equal(0, repository.UpdateCallCount);
     }
 
     [Fact]

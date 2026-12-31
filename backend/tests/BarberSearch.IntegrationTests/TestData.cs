@@ -71,7 +71,8 @@ internal sealed class TestData
             communicationFormat: null,
             goodies: null,
             latePolicy: null,
-            additionalServices: additionalServices));
+            additionalServices: additionalServices,
+            telegramUsername: "barber_" + Guid.NewGuid().ToString("N")[..12]));
 
         Require(profile.Verify());
 
@@ -128,6 +129,8 @@ internal sealed class TestData
         string? phoneNumber = null,
         string? telegramUsername = null)
     {
+        telegramUsername ??= "barber_" + Guid.NewGuid().ToString("N")[..12];
+
         var user = await _app.CreateUserAsync(
             email ?? $"barber-{Guid.NewGuid():N}@barbersearch.test",
             UserRole.Barber);

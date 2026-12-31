@@ -10,6 +10,7 @@ import {
   MAX_USERNAME_HINT,
   MAX_USERNAME_INVALID_MESSAGE,
 } from '@/lib/max-username'
+import { MESSENGER_USERNAMES_REQUIRED_MESSAGE } from '@/lib/messenger-usernames'
 import {
   TELEGRAM_USERNAME_HINT,
   TELEGRAM_USERNAME_INVALID_MESSAGE,
@@ -559,6 +560,12 @@ describe('BarberProfileForm: рабочий телефон', () => {
 })
 
 describe('BarberProfileForm: правка профиля', () => {
+  const NO_USERNAMES: BarberProfile = {
+    ...testBarberProfile,
+    telegramUsername: null,
+    maxUsername: null,
+  }
+
   function renderEdit(
     onSaved = vi.fn(),
     initial: BarberProfile = testBarberProfile
@@ -780,6 +787,142 @@ describe('BarberProfileForm: правка профиля', () => {
     expect(
       await screen.findByText(MAX_USERNAME_INVALID_MESSAGE)
     ).toHaveAttribute('id', 'barber-profile-max-username-error')
+    expect(onSaved).not.toHaveBeenCalled()
+  })
+
+  it('оба имени пусты: сообщение формы, PUT не уходит', async () => {
+    const putCalls = countRequests(PROFILE_URL)
+    const { onSaved } = renderEdit(undefined, NO_USERNAMES)
+
+    change('О себе', 'Новое описание')
+    await userEvent.click(screen.getByRole('button', { name: 'Сохранить' }))
+
+    expect(
+      await screen.findByText(MESSENGER_USERNAMES_REQUIRED_MESSAGE)
+    ).toBeVisible()
+    expect(putCalls()).toBe(0)
+    expect(onSaved).not.toHaveBeenCalled()
+  })
+
+  it('заполнен только Telegram: PUT уходит с ним', async () => {
+    let body: unknown = null
+
+    server.use(
+      http.put(PROFILE_URL, async ({ request }) => {
+        body = await request.json()
+
+        return noContent()
+      })
+    )
+
+    const { onSaved } = renderEdit(undefined, NO_USERNAMES)
+
+    change('Telegram', ' @Only_Tg ')
+    await userEvent.click(screen.getByRole('button', { name: 'Сохранить' }))
+
+    await waitFor(() => {
+      expect(onSaved).toHaveBeenCalledTimes(1)
+    })
+
+    expect(body).toMatchObject({
+      telegramUsername: 'only_tg',
+      maxUsername: null,
+    })
+  })
+
+  it('заполнен только Max: PUT уходит с ним', async () => {
+    let body: unknown = null
+
+    server.use(
+      http.put(PROFILE_URL, async ({ request }) => {
+        body = await request.json()
+
+        return noContent()
+      })
+    )
+
+    const { onSaved } = renderEdit(undefined, NO_USERNAMES)
+
+    change('Max', ' @Only_Max ')
+    await userEvent.click(screen.getByRole('button', { name: 'Сохранить' }))
+
+    await waitFor(() => {
+      expect(onSaved).toHaveBeenCalledTimes(1)
+    })
+
+    expect(body).toMatchObject({
+      telegramUsername: null,
+      maxUsername: 'only_max',
+    })
+  })
+
+  it('заполнены оба имени: PUT уходит с обоими', async () => {
+    let body: unknown = null
+
+    server.use(
+      http.put(PROFILE_URL, async ({ request }) => {
+        body = await request.json()
+
+        return noContent()
+      })
+    )
+
+    const { onSaved } = renderEdit(undefined, NO_USERNAMES)
+
+    change('Telegram', 'both_tg')
+    change('Max', 'both_max')
+    await userEvent.click(screen.getByRole('button', { name: 'Сохранить' }))
+
+    await waitFor(() => {
+      expect(onSaved).toHaveBeenCalledTimes(1)
+    })
+
+    expect(body).toMatchObject({
+      telegramUsername: 'both_tg',
+      maxUsername: 'both_max',
+    })
+  })
+
+  it('очистка единственного сохранённого имени блокируется', async () => {
+    const putCalls = countRequests(PROFILE_URL)
+
+    renderEdit(undefined, {
+      ...NO_USERNAMES,
+      telegramUsername: 'only_tg',
+    })
+
+    change('Telegram', '')
+    await userEvent.click(screen.getByRole('button', { name: 'Сохранить' }))
+
+    expect(
+      await screen.findByText(MESSENGER_USERNAMES_REQUIRED_MESSAGE)
+    ).toBeVisible()
+    expect(putCalls()).toBe(0)
+  })
+
+  it('400 barberProfile.updateProfile.usernameRequired показывается формой', async () => {
+    server.use(
+      http.put(PROFILE_URL, () =>
+        HttpResponse.json(
+          problemDetails(400, {
+            errorCodes: ['barberProfile.updateProfile.usernameRequired'],
+          }),
+          { status: 400 }
+        )
+      )
+    )
+
+    const { onSaved } = renderEdit()
+
+    change('О себе', 'Новое описание')
+    await userEvent.click(screen.getByRole('button', { name: 'Сохранить' }))
+
+    expect(
+      await screen.findByText(MESSENGER_USERNAMES_REQUIRED_MESSAGE)
+    ).toBeVisible()
+    expect(
+      screen.getAllByText(MESSENGER_USERNAMES_REQUIRED_MESSAGE)
+    ).toHaveLength(1)
     expect(onSaved).not.toHaveBeenCalled()
   })
 

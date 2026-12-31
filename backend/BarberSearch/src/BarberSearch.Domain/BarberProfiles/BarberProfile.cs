@@ -61,6 +61,12 @@ public class BarberProfile : AggregateRoot
     /// </summary>
     private const int TELEGRAM_VERIFICATION_CODE_HASH_LENGTH = 64;
 
+    /// <summary>
+    /// Публичный код ошибки «не задано ни имени Telegram, ни имени MAX» при обновлении; <c>400</c>.
+    /// </summary>
+    private const string UPDATE_PROFILE_USERNAME_REQUIRED_CODE =
+        "barberProfile.updateProfile.usernameRequired";
+
     public Guid UserId { get; private set; }
 
     /// <summary>
@@ -296,6 +302,9 @@ public class BarberProfile : AggregateRoot
             telegramUsername,
             maxUsername,
             "barberProfile.maxUsername",
+            usernameRequiredCode: null,
+            currentTelegramUsername: null,
+            currentMaxUsername: null,
             out var validTelegramUsername,
             out var validMaxUsername);
         if (inputResult.IsFailure)
@@ -362,6 +371,12 @@ public class BarberProfile : AggregateRoot
     /// непустая — нормализуется и заменяет текущее; недопустимое значение даёт
     /// <c>400 barberProfile.updateProfile.maxUsername</c>.
     /// </para>
+    /// <para>
+    /// Итоговый профиль обязан иметь хотя бы одно имя мессенджера: если после слияния
+    /// отсутствуют и <see cref="TelegramUsername"/>, и <see cref="MaxUsername"/>, операция
+    /// возвращает <c>400 barberProfile.updateProfile.usernameRequired</c>. Ошибка относится
+    /// ко всему профилю и не указывает одно поле.
+    /// </para>
     /// </remarks>
     public UnitResult<Failure> UpdateProfile(
         string displayName,
@@ -391,6 +406,9 @@ public class BarberProfile : AggregateRoot
             telegramUsername,
             maxUsername,
             "barberProfile.updateProfile.maxUsername",
+            usernameRequiredCode: UPDATE_PROFILE_USERNAME_REQUIRED_CODE,
+            currentTelegramUsername: TelegramUsername,
+            currentMaxUsername: MaxUsername,
             out var parsedTelegramUsername,
             out var parsedMaxUsername);
         if (inputResult.IsFailure)
@@ -1262,6 +1280,9 @@ public class BarberProfile : AggregateRoot
         string? telegramUsername,
         string? maxUsername,
         string maxUsernameCode,
+        string? usernameRequiredCode,
+        TelegramUsername? currentTelegramUsername,
+        MaxUsername? currentMaxUsername,
         out TelegramUsername? parsedTelegramUsername,
         out MaxUsername? parsedMaxUsername)
     {
@@ -1285,6 +1306,30 @@ public class BarberProfile : AggregateRoot
         if (maxUsernameError is not null)
         {
             errors.Add(maxUsernameError);
+        }
+
+        // Требование проверяется по итоговому состоянию после слияния. Если формат
+        // присланного имени неверен, итоговое значение не определено — ошибку формата
+        // уже дал разбор выше. Создание передаёт usernameRequiredCode = null и остаётся
+        // необязательным.
+        if (usernameRequiredCode is not null
+            && telegramUsernameError is null
+            && maxUsernameError is null)
+        {
+            var finalTelegramUsername = telegramUsername is not null
+                ? parsedTelegramUsername
+                : currentTelegramUsername;
+            var finalMaxUsername = maxUsername is not null
+                ? parsedMaxUsername
+                : currentMaxUsername;
+            var usernameRequiredError = MessengerUsernames.RequiredError(
+                usernameRequiredCode,
+                finalTelegramUsername,
+                finalMaxUsername);
+            if (usernameRequiredError is not null)
+            {
+                errors.Add(usernameRequiredError);
+            }
         }
 
         var displayNameResult = DisplayName.Create(displayName);

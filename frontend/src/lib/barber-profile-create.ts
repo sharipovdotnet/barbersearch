@@ -5,6 +5,7 @@ import type { Language, PaymentMethod } from '@/lib/barber-profile-labels'
 import { mutateWithCsrf } from '@/lib/csrf'
 import { describeApiFailure } from '@/lib/errors'
 import { FIELD_LIMITS } from '@/lib/field-limits'
+import { MESSENGER_USERNAMES_REQUIRED_MESSAGE } from '@/lib/messenger-usernames'
 import { WORK_PHONE_INVALID_MESSAGE } from '@/lib/phone'
 import { isCreatedId } from '@/lib/response-guards'
 import { MAX_USERNAME_INVALID_MESSAGE } from '@/lib/max-username'
@@ -93,7 +94,7 @@ const FALLBACK_ERROR = 'Не удалось создать профиль. По�
 /** Коды домена → поле и русский текст; английский `detail` не показываем никогда. */
 const FIELD_ERRORS: readonly {
   code: string
-  field: BarberProfileField
+  field: BarberProfileField | null
   message: string
 }[] = [
   {
@@ -125,6 +126,11 @@ const FIELD_ERRORS: readonly {
     code: 'barberProfile.updateProfile.maxUsername',
     field: 'maxUsername',
     message: MAX_USERNAME_INVALID_MESSAGE,
+  },
+  {
+    code: 'barberProfile.updateProfile.usernameRequired',
+    field: null,
+    message: MESSENGER_USERNAMES_REQUIRED_MESSAGE,
   },
   {
     code: 'barberProfile.yearsOfExperience',

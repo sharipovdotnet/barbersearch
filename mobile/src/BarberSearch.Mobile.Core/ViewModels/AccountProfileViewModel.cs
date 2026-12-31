@@ -75,6 +75,8 @@ public sealed partial class AccountProfileViewModel : ObservableObject
         "Имя пользователя Telegram — от 5 до 32 латинских букв, цифр и подчёркивания.");
     private static string MaxUsernameInvalidText => Loc.T(
         "Имя пользователя Max — от 5 до 32 латинских букв, цифр и подчёркивания.");
+    private static string UsernamesRequiredText => Loc.T(
+        "Укажите хотя бы одно из полей: Telegram или Max.");
 
     private static string NetworkText => Loc.T("Нет связи с сервером. Проверьте подключение и повторите попытку.");
     private static string TooManyRequestsText => Loc.T("Слишком много запросов. Подождите минуту и повторите.");
@@ -100,6 +102,7 @@ public sealed partial class AccountProfileViewModel : ObservableObject
     private const string UpdatePhoneCode = "user.updateProfile.phoneNumber";
     private const string UpdateTelegramUsernameCode = "user.updateProfile.telegramUsername";
     private const string UpdateMaxUsernameCode = "user.updateProfile.maxUsername";
+    private const string UpdateUsernameRequiredCode = "user.updateProfile.usernameRequired";
     private const string ChangeEmailNewEmailCode = "user.changeEmail.newEmail";
     private const string ChangeEmailSameEmailCode = "user.changeEmail.sameEmail";
     private const string ChangeEmailInvalidPasswordCode = "auth.emailChange.invalidCurrentPassword";
@@ -420,6 +423,17 @@ public sealed partial class AccountProfileViewModel : ObservableObject
     private string? _maxUsernameError;
 
     /// <summary>
+    /// Ошибка пары «Telegram» и «Max»: оба имени пусты.
+    /// </summary>
+    /// <remarks>
+    /// Правило относится к паре полей, поэтому ошибка не встаёт под одним из них: человек
+    /// может заполнить любое одно из двух.
+    /// </remarks>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasUsernamesError))]
+    private string? _usernamesError;
+
+    /// <summary>
     /// Общая ошибка формы личных данных.
     /// </summary>
     [ObservableProperty]
@@ -636,6 +650,11 @@ public sealed partial class AccountProfileViewModel : ObservableObject
     /// Есть ошибка поля «Max».
     /// </summary>
     public bool HasMaxUsernameError => !string.IsNullOrEmpty(MaxUsernameError);
+
+    /// <summary>
+    /// Есть ошибка пары «Telegram» и «Max».
+    /// </summary>
+    public bool HasUsernamesError => !string.IsNullOrEmpty(UsernamesError);
 
     /// <summary>
     /// Есть общая ошибка формы личных данных.
@@ -1111,6 +1130,7 @@ public sealed partial class AccountProfileViewModel : ObservableObject
         PhoneNumberError = null;
         TelegramUsernameError = null;
         MaxUsernameError = null;
+        UsernamesError = null;
         FormError = null;
         Announcement = null;
 
@@ -1180,7 +1200,8 @@ public sealed partial class AccountProfileViewModel : ObservableObject
     /// же, по общему доменному правилу, не дожидаясь <c>400</c>. Одно начало <c>+7</c> —
     /// это пустое поле, а не номер. Аватар передаётся обратно без изменений. Успех —
     /// <c>204</c>, затем локальные значения и baseline обновляются: повторный <c>GET</c>
-    /// не нужен.
+    /// не нужен. Имена Telegram и Max проверяются по общему правилу, а пара не может быть
+    /// пустой: хотя бы одно из двух имён должно остаться в сохранённом профиле.
     /// </remarks>
     [RelayCommand]
     private async Task SaveAsync()
@@ -1229,11 +1250,17 @@ public sealed partial class AccountProfileViewModel : ObservableObject
             MaxUsernameError = MaxUsernameInvalidText;
         }
 
+        if (telegramUsername.Length == 0 && maxUsername.Length == 0)
+        {
+            UsernamesError = UsernamesRequiredText;
+        }
+
         if (HasFirstNameError
             || HasLastNameError
             || HasPhoneNumberError
             || HasTelegramUsernameError
-            || HasMaxUsernameError)
+            || HasMaxUsernameError
+            || HasUsernamesError)
         {
             return;
         }
@@ -2032,6 +2059,12 @@ public sealed partial class AccountProfileViewModel : ObservableObject
             hasFieldError = true;
         }
 
+        if (exception.ErrorCodes.Contains(UpdateUsernameRequiredCode, StringComparer.Ordinal))
+        {
+            UsernamesError = UsernamesRequiredText;
+            hasFieldError = true;
+        }
+
         if (!hasFieldError)
         {
             FormError = Describe(exception, SaveFailedText);
@@ -2295,6 +2328,12 @@ public sealed partial class AccountProfileViewModel : ObservableObject
             hasFieldError = true;
         }
 
+        if (HasOperationCode(operation, UpdateUsernameRequiredCode))
+        {
+            UsernamesError = UsernamesRequiredText;
+            hasFieldError = true;
+        }
+
         if (!hasFieldError)
         {
             FormError = DescribeOperationFailure(operation);
@@ -2334,6 +2373,7 @@ public sealed partial class AccountProfileViewModel : ObservableObject
         PhoneNumberError = null;
         TelegramUsernameError = null;
         MaxUsernameError = null;
+        UsernamesError = null;
         FormError = null;
     }
 
@@ -2453,6 +2493,7 @@ public sealed partial class AccountProfileViewModel : ObservableObject
         PhoneNumberError = null;
         TelegramUsernameError = null;
         MaxUsernameError = null;
+        UsernamesError = null;
         FormError = null;
     }
 
@@ -2504,6 +2545,7 @@ public sealed partial class AccountProfileViewModel : ObservableObject
         _ = value;
 
         TelegramUsernameError = null;
+        UsernamesError = null;
         OnFormInputChanged();
     }
 
@@ -2516,6 +2558,7 @@ public sealed partial class AccountProfileViewModel : ObservableObject
         _ = value;
 
         MaxUsernameError = null;
+        UsernamesError = null;
         OnFormInputChanged();
     }
 

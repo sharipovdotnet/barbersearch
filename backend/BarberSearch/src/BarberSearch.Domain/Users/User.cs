@@ -53,6 +53,11 @@ public class User : AggregateRoot
     /// </summary>
     private const string LAST_NAME_TOO_LONG_CODE = "user.lastName.tooLong";
 
+    /// <summary>
+    /// Публичный код ошибки «не задано ни имени Telegram, ни имени MAX»; <c>400</c>.
+    /// </summary>
+    private const string USERNAME_REQUIRED_CODE = "user.updateProfile.usernameRequired";
+
     private const string AVATAR_MODERATION_NO_AVATAR_CODE = "user.avatarModeration.noAvatar";
     private const string AVATAR_MODERATION_INVALID_STATUS_CODE = "user.avatarModeration.invalidStatus";
     private const string AVATAR_MODERATION_REASON_REQUIRED_CODE = "user.avatarModeration.reasonRequired";
@@ -389,6 +394,12 @@ public class User : AggregateRoot
     /// <c>400 user.updateProfile.maxUsername</c>.
     /// </para>
     /// <para>
+    /// Итоговый профиль обязан иметь хотя бы одно имя мессенджера: если после слияния
+    /// отсутствуют и <see cref="TelegramUsername"/>, и <see cref="MaxUsername"/>, операция
+    /// возвращает <c>400 user.updateProfile.usernameRequired</c>. Ошибка относится ко всему
+    /// профилю и не указывает одно поле.
+    /// </para>
+    /// <para>
     /// Ошибки собираются по всем полям сразу; изменения применяются только когда ошибок нет.
     /// </para>
     /// </remarks>
@@ -453,10 +464,11 @@ public class User : AggregateRoot
 
         var telegramUsernameProvided = telegramUsername is not null;
         TelegramUsername? parsedTelegramUsername = null;
+        Error? telegramUsernameError = null;
 
         if (telegramUsernameProvided)
         {
-            var telegramUsernameError = TelegramUsername.Validate(
+            telegramUsernameError = TelegramUsername.Validate(
                 telegramUsername,
                 "user.updateProfile.telegramUsername",
                 nameof(telegramUsername),
@@ -469,10 +481,11 @@ public class User : AggregateRoot
 
         var maxUsernameProvided = maxUsername is not null;
         MaxUsername? parsedMaxUsername = null;
+        Error? maxUsernameError = null;
 
         if (maxUsernameProvided)
         {
-            var maxUsernameError = MaxUsername.Validate(
+            maxUsernameError = MaxUsername.Validate(
                 maxUsername,
                 "user.updateProfile.maxUsername",
                 nameof(maxUsername),
@@ -480,6 +493,25 @@ public class User : AggregateRoot
             if (maxUsernameError is not null)
             {
                 errors.Add(maxUsernameError);
+            }
+        }
+
+        // Требование проверяется по итоговому состоянию после слияния. Если формат
+        // присланного имени неверен, итоговое значение не определено — ошибку формата
+        // уже дал разбор выше.
+        if (telegramUsernameError is null && maxUsernameError is null)
+        {
+            var finalTelegramUsername = telegramUsernameProvided
+                ? parsedTelegramUsername
+                : TelegramUsername;
+            var finalMaxUsername = maxUsernameProvided ? parsedMaxUsername : MaxUsername;
+            var usernameRequiredError = MessengerUsernames.RequiredError(
+                USERNAME_REQUIRED_CODE,
+                finalTelegramUsername,
+                finalMaxUsername);
+            if (usernameRequiredError is not null)
+            {
+                errors.Add(usernameRequiredError);
             }
         }
 

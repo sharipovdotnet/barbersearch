@@ -18,7 +18,8 @@ public class BarberProfileTests
         int yearsOfExperience = 5,
         Grade grade = Grade.None,
         List<string>? additionalServices = null,
-        int bufferMinutes = 0)
+        int bufferMinutes = 0,
+        string? telegramUsername = "barber_tg")
         => new(
             displayName,
             yearsOfExperience,
@@ -32,7 +33,8 @@ public class BarberProfileTests
             "Wait 10 minutes max",
             grade,
             additionalServices,
-            bufferMinutes);
+            bufferMinutes,
+            TelegramUsername: telegramUsername);
 
     private static BarberProfileUpdateRequest UpdateData(
         string displayName = "Ivan the Barber",
@@ -73,7 +75,9 @@ public class BarberProfileTests
             grade: request.Grade,
             additionalServices: request.AdditionalServices,
             bufferMinutes: request.BufferMinutes,
-            phoneNumber: request.PhoneNumber);
+            phoneNumber: request.PhoneNumber,
+            telegramUsername: request.TelegramUsername,
+            maxUsername: request.MaxUsername);
 
     private static UnitResult<Failure> UpdateProfile(
         BarberProfile profile,

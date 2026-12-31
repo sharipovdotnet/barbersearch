@@ -56,6 +56,7 @@ import {
   maxUsernameUpdateValue,
   maxUsernameValue,
 } from '@/lib/max-username'
+import { messengerUsernamesError } from '@/lib/messenger-usernames'
 import {
   canonicalizeRussianMobilePhone,
   PHONE_MOBILE_PREFIX,
@@ -82,6 +83,8 @@ import { cn } from '@/lib/utils'
  * грейд. `languages` пустым не отправляется, хотя сервер подставил бы `Ru`:
  * человек должен понимать, что именно попадёт в карточку. `Grade.None` в выборе нет:
  * барбер выбирает настоящий грейд, а сбросить его в «Без грейда» может администратор.
+ * В правке нужно хотя бы одно из имён Telegram и Max; создание профиля по-прежнему
+ * принимает оба пустых имени.
  *
  * Одобренная заявка «Стать барбером» — второй источник тех же значений. Всё, что
  * в ней заполнено (включая рабочий телефон), приходит сюда готовым и помечается
@@ -510,15 +513,21 @@ export function BarberProfileForm({
 
     const years = parseExperience(values.yearsOfExperience)
     const bufferMinutes = parseBufferMinutes(values.bufferMinutes)
+    const usernameError = isEdit
+      ? messengerUsernamesError(values.telegramUsername, values.maxUsername)
+      : null
     const nextErrors = validate(values, years, showGradeSelect)
 
     setErrors(nextErrors)
-    setFormError(null)
+    setFormError(
+      usernameError ? { message: usernameError, canRetry: false } : null
+    )
 
     if (
       Object.keys(nextErrors).length > 0 ||
       years === null ||
-      (showGradeSelect && values.grade === '')
+      (showGradeSelect && values.grade === '') ||
+      usernameError
     ) {
       return
     }

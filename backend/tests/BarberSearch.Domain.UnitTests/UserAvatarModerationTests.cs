@@ -359,7 +359,12 @@ public class UserAvatarModerationTests
     }
 
     private static User CreateUser()
-        => User.Create("barber@example.com", "hash", "Ivan", "Petrov").Value;
+        => User.Create(
+            "barber@example.com",
+            "hash",
+            "Ivan",
+            "Petrov",
+            telegramUsername: "ivan_barber").Value;
 
     /// <summary>
     /// Проставляет свойство в обход приватного сеттера — так же, как это делает EF Core.
