@@ -167,39 +167,12 @@
                     Text="{Binding PhoneNumberError}"
                     TextColor="{AppThemeBinding Light={StaticResource Destructive}, Dark={StaticResource DestructiveDark}}" />
 
-                <!-- Telegram необязателен: имя нужно для уведомлений, владение им здесь не проверяется. -->
-                <Label Text="{loc:Translate Key='Telegram'}" />
-                <Entry
-                    Placeholder="@username"
-                    Text="{Binding TelegramUsername}" />
+                <!-- Telegram и Max заполняются позже в профиле мастера: при создании профиля их не спрашиваем. -->
                 <Label
                     FontSize="12"
                     LineBreakMode="WordWrap"
-                    Text="{loc:Translate Key='Необязательно. Используется для уведомлений в Telegram.'}"
+                    Text="{loc:Translate Key='Telegram и Max можно будет заполнить позже в профиле мастера.'}"
                     TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
-                <Label
-                    FontSize="12"
-                    IsVisible="{Binding HasTelegramUsernameError}"
-                    LineBreakMode="WordWrap"
-                    Text="{Binding TelegramUsernameError}"
-                    TextColor="{AppThemeBinding Light={StaticResource Destructive}, Dark={StaticResource DestructiveDark}}" />
-
-                <!-- Max необязателен: имя нужно для уведомлений, владение им здесь не проверяется. -->
-                <Label Text="{loc:Translate Key='Max'}" />
-                <Entry
-                    Placeholder="@username"
-                    Text="{Binding MaxUsername}" />
-                <Label
-                    FontSize="12"
-                    LineBreakMode="WordWrap"
-                    Text="{loc:Translate Key='Необязательно. Используется для уведомлений в Max.'}"
-                    TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
-                <Label
-                    FontSize="12"
-                    IsVisible="{Binding HasMaxUsernameError}"
-                    LineBreakMode="WordWrap"
-                    Text="{Binding MaxUsernameError}"
-                    TextColor="{AppThemeBinding Light={StaticResource Destructive}, Dark={StaticResource DestructiveDark}}" />
 
                 <HorizontalStackLayout Spacing="2">
                     <Label Text="{loc:Translate Key='Как вас представить'}" />

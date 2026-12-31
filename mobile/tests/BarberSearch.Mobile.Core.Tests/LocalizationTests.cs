@@ -56,6 +56,19 @@ public sealed class LocalizationTests
     }
 
     [Fact]
+    public void RegistrationAndOnboardingNotes_English_AreTranslated()
+    {
+        using var _ = UseLocale(Locale.En);
+
+        Assert.Equal(
+            "You only need a name, email and password to sign up. The rest of your profile — including phone, Telegram and Max — can be completed after successful registration.",
+            Loc.T("Для регистрации нужны только имя, email и пароль. Остальные данные профиля, включая телефон, Telegram и Max, можно будет заполнить после успешной регистрации."));
+        Assert.Equal(
+            "Telegram and Max can be completed later in your barber profile.",
+            Loc.T("Telegram и Max можно будет заполнить позже в профиле мастера."));
+    }
+
+    [Fact]
     public void HairServiceGroupTexts_English_UseWebWording()
     {
         using var _ = UseLocale(Locale.En);

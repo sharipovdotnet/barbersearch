@@ -115,5 +115,7 @@
   "Используется для уведомлений в Telegram.": "Used for Telegram notifications.",
   "Используется для уведомлений в Max.": "Used for Max notifications.",
   "Имя Telegram — от 5 до 32 символов: латинские буквы, цифры и подчёркивание.": "A Telegram username must be 5 to 32 characters: Latin letters, digits and underscores.",
-  "Имя Max — от 5 до 32 символов: латинские буквы, цифры и подчёркивание.": "A Max username must be 5 to 32 characters: Latin letters, digits and underscores."
+  "Имя Max — от 5 до 32 символов: латинские буквы, цифры и подчёркивание.": "A Max username must be 5 to 32 characters: Latin letters, digits and underscores.",
+  "Для регистрации нужны только имя, email и пароль. Остальные данные профиля, включая телефон, Telegram и Max, можно будет заполнить после успешной регистрации.": "To register, you only need a name, email and password. The rest of your profile data, including your phone, Telegram and Max, can be filled in after you successfully register.",
+  "Для регистрации нужны только имя, email и пароль. Остальные данные профиля мастера, включая телефон, Telegram и Max, можно будет заполнить после успешной регистрации.": "To register, you only need a name, email and password. The rest of your barber profile data, including your phone, Telegram and Max, can be filled in after you successfully register."
 }
