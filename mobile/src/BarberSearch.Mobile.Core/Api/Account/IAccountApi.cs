@@ -42,7 +42,7 @@ public interface IAccountApi
     Task<MyProfileResponse> GetMyProfileAsync(CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Заменяет имя, фамилию, телефон и аватар профиля.
+    /// Заменяет имя, фамилию, телефон, аватар и имена пользователя Telegram и MAX.
     /// </summary>
     /// <remarks>
     /// Тело заменяется целиком, поэтому <paramref name="avatarUrl"/> передаётся обратно как
@@ -60,6 +60,14 @@ public interface IAccountApi
     /// прежнего безусловного поведения. При расхождении сервер отвечает <c>409</c> с
     /// расширением <c>current</c>, а при уже применённых данных — успехом без записи.
     /// </param>
+    /// <param name="telegramUsername">
+    /// Имя пользователя Telegram: <c>null</c> — не менять, пустая строка — снять, иначе
+    /// канонический адрес доставки уведомлений.
+    /// </param>
+    /// <param name="maxUsername">
+    /// Имя пользователя MAX: <c>null</c> — не менять, пустая строка — снять, иначе
+    /// канонический адрес доставки уведомлений.
+    /// </param>
     [SuppressMessage(
         "Design",
         "CA1068",
@@ -71,7 +79,9 @@ public interface IAccountApi
         string? phoneNumber,
         string? avatarUrl,
         CancellationToken cancellationToken = default,
-        DateTimeOffset? expectedUpdatedAt = null);
+        DateTimeOffset? expectedUpdatedAt = null,
+        string? telegramUsername = null,
+        string? maxUsername = null);
 
     /// <summary>
     /// Меняет пароль текущего пользователя.

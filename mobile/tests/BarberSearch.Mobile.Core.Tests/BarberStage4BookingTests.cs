@@ -1289,7 +1289,9 @@ public sealed class BarberStage4BookingTests
             string? phoneNumber,
             string? avatarUrl,
             CancellationToken cancellationToken = default,
-            DateTimeOffset? expectedUpdatedAt = null) =>
+            DateTimeOffset? expectedUpdatedAt = null,
+            string? telegramUsername = null,
+             string? maxUsername = null) =>
             throw new NotSupportedException("Карточка не правит профиль аккаунта.");
 
         public Task ChangePasswordAsync(

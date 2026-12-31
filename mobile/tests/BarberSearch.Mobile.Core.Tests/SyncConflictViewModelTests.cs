@@ -79,11 +79,16 @@ public sealed class SyncConflictViewModelTests
     {
         var operation = Operation(
             OutboxOperationKind.ProfileUpdate,
-            serverJson: ProfileJson(avatarUrl: "https://example.test/avatar.jpg"),
+            serverJson: ProfileJson(
+                avatarUrl: "https://example.test/avatar.jpg",
+                telegramUsername: "server_tg",
+                maxUsername: "server_max"),
             payloadJson: OutboxOperations.UpdateProfile(
                 "Анна",
                 "Клиентова",
-                "+79000000000").PayloadJson);
+                "+79000000000",
+                telegramUsername: "local_tg",
+                maxUsername: "local_max").PayloadJson);
         var harness = new Harness(operation);
 
         await harness.ViewModel.InitializeAsync(operation.Id);
@@ -94,17 +99,21 @@ public sealed class SyncConflictViewModelTests
         Assert.Equal(
             "Профиль изменился на сервере, пока приложение было без сети.",
             viewModel.Description);
-        Assert.Equal(4, viewModel.ServerFields.Count);
+        Assert.Equal(6, viewModel.ServerFields.Count);
         Assert.Equal("Анна", Field(viewModel.ServerFields, "Имя"));
         Assert.Equal("Клиентова", Field(viewModel.ServerFields, "Фамилия"));
         Assert.Equal("+79000000000", Field(viewModel.ServerFields, "Телефон"));
         Assert.Equal(
             "https://example.test/avatar.jpg",
             Field(viewModel.ServerFields, "Аватар"));
-        Assert.Equal(3, viewModel.LocalFields.Count);
+        Assert.Equal("server_tg", Field(viewModel.ServerFields, "Telegram"));
+        Assert.Equal("server_max", Field(viewModel.ServerFields, "Max"));
+        Assert.Equal(5, viewModel.LocalFields.Count);
         Assert.Equal("Анна", Field(viewModel.LocalFields, "Имя"));
         Assert.Equal("Клиентова", Field(viewModel.LocalFields, "Фамилия"));
         Assert.Equal("+79000000000", Field(viewModel.LocalFields, "Телефон"));
+        Assert.Equal("local_tg", Field(viewModel.LocalFields, "Telegram"));
+        Assert.Equal("local_max", Field(viewModel.LocalFields, "Max"));
         Assert.True(viewModel.CanRetryMine);
         Assert.True(viewModel.CanEdit);
         Assert.False(viewModel.CanDeleteAnyway);
@@ -122,6 +131,8 @@ public sealed class SyncConflictViewModelTests
 
         Assert.Equal("Не указан", Field(harness.ViewModel.ServerFields, "Телефон"));
         Assert.Equal("Не указан", Field(harness.ViewModel.ServerFields, "Аватар"));
+        Assert.Equal("Не указан", Field(harness.ViewModel.ServerFields, "Telegram"));
+        Assert.Equal("Не указан", Field(harness.ViewModel.ServerFields, "Max"));
     }
 
     [Fact]
@@ -735,7 +746,9 @@ public sealed class SyncConflictViewModelTests
 
     private static string ProfileJson(
         string? phoneNumber = "+79000000000",
-        string? avatarUrl = null) =>
+        string? avatarUrl = null,
+        string? telegramUsername = null,
+        string? maxUsername = null) =>
         JsonSerializer.Serialize(
             new MyProfileResponse(
                 OwnerId,
@@ -754,9 +767,9 @@ public sealed class SyncConflictViewModelTests
                 PhotoModerationStatus.Approved,
                 null,
                 ServerVersion,
-                TelegramUsername: null,
+                TelegramUsername: telegramUsername,
                 IsTelegramUsernameVerified: false,
-                MaxUsername: null),
+                MaxUsername: maxUsername),
             ApiJson.Options);
 
     private static string BookingJson(

@@ -112,6 +112,9 @@ public sealed class AccountApiTests
         Assert.False(profile.IsAvatarBlocked);
         Assert.Equal(PhotoModerationStatus.Approved, profile.AvatarModerationStatus);
         Assert.Null(profile.AvatarRejectionReason);
+        Assert.Equal("ivan_barber", profile.TelegramUsername);
+        Assert.True(profile.IsTelegramUsernameVerified);
+        Assert.Equal("ivan_max", profile.MaxUsername);
         Assert.Equal("/api/v1/users/me", handler.LastRequestUri!.AbsolutePath);
     }
 
@@ -151,6 +154,9 @@ public sealed class AccountApiTests
 
         // Пустой телефон уходит как null: пустая строка стёрла бы номер иначе, чем «не задан».
         Assert.Equal(JsonValueKind.Null, root.GetProperty("phoneNumber").ValueKind);
+        // Имена мессенджеров не переданы — null значит «не менять».
+        Assert.Equal(JsonValueKind.Null, root.GetProperty("telegramUsername").ValueKind);
+        Assert.Equal(JsonValueKind.Null, root.GetProperty("maxUsername").ValueKind);
 
         var parsed = JsonSerializer.Deserialize<UpdateUserProfileRequest>(handler.LastBody!, ApiJson.Options);
 
@@ -159,6 +165,35 @@ public sealed class AccountApiTests
         Assert.Equal("Клиентова", parsed.LastName);
         Assert.Null(parsed.PhoneNumber);
         Assert.Equal(AvatarUrl, parsed.AvatarUrl);
+    }
+
+    [Fact]
+    public async Task UpdateProfileAsync_WithUsernames_SendsFieldsInBody()
+    {
+        var handler = new StubHandler(HttpStatusCode.NoContent);
+        using var httpClient = new HttpClient(handler) { BaseAddress = new Uri("http://localhost:5243/") };
+        var api = new AccountApi(httpClient);
+
+        await api.UpdateProfileAsync(
+            Guid.Parse(UserId),
+            "Ева",
+            "Клиентова",
+            null,
+            AvatarUrl,
+            telegramUsername: "new_tg",
+            maxUsername: string.Empty);
+
+        using var document = JsonDocument.Parse(handler.LastBody!);
+        var root = document.RootElement;
+
+        Assert.Equal("new_tg", root.GetProperty("telegramUsername").GetString());
+        Assert.Equal(string.Empty, root.GetProperty("maxUsername").GetString());
+
+        var parsed = JsonSerializer.Deserialize<UpdateUserProfileRequest>(handler.LastBody!, ApiJson.Options);
+
+        Assert.NotNull(parsed);
+        Assert.Equal("new_tg", parsed.TelegramUsername);
+        Assert.Equal(string.Empty, parsed.MaxUsername);
     }
 
     [Fact]
@@ -588,7 +623,10 @@ public sealed class AccountApiTests
           "lastLoginAt": {{lastLogin}},
           "isAvatarBlocked": false,
           "avatarModerationStatus": "Approved",
-          "avatarRejectionReason": null
+          "avatarRejectionReason": null,
+          "telegramUsername": "ivan_barber",
+          "isTelegramUsernameVerified": true,
+          "maxUsername": "ivan_max"
         }
         """;
 

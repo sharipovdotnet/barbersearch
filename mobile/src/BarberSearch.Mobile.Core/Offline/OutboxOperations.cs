@@ -107,22 +107,32 @@ public static class OutboxOperations
             Serialize(new SupportRequestCreatePayload(topic, message)));
 
     /// <summary>
-    /// Сохраняет имя, фамилию и телефон профиля.
+    /// Сохраняет имя, фамилию, телефон и имена пользователя Telegram и MAX.
     /// </summary>
     /// <param name="firstName">Имя.</param>
     /// <param name="lastName">Фамилия.</param>
     /// <param name="phoneNumber">Телефон либо <c>null</c>.</param>
     /// <param name="expectedUpdatedAt">Версия профиля, которую пользователь видел, либо <c>null</c>.</param>
+    /// <param name="telegramUsername">Имя Telegram: <c>null</c> — не менять, пустая строка — снять.</param>
+    /// <param name="maxUsername">Имя MAX: <c>null</c> — не менять, пустая строка — снять.</param>
     /// <returns>Запрос для <see cref="IOutbox.EnqueueAsync"/>.</returns>
     public static OutboxEnqueueRequest UpdateProfile(
         string firstName,
         string lastName,
         string? phoneNumber,
-        DateTimeOffset? expectedUpdatedAt = null) =>
+        DateTimeOffset? expectedUpdatedAt = null,
+        string? telegramUsername = null,
+        string? maxUsername = null) =>
         new(
             OutboxOperationKind.ProfileUpdate,
             OutboxEntityKeys.Profile,
-            Serialize(new ProfileUpdatePayload(firstName, lastName, phoneNumber, expectedUpdatedAt)));
+            Serialize(new ProfileUpdatePayload(
+                firstName,
+                lastName,
+                phoneNumber,
+                expectedUpdatedAt,
+                telegramUsername,
+                maxUsername)));
 
     /// <summary>
     /// Создаёт офлайн-заявку на запись с ценой выбранной услуги.

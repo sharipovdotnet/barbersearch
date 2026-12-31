@@ -363,8 +363,9 @@ export function isSessionUser(value: unknown): value is SessionUser {
 /**
  * Профиль кабинета: имя, телефон, роль и подтверждения.
  *
- * `phoneNumber`, `avatarUrl` и `lastLoginAt` контракт допускает `null`; остальные
- * строки обязательны. `isAvatarBlocked` и `avatarModerationStatus` — обязательные
+ * `phoneNumber`, `avatarUrl`, `lastLoginAt`, `telegramUsername` и `maxUsername` контракт
+ * допускает `null`; остальные строки обязательны. `isAvatarBlocked`, `isTelegramUsernameVerified`
+ * и `avatarModerationStatus` — обязательные
  * поля: без них шапка и кабинет не знают, можно ли рендерить сырой `avatarUrl`;
  * `avatarRejectionReason` — `null` или текст администратора. Даты не разбираются —
  * как и в других guard'ах, строка остаётся строкой.
@@ -381,6 +382,9 @@ export function isMyProfile(value: unknown): value is MyProfile {
     isBoolean(value.isAvatarBlocked) &&
     isPhotoModerationStatus(value.avatarModerationStatus) &&
     isNullableString(value.avatarRejectionReason) &&
+    isNullableString(value.telegramUsername) &&
+    isBoolean(value.isTelegramUsernameVerified) &&
+    isNullableString(value.maxUsername) &&
     isUserRole(value.role) &&
     (value.barberProfileId === null || isNonEmptyString(value.barberProfileId)) &&
     isBoolean(value.isEmailVerified) &&

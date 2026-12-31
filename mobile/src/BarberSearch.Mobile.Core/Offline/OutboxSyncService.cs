@@ -13,6 +13,7 @@ using BarberSearch.Mobile.Core.Api.Favorites;
 using BarberSearch.Mobile.Core.Api.Reviews;
 using BarberSearch.Mobile.Core.Api.Support;
 using BarberSearch.Mobile.Core.Auth;
+using BarberSearch.Mobile.Core.Formatting;
 
 namespace BarberSearch.Mobile.Core.Offline;
 
@@ -1153,7 +1154,9 @@ public sealed class OutboxSyncService : IOutboxSync, IDisposable
                     payload.PhoneNumber,
                     profile.AvatarUrl,
                     cancellationToken,
-                    payload.ExpectedUpdatedAt)
+                    payload.ExpectedUpdatedAt,
+                    payload.TelegramUsername,
+                    payload.MaxUsername)
                 .ConfigureAwait(false);
 
             return ExecutionResult.Success();
@@ -1503,7 +1506,9 @@ public sealed class OutboxSyncService : IOutboxSync, IDisposable
                     {
                         if (string.Equals(profileCurrent.FirstName, profileUpdate.FirstName, StringComparison.Ordinal)
                             && string.Equals(profileCurrent.LastName, profileUpdate.LastName, StringComparison.Ordinal)
-                            && string.Equals(profileCurrent.PhoneNumber, profileUpdate.PhoneNumber, StringComparison.Ordinal))
+                            && string.Equals(profileCurrent.PhoneNumber, profileUpdate.PhoneNumber, StringComparison.Ordinal)
+                            && TelegramUsernameMatches(profileUpdate.TelegramUsername, profileCurrent.TelegramUsername)
+                            && MaxUsernameMatches(profileUpdate.MaxUsername, profileCurrent.MaxUsername))
                         {
                             return ExecutionResult.Success();
                         }
@@ -1879,6 +1884,34 @@ public sealed class OutboxSyncService : IOutboxSync, IDisposable
             ? ExecutionResult.Retryable(401, "auth.401", codes)
             : ExecutionResult.UnauthorizedSession(401, "auth.401", codes);
     }
+
+    /// <summary>
+    /// Совпадает ли желаемое имя Telegram с серверным: <c>null</c> значит «не менять» и
+    /// совпадает всегда, пустая строка — снятое имя.
+    /// </summary>
+    /// <param name="update">Значение из payload операции.</param>
+    /// <param name="current">Значение из снимка сервера.</param>
+    /// <returns><c>true</c>, если сохранение уже применено.</returns>
+    private static bool TelegramUsernameMatches(string? update, string? current) =>
+        update is null
+        || string.Equals(
+            TelegramUsernameInput.Normalize(update),
+            TelegramUsernameInput.Normalize(current),
+            StringComparison.Ordinal);
+
+    /// <summary>
+    /// Совпадает ли желаемое имя MAX с серверным: <c>null</c> значит «не менять» и
+    /// совпадает всегда, пустая строка — снятое имя.
+    /// </summary>
+    /// <param name="update">Значение из payload операции.</param>
+    /// <param name="current">Значение из снимка сервера.</param>
+    /// <returns><c>true</c>, если сохранение уже применено.</returns>
+    private static bool MaxUsernameMatches(string? update, string? current) =>
+        update is null
+        || string.Equals(
+            MaxUsernameInput.Normalize(update),
+            MaxUsernameInput.Normalize(current),
+            StringComparison.Ordinal);
 
     /// <summary>
     /// Проверяет наличие публичного кода в ответе.

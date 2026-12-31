@@ -36,6 +36,15 @@ export type MyProfile = {
   avatarModerationStatus: PhotoModerationStatus
   /** Причина отказа администратора; `null`, пока кадр не отклонён. */
   avatarRejectionReason: string | null
+  /**
+   * Имя Telegram в каноническом виде либо `null`, если оно не задано.
+   * Личное имя владельца: приходит только в собственном кабинете.
+   */
+  telegramUsername: string | null
+  /** Подтверждено ли владение текущим именем Telegram через бота; смена имени сбрасывает флаг. */
+  isTelegramUsernameVerified: boolean
+  /** Имя MAX в каноническом виде либо `null`; подтверждения владения у MAX нет. */
+  maxUsername: string | null
   role: MyProfileRole
   barberProfileId: string | null
   isEmailVerified: boolean
@@ -53,6 +62,13 @@ export type UpdateMyProfileInput = {
    * в том числе только что загруженный карточкой аватара: иначе имя стёрло бы фото.
    */
   avatarUrl: string | null
+  /**
+   * `null` (или отсутствие поля) — не менять сохранённое имя, `''` — явно очистить,
+   * иначе новое имя в каноническом виде. Старый клиент, не знающий поле, ничего не затирает.
+   */
+  telegramUsername?: string | null
+  /** Те же правила, что у `telegramUsername`; у MAX нет флага подтверждения. */
+  maxUsername?: string | null
 }
 
 /** Русские подписи ролей: значения из API остаются английскими. */
@@ -89,6 +105,8 @@ export async function fetchMyProfile(signal?: AbortSignal): Promise<MyProfile> {
  *
  * `avatarUrl` отправляется как есть: поле nullable, и `null` очистил бы уже
  * установленный аватар.
+ * `telegramUsername` и `maxUsername` — независимые поля: `null` означает «не менять»,
+ * `''` — очистить, иначе уходит нормализованное имя.
  */
 export async function updateMyProfile(
   id: string,

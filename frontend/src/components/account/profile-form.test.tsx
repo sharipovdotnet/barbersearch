@@ -9,7 +9,15 @@ import {
 import { ProfileForm } from '@/components/account/profile-form'
 import { ApiError } from '@/lib/api'
 import { FIELD_LIMITS } from '@/lib/field-limits'
+import {
+  MAX_USERNAME_HINT,
+  MAX_USERNAME_INVALID_MESSAGE,
+} from '@/lib/max-username'
 import type { MyProfile, UpdateMyProfileInput } from '@/lib/my-profile'
+import {
+  TELEGRAM_USERNAME_HINT,
+  TELEGRAM_USERNAME_INVALID_MESSAGE,
+} from '@/lib/telegram-username'
 
 /**
  * Форма профиля: сохранение только изменённого, клиентская проверка имён и
@@ -30,6 +38,9 @@ const PROFILE: MyProfile = {
   isAvatarBlocked: false,
   avatarModerationStatus: 'Approved',
   avatarRejectionReason: null,
+  telegramUsername: 'eva_tg',
+  isTelegramUsernameVerified: true,
+  maxUsername: 'eva_max',
   role: 'Customer',
   barberProfileId: null,
   isEmailVerified: true,
@@ -43,6 +54,11 @@ function renderForm(profile: MyProfile = PROFILE) {
     async (input: UpdateMyProfileInput): Promise<MyProfile> => ({
       ...profile,
       ...input,
+      telegramUsername: applyUsernameUpdate(
+        profile.telegramUsername,
+        input.telegramUsername
+      ),
+      maxUsername: applyUsernameUpdate(profile.maxUsername, input.maxUsername),
     })
   )
 
@@ -63,6 +79,18 @@ function renderForm(profile: MyProfile = PROFILE) {
   )
 
   return { save }
+}
+
+/** Ответ мока повторяет домен: `null` — не менять, `''` — очистить. */
+function applyUsernameUpdate(
+  current: string | null,
+  update: string | null | undefined
+): string | null {
+  if (update === undefined || update === null) {
+    return current
+  }
+
+  return update === '' ? null : update
 }
 
 describe('ProfileForm', () => {
@@ -125,6 +153,8 @@ describe('ProfileForm', () => {
       lastName: 'Кузнецова',
       phoneNumber: '+79991112233',
       avatarUrl: null,
+      telegramUsername: null,
+      maxUsername: null,
     })
     expect(await screen.findByRole('status')).toHaveTextContent(
       'Изменения сохранены.'
@@ -191,6 +221,8 @@ describe('ProfileForm', () => {
       lastName: 'Кузнецова',
       phoneNumber: null,
       avatarUrl: null,
+      telegramUsername: null,
+      maxUsername: null,
     })
   })
 
@@ -209,7 +241,156 @@ describe('ProfileForm', () => {
       lastName: 'Кузнецова',
       phoneNumber: null,
       avatarUrl: null,
+      telegramUsername: null,
+      maxUsername: null,
     })
+  })
+
+  it('показывает необязательные поля Telegram и Max из профиля', () => {
+    renderForm()
+
+    expect(screen.getByLabelText('Telegram')).toHaveValue('eva_tg')
+    expect(screen.getByLabelText('Telegram')).toHaveAttribute(
+      'placeholder',
+      '@username'
+    )
+    expect(screen.getByText(TELEGRAM_USERNAME_HINT)).toBeInTheDocument()
+    expect(screen.getByLabelText('Max')).toHaveValue('eva_max')
+    expect(screen.getByLabelText('Max')).toHaveAttribute(
+      'placeholder',
+      '@username'
+    )
+    expect(screen.getByText(MAX_USERNAME_HINT)).toBeInTheDocument()
+  })
+
+  it('включает сохранение при правке имени Telegram или Max и отменяет правку', async () => {
+    const user = userEvent.setup()
+    renderForm()
+    const submit = screen.getByRole('button', { name: 'Сохранить' })
+
+    await user.type(screen.getByLabelText('Telegram'), '_new')
+    expect(submit).toBeEnabled()
+
+    await user.click(screen.getByRole('button', { name: 'Отменить' }))
+    expect(screen.getByLabelText('Telegram')).toHaveValue('eva_tg')
+    expect(submit).toBeDisabled()
+
+    await user.type(screen.getByLabelText('Max'), '_new')
+    expect(submit).toBeEnabled()
+  })
+
+  it('неверные имена Telegram и Max: ошибки у полей, запросов нет', async () => {
+    const user = userEvent.setup()
+    const { save } = renderForm()
+
+    fireEvent.change(screen.getByLabelText('Telegram'), {
+      target: { value: 'тим' },
+    })
+    fireEvent.change(screen.getByLabelText('Max'), {
+      target: { value: 'макс' },
+    })
+    await user.click(screen.getByRole('button', { name: 'Сохранить' }))
+
+    expect(screen.getByText(TELEGRAM_USERNAME_INVALID_MESSAGE)).toHaveAttribute(
+      'id',
+      'profile-telegram-username-error'
+    )
+    expect(screen.getByText(MAX_USERNAME_INVALID_MESSAGE)).toHaveAttribute(
+      'id',
+      'profile-max-username-error'
+    )
+    expect(save).not.toHaveBeenCalled()
+  })
+
+  it('нормализует новые имена Telegram и Max в PUT', async () => {
+    const user = userEvent.setup()
+    const { save } = renderForm()
+
+    fireEvent.change(screen.getByLabelText('Telegram'), {
+      target: { value: '  @New_Tg  ' },
+    })
+    fireEvent.change(screen.getByLabelText('Max'), {
+      target: { value: 'New_Max' },
+    })
+    await user.click(screen.getByRole('button', { name: 'Сохранить' }))
+
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(1))
+    expect(save).toHaveBeenCalledWith({
+      firstName: 'Мария',
+      lastName: 'Кузнецова',
+      phoneNumber: '+79991234567',
+      avatarUrl: null,
+      telegramUsername: 'new_tg',
+      maxUsername: 'new_max',
+    })
+  })
+
+  it('намеренно очищенные имена уходят пустой строкой', async () => {
+    const user = userEvent.setup()
+    const { save } = renderForm()
+    const telegram = screen.getByLabelText('Telegram')
+    const max = screen.getByLabelText('Max')
+
+    fireEvent.change(telegram, { target: { value: '' } })
+    fireEvent.change(max, { target: { value: '' } })
+    await user.click(screen.getByRole('button', { name: 'Сохранить' }))
+
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(1))
+    expect(save).toHaveBeenCalledWith({
+      firstName: 'Мария',
+      lastName: 'Кузнецова',
+      phoneNumber: '+79991234567',
+      avatarUrl: null,
+      telegramUsername: '',
+      maxUsername: '',
+    })
+    await screen.findByRole('status')
+    expect(telegram).toHaveValue('')
+    expect(max).toHaveValue('')
+  })
+
+  it('показывает серверную ошибку Telegram у поля', async () => {
+    const user = userEvent.setup()
+    const { save } = renderForm()
+
+    save.mockRejectedValueOnce(
+      new ApiError(
+        400,
+        { errorCodes: ['user.updateProfile.telegramUsername'] },
+        'Invalid telegram username.'
+      )
+    )
+
+    fireEvent.change(screen.getByLabelText('Telegram'), {
+      target: { value: '@new_tg' },
+    })
+    await user.click(screen.getByRole('button', { name: 'Сохранить' }))
+
+    expect(
+      await screen.findByText(TELEGRAM_USERNAME_INVALID_MESSAGE)
+    ).toHaveAttribute('id', 'profile-telegram-username-error')
+  })
+
+  it('показывает серверную ошибку Max у поля', async () => {
+    const user = userEvent.setup()
+    const { save } = renderForm()
+
+    save.mockRejectedValueOnce(
+      new ApiError(
+        400,
+        { errorCodes: ['user.updateProfile.maxUsername'] },
+        'Invalid max username.'
+      )
+    )
+
+    fireEvent.change(screen.getByLabelText('Max'), {
+      target: { value: '@new_max' },
+    })
+    await user.click(screen.getByRole('button', { name: 'Сохранить' }))
+
+    expect(
+      await screen.findByText(MAX_USERNAME_INVALID_MESSAGE)
+    ).toHaveAttribute('id', 'profile-max-username-error')
   })
 
   it('показывает серверную ошибку имени у поля', async () => {

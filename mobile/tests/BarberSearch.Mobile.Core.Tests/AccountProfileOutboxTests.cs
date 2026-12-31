@@ -90,6 +90,101 @@ public sealed class AccountProfileOutboxTests
     }
 
     [Fact]
+    public async Task SaveAsync_WithOutbox_QueuesUsernameChanges()
+    {
+        var harness = new Harness();
+        harness.AccountApi.Profile = () => Task.FromResult(ProfileOf(telegramUsername: "old_tg"));
+        await harness.ViewModel.InitializeAsync();
+
+        harness.ViewModel.FirstName = "Анна";
+        harness.ViewModel.TelegramUsername = "  @New_Tg  ";
+
+        await harness.ViewModel.SaveCommand.ExecuteAsync(null);
+
+        var operation = Assert.Single(await harness.Store.GetOperationsAsync(OwnerId));
+        var payload = JsonSerializer.Deserialize<ProfileUpdatePayload>(
+            operation.PayloadJson,
+            ApiJson.Options);
+
+        Assert.NotNull(payload);
+        Assert.Equal("new_tg", payload!.TelegramUsername);
+        // MAX не трогали: null — «не менять», а не «стереть».
+        Assert.Null(payload.MaxUsername);
+        Assert.Equal("new_tg", harness.ViewModel.TelegramUsername);
+        Assert.False(harness.ViewModel.IsDirty);
+    }
+
+    [Fact]
+    public async Task SaveAsync_WithOutbox_ClearsUsernameWithEmptyString()
+    {
+        var harness = new Harness();
+        harness.AccountApi.Profile = () => Task.FromResult(
+            ProfileOf(telegramUsername: "old_tg", maxUsername: "old_max"));
+        await harness.ViewModel.InitializeAsync();
+
+        harness.ViewModel.TelegramUsername = "   ";
+        harness.ViewModel.MaxUsername = string.Empty;
+
+        await harness.ViewModel.SaveCommand.ExecuteAsync(null);
+
+        var payload = JsonSerializer.Deserialize<ProfileUpdatePayload>(
+            Assert.Single(await harness.Store.GetOperationsAsync(OwnerId)).PayloadJson,
+            ApiJson.Options);
+
+        Assert.NotNull(payload);
+        Assert.Equal(string.Empty, payload!.TelegramUsername);
+        Assert.Equal(string.Empty, payload.MaxUsername);
+    }
+
+    [Fact]
+    public async Task InitializeAsync_WithPendingUsernames_AppliesThemToForm()
+    {
+        var harness = new Harness();
+
+        var enqueued = await harness.Outbox.EnqueueAsync(
+            OutboxOperations.UpdateProfile(
+                "Ева",
+                "Клиентова",
+                "+79000000003",
+                telegramUsername: "pending_tg",
+                maxUsername: "pending_max"));
+        Assert.Equal(OutboxOperationOutcome.Enqueued, enqueued.Outcome);
+
+        await harness.ViewModel.InitializeAsync();
+
+        Assert.Equal("pending_tg", harness.ViewModel.TelegramUsername);
+        Assert.Equal("pending_max", harness.ViewModel.MaxUsername);
+        Assert.False(harness.ViewModel.IsDirty);
+    }
+
+    [Fact]
+    public async Task SaveAsync_WithOutboxResave_KeepsUsernameIntent()
+    {
+        var harness = new Harness();
+        harness.AccountApi.Profile = () => Task.FromResult(
+            ProfileOf(telegramUsername: "old_tg", maxUsername: "old_max"));
+        await harness.ViewModel.InitializeAsync();
+
+        harness.ViewModel.FirstName = "Анна";
+        harness.ViewModel.TelegramUsername = "new_tg";
+        harness.ViewModel.MaxUsername = "new_max";
+        await harness.ViewModel.SaveCommand.ExecuteAsync(null);
+
+        // Первая операция ещё не подтверждена сервером; повторное сохранение сливается с ней,
+        // но намерение по именам не должно превратиться в «не менять».
+        harness.ViewModel.LastName = "Новая";
+        await harness.ViewModel.SaveCommand.ExecuteAsync(null);
+
+        var payload = JsonSerializer.Deserialize<ProfileUpdatePayload>(
+            Assert.Single(await harness.Store.GetOperationsAsync(OwnerId)).PayloadJson,
+            ApiJson.Options);
+
+        Assert.NotNull(payload);
+        Assert.Equal("new_tg", payload!.TelegramUsername);
+        Assert.Equal("new_max", payload.MaxUsername);
+    }
+
+    [Fact]
     public async Task EnqueueAsync_ProfileUpdateWithBaseVersion_PreservesVersionOnMerge()
     {
         var harness = new Harness();
@@ -399,7 +494,9 @@ public sealed class AccountProfileOutboxTests
     private static MyProfileResponse ProfileOf(
         string firstName = "Ева",
         string lastName = "Клиентова",
-        string? phoneNumber = "+79000000003") =>
+        string? phoneNumber = "+79000000003",
+        string? telegramUsername = null,
+        string? maxUsername = null) =>
         new(
             OwnerId,
             UserEmail,
@@ -417,9 +514,9 @@ public sealed class AccountProfileOutboxTests
             PhotoModerationStatus.Approved,
             null,
             new DateTimeOffset(2026, 1, 10, 9, 0, 0, TimeSpan.Zero),
-            TelegramUsername: null,
+            TelegramUsername: telegramUsername,
             IsTelegramUsernameVerified: false,
-            MaxUsername: null);
+            MaxUsername: maxUsername);
 
     /// <summary>
     /// Тело сохранения профиля: все четыре поля уходят в <c>PUT</c> прямого пути.
@@ -429,7 +526,9 @@ public sealed class AccountProfileOutboxTests
         string FirstName,
         string LastName,
         string? PhoneNumber,
-        string? AvatarUrl);
+        string? AvatarUrl,
+        string? TelegramUsername,
+        string? MaxUsername);
 
     /// <summary>
     /// Собранный экран: очередь в памяти, настоящий ридер поверх кэша и фальшивый API.
@@ -587,9 +686,18 @@ public sealed class AccountProfileOutboxTests
             string? phoneNumber,
             string? avatarUrl,
             CancellationToken cancellationToken = default,
-            DateTimeOffset? expectedUpdatedAt = null)
+            DateTimeOffset? expectedUpdatedAt = null,
+            string? telegramUsername = null,
+            string? maxUsername = null)
         {
-            UpdateRequests.Add(new UpdateRequest(userId, firstName, lastName, phoneNumber, avatarUrl));
+            UpdateRequests.Add(new UpdateRequest(
+                userId,
+                firstName,
+                lastName,
+                phoneNumber,
+                avatarUrl,
+                telegramUsername,
+                maxUsername));
 
             return Update();
         }

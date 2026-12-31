@@ -2361,7 +2361,9 @@ public sealed class ProfileViewModelTests
             string? phoneNumber,
             string? avatarUrl,
             CancellationToken cancellationToken = default,
-            DateTimeOffset? expectedUpdatedAt = null) =>
+            DateTimeOffset? expectedUpdatedAt = null,
+            string? telegramUsername = null,
+             string? maxUsername = null) =>
             throw new NotSupportedException("Хаб профиля не сохраняет личные данные.");
 
         public Task ChangePasswordAsync(

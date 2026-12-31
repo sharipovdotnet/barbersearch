@@ -21,7 +21,9 @@ import {
   type MyProfile,
   type UpdateMyProfileInput,
 } from '@/lib/my-profile'
+import { maxUsernameUpdateValue } from '@/lib/max-username'
 import type { PhotoModerationStatus } from '@/lib/photo-moderation'
+import { telegramUsernameUpdateValue } from '@/lib/telegram-username'
 
 /**
  * Общий профиль приложения: один `GET users/me` на авторизованную загрузку.
@@ -186,7 +188,10 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
     }
   }, [load, reset, sessionStatus, userId])
 
-  /** `PUT users/{id}/profile` заменяет поле целиком: текущий `avatarUrl` возвращаем. */
+  /**
+   * `PUT users/{id}/profile` заменяет поля целиком: текущий `avatarUrl` возвращаем.
+   * Имена Telegram и Max необязательны и передаются только явно; `null` — не менять.
+   */
   const save = useCallback(
     async (input: UpdateMyProfileInput): Promise<MyProfile> => {
       const current = stateRef.current.profile
@@ -194,6 +199,42 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
       if (!current || current.id !== userId) {
         throw new Error('Профиль ещё не загружен.')
       }
+
+      // `undefined` — старый вызов, который не знает поле: его не отправляем.
+      // `null` — «не менять», `''` — очистить, иначе каноническое имя.
+      const telegramUpdate =
+        input.telegramUsername === undefined
+          ? undefined
+          : input.telegramUsername === null
+            ? null
+            : telegramUsernameUpdateValue(
+                input.telegramUsername,
+                current.telegramUsername ?? ''
+              )
+      const maxUpdate =
+        input.maxUsername === undefined
+          ? undefined
+          : input.maxUsername === null
+            ? null
+            : maxUsernameUpdateValue(
+                input.maxUsername,
+                current.maxUsername ?? ''
+              )
+
+      const nextTelegramUsername =
+        telegramUpdate === undefined || telegramUpdate === null
+          ? current.telegramUsername
+          : telegramUpdate === ''
+            ? null
+            : telegramUpdate
+      const nextMaxUsername =
+        maxUpdate === undefined || maxUpdate === null
+          ? current.maxUsername
+          : maxUpdate === ''
+            ? null
+            : maxUpdate
+      const isTelegramUsernameChanged =
+        nextTelegramUsername !== current.telegramUsername
 
       // `...current` сохраняет `isAvatarBlocked`: сервер снимает флаг только при
       // реальной смене URL, а сохранение имени его не трогает. Статус модерации
@@ -203,6 +244,13 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
         firstName: input.firstName.trim(),
         lastName: input.lastName.trim(),
         phoneNumber: input.phoneNumber?.trim() || null,
+        telegramUsername: nextTelegramUsername,
+        // Домен сбрасывает подтверждение только при смене канонического имени;
+        // повторная отправка текущего значения и `null` его сохраняют.
+        isTelegramUsernameVerified: isTelegramUsernameChanged
+          ? false
+          : current.isTelegramUsernameVerified,
+        maxUsername: nextMaxUsername,
       }
 
       await updateMyProfile(current.id, {
@@ -210,6 +258,10 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
         lastName: next.lastName,
         phoneNumber: next.phoneNumber,
         avatarUrl: current.avatarUrl,
+        ...(telegramUpdate === undefined
+          ? {}
+          : { telegramUsername: telegramUpdate }),
+        ...(maxUpdate === undefined ? {} : { maxUsername: maxUpdate }),
       })
 
       applyState({

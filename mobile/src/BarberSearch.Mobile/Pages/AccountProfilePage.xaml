@@ -239,6 +239,39 @@
                             Text="{loc:Translate Key='Необязательно. По этому номеру с вами может связаться салон.'}"
                             TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
 
+                        <!-- Имена пользователя мессенджеров необязательны и проверяются общим правилом. -->
+                        <Label Text="{loc:Translate Key='Telegram'}" />
+                        <Entry
+                            Placeholder="@username"
+                            Text="{Binding TelegramUsername}" />
+                        <Label
+                            FontSize="12"
+                            LineBreakMode="WordWrap"
+                            Text="{loc:Translate Key='Необязательно. Используется для уведомлений в Telegram.'}"
+                            TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
+                        <Label
+                            FontSize="12"
+                            IsVisible="{Binding HasTelegramUsernameError}"
+                            LineBreakMode="WordWrap"
+                            Text="{Binding TelegramUsernameError}"
+                            TextColor="{AppThemeBinding Light={StaticResource Destructive}, Dark={StaticResource DestructiveDark}}" />
+
+                        <Label Text="{loc:Translate Key='Max'}" />
+                        <Entry
+                            Placeholder="@username"
+                            Text="{Binding MaxUsername}" />
+                        <Label
+                            FontSize="12"
+                            LineBreakMode="WordWrap"
+                            Text="{loc:Translate Key='Необязательно. Используется для уведомлений в Max.'}"
+                            TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
+                        <Label
+                            FontSize="12"
+                            IsVisible="{Binding HasMaxUsernameError}"
+                            LineBreakMode="WordWrap"
+                            Text="{Binding MaxUsernameError}"
+                            TextColor="{AppThemeBinding Light={StaticResource Destructive}, Dark={StaticResource DestructiveDark}}" />
+
                         <Label
                             FontSize="12"
                             IsVisible="{Binding HasFormError}"

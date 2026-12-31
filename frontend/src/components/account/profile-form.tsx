@@ -23,22 +23,40 @@ import { t, useI18n } from '@/i18n'
 import { ApiError } from '@/lib/api'
 import { describeApiFailure } from '@/lib/errors'
 import { FIELD_LIMITS } from '@/lib/field-limits'
+import {
+  MAX_USERNAME_HINT,
+  MAX_USERNAME_INVALID_MESSAGE,
+  maxUsernameError,
+  maxUsernameUpdateValue,
+} from '@/lib/max-username'
 import type { MyProfile } from '@/lib/my-profile'
 import {
   hasNationalPhoneDigits,
   isValidRussianMobilePhone,
   PHONE_MOBILE_PREFIX,
 } from '@/lib/phone'
+import {
+  TELEGRAM_USERNAME_HINT,
+  TELEGRAM_USERNAME_INVALID_MESSAGE,
+  telegramUsernameError,
+  telegramUsernameUpdateValue,
+} from '@/lib/telegram-username'
 
 /**
  * Личные данные профиля.
  *
- * Редактируются только имя, фамилия и телефон: email — это логин, и он меняется
- * в отдельной карточке «Email» с подтверждением по ссылке. Кнопка сохранения
- * включается только при изменении, чтобы «Сохранить» не выглядело обязательным.
+ * Редактируются имя, фамилия, телефон и необязательные имена Telegram и Max:
+ * email — это логин, и он меняется в отдельной карточке «Email» с подтверждением
+ * по ссылке. Кнопка сохранения включается только при изменении, чтобы
+ * «Сохранить» не выглядело обязательным.
  */
 
-type ProfileField = 'firstName' | 'lastName' | 'phoneNumber'
+type ProfileField =
+  | 'firstName'
+  | 'lastName'
+  | 'phoneNumber'
+  | 'telegramUsername'
+  | 'maxUsername'
 
 type ProfileValues = Record<ProfileField, string>
 
@@ -61,6 +79,8 @@ function toValues(profile: MyProfile): ProfileValues {
     firstName: profile.firstName,
     lastName: profile.lastName,
     phoneNumber: profile.phoneNumber ?? '',
+    telegramUsername: profile.telegramUsername ?? '',
+    maxUsername: profile.maxUsername ?? '',
   }
 }
 
@@ -82,6 +102,18 @@ function validate(values: ProfileValues): ProfileErrors {
     errors.phoneNumber = t(PHONE_INVALID_MESSAGE)
   }
 
+  const telegramError = telegramUsernameError(values.telegramUsername)
+
+  if (telegramError) {
+    errors.telegramUsername = telegramError
+  }
+
+  const maxError = maxUsernameError(values.maxUsername)
+
+  if (maxError) {
+    errors.maxUsername = maxError
+  }
+
   return errors
 }
 
@@ -101,6 +133,20 @@ function describeProfileError(error: unknown): {
     if (error.hasCode('user.updateProfile.phoneNumber')) {
       return { field: 'phoneNumber', message: t(PHONE_INVALID_MESSAGE) }
     }
+
+    if (error.hasCode('user.updateProfile.telegramUsername')) {
+      return {
+        field: 'telegramUsername',
+        message: t(TELEGRAM_USERNAME_INVALID_MESSAGE),
+      }
+    }
+
+    if (error.hasCode('user.updateProfile.maxUsername')) {
+      return {
+        field: 'maxUsername',
+        message: t(MAX_USERNAME_INVALID_MESSAGE),
+      }
+    }
   }
 
   return { message: describeApiFailure(error, 'Не удалось сохранить профиль.') }
@@ -119,9 +165,13 @@ export function ProfileForm({ profile }: { profile: MyProfile }) {
   const isDirty =
     values.firstName !== baseline.firstName ||
     values.lastName !== baseline.lastName ||
-    comparablePhone(values.phoneNumber) !== comparablePhone(baseline.phoneNumber)
+    comparablePhone(values.phoneNumber) !==
+      comparablePhone(baseline.phoneNumber) ||
+    values.telegramUsername !== baseline.telegramUsername ||
+    values.maxUsername !== baseline.maxUsername
 
-  function update(field: ProfileField, value: string) {    setValues((current) => ({ ...current, [field]: value }))
+  function update(field: ProfileField, value: string) {
+    setValues((current) => ({ ...current, [field]: value }))
     setErrors((current) => ({ ...current, [field]: undefined }))
     setFormError(null)
     setAnnouncement(null)
@@ -141,6 +191,8 @@ export function ProfileForm({ profile }: { profile: MyProfile }) {
       firstName: values.firstName.trim(),
       lastName: values.lastName.trim(),
       phoneNumber: values.phoneNumber.trim(),
+      telegramUsername: values.telegramUsername.trim(),
+      maxUsername: values.maxUsername.trim(),
     }
     const nextErrors = validate(trimmed)
 
@@ -165,6 +217,14 @@ export function ProfileForm({ profile }: { profile: MyProfile }) {
         lastName: trimmed.lastName,
         phoneNumber,
         avatarUrl: profile.avatarUrl,
+        telegramUsername: telegramUsernameUpdateValue(
+          trimmed.telegramUsername,
+          baseline.telegramUsername
+        ),
+        maxUsername: maxUsernameUpdateValue(
+          trimmed.maxUsername,
+          baseline.maxUsername
+        ),
       })
       const nextValues = toValues(saved)
 
@@ -267,6 +327,66 @@ export function ProfileForm({ profile }: { profile: MyProfile }) {
                   'Необязательно. По этому номеру с вами может связаться салон.'
                 )}
               </FieldDescription>
+            </Field>
+
+            <Field data-invalid={Boolean(errors.telegramUsername)}>
+              <FieldLabel htmlFor="profile-telegram-username">
+                {t('Telegram')}
+              </FieldLabel>
+              <Input
+                id="profile-telegram-username"
+                name="telegramUsername"
+                type="text"
+                autoComplete="off"
+                spellCheck={false}
+                placeholder={t('@username')}
+                value={values.telegramUsername}
+                disabled={isPending}
+                aria-invalid={Boolean(errors.telegramUsername)}
+                aria-describedby={
+                  errors.telegramUsername
+                    ? 'profile-telegram-username-hint profile-telegram-username-error'
+                    : 'profile-telegram-username-hint'
+                }
+                onChange={(event) =>
+                  update('telegramUsername', event.target.value)
+                }
+              />
+              <FieldDescription id="profile-telegram-username-hint">
+                {t(TELEGRAM_USERNAME_HINT)}
+              </FieldDescription>
+              <FieldError id="profile-telegram-username-error">
+                {errors.telegramUsername}
+              </FieldError>
+            </Field>
+
+            <Field data-invalid={Boolean(errors.maxUsername)}>
+              <FieldLabel htmlFor="profile-max-username">
+                {t('Max')}
+              </FieldLabel>
+              <Input
+                id="profile-max-username"
+                name="maxUsername"
+                type="text"
+                autoComplete="off"
+                spellCheck={false}
+                placeholder={t('@username')}
+                value={values.maxUsername}
+                disabled={isPending}
+                aria-invalid={Boolean(errors.maxUsername)}
+                aria-describedby={
+                  errors.maxUsername
+                    ? 'profile-max-username-hint profile-max-username-error'
+                    : 'profile-max-username-hint'
+                }
+                onChange={(event) => update('maxUsername', event.target.value)}
+              />
+              <FieldDescription id="profile-max-username-hint">
+                {t(MAX_USERNAME_HINT)}
+              </FieldDescription>
+              <FieldError id="profile-max-username-error">
+                {errors.maxUsername}
+              </FieldError>
             </Field>
           </FieldGroup>
 

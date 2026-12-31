@@ -639,7 +639,9 @@ internal sealed class FakeAccountApi : IAccountApi
         string? phoneNumber,
         string? avatarUrl,
         CancellationToken cancellationToken = default,
-        DateTimeOffset? expectedUpdatedAt = null) =>
+        DateTimeOffset? expectedUpdatedAt = null,
+        string? telegramUsername = null,
+         string? maxUsername = null) =>
         throw new NotSupportedException("Кабинет не правит профиль аккаунта.");
 
     public Task ChangePasswordAsync(

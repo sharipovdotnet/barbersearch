@@ -798,7 +798,9 @@ public sealed class BarberFavoriteToggleOutboxTests
             string? phoneNumber,
             string? avatarUrl,
             CancellationToken cancellationToken = default,
-            DateTimeOffset? expectedUpdatedAt = null) =>
+            DateTimeOffset? expectedUpdatedAt = null,
+            string? telegramUsername = null,
+             string? maxUsername = null) =>
             throw new NotSupportedException("Переключатель не правит профиль аккаунта.");
 
         public Task ChangePasswordAsync(

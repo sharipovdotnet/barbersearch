@@ -73,7 +73,13 @@ public sealed class OutboxConflictResolverTests
     {
         var harness = new Harness();
         var conflict = await harness.ConflictAsync(
-            OutboxOperations.UpdateProfile("Анна", "Клиентова", "+79991234567", BaseVersion));
+            OutboxOperations.UpdateProfile(
+                "Анна",
+                "Клиентова",
+                "+79991234567",
+                BaseVersion,
+                "new_tg",
+                "new_max"));
 
         Assert.True(await harness.Resolver.RetryMineAsync(conflict.Id));
 
@@ -82,6 +88,8 @@ public sealed class OutboxConflictResolverTests
 
         Assert.Equal(ServerVersion, payload.ExpectedUpdatedAt);
         Assert.Equal("Анна", payload.FirstName);
+        Assert.Equal("new_tg", payload.TelegramUsername);
+        Assert.Equal("new_max", payload.MaxUsername);
         Assert.Equal(conflict.IdempotencyKey, operation.IdempotencyKey);
     }
 

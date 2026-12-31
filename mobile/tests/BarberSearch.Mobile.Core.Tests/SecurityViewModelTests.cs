@@ -1352,7 +1352,9 @@ public sealed class SecurityViewModelTests
             string? phoneNumber,
             string? avatarUrl,
             CancellationToken cancellationToken = default,
-            DateTimeOffset? expectedUpdatedAt = null) =>
+            DateTimeOffset? expectedUpdatedAt = null,
+            string? telegramUsername = null,
+             string? maxUsername = null) =>
             throw new NotSupportedException("Экран безопасности не сохраняет личные данные.");
 
         public Task ChangePasswordAsync(

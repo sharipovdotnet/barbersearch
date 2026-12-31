@@ -69,6 +69,38 @@ public sealed class AccountProfileSyncTests
     }
 
     [Fact]
+    public async Task OnSyncAppliedAsync_Profile_KeepsPendingUsernameChanges()
+    {
+        var harness = new Harness();
+        harness.AccountApi.Profile = () => Task.FromResult(
+            ProfileOf(telegramUsername: "old_tg", maxUsername: "old_max"));
+        await harness.ViewModel.InitializeAsync();
+        harness.ViewModel.TelegramUsername = "pending_tg";
+        harness.ViewModel.MaxUsername = "pending_max";
+        await harness.ViewModel.SaveCommand.ExecuteAsync(null);
+
+        harness.AccountApi.Profile = () => Task.FromResult(
+            ProfileOf(
+                firstName: "Сервер",
+                updatedAt: Version.AddHours(2),
+                telegramUsername: "server_tg",
+                maxUsername: "server_max"));
+
+        await harness.ViewModel.OnSyncAppliedAsync(SyncResource.Profile);
+
+        // Событие delta не затирает неподтверждённое намерение формы.
+        Assert.Equal("pending_tg", harness.ViewModel.TelegramUsername);
+        Assert.Equal("pending_max", harness.ViewModel.MaxUsername);
+
+        var stored = Assert.Single(await harness.Store.GetOperationsAsync(OwnerId));
+        var payload = JsonSerializer.Deserialize<ProfileUpdatePayload>(stored.PayloadJson, ApiJson.Options);
+
+        Assert.NotNull(payload);
+        Assert.Equal("pending_tg", payload!.TelegramUsername);
+        Assert.Equal("pending_max", payload.MaxUsername);
+    }
+
+    [Fact]
     public async Task OnSyncAppliedAsync_Profile_UpdatesBaseVersionOnlyFromServerResponse()
     {
         var harness = new Harness();
@@ -237,7 +269,9 @@ public sealed class AccountProfileSyncTests
 
     private static MyProfileResponse ProfileOf(
         string firstName = "Ева",
-        DateTimeOffset? updatedAt = null) =>
+        DateTimeOffset? updatedAt = null,
+        string? telegramUsername = null,
+        string? maxUsername = null) =>
         new(
             OwnerId,
             UserEmail,
@@ -255,9 +289,9 @@ public sealed class AccountProfileSyncTests
             PhotoModerationStatus.Approved,
             null,
             updatedAt ?? Version,
-            TelegramUsername: null,
+            TelegramUsername: telegramUsername,
             IsTelegramUsernameVerified: false,
-            MaxUsername: null);
+            MaxUsername: maxUsername);
 
     /// <summary>
     /// Собранный экран: сессия с парой, настоящий outbox в памяти и фальшивый API.
@@ -390,7 +424,9 @@ public sealed class AccountProfileSyncTests
             string? phoneNumber,
             string? avatarUrl,
             CancellationToken cancellationToken = default,
-            DateTimeOffset? expectedUpdatedAt = null) =>
+            DateTimeOffset? expectedUpdatedAt = null,
+            string? telegramUsername = null,
+             string? maxUsername = null) =>
             Task.CompletedTask;
 
         public Task ChangePasswordAsync(

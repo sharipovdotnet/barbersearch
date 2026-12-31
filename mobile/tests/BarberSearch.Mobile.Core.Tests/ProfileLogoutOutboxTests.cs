@@ -356,7 +356,9 @@ public sealed class ProfileLogoutOutboxTests
             string? phoneNumber,
             string? avatarUrl,
             CancellationToken cancellationToken = default,
-            DateTimeOffset? expectedUpdatedAt = null) =>
+            DateTimeOffset? expectedUpdatedAt = null,
+            string? telegramUsername = null,
+             string? maxUsername = null) =>
             throw new NotSupportedException("Тест выхода не сохраняет профиль.");
 
         public Task ChangePasswordAsync(

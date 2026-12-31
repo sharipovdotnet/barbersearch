@@ -2223,7 +2223,9 @@ public sealed class BookingsViewModelTests
             string? phoneNumber,
             string? avatarUrl,
             CancellationToken cancellationToken = default,
-            DateTimeOffset? expectedUpdatedAt = null) =>
+            DateTimeOffset? expectedUpdatedAt = null,
+            string? telegramUsername = null,
+             string? maxUsername = null) =>
             throw new NotSupportedException("Экран записей не сохраняет профиль.");
 
         public Task ChangePasswordAsync(

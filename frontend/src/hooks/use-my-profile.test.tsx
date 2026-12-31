@@ -36,6 +36,9 @@ function profile(
     isAvatarBlocked: avatar.isAvatarBlocked ?? false,
     avatarModerationStatus: 'Approved',
     avatarRejectionReason: null,
+    telegramUsername: null,
+    isTelegramUsernameVerified: false,
+    maxUsername: null,
     role: 'Customer',
     barberProfileId: null,
     isEmailVerified: true,
@@ -204,5 +207,105 @@ describe('useMyProfile: аватар', () => {
     })
     expect(result.current.profile?.firstName).toBe('Марк')
     expect(result.current.profile?.avatarUrl).toBe(AVATAR_URL)
+  })
+
+  it('save передаёт имена: null не меняет Telegram, пустая строка очищает Max', async () => {
+    let body: Record<string, unknown> | null = null
+    const gets = countRequests('/api/v1/users/me')
+
+    server.use(
+      http.get('/api/v1/users/me', () =>
+        HttpResponse.json({
+          ...profile(USER.id),
+          telegramUsername: 'mark_tg',
+          isTelegramUsernameVerified: true,
+          maxUsername: 'mark_max',
+        })
+      ),
+      http.put(`/api/v1/users/${USER.id}/profile`, async ({ request }) => {
+        body = (await request.json()) as Record<string, unknown>
+
+        return new HttpResponse(null, { status: 204 })
+      })
+    )
+
+    const { result } = renderHook(() => useMyProfile(), {
+      wrapper: wrapperFor(USER),
+    })
+
+    await waitFor(() => expect(result.current.status).toBe('ready'))
+
+    await act(async () => {
+      await result.current.save({
+        firstName: 'Марк',
+        lastName: 'Правкин',
+        phoneNumber: null,
+        avatarUrl: null,
+        telegramUsername: null,
+        maxUsername: '',
+      })
+    })
+
+    expect(body).toStrictEqual({
+      firstName: 'Марк',
+      lastName: 'Правкин',
+      phoneNumber: null,
+      avatarUrl: null,
+      telegramUsername: null,
+      maxUsername: '',
+    })
+    expect(result.current.profile?.telegramUsername).toBe('mark_tg')
+    expect(result.current.profile?.isTelegramUsernameVerified).toBe(true)
+    expect(result.current.profile?.maxUsername).toBeNull()
+    expect(gets()).toBe(1)
+  })
+
+  it('save с новым Telegram сбрасывает подтверждение', async () => {
+    let body: Record<string, unknown> | null = null
+
+    server.use(
+      http.get('/api/v1/users/me', () =>
+        HttpResponse.json({
+          ...profile(USER.id),
+          telegramUsername: 'mark_tg',
+          isTelegramUsernameVerified: true,
+          maxUsername: 'mark_max',
+        })
+      ),
+      http.put(`/api/v1/users/${USER.id}/profile`, async ({ request }) => {
+        body = (await request.json()) as Record<string, unknown>
+
+        return new HttpResponse(null, { status: 204 })
+      })
+    )
+
+    const { result } = renderHook(() => useMyProfile(), {
+      wrapper: wrapperFor(USER),
+    })
+
+    await waitFor(() => expect(result.current.status).toBe('ready'))
+
+    await act(async () => {
+      await result.current.save({
+        firstName: 'Марк',
+        lastName: 'Правкин',
+        phoneNumber: null,
+        avatarUrl: null,
+        telegramUsername: '@New_Mark',
+        maxUsername: null,
+      })
+    })
+
+    expect(body).toStrictEqual({
+      firstName: 'Марк',
+      lastName: 'Правкин',
+      phoneNumber: null,
+      avatarUrl: null,
+      telegramUsername: 'new_mark',
+      maxUsername: null,
+    })
+    expect(result.current.profile?.telegramUsername).toBe('new_mark')
+    expect(result.current.profile?.isTelegramUsernameVerified).toBe(false)
+    expect(result.current.profile?.maxUsername).toBe('mark_max')
   })
 })

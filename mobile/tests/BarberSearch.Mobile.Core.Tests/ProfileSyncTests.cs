@@ -531,7 +531,9 @@ public sealed class ProfileSyncTests
             string? phoneNumber,
             string? avatarUrl,
             CancellationToken cancellationToken = default,
-            DateTimeOffset? expectedUpdatedAt = null) =>
+            DateTimeOffset? expectedUpdatedAt = null,
+            string? telegramUsername = null,
+             string? maxUsername = null) =>
             throw new NotSupportedException("Тест не сохраняет профиль.");
 
         public Task ChangePasswordAsync(

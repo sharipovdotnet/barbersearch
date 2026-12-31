@@ -71,6 +71,10 @@ public sealed partial class AccountProfileViewModel : ObservableObject
     /// должен увидеть формат, а не «не удалось сохранить».
     /// </summary>
     private static string PhoneInvalidText => PhoneInputText.Invalid;
+    private static string TelegramUsernameInvalidText => Loc.T(
+        "Имя пользователя Telegram — от 5 до 32 латинских букв, цифр и подчёркивания.");
+    private static string MaxUsernameInvalidText => Loc.T(
+        "Имя пользователя Max — от 5 до 32 латинских букв, цифр и подчёркивания.");
 
     private static string NetworkText => Loc.T("Нет связи с сервером. Проверьте подключение и повторите попытку.");
     private static string TooManyRequestsText => Loc.T("Слишком много запросов. Подождите минуту и повторите.");
@@ -94,6 +98,8 @@ public sealed partial class AccountProfileViewModel : ObservableObject
     private const string UpdateFirstNameCode = "user.updateProfile.firstName";
     private const string UpdateLastNameCode = "user.updateProfile.lastName";
     private const string UpdatePhoneCode = "user.updateProfile.phoneNumber";
+    private const string UpdateTelegramUsernameCode = "user.updateProfile.telegramUsername";
+    private const string UpdateMaxUsernameCode = "user.updateProfile.maxUsername";
     private const string ChangeEmailNewEmailCode = "user.changeEmail.newEmail";
     private const string ChangeEmailSameEmailCode = "user.changeEmail.sameEmail";
     private const string ChangeEmailInvalidPasswordCode = "auth.emailChange.invalidCurrentPassword";
@@ -207,6 +213,8 @@ public sealed partial class AccountProfileViewModel : ObservableObject
     private string _baselineFirstName = string.Empty;
     private string _baselineLastName = string.Empty;
     private string _baselinePhone = string.Empty;
+    private string _baselineTelegramUsername = string.Empty;
+    private string _baselineMaxUsername = string.Empty;
     private DateTimeOffset? _baselineUpdatedAt;
     private bool _formInitialized;
 
@@ -361,6 +369,18 @@ public sealed partial class AccountProfileViewModel : ObservableObject
     private string _phoneNumber = string.Empty;
 
     /// <summary>
+    /// Имя пользователя Telegram из формы; пустая строка — «имени нет».
+    /// </summary>
+    [ObservableProperty]
+    private string _telegramUsername = string.Empty;
+
+    /// <summary>
+    /// Имя пользователя MAX из формы; пустая строка — «имени нет».
+    /// </summary>
+    [ObservableProperty]
+    private string _maxUsername = string.Empty;
+
+    /// <summary>
     /// Ошибка поля «Имя».
     /// </summary>
     [ObservableProperty]
@@ -384,6 +404,20 @@ public sealed partial class AccountProfileViewModel : ObservableObject
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasPhoneNumberError))]
     private string? _phoneNumberError;
+
+    /// <summary>
+    /// Ошибка поля «Telegram»: сервер или запасная проверка отвергли имя пользователя.
+    /// </summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasTelegramUsernameError))]
+    private string? _telegramUsernameError;
+
+    /// <summary>
+    /// Ошибка поля «Max»: сервер или запасная проверка отвергли имя пользователя.
+    /// </summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasMaxUsernameError))]
+    private string? _maxUsernameError;
 
     /// <summary>
     /// Общая ошибка формы личных данных.
@@ -594,6 +628,16 @@ public sealed partial class AccountProfileViewModel : ObservableObject
     public bool HasPhoneNumberError => !string.IsNullOrEmpty(PhoneNumberError);
 
     /// <summary>
+    /// Есть ошибка поля «Telegram».
+    /// </summary>
+    public bool HasTelegramUsernameError => !string.IsNullOrEmpty(TelegramUsernameError);
+
+    /// <summary>
+    /// Есть ошибка поля «Max».
+    /// </summary>
+    public bool HasMaxUsernameError => !string.IsNullOrEmpty(MaxUsernameError);
+
+    /// <summary>
     /// Есть общая ошибка формы личных данных.
     /// </summary>
     public bool HasFormError => !string.IsNullOrEmpty(FormError);
@@ -640,7 +684,9 @@ public sealed partial class AccountProfileViewModel : ObservableObject
     public bool IsDirty => _formInitialized
         && (FirstName != _baselineFirstName
             || LastName != _baselineLastName
-            || ComparablePhone != _baselinePhone);
+            || ComparablePhone != _baselinePhone
+            || TelegramUsername != _baselineTelegramUsername
+            || MaxUsername != _baselineMaxUsername);
 
     /// <summary>
     /// Телефон для сравнения с сохранённым: начало <c>+7</c> без цифр — ещё не правка.
@@ -938,7 +984,13 @@ public sealed partial class AccountProfileViewModel : ObservableObject
         FirstName = payload.FirstName;
         LastName = payload.LastName;
         PhoneNumber = payload.PhoneNumber ?? string.Empty;
-        SetBaseline(FirstName, LastName, PhoneNumber);
+        TelegramUsername = payload.TelegramUsername is null
+            ? TelegramUsernameInput.Normalize(TelegramUsername)
+            : TelegramUsernameInput.Normalize(payload.TelegramUsername);
+        MaxUsername = payload.MaxUsername is null
+            ? MaxUsernameInput.Normalize(MaxUsername)
+            : MaxUsernameInput.Normalize(payload.MaxUsername);
+        SetBaseline(FirstName, LastName, PhoneNumber, TelegramUsername, MaxUsername);
         _baselineUpdatedAt = NormalizeVersion(payload.ExpectedUpdatedAt);
         ClearFormErrors();
         Announcement = null;
@@ -1007,8 +1059,10 @@ public sealed partial class AccountProfileViewModel : ObservableObject
             FirstName = profile.FirstName;
             LastName = profile.LastName;
             PhoneNumber = profile.PhoneNumber ?? string.Empty;
+            TelegramUsername = TelegramUsernameInput.Normalize(profile.TelegramUsername);
+            MaxUsername = MaxUsernameInput.Normalize(profile.MaxUsername);
 
-            SetBaseline(FirstName, LastName, PhoneNumber);
+            SetBaseline(FirstName, LastName, PhoneNumber, TelegramUsername, MaxUsername);
             _baselineUpdatedAt = NormalizeVersion(profile.UpdatedAt);
         }
 
@@ -1043,14 +1097,20 @@ public sealed partial class AccountProfileViewModel : ObservableObject
         FirstName = string.Empty;
         LastName = string.Empty;
         PhoneNumber = string.Empty;
+        TelegramUsername = string.Empty;
+        MaxUsername = string.Empty;
         _baselineFirstName = string.Empty;
         _baselineLastName = string.Empty;
         _baselinePhone = string.Empty;
+        _baselineTelegramUsername = string.Empty;
+        _baselineMaxUsername = string.Empty;
         _baselineUpdatedAt = null;
 
         FirstNameError = null;
         LastNameError = null;
         PhoneNumberError = null;
+        TelegramUsernameError = null;
+        MaxUsernameError = null;
         FormError = null;
         Announcement = null;
 
@@ -1133,6 +1193,8 @@ public sealed partial class AccountProfileViewModel : ObservableObject
         var firstName = FirstName.Trim();
         var lastName = LastName.Trim();
         var phoneNumber = PhoneNumber.Trim();
+        var telegramUsername = TelegramUsernameInput.Normalize(TelegramUsername);
+        var maxUsername = MaxUsernameInput.Normalize(MaxUsername);
 
         ClearFormErrors();
 
@@ -1157,10 +1219,28 @@ public sealed partial class AccountProfileViewModel : ObservableObject
             LastNameError = LastNameRequiredText;
         }
 
-        if (HasFirstNameError || HasLastNameError || HasPhoneNumberError)
+        if (!TelegramUsernameInput.IsValid(telegramUsername))
+        {
+            TelegramUsernameError = TelegramUsernameInvalidText;
+        }
+
+        if (!MaxUsernameInput.IsValid(maxUsername))
+        {
+            MaxUsernameError = MaxUsernameInvalidText;
+        }
+
+        if (HasFirstNameError
+            || HasLastNameError
+            || HasPhoneNumberError
+            || HasTelegramUsernameError
+            || HasMaxUsernameError)
         {
             return;
         }
+
+        // null значит «не менять»: нетронутое поле не должно стирать уже сохранённое имя.
+        var telegramUsernameUpdate = TelegramUsernameUpdateValue(telegramUsername);
+        var maxUsernameUpdate = MaxUsernameUpdateValue(maxUsername);
 
         IsSaving = true;
 
@@ -1168,14 +1248,24 @@ public sealed partial class AccountProfileViewModel : ObservableObject
         {
             if (_isConflictMode)
             {
-                await SaveConflictAsync(firstName, lastName, phoneNumber);
+                await SaveConflictAsync(
+                    firstName,
+                    lastName,
+                    phoneNumber,
+                    telegramUsernameUpdate,
+                    maxUsernameUpdate);
 
                 return;
             }
 
             if (_outbox is not null)
             {
-                await SaveToOutboxAsync(firstName, lastName, phoneNumber);
+                await SaveToOutboxAsync(
+                    firstName,
+                    lastName,
+                    phoneNumber,
+                    telegramUsernameUpdate,
+                    maxUsernameUpdate);
 
                 return;
             }
@@ -1191,13 +1281,22 @@ public sealed partial class AccountProfileViewModel : ObservableObject
                 lastName,
                 phoneNumber.Length == 0 ? null : phoneNumber,
                 _profile.AvatarUrl,
-                expectedUpdatedAt: CurrentProfileVersion);
+                expectedUpdatedAt: CurrentProfileVersion,
+                telegramUsername: telegramUsernameUpdate,
+                maxUsername: maxUsernameUpdate);
 
             FirstName = firstName;
             LastName = lastName;
             PhoneNumber = phoneNumber;
-            SetBaseline(firstName, lastName, phoneNumber);
+            TelegramUsername = telegramUsername;
+            MaxUsername = maxUsername;
+            SetBaseline(firstName, lastName, phoneNumber, telegramUsername, maxUsername);
             _baselineUpdatedAt = null;
+            _profile = _profile with
+            {
+                TelegramUsername = telegramUsername.Length == 0 ? null : telegramUsername,
+                MaxUsername = maxUsername.Length == 0 ? null : maxUsername,
+            };
 
             Announcement = SavedText;
         }
@@ -1236,14 +1335,23 @@ public sealed partial class AccountProfileViewModel : ObservableObject
     /// <param name="firstName">Обрезанное имя.</param>
     /// <param name="lastName">Обрезанная фамилия.</param>
     /// <param name="phoneNumber">Обрезанный телефон или пустая строка.</param>
-    private async Task SaveToOutboxAsync(string firstName, string lastName, string phoneNumber)
+    /// <param name="telegramUsernameUpdate">Имя Telegram для PUT либо <c>null</c>, если не менять.</param>
+    /// <param name="maxUsernameUpdate">Имя MAX для PUT либо <c>null</c>, если не менять.</param>
+    private async Task SaveToOutboxAsync(
+        string firstName,
+        string lastName,
+        string phoneNumber,
+        string? telegramUsernameUpdate,
+        string? maxUsernameUpdate)
     {
         var result = await _outbox!.EnqueueAsync(
             OutboxOperations.UpdateProfile(
                 firstName,
                 lastName,
                 phoneNumber.Length == 0 ? null : phoneNumber,
-                CurrentProfileVersion),
+                CurrentProfileVersion,
+                telegramUsernameUpdate,
+                maxUsernameUpdate),
             CancellationToken.None);
 
         if (result.Outcome == OutboxOperationOutcome.NoSession)
@@ -1263,7 +1371,9 @@ public sealed partial class AccountProfileViewModel : ObservableObject
         FirstName = firstName;
         LastName = lastName;
         PhoneNumber = phoneNumber;
-        SetBaseline(firstName, lastName, phoneNumber);
+        TelegramUsername = TelegramUsernameInput.Normalize(TelegramUsername);
+        MaxUsername = MaxUsernameInput.Normalize(MaxUsername);
+        SetBaseline(firstName, lastName, phoneNumber, TelegramUsername, MaxUsername);
         ClearFormErrors();
         Announcement = null;
 
@@ -1295,7 +1405,14 @@ public sealed partial class AccountProfileViewModel : ObservableObject
     /// <param name="firstName">Обрезанное имя.</param>
     /// <param name="lastName">Обрезанная фамилия.</param>
     /// <param name="phoneNumber">Обрезанный телефон или пустая строка.</param>
-    private async Task SaveConflictAsync(string firstName, string lastName, string phoneNumber)
+    /// <param name="telegramUsernameUpdate">Имя Telegram для PUT либо <c>null</c>, если не менять.</param>
+    /// <param name="maxUsernameUpdate">Имя MAX для PUT либо <c>null</c>, если не менять.</param>
+    private async Task SaveConflictAsync(
+        string firstName,
+        string lastName,
+        string phoneNumber,
+        string? telegramUsernameUpdate,
+        string? maxUsernameUpdate)
     {
         if (!_hasConflictOperation || _conflictOperationId is not { } operationId)
         {
@@ -1315,7 +1432,9 @@ public sealed partial class AccountProfileViewModel : ObservableObject
             firstName,
             lastName,
             phoneNumber.Length == 0 ? null : phoneNumber,
-            CurrentProfileVersion);
+            CurrentProfileVersion,
+            telegramUsernameUpdate,
+            maxUsernameUpdate);
 
         bool resolved;
 
@@ -1346,7 +1465,9 @@ public sealed partial class AccountProfileViewModel : ObservableObject
         FirstName = firstName;
         LastName = lastName;
         PhoneNumber = phoneNumber;
-        SetBaseline(firstName, lastName, phoneNumber);
+        TelegramUsername = TelegramUsernameInput.Normalize(TelegramUsername);
+        MaxUsername = MaxUsernameInput.Normalize(MaxUsername);
+        SetBaseline(firstName, lastName, phoneNumber, TelegramUsername, MaxUsername);
         ClearFormErrors();
         Announcement = null;
         ConflictResolved?.Invoke(this, EventArgs.Empty);
@@ -1379,6 +1500,45 @@ public sealed partial class AccountProfileViewModel : ObservableObject
         updatedAt is { } value && value != default ? value : null;
 
     /// <summary>
+    /// Значение Telegram для PUT: <c>null</c>, если оно совпадает с известным серверным,
+    /// иначе каноническая строка (пустая — снять имя).
+    /// </summary>
+    /// <param name="normalized">Каноническое значение из формы.</param>
+    private string? TelegramUsernameUpdateValue(string normalized) =>
+        _profile is { } profile
+            ? UsernameUpdateValue(normalized, TelegramUsernameInput.Normalize(profile.TelegramUsername))
+            : UsernameUpdateValueWithoutServer(normalized, _baselineTelegramUsername);
+
+    /// <summary>
+    /// Значение MAX для PUT: <c>null</c>, если оно совпадает с известным серверным,
+    /// иначе каноническая строка (пустая — снять имя).
+    /// </summary>
+    /// <param name="normalized">Каноническое значение из формы.</param>
+    private string? MaxUsernameUpdateValue(string normalized) =>
+        _profile is { } profile
+            ? UsernameUpdateValue(normalized, MaxUsernameInput.Normalize(profile.MaxUsername))
+            : UsernameUpdateValueWithoutServer(normalized, _baselineMaxUsername);
+
+    /// <summary>
+    /// Сравнивает желаемое имя с известным серверным значением: совпадение — «не менять».
+    /// </summary>
+    /// <param name="normalized">Каноническое значение из формы.</param>
+    /// <param name="serverValue">Каноническое значение последнего ответа сервера.</param>
+    /// <returns>Значение для PUT либо <c>null</c>.</returns>
+    private static string? UsernameUpdateValue(string normalized, string serverValue) =>
+        string.Equals(normalized, serverValue, StringComparison.Ordinal) ? null : normalized;
+
+    /// <summary>
+    /// Имя для PUT, когда серверный профиль ещё не прочитан: непустое намерение из payload
+    /// сохраняется, а пустая форма без намерения остаётся «не менять».
+    /// </summary>
+    /// <param name="normalized">Каноническое значение из формы.</param>
+    /// <param name="baseline">Последнее показанное/сохранённое значение формы.</param>
+    /// <returns>Значение для PUT либо <c>null</c>.</returns>
+    private static string? UsernameUpdateValueWithoutServer(string normalized, string baseline) =>
+        normalized.Length == 0 && baseline.Length == 0 ? null : normalized;
+
+    /// <summary>
     /// Возвращает поля к последнему сохранённому значению.
     /// </summary>
     [RelayCommand]
@@ -1392,6 +1552,8 @@ public sealed partial class AccountProfileViewModel : ObservableObject
         FirstName = _baselineFirstName;
         LastName = _baselineLastName;
         PhoneNumber = _baselinePhone;
+        TelegramUsername = _baselineTelegramUsername;
+        MaxUsername = _baselineMaxUsername;
 
         ClearFormErrors();
         Announcement = null;
@@ -1858,6 +2020,18 @@ public sealed partial class AccountProfileViewModel : ObservableObject
             hasFieldError = true;
         }
 
+        if (exception.ErrorCodes.Contains(UpdateTelegramUsernameCode, StringComparer.Ordinal))
+        {
+            TelegramUsernameError = TelegramUsernameInvalidText;
+            hasFieldError = true;
+        }
+
+        if (exception.ErrorCodes.Contains(UpdateMaxUsernameCode, StringComparer.Ordinal))
+        {
+            MaxUsernameError = MaxUsernameInvalidText;
+            hasFieldError = true;
+        }
+
         if (!hasFieldError)
         {
             FormError = Describe(exception, SaveFailedText);
@@ -2028,8 +2202,17 @@ public sealed partial class AccountProfileViewModel : ObservableObject
         FirstName = payload.FirstName;
         LastName = payload.LastName;
         PhoneNumber = payload.PhoneNumber ?? string.Empty;
+        if (payload.TelegramUsername is not null)
+        {
+            TelegramUsername = TelegramUsernameInput.Normalize(payload.TelegramUsername);
+        }
 
-        SetBaseline(FirstName, LastName, PhoneNumber);
+        if (payload.MaxUsername is not null)
+        {
+            MaxUsername = MaxUsernameInput.Normalize(payload.MaxUsername);
+        }
+
+        SetBaseline(FirstName, LastName, PhoneNumber, TelegramUsername, MaxUsername);
         _baselineUpdatedAt = NormalizeVersion(payload.ExpectedUpdatedAt);
     }
 
@@ -2100,6 +2283,18 @@ public sealed partial class AccountProfileViewModel : ObservableObject
             hasFieldError = true;
         }
 
+        if (HasOperationCode(operation, UpdateTelegramUsernameCode))
+        {
+            TelegramUsernameError = TelegramUsernameInvalidText;
+            hasFieldError = true;
+        }
+
+        if (HasOperationCode(operation, UpdateMaxUsernameCode))
+        {
+            MaxUsernameError = MaxUsernameInvalidText;
+            hasFieldError = true;
+        }
+
         if (!hasFieldError)
         {
             FormError = DescribeOperationFailure(operation);
@@ -2137,6 +2332,8 @@ public sealed partial class AccountProfileViewModel : ObservableObject
         FirstNameError = null;
         LastNameError = null;
         PhoneNumberError = null;
+        TelegramUsernameError = null;
+        MaxUsernameError = null;
         FormError = null;
     }
 
@@ -2196,11 +2393,18 @@ public sealed partial class AccountProfileViewModel : ObservableObject
     /// <summary>
     /// Запоминает значения, к которым вернёт «Отменить».
     /// </summary>
-    private void SetBaseline(string firstName, string lastName, string phoneNumber)
+    private void SetBaseline(
+        string firstName,
+        string lastName,
+        string phoneNumber,
+        string telegramUsername,
+        string maxUsername)
     {
         _baselineFirstName = firstName;
         _baselineLastName = lastName;
         _baselinePhone = phoneNumber;
+        _baselineTelegramUsername = telegramUsername;
+        _baselineMaxUsername = maxUsername;
         _formInitialized = true;
 
         OnPropertyChanged(nameof(IsDirty));
@@ -2247,6 +2451,8 @@ public sealed partial class AccountProfileViewModel : ObservableObject
         FirstNameError = null;
         LastNameError = null;
         PhoneNumberError = null;
+        TelegramUsernameError = null;
+        MaxUsernameError = null;
         FormError = null;
     }
 
@@ -2286,6 +2492,30 @@ public sealed partial class AccountProfileViewModel : ObservableObject
         _ = value;
 
         LastNameError = null;
+        OnFormInputChanged();
+    }
+
+    /// <summary>
+    /// Правка имени Telegram снимает ошибку под полем и прошлое сообщение об успехе.
+    /// </summary>
+    /// <param name="value">Новое значение.</param>
+    partial void OnTelegramUsernameChanged(string value)
+    {
+        _ = value;
+
+        TelegramUsernameError = null;
+        OnFormInputChanged();
+    }
+
+    /// <summary>
+    /// Правка имени MAX снимает ошибку под полем и прошлое сообщение об успехе.
+    /// </summary>
+    /// <param name="value">Новое значение.</param>
+    partial void OnMaxUsernameChanged(string value)
+    {
+        _ = value;
+
+        MaxUsernameError = null;
         OnFormInputChanged();
     }
 
