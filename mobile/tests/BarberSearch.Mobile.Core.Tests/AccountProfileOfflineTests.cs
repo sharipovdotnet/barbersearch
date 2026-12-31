@@ -41,7 +41,9 @@ public sealed class AccountProfileOfflineTests
     public async Task InitializeAsync_OfflineWithCachedProfile_ShowsSavedFormWithNotice()
     {
         var harness = new Harness(online: false);
-        await harness.Cache.WriteAsync(ProfileKey, ProfileOf());
+        await harness.Cache.WriteAsync(
+            ProfileKey,
+            ProfileOf(telegramUsername: "cached_tg", maxUsername: "cached_max"));
 
         await harness.ViewModel.InitializeAsync();
 
@@ -52,6 +54,8 @@ public sealed class AccountProfileOfflineTests
         Assert.Equal("Ева", harness.ViewModel.FirstName);
         Assert.Equal("Клиентова", harness.ViewModel.LastName);
         Assert.Equal("+79000000003", harness.ViewModel.PhoneNumber);
+        Assert.Equal("cached_tg", harness.ViewModel.TelegramUsername);
+        Assert.Equal("cached_max", harness.ViewModel.MaxUsername);
         Assert.Equal(UserEmail, harness.ViewModel.Email);
         Assert.False(harness.ViewModel.IsDirty);
         Assert.True(harness.ViewModel.HasOfflineNotice);
@@ -269,7 +273,9 @@ public sealed class AccountProfileOfflineTests
 
     private static MyProfileResponse ProfileOf(
         string firstName = "Ева",
-        string? phoneNumber = "+79000000003") =>
+        string? phoneNumber = "+79000000003",
+        string? telegramUsername = null,
+        string? maxUsername = null) =>
         new(
             Guid.CreateVersion7(),
             UserEmail,
@@ -287,9 +293,9 @@ public sealed class AccountProfileOfflineTests
             PhotoModerationStatus.Approved,
             null,
             new DateTimeOffset(2026, 1, 10, 9, 0, 0, TimeSpan.Zero),
-            TelegramUsername: null,
+            TelegramUsername: telegramUsername,
             IsTelegramUsernameVerified: false,
-            MaxUsername: null);
+            MaxUsername: maxUsername);
 
     private static BarberSearchApiException ApiError(HttpStatusCode statusCode, string errorCode) =>
         new(statusCode, "Request failed.", [errorCode], new Dictionary<string, string[]>());
@@ -302,7 +308,9 @@ public sealed class AccountProfileOfflineTests
         string FirstName,
         string LastName,
         string? PhoneNumber,
-        string? AvatarUrl);
+        string? AvatarUrl,
+        string? TelegramUsername,
+        string? MaxUsername);
 
     /// <summary>
     /// Тело заявки на смену email.
@@ -425,9 +433,18 @@ public sealed class AccountProfileOfflineTests
             string? phoneNumber,
             string? avatarUrl,
             CancellationToken cancellationToken = default,
-            DateTimeOffset? expectedUpdatedAt = null)
+            DateTimeOffset? expectedUpdatedAt = null,
+            string? telegramUsername = null,
+            string? maxUsername = null)
         {
-            UpdateRequests.Add(new UpdateRequest(userId, firstName, lastName, phoneNumber, avatarUrl));
+            UpdateRequests.Add(new UpdateRequest(
+                userId,
+                firstName,
+                lastName,
+                phoneNumber,
+                avatarUrl,
+                telegramUsername,
+                maxUsername));
 
             return Update();
         }

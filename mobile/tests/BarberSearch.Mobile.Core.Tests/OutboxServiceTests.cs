@@ -180,9 +180,18 @@ public sealed class OutboxServiceTests
         var harness = new Harness();
 
         var first = await harness.Service.EnqueueAsync(
-            OutboxOperations.UpdateProfile("Имя", "Фамилия", "+7 900 000-00-00"));
+            OutboxOperations.UpdateProfile(
+                "Имя",
+                "Фамилия",
+                "+7 900 000-00-00",
+                telegramUsername: "old_tg",
+                maxUsername: "old_max"));
         var second = await harness.Service.EnqueueAsync(
-            OutboxOperations.UpdateProfile("Новое", "Имя", null));
+            OutboxOperations.UpdateProfile(
+                "Новое",
+                "Имя",
+                null,
+                telegramUsername: "new_tg"));
 
         Assert.Equal(first.Operation!.Id, second.Operation!.Id);
         Assert.Equal(1, await harness.Store.CountUnsentAsync(OwnerId));
@@ -195,6 +204,8 @@ public sealed class OutboxServiceTests
         Assert.NotNull(payload);
         Assert.Equal("Новое", payload.FirstName);
         Assert.Null(payload.PhoneNumber);
+        Assert.Equal("new_tg", payload.TelegramUsername);
+        Assert.Null(payload.MaxUsername);
     }
 
     [Fact]

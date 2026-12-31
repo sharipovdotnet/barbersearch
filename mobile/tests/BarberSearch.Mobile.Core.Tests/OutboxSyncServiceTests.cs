@@ -508,7 +508,35 @@ public sealed class OutboxSyncServiceTests
         Assert.Equal("Фамилия", update.LastName);
         Assert.Equal("+7 900 000-00-00", update.PhoneNumber);
         Assert.Equal("https://cdn/avatar.jpg", update.AvatarUrl);
+        Assert.Null(update.TelegramUsername);
+        Assert.Null(update.MaxUsername);
         Assert.Empty(await harness.Store.GetOperationsAsync(OwnerId));
+    }
+
+    [Fact]
+    public async Task SyncAsync_ProfileUpdate_PassesUsernamesToPut()
+    {
+        var harness = new OutboxSyncHarness(OwnerId, Start);
+        harness.Account.Profile = _ => Task.FromResult(Profile(OwnerId, null));
+
+        await EnqueueAsync(
+            harness,
+            OutboxOperations.UpdateProfile(
+                "Имя",
+                "Фамилия",
+                null,
+                telegramUsername: "new_tg",
+                maxUsername: string.Empty),
+            "key-1");
+
+        var result = await harness.Sync.SyncAsync(OutboxSyncTrigger.AppStart);
+
+        Assert.Equal(1, result.CompletedCount);
+
+        var update = Assert.Single(harness.Account.UpdateCalls);
+
+        Assert.Equal("new_tg", update.TelegramUsername);
+        Assert.Equal(string.Empty, update.MaxUsername);
     }
 
     [Fact]
@@ -970,7 +998,7 @@ public sealed class OutboxSyncServiceTests
         var version = Start.AddHours(-1);
         harness.Account.Profile = _ =>
             Task.FromResult(Profile(OwnerId, "https://cdn/avatar.jpg"));
-        harness.Account.Update = (_, _, _, _, _, _) => Task.FromException(
+        harness.Account.Update = (_, _, _, _, _, _, _, _) => Task.FromException(
             CurrentError(
                 HttpStatusCode.Conflict,
                 "user.update.concurrencyConflict",
@@ -994,12 +1022,84 @@ public sealed class OutboxSyncServiceTests
     }
 
     [Fact]
+    public async Task SyncAsync_ProfileUpdateConflictWithSameUsernames_Completes()
+    {
+        var harness = new OutboxSyncHarness(OwnerId, Start);
+        var version = Start.AddHours(-1);
+        harness.Account.Profile = _ => Task.FromResult(Profile(OwnerId, null));
+        harness.Account.Update = (_, _, _, _, _, _, _, _) => Task.FromException(
+            CurrentError(
+                HttpStatusCode.Conflict,
+                "user.update.concurrencyConflict",
+                ProfileSnapshot(
+                    "Имя",
+                    "Фамилия",
+                    null,
+                    telegramUsername: "new_tg",
+                    maxUsername: "new_max")));
+
+        await EnqueueAsync(
+            harness,
+            OutboxOperations.UpdateProfile(
+                "Имя",
+                "Фамилия",
+                null,
+                version,
+                "new_tg",
+                "new_max"),
+            "key-1");
+
+        var result = await harness.Sync.SyncAsync(OutboxSyncTrigger.AppStart);
+
+        Assert.Equal(1, result.CompletedCount);
+        Assert.Equal(0, result.ConflictCount);
+        Assert.Empty(await harness.Store.GetOperationsAsync(OwnerId));
+    }
+
+    [Fact]
+    public async Task SyncAsync_ProfileUpdateConflictWithDifferentUsername_CreatesConflict()
+    {
+        var harness = new OutboxSyncHarness(OwnerId, Start);
+        var version = Start.AddHours(-1);
+        harness.Account.Profile = _ => Task.FromResult(Profile(OwnerId, null));
+        harness.Account.Update = (_, _, _, _, _, _, _, _) => Task.FromException(
+            CurrentError(
+                HttpStatusCode.Conflict,
+                "user.update.concurrencyConflict",
+                ProfileSnapshot(
+                    "Имя",
+                    "Фамилия",
+                    null,
+                    telegramUsername: "server_tg",
+                    maxUsername: "new_max")));
+
+        await EnqueueAsync(
+            harness,
+            OutboxOperations.UpdateProfile(
+                "Имя",
+                "Фамилия",
+                null,
+                version,
+                "new_tg",
+                "new_max"),
+            "key-1");
+
+        var result = await harness.Sync.SyncAsync(OutboxSyncTrigger.AppStart);
+
+        Assert.Equal(1, result.ConflictCount);
+        Assert.Equal(0, result.CompletedCount);
+        Assert.Equal(
+            OutboxOperationStatus.Conflict,
+            Assert.Single(await harness.Store.GetOperationsAsync(OwnerId)).Status);
+    }
+
+    [Fact]
     public async Task SyncAsync_ProfileUpdateConflictWithDifferentData_CreatesConflict()
     {
         var harness = new OutboxSyncHarness(OwnerId, Start);
         var version = Start.AddHours(-1);
         harness.Account.Profile = _ => Task.FromResult(Profile(OwnerId, null));
-        harness.Account.Update = (_, _, _, _, _, _) => Task.FromException(
+        harness.Account.Update = (_, _, _, _, _, _, _, _) => Task.FromException(
             CurrentError(
                 HttpStatusCode.Conflict,
                 "user.update.concurrencyConflict",
@@ -1029,7 +1129,7 @@ public sealed class OutboxSyncServiceTests
     {
         var harness = new OutboxSyncHarness(OwnerId, Start);
         harness.Account.Profile = _ => Task.FromResult(Profile(OwnerId, null));
-        harness.Account.Update = (_, _, _, _, _, _) => Task.FromException(
+        harness.Account.Update = (_, _, _, _, _, _, _, _) => Task.FromException(
             ApiError(HttpStatusCode.Conflict, "user.update.concurrencyConflict"));
 
         await EnqueueAsync(
@@ -1176,7 +1276,9 @@ public sealed class OutboxSyncServiceTests
     private static object ProfileSnapshot(
         string firstName,
         string lastName,
-        string? phoneNumber) =>
+        string? phoneNumber,
+        string? telegramUsername = null,
+        string? maxUsername = null) =>
         new
         {
             resource = "profile",
@@ -1188,6 +1290,8 @@ public sealed class OutboxSyncServiceTests
                 firstName,
                 lastName,
                 phoneNumber,
+                telegramUsername,
+                maxUsername,
             },
         };
 
@@ -1538,8 +1642,8 @@ internal sealed class OutboxFakeAccountApi : IAccountApi
     public Func<CancellationToken, Task<MyProfileResponse>> Profile { get; set; } =
         _ => Task.FromException<MyProfileResponse>(new InvalidOperationException("Профиль не задан."));
 
-    public Func<Guid, string, string, string?, string?, CancellationToken, Task> Update { get; set; } =
-        (_, _, _, _, _, _) => Task.CompletedTask;
+    public Func<Guid, string, string, string?, string?, string?, string?, CancellationToken, Task> Update { get; set; } =
+        (_, _, _, _, _, _, _, _) => Task.CompletedTask;
 
     public Task<MeResponse> GetMeAsync(CancellationToken cancellationToken = default) =>
         Me(cancellationToken);
@@ -1554,7 +1658,9 @@ internal sealed class OutboxFakeAccountApi : IAccountApi
         string? phoneNumber,
         string? avatarUrl,
         CancellationToken cancellationToken = default,
-        DateTimeOffset? expectedUpdatedAt = null)
+        DateTimeOffset? expectedUpdatedAt = null,
+        string? telegramUsername = null,
+        string? maxUsername = null)
     {
         UpdateCalls.Add(
             new OutboxProfileUpdateCall(
@@ -1563,9 +1669,19 @@ internal sealed class OutboxFakeAccountApi : IAccountApi
                 lastName,
                 phoneNumber,
                 avatarUrl,
-                expectedUpdatedAt));
+                expectedUpdatedAt,
+                telegramUsername,
+                maxUsername));
 
-        return Update(userId, firstName, lastName, phoneNumber, avatarUrl, cancellationToken);
+        return Update(
+            userId,
+            firstName,
+            lastName,
+            phoneNumber,
+            avatarUrl,
+            telegramUsername,
+            maxUsername,
+            cancellationToken);
     }
 
     public Task ChangePasswordAsync(
@@ -1590,4 +1706,6 @@ internal sealed record OutboxProfileUpdateCall(
     string LastName,
     string? PhoneNumber,
     string? AvatarUrl,
-    DateTimeOffset? ExpectedUpdatedAt = null);
+    DateTimeOffset? ExpectedUpdatedAt = null,
+    string? TelegramUsername = null,
+    string? MaxUsername = null);

@@ -3070,7 +3070,9 @@ public sealed class SearchViewModelTests
             string? phoneNumber,
             string? avatarUrl,
             CancellationToken cancellationToken = default,
-            DateTimeOffset? expectedUpdatedAt = null) =>
+            DateTimeOffset? expectedUpdatedAt = null,
+            string? telegramUsername = null,
+             string? maxUsername = null) =>
             throw new NotSupportedException("Поиск не правит профиль аккаунта.");
 
         public Task ChangePasswordAsync(

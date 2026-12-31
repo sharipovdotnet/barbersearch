@@ -88,11 +88,21 @@ public sealed record SupportRequestCreatePayload(SupportTopic Topic, string Mess
 /// поведения. Preflight <c>GET users/me</c> подставляет <c>avatarUrl</c>, но версию берёт
 /// из этого поля, а не из preflight-ответа.
 /// </param>
+/// <param name="TelegramUsername">
+/// Имя пользователя Telegram: <c>null</c> — не менять, пустая строка — снять, иначе
+/// каноническое значение.
+/// </param>
+/// <param name="MaxUsername">
+/// Имя пользователя MAX: <c>null</c> — не менять, пустая строка — снять, иначе
+/// каноническое значение.
+/// </param>
 public sealed record ProfileUpdatePayload(
     string FirstName,
     string LastName,
     string? PhoneNumber,
-    DateTimeOffset? ExpectedUpdatedAt = null);
+    DateTimeOffset? ExpectedUpdatedAt = null,
+    string? TelegramUsername = null,
+    string? MaxUsername = null);
 
 /// <summary>
 /// Тело офлайн-создания записи.

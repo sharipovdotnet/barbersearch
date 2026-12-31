@@ -114,6 +114,22 @@ public sealed class AccountProfileConflictTests
     }
 
     [Fact]
+    public async Task InitializeConflictAsync_ConflictOperation_FillsUsernamesFromPayload()
+    {
+        var harness = new Harness();
+        var (operation, _) = await CreateConflictAsync(
+            harness,
+            telegramUsername: "pending_tg",
+            maxUsername: "pending_max");
+
+        await harness.ViewModel.InitializeConflictAsync(operation.Id);
+
+        Assert.Equal("pending_tg", harness.ViewModel.TelegramUsername);
+        Assert.Equal("pending_max", harness.ViewModel.MaxUsername);
+        Assert.False(harness.ViewModel.IsDirty);
+    }
+
+    [Fact]
     public async Task SaveAsync_ConflictMode_EditsThroughResolverAndCloses()
     {
         var resolver = new FakeConflictResolver();
@@ -146,6 +162,47 @@ public sealed class AccountProfileConflictTests
 
         // Обычная постановка не создала вторую строку.
         Assert.Single(await harness.Store.GetOperationsAsync(OwnerId));
+    }
+
+    [Fact]
+    public async Task SaveAsync_ConflictMode_UntouchedPendingUsername_IsPreserved()
+    {
+        var resolver = new FakeConflictResolver();
+        var harness = new Harness(resolver: resolver);
+        var (operation, _) = await CreateConflictAsync(harness, telegramUsername: "pending_tg");
+
+        await harness.ViewModel.InitializeConflictAsync(operation.Id);
+        harness.ViewModel.FirstName = "Новое";
+
+        await harness.ViewModel.SaveCommand.ExecuteAsync(null);
+
+        var payload = JsonSerializer.Deserialize<ProfileUpdatePayload>(
+            Assert.Single(resolver.EditCalls).PayloadJson,
+            ApiJson.Options);
+
+        Assert.NotNull(payload);
+        Assert.Equal("pending_tg", payload!.TelegramUsername);
+        Assert.Null(payload.MaxUsername);
+    }
+
+    [Fact]
+    public async Task SaveAsync_ConflictMode_UsernameChange_IsSaved()
+    {
+        var resolver = new FakeConflictResolver();
+        var harness = new Harness(resolver: resolver);
+        var (operation, _) = await CreateConflictAsync(harness, telegramUsername: "pending_tg");
+
+        await harness.ViewModel.InitializeConflictAsync(operation.Id);
+        harness.ViewModel.TelegramUsername = "  @New_Tg  ";
+
+        await harness.ViewModel.SaveCommand.ExecuteAsync(null);
+
+        var payload = JsonSerializer.Deserialize<ProfileUpdatePayload>(
+            Assert.Single(resolver.EditCalls).PayloadJson,
+            ApiJson.Options);
+
+        Assert.NotNull(payload);
+        Assert.Equal("new_tg", payload!.TelegramUsername);
     }
 
     [Fact]
@@ -300,10 +357,18 @@ public sealed class AccountProfileConflictTests
         Harness harness,
         string firstName = "Анна",
         string lastName = "Клиентова",
-        string? phoneNumber = "+79991234567")
+        string? phoneNumber = "+79991234567",
+        string? telegramUsername = null,
+        string? maxUsername = null)
     {
         var enqueued = await harness.Outbox.EnqueueAsync(
-            OutboxOperations.UpdateProfile(firstName, lastName, phoneNumber, Version));
+            OutboxOperations.UpdateProfile(
+                firstName,
+                lastName,
+                phoneNumber,
+                Version,
+                telegramUsername,
+                maxUsername));
 
         Assert.Equal(OutboxOperationOutcome.Enqueued, enqueued.Outcome);
 
@@ -463,7 +528,9 @@ public sealed class AccountProfileConflictTests
         string LastName,
         string? PhoneNumber,
         string? AvatarUrl,
-        DateTimeOffset? ExpectedUpdatedAt);
+        DateTimeOffset? ExpectedUpdatedAt,
+        string? TelegramUsername,
+        string? MaxUsername);
 
     private sealed class FixedTimeProvider(DateTimeOffset now) : TimeProvider
     {
@@ -505,7 +572,9 @@ public sealed class AccountProfileConflictTests
             string? phoneNumber,
             string? avatarUrl,
             CancellationToken cancellationToken = default,
-            DateTimeOffset? expectedUpdatedAt = null)
+            DateTimeOffset? expectedUpdatedAt = null,
+            string? telegramUsername = null,
+            string? maxUsername = null)
         {
             UpdateRequests.Add(
                 new UpdateRequest(
@@ -514,7 +583,9 @@ public sealed class AccountProfileConflictTests
                     lastName,
                     phoneNumber,
                     avatarUrl,
-                    expectedUpdatedAt));
+                    expectedUpdatedAt,
+                    telegramUsername,
+                    maxUsername));
 
             return Task.CompletedTask;
         }

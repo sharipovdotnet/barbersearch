@@ -617,6 +617,12 @@ public sealed partial class SyncConflictViewModel : ObservableObject
                 ServerFields.Add(new SyncConflictField(
                     Loc.T("Аватар"),
                     ValueOrNotSpecified(profile.AvatarUrl)));
+                ServerFields.Add(new SyncConflictField(
+                    Loc.T("Telegram"),
+                    ValueOrNotSpecified(profile.TelegramUsername)));
+                ServerFields.Add(new SyncConflictField(
+                    Loc.T("Max"),
+                    ValueOrNotSpecified(profile.MaxUsername)));
                 return;
             }
 
@@ -701,6 +707,21 @@ public sealed partial class SyncConflictViewModel : ObservableObject
                 LocalFields.Add(new SyncConflictField(
                     Loc.T("Телефон"),
                     ValueOrNotSpecified(payload.PhoneNumber)));
+
+                if (payload.TelegramUsername is not null)
+                {
+                    LocalFields.Add(new SyncConflictField(
+                        Loc.T("Telegram"),
+                        ValueOrNotSpecified(payload.TelegramUsername)));
+                }
+
+                if (payload.MaxUsername is not null)
+                {
+                    LocalFields.Add(new SyncConflictField(
+                        Loc.T("Max"),
+                        ValueOrNotSpecified(payload.MaxUsername)));
+                }
+
                 return;
             }
 

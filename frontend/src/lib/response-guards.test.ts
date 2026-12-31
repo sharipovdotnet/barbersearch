@@ -1105,6 +1105,9 @@ const PROFILE = {
   isAvatarBlocked: false,
   avatarModerationStatus: 'Approved',
   avatarRejectionReason: null,
+  telegramUsername: null,
+  isTelegramUsernameVerified: false,
+  maxUsername: null,
   role: 'Customer',
   barberProfileId: null,
   isEmailVerified: true,
@@ -1112,6 +1115,43 @@ const PROFILE = {
   createdAt: '2026-09-01T10:02:00+00:00',
   lastLoginAt: null,
 }
+
+/**
+ * Личные имена Telegram и Max в профиле кабинета: оба nullable-поля и флаг
+ * подтверждения обязательны — их читает форма и `save()`.
+ */
+describe('имена Telegram и Max в профиле кабинета', () => {
+  it('принимает null и канонические строки', () => {
+    expect(isMyProfile(PROFILE)).toBe(true)
+    expect(
+      isMyProfile({
+        ...PROFILE,
+        telegramUsername: 'eva_tg',
+        isTelegramUsernameVerified: true,
+        maxUsername: 'eva_max',
+      })
+    ).toBe(true)
+  })
+
+  it('отвергает отсутствие и неверный тип полей', () => {
+    const { telegramUsername, maxUsername, isTelegramUsernameVerified } =
+      PROFILE
+
+    expect(telegramUsername).toBeNull()
+    expect(maxUsername).toBeNull()
+    expect(isTelegramUsernameVerified).toBe(false)
+    expect(isMyProfile({ ...PROFILE, telegramUsername: undefined })).toBe(false)
+    expect(isMyProfile({ ...PROFILE, telegramUsername: 42 })).toBe(false)
+    expect(isMyProfile({ ...PROFILE, maxUsername: undefined })).toBe(false)
+    expect(isMyProfile({ ...PROFILE, maxUsername: ['eva_max'] })).toBe(false)
+    expect(
+      isMyProfile({ ...PROFILE, isTelegramUsernameVerified: undefined })
+    ).toBe(false)
+    expect(
+      isMyProfile({ ...PROFILE, isTelegramUsernameVerified: 'false' })
+    ).toBe(false)
+  })
+})
 
 const ADMIN_USER_ROW = {
   id: '9e000000-0000-4000-8000-000000000003',

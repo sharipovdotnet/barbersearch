@@ -254,6 +254,17 @@ base addresses, `ProductionEndpoints` the production one.
   does need an immediate second sign-in in the app, unlike the web: the server revokes every refresh
   token and rotates `SecurityStamp`, so the mobile pair is dead the moment `204` arrives, and the
   app re-authenticates with the new password instead of keeping a dead session.
+- **The account's «Личные данные» page carries the optional Telegram and MAX usernames.** They sit
+  after the phone, are prefilled canonically from `GET api/users/me`, and reuse
+  `Formatting/TelegramUsernameInput` / `Formatting/MaxUsernameInput`: the same 5–32 Latin
+  letters/digits/underscore rule, leading `@` allowed, trimmed, lower-cased. Saving sends the
+  canonical value only when it differs from the last known server profile, `null` when the field
+  was untouched (it must not wipe an existing handle), and `""` when cleared. The offline
+  `ProfileUpdate` payload carries the same `telegramUsername`/`maxUsername` fields, the sync
+  engine forwards them and its “already applied” check treats `null` as “do not change”, and the
+  conflict screen shows the server's handles next to the local change. Local errors reuse the
+  existing register texts; `user.updateProfile.telegramUsername` and
+  `user.updateProfile.maxUsername` map to the fields.
 - **The hub's five actions carry the web's own lucide marks.** «Личные данные» takes
   `user-round` (the web calls that section «Профиль»), «Мои отзывы» `message-square`,
   «Избранное» `heart`, «Безопасность» `shield-check` and «Выйти» `log-out` — the same five
@@ -2545,11 +2556,11 @@ base addresses, `ProductionEndpoints` the production one.
   start/resume, connectivity, enqueue, manual retry, pull-to-refresh, existing screen timers and
   a 15 s foreground timer. Stage 3 added background sync and delta (see below); realtime, silent
   push and local-first screen reads remain out.
-- `ProfileUpdate` queues only name, last name and phone; before `PUT` the engine reads
-  `GET users/me` to keep the current `avatarUrl`. Stage 2 sends no version and there is no
-  partial update, so name edits are last-write-wins and a concurrent edit from another device
-  may be overwritten; stage 3 adds `expectedUpdatedAt` and returns a conflict for a differing
-  edit (see below).
+- `ProfileUpdate` queues name, last name, phone and the optional Telegram/MAX usernames; before
+  `PUT` the engine reads `GET users/me` to keep the current `avatarUrl`. Stage 2 sends no version
+  and there is no partial update, so name edits are last-write-wins and a concurrent edit from
+  another device may be overwritten; stage 3 adds `expectedUpdatedAt` and returns a conflict for a
+  differing edit (see below).
 - At stage 2 everything not listed in README "Offline writes (stage 2)" stayed online, including
   booking creation/rescheduling, barber/admin operations, media/auth/push, and `MarkReadAsync`.
   Stage 3 added OS background sync, delta/`updatedAt`/tombstones and conflict resolution; stage 4

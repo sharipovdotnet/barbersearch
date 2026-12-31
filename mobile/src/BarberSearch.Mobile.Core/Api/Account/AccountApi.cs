@@ -104,14 +104,18 @@ public sealed class AccountApi : IAccountApi, IAccountAvatarApi
         string? phoneNumber,
         string? avatarUrl,
         CancellationToken cancellationToken = default,
-        DateTimeOffset? expectedUpdatedAt = null)
+        DateTimeOffset? expectedUpdatedAt = null,
+        string? telegramUsername = null,
+        string? maxUsername = null)
     {
         var request = new UpdateUserProfileRequest(
             firstName,
             lastName,
             phoneNumber,
             avatarUrl,
-            expectedUpdatedAt?.ToUniversalTime());
+            expectedUpdatedAt?.ToUniversalTime(),
+            telegramUsername,
+            maxUsername);
 
         using var content = CreateUpdateContent(request);
 
@@ -224,7 +228,9 @@ public sealed class AccountApi : IAccountApi, IAccountAvatarApi
     /// Тело строится из контракта бэкенда, чтобы расхождение полей ломало сборку. Сериализатор
     /// пишет <c>null</c>-расширения явно, а этап 3 требует прежний JSON у вызовов без версии:
     /// поэтому отсутствующая <c>expectedUpdatedAt</c> удаляется из уже собранного тела, а
-    /// <c>phoneNumber</c>/<c>avatarUrl</c> остаются <c>null</c>, как и раньше.
+    /// <c>phoneNumber</c>/<c>avatarUrl</c> остаются <c>null</c>, как и раньше. Имена
+    /// <c>telegramUsername</c>/<c>maxUsername</c> тоже уходят <c>null</c>: сервер трактует
+    /// <c>null</c> как «не менять».
     /// </remarks>
     private static JsonContent CreateUpdateContent(UpdateUserProfileRequest request)
     {

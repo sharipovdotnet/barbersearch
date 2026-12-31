@@ -17,6 +17,9 @@ const PROFILE: MyProfile = {
   isAvatarBlocked: false,
   avatarModerationStatus: 'Approved',
   avatarRejectionReason: null,
+  telegramUsername: 'eva_tg',
+  isTelegramUsernameVerified: true,
+  maxUsername: 'eva_max',
   role: 'Customer',
   barberProfileId: null,
   isEmailVerified: true,
@@ -37,6 +40,29 @@ describe('guard профиля кабинета', () => {
   it('требует nullable-поля, а не их отсутствие', () => {
     expect(isMyProfile({ ...PROFILE, phoneNumber: undefined })).toBe(false)
     expect(isMyProfile({ ...PROFILE, lastLoginAt: undefined })).toBe(false)
+  })
+
+  it('требует nullable-имена Telegram и Max и булев флаг подтверждения', () => {
+    expect(isMyProfile({ ...PROFILE, telegramUsername: undefined })).toBe(false)
+    expect(isMyProfile({ ...PROFILE, telegramUsername: 42 })).toBe(false)
+    expect(isMyProfile({ ...PROFILE, maxUsername: undefined })).toBe(false)
+    expect(isMyProfile({ ...PROFILE, maxUsername: { value: 'eva_max' } })).toBe(
+      false
+    )
+    expect(
+      isMyProfile({ ...PROFILE, isTelegramUsernameVerified: 'true' })
+    ).toBe(false)
+  })
+
+  it('принимает null и строку в именах Telegram и Max', () => {
+    expect(
+      isMyProfile({
+        ...PROFILE,
+        telegramUsername: null,
+        maxUsername: null,
+        isTelegramUsernameVerified: false,
+      })
+    ).toBe(true)
   })
 
   it('не принимает пустой id', () => {
