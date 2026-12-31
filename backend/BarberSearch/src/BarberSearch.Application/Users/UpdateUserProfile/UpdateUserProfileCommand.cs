@@ -17,6 +17,10 @@ namespace BarberSearch.Application.Users.UpdateUserProfile;
 /// Имя Telegram: <c>null</c> — не менять, пустая строка — снять, иначе новое имя.
 /// Формат проверяет домен.
 /// </param>
+/// <param name="MaxUsername">
+/// Имя MAX: <c>null</c> — не менять, пустая строка — снять, иначе новое имя.
+/// Формат проверяет домен.
+/// </param>
 public record UpdateUserProfileCommand(
     Guid UserId,
     string FirstName,
@@ -24,4 +28,5 @@ public record UpdateUserProfileCommand(
     string? PhoneNumber,
     string? AvatarUrl,
     DateTimeOffset? ExpectedUpdatedAt = null,
-    string? TelegramUsername = null) : ICommand;
+    string? TelegramUsername = null,
+    string? MaxUsername = null) : ICommand;

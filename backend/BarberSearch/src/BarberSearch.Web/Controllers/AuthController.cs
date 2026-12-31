@@ -103,7 +103,8 @@ public class AuthController : ApiController
             request.ConsentVersion,
             GetClientIpAddress(),
             RequireConsent: true,
-            TelegramUsername: request.TelegramUsername);
+            TelegramUsername: request.TelegramUsername,
+            MaxUsername: request.MaxUsername);
 
         var created = await handler.Handle(command, cancellationToken);
 

@@ -62,6 +62,11 @@ namespace BarberSearch.Contracts.BarberProfiles.GetBarberProfile;
 /// Подтверждено ли владение именем Telegram через бота: флаг сообщает, что владелец профиля
 /// прошёл подтверждение. <c>false</c> и тогда, когда имени нет; смена имени сбрасывает флаг.
 /// </param>
+/// <param name="MaxUsername">
+/// Имя MAX мастера в каноническом виде либо <c>null</c>, если имя не задано. Имя публичное:
+/// оно приходит и в публичной карточке, и в собственной карточке кабинета, чтобы клиент мог
+/// написать мастеру. Подтверждения владения у имени MAX нет.
+/// </param>
 public record BarberProfileResponse(
     Guid Id,
     Guid UserId,
@@ -89,4 +94,5 @@ public record BarberProfileResponse(
     int BufferMinutes,
     string? PhoneNumber,
     string? TelegramUsername,
-    bool IsTelegramUsernameVerified);
+    bool IsTelegramUsernameVerified,
+    string? MaxUsername);

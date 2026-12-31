@@ -12,13 +12,16 @@ namespace BarberSearch.Application.UnitTests;
 
 public class UserOwnershipTests
 {
-    private static User CreateUser(string? telegramUsername = null)
+    private static User CreateUser(
+        string? telegramUsername = null,
+        string? maxUsername = null)
         => User.Create(
             $"user-{Guid.NewGuid():N}@example.com",
             "hash",
             "First",
             "Last",
-            telegramUsername: telegramUsername).Value;
+            telegramUsername: telegramUsername,
+            maxUsername: maxUsername).Value;
 
     private static BarberProfile CreateProfile()
         => BarberProfile.Create(
@@ -197,6 +200,111 @@ public class UserOwnershipTests
         Assert.Equal("user.updateProfile.telegramUsername", error.Code);
         Assert.Equal("telegramUsername", error.InvalidField);
         Assert.Equal("ivan_barber", user.TelegramUsername?.Value);
+    }
+
+    [Fact]
+    public async Task UpdateProfile_WithMaxUsername_StoresCanonicalValue()
+    {
+        var user = CreateUser();
+        var repository = new FakeUserRepository();
+        repository.Add(user);
+        var handler = new UpdateUserProfileHandler(
+            repository,
+            new FakeCurrentUser(user.Id),
+            NullLogger<UpdateUserProfileHandler>.Instance);
+
+        var result = await handler.Handle(
+            new UpdateUserProfileCommand(
+                user.Id,
+                "Updated",
+                "Name",
+                null,
+                null,
+                MaxUsername: "  @Ivan_Barber  "),
+            CancellationToken.None);
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal("ivan_barber", user.MaxUsername?.Value);
+    }
+
+    [Fact]
+    public async Task UpdateProfile_WithoutMaxUsername_KeepsStoredValue()
+    {
+        var user = CreateUser(maxUsername: "ivan_barber");
+        var repository = new FakeUserRepository();
+        repository.Add(user);
+        var handler = new UpdateUserProfileHandler(
+            repository,
+            new FakeCurrentUser(user.Id),
+            NullLogger<UpdateUserProfileHandler>.Instance);
+
+        var result = await handler.Handle(
+            new UpdateUserProfileCommand(
+                user.Id,
+                "Updated",
+                "Name",
+                null,
+                null,
+                MaxUsername: null),
+            CancellationToken.None);
+
+        Assert.True(result.IsSuccess);
+        // null в команде — «не менять»: старый клиент не очищает имя MAX.
+        Assert.Equal("ivan_barber", user.MaxUsername?.Value);
+    }
+
+    [Fact]
+    public async Task UpdateProfile_WithEmptyMaxUsername_ClearsStoredValue()
+    {
+        var user = CreateUser(maxUsername: "ivan_barber");
+        var repository = new FakeUserRepository();
+        repository.Add(user);
+        var handler = new UpdateUserProfileHandler(
+            repository,
+            new FakeCurrentUser(user.Id),
+            NullLogger<UpdateUserProfileHandler>.Instance);
+
+        var result = await handler.Handle(
+            new UpdateUserProfileCommand(
+                user.Id,
+                "Updated",
+                "Name",
+                null,
+                null,
+                MaxUsername: "   "),
+            CancellationToken.None);
+
+        Assert.True(result.IsSuccess);
+        Assert.Null(user.MaxUsername);
+    }
+
+    [Fact]
+    public async Task UpdateProfile_WithInvalidMaxUsername_ReturnsValidation()
+    {
+        var user = CreateUser(maxUsername: "ivan_barber");
+        var repository = new FakeUserRepository();
+        repository.Add(user);
+        var handler = new UpdateUserProfileHandler(
+            repository,
+            new FakeCurrentUser(user.Id),
+            NullLogger<UpdateUserProfileHandler>.Instance);
+
+        var result = await handler.Handle(
+            new UpdateUserProfileCommand(
+                user.Id,
+                "Updated",
+                "Name",
+                null,
+                null,
+                MaxUsername: "not a max username"),
+            CancellationToken.None);
+
+        Assert.True(result.IsFailure);
+        var error = Assert.Single(result.Error.Errors);
+        Assert.Equal(ErrorType.VALIDATION, error.Type);
+        Assert.Equal("user.updateProfile.maxUsername", error.Code);
+        Assert.Equal("maxUsername", error.InvalidField);
+        Assert.Equal("ivan_barber", user.MaxUsername?.Value);
     }
 
     [Fact]

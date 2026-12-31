@@ -22,6 +22,8 @@ namespace BarberSearch.Contracts.BarberProfiles.CreateBarberProfile;
 /// <see cref="TelegramUsername"/> необязателен: <c>null</c> — имя Telegram не задано,
 /// непустая строка нормализуется и проверяется доменом. Имя не подтверждено, пока владелец
 /// не докажет его отдельным шагом через бота.
+/// <see cref="MaxUsername"/> необязателен: <c>null</c> — имя MAX не задано, непустая строка
+/// нормализуется (без ведущего <c>@</c>, в нижнем регистре) и проверяется доменом.
 /// </remarks>
 public record BarberProfileCreateRequest(
     string DisplayName,
@@ -38,4 +40,5 @@ public record BarberProfileCreateRequest(
     List<string>? AdditionalServices = null,
     int BufferMinutes = 0,
     string? PhoneNumber = null,
-    string? TelegramUsername = null);
+    string? TelegramUsername = null,
+    string? MaxUsername = null);

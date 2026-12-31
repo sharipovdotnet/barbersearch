@@ -38,6 +38,8 @@ public class AdminUserQueryTests
         Assert.Contains("avatar_url", sql, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("is_avatar_blocked", sql, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("avatar_moderation_status", sql, StringComparison.OrdinalIgnoreCase);
+        // Имя MAX выбирается вместе с остальными полями строки.
+        Assert.Contains("max_username", sql, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("CASE", sql, StringComparison.OrdinalIgnoreCase);
     }
 
@@ -91,6 +93,8 @@ public class AdminUserQueryTests
         Assert.Contains("is_avatar_blocked", sql, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("avatar_moderation_status", sql, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("avatar_rejection_reason", sql, StringComparison.OrdinalIgnoreCase);
+        // Имя MAX выбирается и в плоскую строку админской карточки.
+        Assert.Contains("max_username", sql, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("CASE", sql, StringComparison.OrdinalIgnoreCase);
     }
 

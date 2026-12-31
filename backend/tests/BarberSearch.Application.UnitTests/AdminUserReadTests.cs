@@ -256,6 +256,44 @@ public class AdminUserReadTests
     }
 
     [Fact]
+    public async Task GetById_ReturnsMaxUsername()
+    {
+        var repository = new FakeUserRepository();
+        var user = User.Create(
+            "max@example.com",
+            "hash:password",
+            "Иван",
+            "Петров",
+            maxUsername: "ivan_barber").Value;
+        repository.Add(user);
+
+        var handler = new GetAdminUserHandler(repository);
+
+        var result = await handler.Handle(
+            new GetAdminUserQuery(user.Id),
+            CancellationToken.None);
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal("ivan_barber", result.Value.MaxUsername);
+    }
+
+    [Fact]
+    public async Task Get_ReturnsMaxUsernameFromTheRow()
+    {
+        var repository = new FakeUserRepository();
+        var row = CreateRow(Start, "WithMax") with { MaxUsername = "ivan_barber" };
+        repository.AddAdminRow(row);
+        var handler = new GetAdminUsersHandler(repository);
+
+        var result = await handler.Handle(
+            new GetAdminUsersQuery(null, null, null, null, null),
+            CancellationToken.None);
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal("ivan_barber", Assert.Single(result.Value.Items).MaxUsername);
+    }
+
+    [Fact]
     public async Task GetById_WhenMissing_ReturnsNotFound()
     {
         var handler = new GetAdminUserHandler(new FakeUserRepository());
@@ -363,5 +401,6 @@ public class AdminUserReadTests
             IsAvatarBlocked: false,
             AvatarModerationStatus: PhotoModerationStatus.Approved,
             TelegramUsername: null,
-            IsTelegramUsernameVerified: false);
+            IsTelegramUsernameVerified: false,
+            MaxUsername: null);
 }

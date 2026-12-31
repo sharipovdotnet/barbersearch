@@ -99,7 +99,8 @@ public class CreateBarberProfileHandler : ICommandHandler<Guid, CreateBarberProf
             additionalServices: request.AdditionalServices,
             bufferMinutes: request.BufferMinutes,
             phoneNumber: request.PhoneNumber,
-            telegramUsername: request.TelegramUsername);
+            telegramUsername: request.TelegramUsername,
+            maxUsername: request.MaxUsername);
         if (entity.IsFailure)
         {
             return entity.Error;

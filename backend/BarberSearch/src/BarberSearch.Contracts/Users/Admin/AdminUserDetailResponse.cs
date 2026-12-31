@@ -54,6 +54,10 @@ namespace BarberSearch.Contracts.Users.Admin;
 /// Подтверждено ли владение текущим именем Telegram через бота. <c>false</c> и тогда,
 /// когда имени нет.
 /// </param>
+/// <param name="MaxUsername">
+/// Имя пользователя MAX в каноническом виде либо <c>null</c>, если имя не задано.
+/// Администратор видит его, чтобы связаться с человеком; подтверждения у имени MAX нет.
+/// </param>
 public record AdminUserDetailResponse(
     Guid Id,
     string Email,
@@ -78,4 +82,5 @@ public record AdminUserDetailResponse(
     PhotoModerationStatus AvatarModerationStatus,
     string? AvatarRejectionReason,
     string? TelegramUsername,
-    bool IsTelegramUsernameVerified);
+    bool IsTelegramUsernameVerified,
+    string? MaxUsername);

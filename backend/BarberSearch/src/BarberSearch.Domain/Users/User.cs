@@ -139,6 +139,17 @@ public class User : AggregateRoot
     /// </remarks>
     public DateTimeOffset? TelegramVerificationExpiresAt { get; private set; }
 
+    /// <summary>
+    /// Имя пользователя MAX в каноническом виде; <c>null</c> — имя не задано.
+    /// </summary>
+    /// <remarks>
+    /// Хранится объект-значение
+    /// <see cref="BarberSearch.Domain.Common.ValueObjects.MaxUsername"/>: в базе и в памяти
+    /// лежит только канонический вид без ведущего <c>@</c> и в нижнем регистре. Имя
+    /// необязательно: аккаунт может не иметь MAX.
+    /// </remarks>
+    public MaxUsername? MaxUsername { get; private set; }
+
     public string? AvatarUrl { get; private set; }
 
     /// <summary>
@@ -293,7 +304,8 @@ public class User : AggregateRoot
         UserRole role = UserRole.Customer,
         UserConsent? consent = null,
         DateTimeOffset? emailVerificationDeadline = null,
-        string? telegramUsername = null)
+        string? telegramUsername = null,
+        string? maxUsername = null)
     {
         var errors = DomainErrors.Collect();
 
@@ -304,9 +316,11 @@ public class User : AggregateRoot
             lastName,
             role,
             telegramUsername,
+            maxUsername,
             errors,
             out var parsedEmail,
-            out var parsedTelegramUsername);
+            out var parsedTelegramUsername,
+            out var parsedMaxUsername);
 
         if (errors.Count != 0)
         {
@@ -317,6 +331,7 @@ public class User : AggregateRoot
         {
             Email = parsedEmail!,
             TelegramUsername = parsedTelegramUsername,
+            MaxUsername = parsedMaxUsername,
             PasswordHash = passwordHash,
             FirstName = firstName,
             LastName = lastName,
@@ -345,7 +360,7 @@ public class User : AggregateRoot
         => Email.Normalize(email);
 
     /// <summary>
-    /// Обновляет имя, фамилию, телефон, аватар и имя Telegram пользователя одной операцией.
+    /// Обновляет имя, фамилию, телефон, аватар, имя Telegram и имя MAX пользователя одной операцией.
     /// </summary>
     /// <remarks>
     /// <para>
@@ -368,6 +383,12 @@ public class User : AggregateRoot
     /// их сохраняет.
     /// </para>
     /// <para>
+    /// <paramref name="maxUsername"/> = <c>null</c> означает «не менять»: старый клиент
+    /// не знает о поле и не должен его очищать. Пустая и пробельная строка явно снимают имя,
+    /// непустая — нормализуется и заменяет текущее; недопустимое значение даёт
+    /// <c>400 user.updateProfile.maxUsername</c>.
+    /// </para>
+    /// <para>
     /// Ошибки собираются по всем полям сразу; изменения применяются только когда ошибок нет.
     /// </para>
     /// </remarks>
@@ -380,12 +401,16 @@ public class User : AggregateRoot
     /// <param name="telegramUsername">
     /// Имя Telegram: <c>null</c> — не менять, пустая строка — снять, иначе новое имя.
     /// </param>
+    /// <param name="maxUsername">
+    /// Имя MAX: <c>null</c> — не менять, пустая строка — снять, иначе новое имя.
+    /// </param>
     public UnitResult<Failure> UpdateProfile(
         string firstName,
         string lastName,
         string? phoneNumber,
         string? avatarUrl,
-        string? telegramUsername = null)
+        string? telegramUsername = null,
+        string? maxUsername = null)
     {
         var errors = DomainErrors.Collect();
 
@@ -442,6 +467,22 @@ public class User : AggregateRoot
             }
         }
 
+        var maxUsernameProvided = maxUsername is not null;
+        MaxUsername? parsedMaxUsername = null;
+
+        if (maxUsernameProvided)
+        {
+            var maxUsernameError = MaxUsername.Validate(
+                maxUsername,
+                "user.updateProfile.maxUsername",
+                nameof(maxUsername),
+                out parsedMaxUsername);
+            if (maxUsernameError is not null)
+            {
+                errors.Add(maxUsernameError);
+            }
+        }
+
         if (errors.Count != 0)
         {
             return new Failure(errors);
@@ -468,6 +509,13 @@ public class User : AggregateRoot
             IsTelegramUsernameVerified = false;
             TelegramVerificationCodeHash = null;
             TelegramVerificationExpiresAt = null;
+        }
+
+        // null — «не менять»: старый клиент не знает о поле и не должен его очищать.
+        // Пустая и пробельная строка явно снимают имя.
+        if (maxUsernameProvided)
+        {
+            MaxUsername = parsedMaxUsername;
         }
 
         // Та же логика смены аватара, что у SetAvatar: сохранение имени с текущим URL
@@ -1267,9 +1315,11 @@ public class User : AggregateRoot
         string? lastName,
         UserRole role,
         string? telegramUsername,
+        string? maxUsername,
         List<Error> errors,
         out Email? parsedEmail,
-        out TelegramUsername? parsedTelegramUsername)
+        out TelegramUsername? parsedTelegramUsername,
+        out MaxUsername? parsedMaxUsername)
     {
         var emailError = Email.Validate(email, "user.email", nameof(email), out parsedEmail);
         if (emailError is not null)
@@ -1319,6 +1369,16 @@ public class User : AggregateRoot
         if (telegramUsernameError is not null)
         {
             errors.Add(telegramUsernameError);
+        }
+
+        var maxUsernameError = MaxUsername.Validate(
+            maxUsername,
+            "user.maxUsername",
+            nameof(maxUsername),
+            out parsedMaxUsername);
+        if (maxUsernameError is not null)
+        {
+            errors.Add(maxUsernameError);
         }
     }
 

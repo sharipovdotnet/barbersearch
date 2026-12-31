@@ -72,7 +72,10 @@ public class UpdateBarberProfileHandler : ICommandHandler<UpdateBarberProfileCom
             phoneNumber: request.PhoneNumber,
             // null = «не менять»: старый клиент не знает о поле и не должен его очищать.
             // Пустая строка явно снимает имя, непустое значение домен нормализует и проверит.
-            telegramUsername: request.TelegramUsername);
+            telegramUsername: request.TelegramUsername,
+            // null = «не менять»: старый клиент не знает о поле и не должен его очищать.
+            // Пустая строка явно снимает имя MAX, непустое значение домен нормализует и проверит.
+            maxUsername: request.MaxUsername);
         if (updated.IsFailure)
         {
             return updated.Error;

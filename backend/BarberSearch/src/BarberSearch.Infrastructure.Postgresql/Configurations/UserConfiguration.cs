@@ -75,6 +75,14 @@ public class UserConfiguration : IEntityTypeConfiguration<User>
                 "ck_users_telegram_verification_code_hash",
                 FormattableString.Invariant(
                     $"telegram_verification_code_hash IS NULL OR telegram_verification_code_hash ~ '^[0-9a-f]{{{Constants.MAX_TOKEN_HASH_LENGTH}}}$'"));
+
+            // Имя MAX в каноническом виде: без ведущего «@» и только нижний регистр.
+            // Длина и алфавит повторяют правила домена, чтобы обход агрегата не записал в
+            // таблицу значение, которое домен потом не сможет прочитать и сравнить.
+            table.HasCheckConstraint(
+                "ck_users_max_username",
+                FormattableString.Invariant(
+                    $"max_username IS NULL OR (char_length(max_username) BETWEEN {Constants.MIN_MAX_USERNAME_LENGTH} AND {Constants.MAX_MAX_USERNAME_LENGTH} AND max_username ~ '^[a-z0-9_]+$')"));
         });
 
         builder.HasKey(x => x.Id).HasName("pk_users");
@@ -136,6 +144,17 @@ public class UserConfiguration : IEntityTypeConfiguration<User>
             telegramUsername.Property(username => username.Value)
                 .HasColumnName("telegram_username")
                 .HasMaxLength(Constants.MAX_TELEGRAM_USERNAME_LENGTH)
+                .IsRequired(false);
+        });
+        // Имя MAX — такой же необязательный owned-тип: аккаунт без имени хранит
+        // max_username IS NULL. Значение в колонке уже каноническое (без «@» и в нижнем
+        // регистре), это обеспечивает объект-значение MaxUsername. Подтверждения владения
+        // у имени MAX нет, поэтому ни флага, ни колонок кода здесь нет.
+        builder.OwnsOne(x => x.MaxUsername, maxUsername =>
+        {
+            maxUsername.Property(username => username.Value)
+                .HasColumnName("max_username")
+                .HasMaxLength(Constants.MAX_MAX_USERNAME_LENGTH)
                 .IsRequired(false);
         });
         builder.Property(x => x.AvatarUrl)
