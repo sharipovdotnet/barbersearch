@@ -163,6 +163,8 @@ namespace BarberSearch.Infrastructure.Postgresql.Migrations
 
                             t.HasCheckConstraint("ck_barber_profiles_grade", "grade IN ('None', 'Intern', 'JuniorBarber', 'MiddleBarber', 'SeniorBarber', 'ArtDirector', 'BarberSchoolTrainer', 'Manager', 'CompetitionBarber', 'BrandAmbassador', 'BarbershopOwner')");
 
+                            t.HasCheckConstraint("ck_barber_profiles_max_username", "max_username IS NULL OR (char_length(max_username) BETWEEN 5 AND 32 AND max_username ~ '^[a-z0-9_]+$')");
+
                             t.HasCheckConstraint("ck_barber_profiles_rating", "(rating IS NULL) = (reviews_count = 0) AND (rating IS NULL OR rating BETWEEN 1.00 AND 5.00)");
 
                             t.HasCheckConstraint("ck_barber_profiles_reviews_count", "reviews_count >= 0");
@@ -2263,6 +2265,8 @@ namespace BarberSearch.Infrastructure.Postgresql.Migrations
 
                             t.HasCheckConstraint("ck_users_failed_login_attempts", "failed_login_attempts >= 0");
 
+                            t.HasCheckConstraint("ck_users_max_username", "max_username IS NULL OR (char_length(max_username) BETWEEN 5 AND 32 AND max_username ~ '^[a-z0-9_]+$')");
+
                             t.HasCheckConstraint("ck_users_role", "role IN ('Customer', 'Barber', 'Admin')");
 
                             t.HasCheckConstraint("ck_users_security_stamp", "char_length(security_stamp) > 0");
@@ -2509,6 +2513,24 @@ namespace BarberSearch.Infrastructure.Postgresql.Migrations
                                 .HasForeignKey("BarberProfileId");
                         });
 
+                    b.OwnsOne("BarberSearch.Domain.Common.ValueObjects.MaxUsername", "MaxUsername", b1 =>
+                        {
+                            b1.Property<Guid>("BarberProfileId")
+                                .HasColumnType("uuid");
+
+                            b1.Property<string>("Value")
+                                .HasMaxLength(32)
+                                .HasColumnType("character varying(32)")
+                                .HasColumnName("max_username");
+
+                            b1.HasKey("BarberProfileId");
+
+                            b1.ToTable("barber_profiles");
+
+                            b1.WithOwner()
+                                .HasForeignKey("BarberProfileId");
+                        });
+
                     b.OwnsOne("BarberSearch.Domain.Common.ValueObjects.PhoneNumber", "PhoneNumber", b1 =>
                         {
                             b1.Property<Guid>("BarberProfileId")
@@ -2564,6 +2586,8 @@ namespace BarberSearch.Infrastructure.Postgresql.Migrations
 
                     b.Navigation("DisplayName")
                         .IsRequired();
+
+                    b.Navigation("MaxUsername");
 
                     b.Navigation("PhoneNumber");
 
@@ -2922,6 +2946,24 @@ namespace BarberSearch.Infrastructure.Postgresql.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .HasConstraintName("fk_users_barber_profiles_barber_profile_id");
 
+                    b.OwnsOne("BarberSearch.Domain.Common.ValueObjects.MaxUsername", "MaxUsername", b1 =>
+                        {
+                            b1.Property<Guid>("UserId")
+                                .HasColumnType("uuid");
+
+                            b1.Property<string>("Value")
+                                .HasMaxLength(32)
+                                .HasColumnType("character varying(32)")
+                                .HasColumnName("max_username");
+
+                            b1.HasKey("UserId");
+
+                            b1.ToTable("users");
+
+                            b1.WithOwner()
+                                .HasForeignKey("UserId");
+                        });
+
                     b.OwnsOne("BarberSearch.Domain.Common.ValueObjects.PhoneNumber", "PhoneNumber", b1 =>
                         {
                             b1.Property<Guid>("UserId")
@@ -2957,6 +2999,8 @@ namespace BarberSearch.Infrastructure.Postgresql.Migrations
                             b1.WithOwner()
                                 .HasForeignKey("UserId");
                         });
+
+                    b.Navigation("MaxUsername");
 
                     b.Navigation("PhoneNumber");
 

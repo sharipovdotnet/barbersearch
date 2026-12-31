@@ -18,6 +18,10 @@ namespace BarberSearch.Contracts.Auth.Register;
 /// строка нормализуется и проверяется доменом. Регистрация с именем не делает его
 /// подтверждённым: владение доказывается отдельным шагом через бота.
 /// </para>
+/// <para>
+/// <c>MaxUsername</c> необязателен: <c>null</c> — имя MAX не задано, непустая строка
+/// нормализуется (без ведущего <c>@</c>, в нижнем регистре) и проверяется доменом.
+/// </para>
 /// </remarks>
 public record RegisterRequest(
     string Email,
@@ -25,4 +29,5 @@ public record RegisterRequest(
     string FirstName,
     string LastName,
     string? ConsentVersion = null,
-    string? TelegramUsername = null);
+    string? TelegramUsername = null,
+    string? MaxUsername = null);

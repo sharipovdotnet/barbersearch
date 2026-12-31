@@ -35,7 +35,8 @@ public class BarberProfileNarrowReadTests
         Guid userId,
         int bufferMinutes = 0,
         string? phoneNumber = null,
-        string? telegramUsername = null)
+        string? telegramUsername = null,
+        string? maxUsername = null)
         => BarberProfile.Create(
             userId,
             "Master Barber",
@@ -50,7 +51,8 @@ public class BarberProfileNarrowReadTests
             null,
             bufferMinutes: bufferMinutes,
             phoneNumber: phoneNumber,
-            telegramUsername: telegramUsername).Value;
+            telegramUsername: telegramUsername,
+            maxUsername: maxUsername).Value;
 
     private static (BarberProfile Profile, FakeBarberProfileRepository Repository, Guid OwnerId) CreateOwner()
     {
@@ -345,6 +347,144 @@ public class BarberProfileNarrowReadTests
         Assert.Equal("barberProfile.telegramUsername", error.Code);
         Assert.Equal("telegramUsername", error.InvalidField);
         Assert.Equal("ivan_barber", profile.TelegramUsername?.Value);
+        Assert.Equal(0, repository.UpdateCallCount);
+    }
+
+    [Fact]
+    public async Task UpdateProfile_ChangesMaxUsernameToCanonicalValue()
+    {
+        var ownerId = Guid.CreateVersion7();
+        var profile = CreateProfile(ownerId, maxUsername: "old_barber");
+        var repository = new FakeBarberProfileRepository();
+        repository.Add(profile);
+        var handler = new UpdateBarberProfileHandler(
+            repository,
+            NullLogger<UpdateBarberProfileHandler>.Instance,
+            new FakeCurrentUser(ownerId));
+        var request = new BarberProfileUpdateRequest(
+            DisplayName: "Updated Barber",
+            YearsOfExperience: 7,
+            Bio: "New bio",
+            Languages: [Language.Ru],
+            CertificatesAndTraining: [],
+            Achievements: [],
+            PaymentMethods: [],
+            CommunicationFormat: [],
+            Goodies: [],
+            LatePolicy: "10 minutes",
+            AdditionalServices: [],
+            MaxUsername: "  @Ivan_Barber  ");
+
+        var result = await handler.Handle(
+            new UpdateBarberProfileCommand(profile.Id, request),
+            CancellationToken.None);
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal("ivan_barber", profile.MaxUsername?.Value);
+        Assert.Equal(1, repository.UpdateCallCount);
+    }
+
+    [Fact]
+    public async Task UpdateProfile_WithoutMaxUsername_KeepsStoredValue()
+    {
+        var ownerId = Guid.CreateVersion7();
+        var profile = CreateProfile(ownerId, maxUsername: "ivan_barber");
+        var repository = new FakeBarberProfileRepository();
+        repository.Add(profile);
+        var handler = new UpdateBarberProfileHandler(
+            repository,
+            NullLogger<UpdateBarberProfileHandler>.Instance,
+            new FakeCurrentUser(ownerId));
+        var request = new BarberProfileUpdateRequest(
+            DisplayName: "Updated Barber",
+            YearsOfExperience: 7,
+            Bio: "New bio",
+            Languages: [Language.Ru],
+            CertificatesAndTraining: [],
+            Achievements: [],
+            PaymentMethods: [],
+            CommunicationFormat: [],
+            Goodies: [],
+            LatePolicy: "10 minutes",
+            AdditionalServices: []);
+
+        var result = await handler.Handle(
+            new UpdateBarberProfileCommand(profile.Id, request),
+            CancellationToken.None);
+
+        Assert.True(result.IsSuccess);
+        // null в запросе — «не менять»: старый клиент не знает о поле и не очищает имя MAX.
+        Assert.Equal("ivan_barber", profile.MaxUsername?.Value);
+    }
+
+    [Fact]
+    public async Task UpdateProfile_WithEmptyMaxUsername_ClearsStoredValue()
+    {
+        var ownerId = Guid.CreateVersion7();
+        var profile = CreateProfile(ownerId, maxUsername: "ivan_barber");
+        var repository = new FakeBarberProfileRepository();
+        repository.Add(profile);
+        var handler = new UpdateBarberProfileHandler(
+            repository,
+            NullLogger<UpdateBarberProfileHandler>.Instance,
+            new FakeCurrentUser(ownerId));
+        var request = new BarberProfileUpdateRequest(
+            DisplayName: "Updated Barber",
+            YearsOfExperience: 7,
+            Bio: "New bio",
+            Languages: [Language.Ru],
+            CertificatesAndTraining: [],
+            Achievements: [],
+            PaymentMethods: [],
+            CommunicationFormat: [],
+            Goodies: [],
+            LatePolicy: "10 minutes",
+            AdditionalServices: [],
+            MaxUsername: "   ");
+
+        var result = await handler.Handle(
+            new UpdateBarberProfileCommand(profile.Id, request),
+            CancellationToken.None);
+
+        Assert.True(result.IsSuccess);
+        Assert.Null(profile.MaxUsername);
+    }
+
+    [Fact]
+    public async Task UpdateProfile_WithInvalidMaxUsername_ReturnsValidationAndDoesNotSave()
+    {
+        var ownerId = Guid.CreateVersion7();
+        var profile = CreateProfile(ownerId, maxUsername: "ivan_barber");
+        var repository = new FakeBarberProfileRepository();
+        repository.Add(profile);
+        var handler = new UpdateBarberProfileHandler(
+            repository,
+            NullLogger<UpdateBarberProfileHandler>.Instance,
+            new FakeCurrentUser(ownerId));
+        var request = new BarberProfileUpdateRequest(
+            DisplayName: "Updated Barber",
+            YearsOfExperience: 7,
+            Bio: "New bio",
+            Languages: [Language.Ru],
+            CertificatesAndTraining: [],
+            Achievements: [],
+            PaymentMethods: [],
+            CommunicationFormat: [],
+            Goodies: [],
+            LatePolicy: "10 minutes",
+            AdditionalServices: [],
+            MaxUsername: "not a max username");
+
+        var result = await handler.Handle(
+            new UpdateBarberProfileCommand(profile.Id, request),
+            CancellationToken.None);
+
+        Assert.True(result.IsFailure);
+        var error = Assert.Single(result.Error.Errors);
+        Assert.Equal(ErrorType.VALIDATION, error.Type);
+        Assert.Equal("barberProfile.updateProfile.maxUsername", error.Code);
+        Assert.Equal("maxUsername", error.InvalidField);
+        Assert.Equal("ivan_barber", profile.MaxUsername?.Value);
         Assert.Equal(0, repository.UpdateCallCount);
     }
 

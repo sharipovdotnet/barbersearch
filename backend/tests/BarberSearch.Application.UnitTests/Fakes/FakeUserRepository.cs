@@ -452,7 +452,8 @@ public sealed class FakeUserRepository : IUserRepository, IFakeTransactionPartic
             user.AvatarModerationStatus,
             user.AvatarRejectionReason,
             user.TelegramUsername?.Value,
-            user.IsTelegramUsernameVerified);
+            user.IsTelegramUsernameVerified,
+            user.MaxUsername?.Value);
 
         return Task.FromResult<Result<AdminUserDetailResponse, Failure>>(detail);
     }
@@ -574,7 +575,8 @@ public sealed class FakeUserRepository : IUserRepository, IFakeTransactionPartic
                 user.AvatarRejectionReason,
                 user.UpdatedAt,
                 user.TelegramUsername?.Value,
-                user.IsTelegramUsernameVerified));
+                user.IsTelegramUsernameVerified,
+                user.MaxUsername?.Value));
     }
 
     /// <summary>

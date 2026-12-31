@@ -104,7 +104,8 @@ public class UsersController : ApiController
             request.FirstName,
             request.LastName,
             request.Role,
-            TelegramUsername: request.TelegramUsername);
+            TelegramUsername: request.TelegramUsername,
+            MaxUsername: request.MaxUsername);
 
         return ToCreatedResult(await handler.Handle(command, cancellationToken));
     }
@@ -184,7 +185,8 @@ public class UsersController : ApiController
                 request.PhoneNumber,
                 request.AvatarUrl,
                 request.ExpectedUpdatedAt,
-                request.TelegramUsername),
+                request.TelegramUsername,
+                request.MaxUsername),
             cancellationToken);
 
         // current — профиль самого вызывающего: администратор, правящий чужой профиль,

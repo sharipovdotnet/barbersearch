@@ -259,7 +259,8 @@ public sealed class SyncRepository : ISyncRepository
                 user.AvatarRejectionReason,
                 user.UpdatedAt,
                 user.TelegramUsername == null ? null : user.TelegramUsername.Value,
-                user.IsTelegramUsernameVerified))
+                user.IsTelegramUsernameVerified,
+                user.MaxUsername == null ? null : user.MaxUsername.Value))
             .ToListAsync(cancellationToken);
 
         var changes = rows

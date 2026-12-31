@@ -69,6 +69,10 @@ public static class Constants
     public const int MIN_TELEGRAM_USERNAME_LENGTH = 5;
     public const int MAX_TELEGRAM_USERNAME_LENGTH = 32;
 
+    // Имя пользователя MAX: границы длины канонического значения без ведущего «@».
+    public const int MIN_MAX_USERNAME_LENGTH = 5;
+    public const int MAX_MAX_USERNAME_LENGTH = 32;
+
     // Защита входа от перебора (R-21). Порог, окно сброса счётчика и экспоненциальная
     // задержка: после MAX_FAILED_LOGIN_ATTEMPTS-й неудачи — 1 минута, затем 2, 4, …,
     // но не больше LOGIN_LOCKOUT_MAX_MINUTES.

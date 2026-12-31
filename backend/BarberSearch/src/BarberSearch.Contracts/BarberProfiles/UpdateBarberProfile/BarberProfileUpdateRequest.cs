@@ -19,6 +19,8 @@ namespace BarberSearch.Contracts.BarberProfiles.UpdateBarberProfile;
 /// <see cref="TelegramUsername"/> = <c>null</c> означает «не менять»: старый клиент не знает
 /// о поле и не должен его очищать. Пустая и пробельная строка явно снимают имя, непустая —
 /// нормализуется и заменяет текущее; формат проверяет домен.
+/// <see cref="MaxUsername"/> = <c>null</c> означает «не менять»; пустая и пробельная строка
+/// явно снимают имя MAX, непустая — нормализуется и заменяет текущее; формат проверяет домен.
 /// </remarks>
 public record BarberProfileUpdateRequest(
     string DisplayName,
@@ -34,4 +36,5 @@ public record BarberProfileUpdateRequest(
     List<string> AdditionalServices,
     int? BufferMinutes = null,
     string? PhoneNumber = null,
-    string? TelegramUsername = null);
+    string? TelegramUsername = null,
+    string? MaxUsername = null);

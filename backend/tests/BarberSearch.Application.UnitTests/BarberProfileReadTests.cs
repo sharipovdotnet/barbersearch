@@ -45,6 +45,22 @@ public class BarberProfileReadTests
     }
 
     [Fact]
+    public async Task Get_ReturnsMaxUsername()
+    {
+        var profileId = Guid.CreateVersion7();
+        var repository = new FakeBarberProfileRepository();
+        repository.AddCard(CreateCard(profileId) with { MaxUsername = "ivan_barber" });
+        var handler = new GetBarberProfileHandler(repository);
+
+        var result = await handler.Handle(
+            new GetBarberProfileQuery(profileId),
+            CancellationToken.None);
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal("ivan_barber", result.Value.MaxUsername);
+    }
+
+    [Fact]
     public async Task Get_EmptyIdentifier_ReturnsValidation()
     {
         var repository = new FakeBarberProfileRepository();
@@ -86,5 +102,6 @@ public class BarberProfileReadTests
             0,
             null,
             null,
-            false);
+            false,
+            null);
 }

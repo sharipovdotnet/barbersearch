@@ -70,7 +70,8 @@ public class UpdateUserProfileHandler : ICommandHandler<UpdateUserProfileCommand
             command.LastName,
             command.PhoneNumber,
             command.AvatarUrl,
-            telegramUsername: command.TelegramUsername);
+            telegramUsername: command.TelegramUsername,
+            maxUsername: command.MaxUsername);
         if (updated.IsFailure)
         {
             return updated.Error;
@@ -119,6 +120,19 @@ public class UpdateUserProfileHandler : ICommandHandler<UpdateUserProfileCommand
                 nameof(command.TelegramUsername),
                 out var parsedTelegramUsername);
             if (telegramUsernameError is not null || user.TelegramUsername != parsedTelegramUsername)
+            {
+                return false;
+            }
+        }
+
+        if (command.MaxUsername is not null)
+        {
+            var maxUsernameError = MaxUsername.Validate(
+                command.MaxUsername,
+                "user.updateProfile.maxUsername",
+                nameof(command.MaxUsername),
+                out var parsedMaxUsername);
+            if (maxUsernameError is not null || user.MaxUsername != parsedMaxUsername)
             {
                 return false;
             }

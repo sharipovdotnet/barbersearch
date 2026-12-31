@@ -125,6 +125,17 @@ public class BarberProfile : AggregateRoot
     /// </remarks>
     public DateTimeOffset? TelegramVerificationExpiresAt { get; private set; }
 
+    /// <summary>
+    /// Имя пользователя MAX в каноническом виде; <c>null</c> — имя не задано.
+    /// </summary>
+    /// <remarks>
+    /// Хранится объект-значение
+    /// <see cref="BarberSearch.Domain.Common.ValueObjects.MaxUsername"/>: в базе и в памяти
+    /// лежит только канонический вид без ведущего <c>@</c> и в нижнем регистре. Имя
+    /// необязательно: профиль может не иметь MAX.
+    /// </remarks>
+    public MaxUsername? MaxUsername { get; private set; }
+
     public DisplayName DisplayName { get; private set; } = null!;
 
     public Grade Grade { get; private set; }
@@ -253,7 +264,8 @@ public class BarberProfile : AggregateRoot
         List<string>? additionalServices = null,
         int bufferMinutes = 0,
         string? phoneNumber = null,
-        string? telegramUsername = null)
+        string? telegramUsername = null,
+        string? maxUsername = null)
     {
         if (!Enum.IsDefined(grade))
         {
@@ -282,7 +294,10 @@ public class BarberProfile : AggregateRoot
             bio,
             latePolicy,
             telegramUsername,
-            out var validTelegramUsername);
+            maxUsername,
+            "barberProfile.maxUsername",
+            out var validTelegramUsername,
+            out var validMaxUsername);
         if (inputResult.IsFailure)
         {
             return inputResult.Error;
@@ -295,6 +310,7 @@ public class BarberProfile : AggregateRoot
             UserId = userId,
             PhoneNumber = validPhoneNumber,
             TelegramUsername = validTelegramUsername,
+            MaxUsername = validMaxUsername,
             DisplayName = validDisplayName,
             YearsOfExperience = validYearsOfExperience,
             Bio = bio,
@@ -340,6 +356,12 @@ public class BarberProfile : AggregateRoot
     /// сбрасываются только при смене канонического имени, повторная запись того же значения
     /// их сохраняет.
     /// </para>
+    /// <para>
+    /// <paramref name="maxUsername"/> = <c>null</c> означает «не менять»: старый клиент
+    /// не знает о поле и не должен его очищать. Пустая и пробельная строка явно снимают имя,
+    /// непустая — нормализуется и заменяет текущее; недопустимое значение даёт
+    /// <c>400 barberProfile.updateProfile.maxUsername</c>.
+    /// </para>
     /// </remarks>
     public UnitResult<Failure> UpdateProfile(
         string displayName,
@@ -355,7 +377,8 @@ public class BarberProfile : AggregateRoot
         List<string>? additionalServices,
         int? bufferMinutes = null,
         string? phoneNumber = null,
-        string? telegramUsername = null)
+        string? telegramUsername = null,
+        string? maxUsername = null)
     {
         var inputResult = ValidateInput(
             displayName,
@@ -366,7 +389,10 @@ public class BarberProfile : AggregateRoot
             bio,
             latePolicy,
             telegramUsername,
-            out var parsedTelegramUsername);
+            maxUsername,
+            "barberProfile.updateProfile.maxUsername",
+            out var parsedTelegramUsername,
+            out var parsedMaxUsername);
         if (inputResult.IsFailure)
         {
             return inputResult.Error;
@@ -416,6 +442,13 @@ public class BarberProfile : AggregateRoot
             IsTelegramUsernameVerified = false;
             TelegramVerificationCodeHash = null;
             TelegramVerificationExpiresAt = null;
+        }
+
+        // null — «не менять»: старый клиент не знает о поле и не должен его очищать.
+        // Пустая и пробельная строка явно снимают имя.
+        if (maxUsername is not null)
+        {
+            MaxUsername = parsedMaxUsername;
         }
 
         if (bufferMinutes is { } newBufferMinutes)
@@ -1227,7 +1260,10 @@ public class BarberProfile : AggregateRoot
         string? bio,
         string? latePolicy,
         string? telegramUsername,
-        out TelegramUsername? parsedTelegramUsername)
+        string? maxUsername,
+        string maxUsernameCode,
+        out TelegramUsername? parsedTelegramUsername,
+        out MaxUsername? parsedMaxUsername)
     {
         var errors = DomainErrors.Collect();
 
@@ -1239,6 +1275,16 @@ public class BarberProfile : AggregateRoot
         if (telegramUsernameError is not null)
         {
             errors.Add(telegramUsernameError);
+        }
+
+        var maxUsernameError = MaxUsername.Validate(
+            maxUsername,
+            maxUsernameCode,
+            nameof(maxUsername),
+            out parsedMaxUsername);
+        if (maxUsernameError is not null)
+        {
+            errors.Add(maxUsernameError);
         }
 
         var displayNameResult = DisplayName.Create(displayName);

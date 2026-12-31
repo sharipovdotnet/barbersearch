@@ -508,7 +508,8 @@ public sealed class UserRepository : RepositoryBase<User>, IUserRepository
                 user.AvatarRejectionReason,
                 user.UpdatedAt,
                 user.TelegramUsername == null ? null : user.TelegramUsername.Value,
-                user.IsTelegramUsernameVerified))
+                user.IsTelegramUsernameVerified,
+                user.MaxUsername == null ? null : user.MaxUsername.Value))
             .SingleOrDefaultAsync(cancellationToken);
 
         if (profile is null)
@@ -782,7 +783,8 @@ public sealed class UserRepository : RepositoryBase<User>, IUserRepository
             user.IsAvatarBlocked,
             user.AvatarModerationStatus,
             user.TelegramUsername == null ? null : user.TelegramUsername.Value,
-            user.IsTelegramUsernameVerified));
+            user.IsTelegramUsernameVerified,
+            user.MaxUsername == null ? null : user.MaxUsername.Value));
     }
 
     /// <summary>
@@ -830,7 +832,8 @@ public sealed class UserRepository : RepositoryBase<User>, IUserRepository
                    user.AvatarModerationStatus,
                    user.AvatarRejectionReason,
                    user.TelegramUsername == null ? null : user.TelegramUsername.Value,
-                   user.IsTelegramUsernameVerified);
+                   user.IsTelegramUsernameVerified,
+                   user.MaxUsername == null ? null : user.MaxUsername.Value);
     }
 
     private static AdminUserDetailResponse ToAdminDetailResponse(AdminUserDetailRow row)
@@ -864,7 +867,8 @@ public sealed class UserRepository : RepositoryBase<User>, IUserRepository
             row.AvatarModerationStatus,
             row.AvatarRejectionReason,
             row.TelegramUsername,
-            row.IsTelegramUsernameVerified);
+            row.IsTelegramUsernameVerified,
+            row.MaxUsername);
 
     /// <summary>
     /// Шаблон <c>ILIKE</c> для поиска по имени, фамилии и email.
@@ -985,5 +989,6 @@ public sealed class UserRepository : RepositoryBase<User>, IUserRepository
         PhotoModerationStatus AvatarModerationStatus,
         string? AvatarRejectionReason,
         string? TelegramUsername,
-        bool IsTelegramUsernameVerified);
+        bool IsTelegramUsernameVerified,
+        string? MaxUsername);
 }

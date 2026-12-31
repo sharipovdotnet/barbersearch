@@ -2578,7 +2578,9 @@ public sealed class BarberProfileRepository : RepositoryBase<BarberProfile>, IBa
             // Имя Telegram — публичный адрес доставки мастера; ожидающий код и его хеш
             // в карточку не попадают.
             profile.TelegramUsername?.Value,
-            profile.IsTelegramUsernameVerified);
+            profile.IsTelegramUsernameVerified,
+            // Имя MAX — публичный адрес доставки мастера; подтверждения владения у него нет.
+            profile.MaxUsername?.Value);
     }
 
     /// <summary>

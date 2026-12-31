@@ -52,6 +52,11 @@ namespace BarberSearch.Contracts.Users.Me;
 /// Подтверждено ли владение текущим именем Telegram через бота. <c>false</c> и тогда,
 /// когда имени нет; смена имени сбрасывает флаг.
 /// </param>
+/// <param name="MaxUsername">
+/// Имя пользователя MAX в каноническом виде либо <c>null</c>, если имя не задано.
+/// Личное имя владельца: оно приходит только в собственном кабинете и в админских ответах,
+/// но не в публичных контрактах. Подтверждения владения у имени MAX нет.
+/// </param>
 public record MyProfileResponse(
     Guid Id,
     string Email,
@@ -70,4 +75,5 @@ public record MyProfileResponse(
     string? AvatarRejectionReason,
     DateTimeOffset UpdatedAt,
     string? TelegramUsername,
-    bool IsTelegramUsernameVerified);
+    bool IsTelegramUsernameVerified,
+    string? MaxUsername);

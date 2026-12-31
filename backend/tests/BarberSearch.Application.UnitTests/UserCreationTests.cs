@@ -76,6 +76,64 @@ public class UserCreationTests
     }
 
     [Fact]
+    public async Task Create_WithMaxUsername_StoresCanonicalValue()
+    {
+        var repository = new FakeUserRepository();
+        var handler = CreateHandler(repository);
+
+        var result = await handler.Handle(
+            new CreateUserCommand(
+                "user@example.com",
+                "hash",
+                "Ivan",
+                "Petrov",
+                MaxUsername: "  @Ivan_Barber  "),
+            CancellationToken.None);
+
+        Assert.True(result.IsSuccess);
+        var user = Assert.Single(repository.Users);
+        Assert.Equal("ivan_barber", user.MaxUsername?.Value);
+    }
+
+    [Fact]
+    public async Task Create_WithoutMaxUsername_LeavesItUnset()
+    {
+        var repository = new FakeUserRepository();
+        var handler = CreateHandler(repository);
+
+        var result = await handler.Handle(
+            new CreateUserCommand("user@example.com", "hash", "Ivan", "Petrov"),
+            CancellationToken.None);
+
+        Assert.True(result.IsSuccess);
+        var user = Assert.Single(repository.Users);
+        Assert.Null(user.MaxUsername);
+    }
+
+    [Fact]
+    public async Task Create_WithInvalidMaxUsername_ReturnsValidationAndDoesNotAddUser()
+    {
+        var repository = new FakeUserRepository();
+        var handler = CreateHandler(repository);
+
+        var result = await handler.Handle(
+            new CreateUserCommand(
+                "user@example.com",
+                "hash",
+                "Ivan",
+                "Petrov",
+                MaxUsername: "not a max username"),
+            CancellationToken.None);
+
+        Assert.True(result.IsFailure);
+        var error = Assert.Single(result.Error.Errors);
+        Assert.Equal(ErrorType.VALIDATION, error.Type);
+        Assert.Equal("user.maxUsername", error.Code);
+        Assert.Equal("maxUsername", error.InvalidField);
+        Assert.Empty(repository.Users);
+    }
+
+    [Fact]
     public async Task Create_SetsEmailVerificationDeadlineToThreeDaysFromNow()
     {
         var repository = new FakeUserRepository();

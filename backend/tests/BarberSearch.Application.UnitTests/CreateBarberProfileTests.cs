@@ -127,6 +127,51 @@ public class CreateBarberProfileTests
     }
 
     [Fact]
+    public async Task Create_StoresTheCanonicalMaxUsernameFromTheRequest()
+    {
+        var user = CreateBarber();
+        var profiles = new FakeBarberProfileRepository();
+        var users = new FakeUserRepository();
+        users.Add(user);
+        var unitOfWork = new FakeUnitOfWork(profiles, users);
+        var handler = CreateHandler(profiles, users, unitOfWork, new FakeCurrentUser(user.Id));
+
+        var result = await handler.Handle(
+            new CreateBarberProfileCommand(CreateRequest(maxUsername: "  @Ivan_Barber  ")),
+            CancellationToken.None);
+
+        Assert.True(result.IsSuccess);
+
+        var profile = profiles.Find(result.Value);
+        Assert.NotNull(profile);
+        Assert.Equal("ivan_barber", profile!.MaxUsername?.Value);
+    }
+
+    [Fact]
+    public async Task Create_WithInvalidMaxUsername_ReturnsValidationAndWritesNothing()
+    {
+        var user = CreateBarber();
+        var profiles = new FakeBarberProfileRepository();
+        var users = new FakeUserRepository();
+        users.Add(user);
+        var unitOfWork = new FakeUnitOfWork(profiles, users);
+        var handler = CreateHandler(profiles, users, unitOfWork, new FakeCurrentUser(user.Id));
+
+        var result = await handler.Handle(
+            new CreateBarberProfileCommand(CreateRequest(maxUsername: "not a max username")),
+            CancellationToken.None);
+
+        Assert.True(result.IsFailure);
+        var error = Assert.Single(result.Error.Errors);
+        Assert.Equal(ErrorType.VALIDATION, error.Type);
+        Assert.Equal("barberProfile.maxUsername", error.Code);
+        Assert.Equal("maxUsername", error.InvalidField);
+        Assert.Empty(profiles.Profiles);
+        Assert.Equal(0, unitOfWork.CommitCount);
+        Assert.Equal(0, unitOfWork.RollbackCount);
+    }
+
+    [Fact]
     public async Task Create_WithoutWorkPhone_ReturnsValidationAndDoesNotTouchRepositories()
     {
         var user = CreateBarber();
@@ -330,7 +375,8 @@ public class CreateBarberProfileTests
         Grade grade = Grade.None,
         int bufferMinutes = 0,
         string? phoneNumber = "9991234567",
-        string? telegramUsername = null)
+        string? telegramUsername = null,
+        string? maxUsername = null)
         => new(
             displayName,
             5,
@@ -345,7 +391,8 @@ public class CreateBarberProfileTests
             grade,
             BufferMinutes: bufferMinutes,
             PhoneNumber: phoneNumber,
-            TelegramUsername: telegramUsername);
+            TelegramUsername: telegramUsername,
+            MaxUsername: maxUsername);
 
     private static User CreateBarber()
         => User.Create(

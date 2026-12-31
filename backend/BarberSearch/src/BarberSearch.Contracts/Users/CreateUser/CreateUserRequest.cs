@@ -12,6 +12,8 @@ namespace BarberSearch.Contracts.Users.CreateUser;
 /// роль <c>Admin</c> не должна выдаваться по умолчанию.
 /// <see cref="TelegramUsername"/> необязателен: <c>null</c> — имя Telegram не задано,
 /// непустая строка нормализуется и проверяется доменом. Формат проверяет домен, а не слой Web.
+/// <see cref="MaxUsername"/> необязателен: <c>null</c> — имя MAX не задано, непустая строка
+/// нормализуется (без ведущего <c>@</c>, в нижнем регистре) и проверяется доменом.
 /// </remarks>
 public record CreateUserRequest(
     string Email,
@@ -19,4 +21,5 @@ public record CreateUserRequest(
     string FirstName,
     string LastName,
     UserRole Role = UserRole.Customer,
-    string? TelegramUsername = null);
+    string? TelegramUsername = null,
+    string? MaxUsername = null);

@@ -377,6 +377,95 @@ public class SyncHandlerTests
     }
 
     [Fact]
+    public async Task UpdateProfile_MismatchedVersion_WhenMaxUsernameSameAfterNormalization_ReturnsSuccessWithoutWrite()
+    {
+        var user = CreateUser(maxUsername: "ivan_barber");
+        user.UpdateProfile("First", "Last", "+79991234567", null, maxUsername: "ivan_barber");
+        var updatedAt = user.UpdatedAt;
+        var repository = new FakeUserRepository();
+        repository.Add(user);
+        var handler = new UpdateUserProfileHandler(
+            repository,
+            new FakeCurrentUser(user.Id),
+            NullLogger<UpdateUserProfileHandler>.Instance);
+
+        var result = await handler.Handle(
+            new UpdateUserProfileCommand(
+                user.Id,
+                "First",
+                "Last",
+                "8 999 123-45-67",
+                null,
+                updatedAt.AddMinutes(-1),
+                null,
+                "  @Ivan_Barber  "),
+            CancellationToken.None);
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal(0, repository.UpdateCallCount);
+        Assert.Equal(updatedAt, user.UpdatedAt);
+        Assert.Equal("ivan_barber", user.MaxUsername?.Value);
+    }
+
+    [Fact]
+    public async Task UpdateProfile_MismatchedVersion_WhenMaxUsernameDiffers_ReturnsConflictWithoutWrite()
+    {
+        var user = CreateUser(maxUsername: "ivan_barber");
+        var repository = new FakeUserRepository();
+        repository.Add(user);
+        var handler = new UpdateUserProfileHandler(
+            repository,
+            new FakeCurrentUser(user.Id),
+            NullLogger<UpdateUserProfileHandler>.Instance);
+
+        var result = await handler.Handle(
+            new UpdateUserProfileCommand(
+                user.Id,
+                "First",
+                "Last",
+                null,
+                null,
+                user.UpdatedAt.AddMinutes(-1),
+                null,
+                "other_barber"),
+            CancellationToken.None);
+
+        Assert.True(result.IsFailure);
+        Assert.Equal(ApiErrorCodes.User.UpdateConcurrencyConflict, result.Error.Errors[0].Code);
+        Assert.Equal(0, repository.UpdateCallCount);
+        Assert.Equal("ivan_barber", user.MaxUsername?.Value);
+    }
+
+    [Fact]
+    public async Task UpdateProfile_MismatchedVersion_WhenMaxUsernameInvalid_ReturnsConflictWithoutWrite()
+    {
+        var user = CreateUser(maxUsername: "ivan_barber");
+        var repository = new FakeUserRepository();
+        repository.Add(user);
+        var handler = new UpdateUserProfileHandler(
+            repository,
+            new FakeCurrentUser(user.Id),
+            NullLogger<UpdateUserProfileHandler>.Instance);
+
+        var result = await handler.Handle(
+            new UpdateUserProfileCommand(
+                user.Id,
+                "First",
+                "Last",
+                null,
+                null,
+                user.UpdatedAt.AddMinutes(-1),
+                null,
+                "not a valid username"),
+            CancellationToken.None);
+
+        Assert.True(result.IsFailure);
+        Assert.Equal(ApiErrorCodes.User.UpdateConcurrencyConflict, result.Error.Errors[0].Code);
+        Assert.Equal(0, repository.UpdateCallCount);
+        Assert.Equal("ivan_barber", user.MaxUsername?.Value);
+    }
+
+    [Fact]
     public async Task UpdateProfile_MismatchedVersion_WhenStateDiffers_ReturnsConflictWithoutWrite()
     {
         var user = CreateUser();
@@ -441,6 +530,20 @@ public class SyncHandlerTests
 
         Assert.True(result.IsSuccess);
         Assert.Equal(user.UpdatedAt, result.Value.UpdatedAt);
+    }
+
+    [Fact]
+    public async Task GetMyProfile_ReturnsMaxUsername()
+    {
+        var user = CreateUser(maxUsername: "ivan_barber");
+        var repository = new FakeUserRepository();
+        repository.Add(user);
+        var handler = new GetMyProfileHandler(repository, new FakeCurrentUser(user.Id));
+
+        var result = await handler.Handle(new GetMyProfileQuery(), CancellationToken.None);
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal("ivan_barber", result.Value.MaxUsername);
     }
 
     [Fact]
@@ -674,13 +777,16 @@ public class SyncHandlerTests
             new FakeCurrentUser(currentUserId),
             NullLogger<UpdateReviewHandler>.Instance);
 
-    private static User CreateUser(string? telegramUsername = null)
+    private static User CreateUser(
+        string? telegramUsername = null,
+        string? maxUsername = null)
         => User.Create(
             $"sync-{Guid.NewGuid():N}@example.com",
             "hash",
             "First",
             "Last",
-            telegramUsername: telegramUsername).Value;
+            telegramUsername: telegramUsername,
+            maxUsername: maxUsername).Value;
 
     private static BarberProfile CreateProfile()
         => BarberProfile.Create(

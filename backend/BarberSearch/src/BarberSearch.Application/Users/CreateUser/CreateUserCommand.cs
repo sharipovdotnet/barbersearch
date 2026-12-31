@@ -15,6 +15,8 @@ namespace BarberSearch.Application.Users.CreateUser;
 /// <c>ClientIp</c> читает Web-контроллер: Application не знает про <c>HttpContext</c>.
 /// <c>TelegramUsername</c> необязателен: <c>null</c> — имя не задано, иначе домен
 /// нормализует и проверит его; неподтверждённое имя владения не доказывает.
+/// <c>MaxUsername</c> необязателен: <c>null</c> — имя MAX не задано, иначе домен
+/// нормализует и проверит его; подтверждения владения у имени MAX нет.
 /// </para>
 /// </remarks>
 public record CreateUserCommand(
@@ -26,4 +28,5 @@ public record CreateUserCommand(
     string? ConsentVersion = null,
     IPAddress? ClientIp = null,
     bool RequireConsent = false,
-    string? TelegramUsername = null) : ICommand;
+    string? TelegramUsername = null,
+    string? MaxUsername = null) : ICommand;

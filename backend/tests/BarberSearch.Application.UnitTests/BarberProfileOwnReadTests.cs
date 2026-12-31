@@ -96,6 +96,25 @@ public class BarberProfileOwnReadTests
         Assert.Equal("barberProfile.notFound", result.Error.Errors[0].Code);
     }
 
+    [Fact]
+    public async Task GetOwn_ReturnsMaxUsername()
+    {
+        var ownerId = Guid.CreateVersion7();
+        var profileId = Guid.CreateVersion7();
+        var repository = new FakeBarberProfileRepository();
+        repository.AddCard(CreateCard(profileId, ownerId) with { MaxUsername = "ivan_barber" });
+        var handler = new GetOwnBarberProfileHandler(
+            repository,
+            new FakeCurrentUser(ownerId));
+
+        var result = await handler.Handle(
+            new GetOwnBarberProfileQuery(profileId),
+            CancellationToken.None);
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal("ivan_barber", result.Value.MaxUsername);
+    }
+
     private static BarberProfileResponse CreateCard(Guid id, Guid userId)
         => new(
             id,
@@ -124,5 +143,6 @@ public class BarberProfileOwnReadTests
             0,
             "+79991234567",
             null,
-            false);
+            false,
+            null);
 }
