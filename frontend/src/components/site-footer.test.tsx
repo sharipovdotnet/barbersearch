@@ -81,6 +81,7 @@ describe('SiteFooter, ссылка для мастеров', () => {
     '/barber/onboarding',
     '/barber/import',
     '/barber/notifications',
+    '/barber/support',
     '/admin',
     '/admin/photos',
     '/become-a-barber',

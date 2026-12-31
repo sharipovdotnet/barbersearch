@@ -65,7 +65,7 @@ public sealed class SupportRequestOfflineTests
         Assert.True(harness.ViewModel.ShowContent);
         Assert.True(harness.ViewModel.IsSignedIn);
         Assert.Equal("Оплата", harness.ViewModel.TopicLabel);
-        Assert.Equal("Ожидает ответа клиента", harness.ViewModel.StatusLabel);
+        Assert.Equal("Ожидает вашего ответа", harness.ViewModel.StatusLabel);
         Assert.Equal("Ответ оператора", Assert.Single(harness.ViewModel.Messages).Body);
         Assert.True(harness.ViewModel.HasOfflineNotice);
         Assert.Equal(OfflineText.Notice(Now), harness.ViewModel.OfflineNotice);

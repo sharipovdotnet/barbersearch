@@ -86,6 +86,7 @@ export function BarberSchedulePage() {
           <BarberScheduleScreen
             key={user.barberProfileId}
             barberProfileId={user.barberProfileId}
+            userId={user.id}
           />
         )
       )}
@@ -95,8 +96,10 @@ export function BarberSchedulePage() {
 
 function BarberScheduleScreen({
   barberProfileId,
+  userId,
 }: {
   barberProfileId: string
+  userId: string
 }) {
   const { t } = useI18n()
   const { status, schedule, error, isRefreshing, reload } =
@@ -134,7 +137,7 @@ function BarberScheduleScreen({
         <BarberUnreadBell />
       </header>
 
-      <BarberCabinetNav active="schedule" />
+      <BarberCabinetNav active="schedule" userId={userId} />
 
       {announcement && (
         <div

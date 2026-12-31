@@ -413,6 +413,7 @@ test.describe('axe: 320 px, профиль барбера', () => {
       profile.nav.getByRole('link', { name: 'Расписание', exact: true }),
       profile.nav.getByRole('link', { name: 'Салоны', exact: true }),
       profile.nav.getByRole('link', { name: 'Профиль', exact: true }),
+      profile.nav.getByRole('link', { name: /^Поддержка/ }),
       profile.saveProfile,
       profile.addServiceButton,
       profile.publicLink,

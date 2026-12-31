@@ -94,6 +94,7 @@ export function BarberImportPage() {
           <BarberImportScreen
             key={user.barberProfileId}
             barberProfileId={user.barberProfileId}
+            userId={user.id}
           />
         )
       )}
@@ -101,7 +102,13 @@ export function BarberImportPage() {
   )
 }
 
-function BarberImportScreen({ barberProfileId }: { barberProfileId: string }) {
+function BarberImportScreen({
+  barberProfileId,
+  userId,
+}: {
+  barberProfileId: string
+  userId: string
+}) {
   const { t } = useI18n()
   const state = useBarberImport(barberProfileId)
 
@@ -119,7 +126,7 @@ function BarberImportScreen({ barberProfileId }: { barberProfileId: string }) {
   return (
     <div className="space-y-5">
       <BarberCabinetHeading />
-      <BarberCabinetNav active="bookings" />
+      <BarberCabinetNav active="bookings" userId={userId} />
 
       <a
         href={BARBER_CABINET_PATH}

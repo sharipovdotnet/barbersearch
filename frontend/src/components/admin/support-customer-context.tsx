@@ -3,6 +3,7 @@ import type { MouseEvent, ReactNode } from 'react'
 import { useI18n } from '@/i18n'
 import {
   getAdminSupportCustomerName,
+  getAdminSupportRequesterLabel,
   type AdminSupportCustomer,
   type AdminSupportRecentBooking,
 } from '@/lib/admin-support'
@@ -13,9 +14,9 @@ import { formatDateTime, formatShortDateTime } from '@/lib/format'
 import { isPlainClick, navigate } from '@/lib/router'
 
 /**
- * Контекст клиента в карточке обращения.
+ * Контекст автора обращения в карточке.
  *
- * Здесь единственное место админки поддержки, где видны полные данные клиента:
+ * Здесь единственное место админки поддержки, где видны полные данные автора:
  * имя, email, роль, регистрация, подтверждение email, активность и последние брони.
  * Список очереди несёт только имя и email. Время брони показывается в поясе салона
  * (`salonTimeZoneId`), а не браузера — иначе оно разошлось бы с тем, что видел клиент.
@@ -36,7 +37,7 @@ export function SupportCustomerContext({
       className="space-y-3 border-t pt-4 lg:border-t-0 lg:pt-0"
     >
       <h3 id="support-customer-heading" className="text-sm font-medium">
-        {t('Клиент')}
+        {t(getAdminSupportRequesterLabel(customer.role))}
       </h3>
 
       <dl className="grid gap-3 sm:grid-cols-2">

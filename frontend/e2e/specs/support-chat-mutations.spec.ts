@@ -390,9 +390,9 @@ test.describe.serial('чат с поддержкой', () => {
       await expect(
         client.thread.getByText('Поддержка', { exact: true })
       ).toBeVisible()
-      await expect(
-        client.chat.getByText('Ожидает ответа клиента', { exact: true })
-      ).toBeVisible()
+    await expect(
+      client.chat.getByText('Ожидает вашего ответа', { exact: true })
+    ).toBeVisible()
 
       // `read` снял непрочитанное: бейдж кабинета исчез и сервер отдаёт ноль.
       await expect(

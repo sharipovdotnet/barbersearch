@@ -58,7 +58,7 @@ public sealed class SupportRequestViewModelTests
         Assert.True(viewModel.IsReadOnly);
         Assert.Equal(RequestId, viewModel.RequestId);
         Assert.Equal("Оплата", viewModel.TopicLabel);
-        Assert.Equal("Ожидает ответа клиента", viewModel.StatusLabel);
+        Assert.Equal("Ожидает вашего ответа", viewModel.StatusLabel);
         Assert.Equal(2, viewModel.Messages.Count);
         Assert.Equal("Вопрос", viewModel.Messages[0].Body);
         Assert.Equal("Вы", viewModel.Messages[0].AuthorLabel);

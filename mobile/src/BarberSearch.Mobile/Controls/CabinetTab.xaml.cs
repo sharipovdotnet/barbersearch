@@ -71,6 +71,16 @@ public partial class CabinetTab : ContentView
         propertyChanged: OnIsSelectedChanged);
 
     /// <summary>
+    /// Биндинг-свойство <see cref="BadgeText"/>.
+    /// </summary>
+    public static readonly BindableProperty BadgeTextProperty = BindableProperty.Create(
+        nameof(BadgeText),
+        typeof(string),
+        typeof(CabinetTab),
+        string.Empty,
+        propertyChanged: OnBadgeTextChanged);
+
+    /// <summary>
     /// Создаёт вкладку в невыбранном состоянии.
     /// </summary>
     public CabinetTab()
@@ -124,6 +134,20 @@ public partial class CabinetTab : ContentView
         set => SetValue(IsSelectedProperty, value);
     }
 
+    /// <summary>
+    /// Подпись бейджа непрочитанных; пустая строка скрывает бейдж.
+    /// </summary>
+    /// <remarks>
+    /// Это тот же текст, что у бейджа вкладки «Сообщения» клиента: «99+» для больших
+    /// чисел, цифры до 99 и пустая строка при нуле. Видимостью плашки и описанием
+    /// вкладки для диктора управляет это свойство, а не разметка страницы.
+    /// </remarks>
+    public string BadgeText
+    {
+        get => (string)GetValue(BadgeTextProperty);
+        set => SetValue(BadgeTextProperty, value);
+    }
+
     private static void OnTitleChanged(BindableObject bindable, object oldValue, object newValue)
     {
         var tab = (CabinetTab)bindable;
@@ -154,9 +178,20 @@ public partial class CabinetTab : ContentView
         tab.UpdateSemanticDescription();
     }
 
+    private static void OnBadgeTextChanged(BindableObject bindable, object oldValue, object newValue)
+    {
+        var tab = (CabinetTab)bindable;
+        var badge = newValue as string ?? string.Empty;
+
+        tab.BadgeLabel.Text = badge;
+        tab.Badge.IsVisible = badge.Length > 0;
+        tab.UpdateSemanticDescription();
+    }
+
     /// <summary>
     /// Описание единственной кликабельной цели вкладки: подпись и пометка выбранного
-    /// состояния, как у сегментов фильтра админки.
+    /// состояния, как у сегментов фильтра админки. С бейджем к подписи добавляется число
+    /// непрочитанных: сам бейдж исключён из дерева доступности вместе с визуальным слоем.
     /// </summary>
     private void UpdateSemanticDescription()
     {
@@ -167,9 +202,13 @@ public partial class CabinetTab : ContentView
             return;
         }
 
+        var description = string.IsNullOrEmpty(BadgeText)
+            ? title
+            : Loc.T("{0}, непрочитанных: {1}", title, BadgeText);
+
         SemanticProperties.SetDescription(
             TapButton,
-            IsSelected ? Loc.T("{0}, выбрано", title) : title);
+            IsSelected ? Loc.T("{0}, выбрано", description) : description);
     }
 
     private void UpdateVisualState() =>

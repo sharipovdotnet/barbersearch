@@ -108,75 +108,114 @@
             InputTransparent="True"
             Spacing="2"
             VerticalOptions="Center">
-            <Border
-                x:Name="Pill"
-                BackgroundColor="Transparent"
+            <!--
+                Знак и бейдж лежат в одной обёртке 48×28: плашка — по центру, а бейдж
+                прижат к её верхнему правому углу и выходит за плашку, как у вкладки
+                AppShell. Обёртка не обрезает потомков, поэтому счётчик не режется
+                скруглением плашки.
+            -->
+            <Grid
                 HeightRequest="28"
+                HorizontalOptions="Center"
                 InputTransparent="True"
-                Stroke="Transparent"
-                StrokeShape="RoundRectangle 14"
                 WidthRequest="48">
-                <Grid
-                    HeightRequest="24"
+                <Border
+                    x:Name="Pill"
+                    BackgroundColor="Transparent"
+                    HeightRequest="28"
                     HorizontalOptions="Center"
                     InputTransparent="True"
+                    Stroke="Transparent"
+                    StrokeShape="RoundRectangle 14"
                     VerticalOptions="Center"
-                    WidthRequest="24">
-                    <Path
-                        x:Name="Icon"
-                        Aspect="Uniform"
-                        HeightRequest="24"
-                        HorizontalOptions="Center"
-                        InputTransparent="True"
-                        StrokeLineCap="Round"
-                        StrokeLineJoin="Round"
-                        StrokeThickness="2"
-                        VerticalOptions="Center"
-                        WidthRequest="24" />
-
-                    <!--
-                        «Ещё»: три точки lucide ellipsis на холсте 24×24. Это отдельные Ellipse,
-                        а не Path из трёх нулевых подпутей: у такого Path вырожденные границы,
-                        и Aspect="Uniform" схлопывает знак в одну точку. Центры точек — 5, 12 и
-                        19, диаметр 4. Цвет задают те же
-                        визуальные состояния, что и Path.Stroke, только через Ellipse.Fill.
-                    -->
+                    WidthRequest="48">
                     <Grid
-                        x:Name="EllipsisDots"
-                        ColumnDefinitions="3,7,7,7"
                         HeightRequest="24"
                         HorizontalOptions="Center"
                         InputTransparent="True"
-                        IsVisible="False"
                         VerticalOptions="Center"
                         WidthRequest="24">
-                        <Ellipse
-                            x:Name="EllipsisDotStart"
-                            Grid.Column="1"
-                            HeightRequest="4"
-                            HorizontalOptions="Start"
+                        <Path
+                            x:Name="Icon"
+                            Aspect="Uniform"
+                            HeightRequest="24"
+                            HorizontalOptions="Center"
                             InputTransparent="True"
+                            StrokeLineCap="Round"
+                            StrokeLineJoin="Round"
+                            StrokeThickness="2"
                             VerticalOptions="Center"
-                            WidthRequest="4" />
-                        <Ellipse
-                            x:Name="EllipsisDotMiddle"
-                            Grid.Column="2"
-                            HeightRequest="4"
-                            HorizontalOptions="Start"
+                            WidthRequest="24" />
+
+                        <!--
+                            «Ещё»: три точки lucide ellipsis на холсте 24×24. Это отдельные Ellipse,
+                            а не Path из трёх нулевых подпутей: у такого Path вырожденные границы,
+                            и Aspect="Uniform" схлопывает знак в одну точку. Центры точек — 5, 12 и
+                            19, диаметр 4. Цвет задают те же
+                            визуальные состояния, что и Path.Stroke, только через Ellipse.Fill.
+                        -->
+                        <Grid
+                            x:Name="EllipsisDots"
+                            ColumnDefinitions="3,7,7,7"
+                            HeightRequest="24"
+                            HorizontalOptions="Center"
                             InputTransparent="True"
+                            IsVisible="False"
                             VerticalOptions="Center"
-                            WidthRequest="4" />
-                        <Ellipse
-                            x:Name="EllipsisDotEnd"
-                            Grid.Column="3"
-                            HeightRequest="4"
-                            HorizontalOptions="Start"
-                            InputTransparent="True"
-                            VerticalOptions="Center"
-                            WidthRequest="4" />
+                            WidthRequest="24">
+                            <Ellipse
+                                x:Name="EllipsisDotStart"
+                                Grid.Column="1"
+                                HeightRequest="4"
+                                HorizontalOptions="Start"
+                                InputTransparent="True"
+                                VerticalOptions="Center"
+                                WidthRequest="4" />
+                            <Ellipse
+                                x:Name="EllipsisDotMiddle"
+                                Grid.Column="2"
+                                HeightRequest="4"
+                                HorizontalOptions="Start"
+                                InputTransparent="True"
+                                VerticalOptions="Center"
+                                WidthRequest="4" />
+                            <Ellipse
+                                x:Name="EllipsisDotEnd"
+                                Grid.Column="3"
+                                HeightRequest="4"
+                                HorizontalOptions="Start"
+                                InputTransparent="True"
+                                VerticalOptions="Center"
+                                WidthRequest="4" />
+                        </Grid>
                     </Grid>
-                </Grid>
-            </Border>
+                </Border>
+
+                <!--
+                    Бейдж непрочитанных: тот же счётчик, что у вкладки «Сообщения» клиента
+                    (#CE0000, белые цифры). Видимостью и текстом управляет свойство
+                    BadgeText; в дерево доступности он не попадает, потому что весь
+                    визуальный слой исключён, а число диктор читает в описании вкладки.
+                -->
+                <Border
+                    x:Name="Badge"
+                    BackgroundColor="{AppThemeBinding Light={StaticResource DestructiveSolid}, Dark={StaticResource DestructiveSolidDark}}"
+                    HorizontalOptions="End"
+                    InputTransparent="True"
+                    IsVisible="False"
+                    Margin="0,-4,-6,0"
+                    Padding="5,1"
+                    Stroke="Transparent"
+                    StrokeShape="RoundRectangle 9"
+                    VerticalOptions="Start">
+                    <Label
+                        x:Name="BadgeLabel"
+                        FontFamily="GeistSemiBold"
+                        FontSize="11"
+                        TextColor="{AppThemeBinding Light={StaticResource DestructiveSolidForeground}, Dark={StaticResource DestructiveSolidForegroundDark}}"
+                        VerticalTextAlignment="Center" />
+                </Border>
+            </Grid>
             <Label
                 x:Name="TitleLabel"
                 FontFamily="Geist"

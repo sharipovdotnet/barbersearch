@@ -1,12 +1,15 @@
 using System.Collections.Specialized;
 using BarberSearch.Mobile.Core.Auth;
+using BarberSearch.Mobile.Core.Localization;
+using BarberSearch.Mobile.Core.Navigation;
 using BarberSearch.Mobile.Core.Sync;
 using BarberSearch.Mobile.Core.ViewModels.Support;
 
 namespace BarberSearch.Mobile.Pages;
 
 /// <summary>
-/// Обращение поддержки из истории: переписка только для чтения и возврат к разделам «Сообщений».
+/// Обращение поддержки из истории: переписка только для чтения и возврат к предыдущему
+/// экрану поддержки — в хаб «Сообщений» у клиента или в историю чата у мастера.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -26,7 +29,7 @@ public partial class SupportRequestPage : ContentPage, IQueryAttributable
     /// <summary>
     /// Маршрут детали обращения в Shell.
     /// </summary>
-    public const string Route = "support-request";
+    public const string Route = SupportRoutes.Request;
 
     private readonly SupportRequestViewModel _viewModel;
     private readonly TokenSession _session;
@@ -42,6 +45,7 @@ public partial class SupportRequestPage : ContentPage, IQueryAttributable
     private bool _isReloading;
     private bool _isNavigating;
     private bool _scrollScheduled;
+    private bool _fromCabinet;
 
     /// <summary>
     /// Создаёт страницу обращения.
@@ -89,6 +93,15 @@ public partial class SupportRequestPage : ContentPage, IQueryAttributable
         if (_queryApplied)
         {
             return;
+        }
+
+        _fromCabinet = SupportRoutes.IsCabinetSource(query);
+
+        if (_fromCabinet)
+        {
+            // Мастер пришёл из истории своего чата: возврат ведёт на шаг назад, к истории,
+            // а не в клиентский хаб «Сообщений».
+            BackButton.Text = Loc.T("Назад к истории");
         }
 
         if (!query.TryGetValue("id", out var value)
@@ -161,7 +174,8 @@ public partial class SupportRequestPage : ContentPage, IQueryAttributable
     }
 
     /// <summary>
-    /// Возвращает к хабу «Сообщений»: чат поддержки и его история открываются оттуда.
+    /// Возвращает к предыдущему экрану: клиенту — в хаб «Сообщений», мастеру — в историю
+    /// его чата (и затем к самому чату и кабинету).
     /// </summary>
     /// <param name="sender">Кнопка «Назад к сообщениям».</param>
     /// <param name="e">Аргументы события.</param>
@@ -178,7 +192,7 @@ public partial class SupportRequestPage : ContentPage, IQueryAttributable
         {
             SuspendVisibility();
 
-            await Shell.Current.GoToAsync("//messages");
+            await Shell.Current.GoToAsync(SupportRoutes.RequestBackRoute(_fromCabinet));
         }
         finally
         {

@@ -53,6 +53,18 @@ public sealed class LocalizationTests
     }
 
     [Fact]
+    public void CabinetSupportBadgeText_English_UsesUnreadWording()
+    {
+        using var _ = UseLocale(Locale.En);
+
+        Assert.Equal("Support", Loc.T("Поддержка"));
+        Assert.Equal(
+            "More, unread: 3",
+            Loc.T("{0}, непрочитанных: {1}", Loc.T("Ещё"), "3"));
+        Assert.Equal("Back to history", Loc.T("Назад к истории"));
+    }
+
+    [Fact]
     public void SalonEditPageTexts_English_UseWebWording()
     {
         using var _ = UseLocale(Locale.En);
@@ -367,6 +379,7 @@ public sealed class LocalizationTests
         Assert.Equal("You", Loc.T("Вы"));
         Assert.Equal("Awaiting support reply", Loc.T("Ожидает ответа поддержки"));
         Assert.Equal("Awaiting customer reply", Loc.T("Ожидает ответа клиента"));
+        Assert.Equal("Awaiting your reply", Loc.T("Ожидает вашего ответа"));
         Assert.Equal("Closed", Loc.T("Закрыто"));
         Assert.Equal("Request history", Loc.T("История обращений"));
         Assert.Equal("Show more", Loc.T("Показать ещё"));

@@ -252,6 +252,7 @@
         </Grid>
 
         <Button
+            x:Name="BackButton"
             Grid.Row="2"
             Clicked="OnBackClicked"
             Text="{loc:Translate Key='Назад к сообщениям'}" />

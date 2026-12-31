@@ -6,6 +6,7 @@ import { useNow } from '@/hooks/use-now'
 import { useI18n } from '@/i18n'
 import {
   getAdminSupportCustomerName,
+  getAdminSupportRequesterLabel,
   type AdminSupportFilter,
   type AdminSupportRequestSummary,
 } from '@/lib/admin-support'
@@ -133,7 +134,12 @@ export function SupportList({
 
                 <span className="line-clamp-2 block text-sm break-words">
                   <span className="text-muted-foreground">
-                    {t(senderLabel(request.lastMessageSender))}
+                    {t(
+                      senderLabel(
+                        request.lastMessageSender,
+                        request.customer.role
+                      )
+                    )}
                     {': '}
                   </span>
                   {request.lastMessagePreview}
@@ -163,8 +169,13 @@ export function SupportList({
 }
 
 /** Кто написал последнее сообщение — подпись, а не имя администратора. */
-function senderLabel(sender: SupportMessageSender): string {
-  return sender === 'Operator' ? 'Оператор' : 'Клиент'
+function senderLabel(
+  sender: SupportMessageSender,
+  role: AdminSupportRequestSummary['customer']['role']
+): string {
+  return sender === 'Operator'
+    ? 'Оператор'
+    : getAdminSupportRequesterLabel(role)
 }
 
 /**

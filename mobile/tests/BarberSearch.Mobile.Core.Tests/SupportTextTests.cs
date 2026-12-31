@@ -50,6 +50,15 @@ public sealed class SupportTextTests
         Assert.Equal(expected, SupportText.Status(status));
 
     [Theory]
+    [InlineData(SupportRequestStatus.AwaitingSupport, "Ожидает ответа поддержки")]
+    [InlineData(SupportRequestStatus.AwaitingCustomer, "Ожидает вашего ответа")]
+    [InlineData(SupportRequestStatus.Closed, "Закрыто")]
+    public void RequesterStatus_EveryValue_ShowsRussianCaption(
+        SupportRequestStatus status,
+        string expected) =>
+        Assert.Equal(expected, SupportText.RequesterStatus(status));
+
+    [Theory]
     [InlineData(SupportMessageSender.Customer, "Вы")]
     [InlineData(SupportMessageSender.Operator, "Поддержка")]
     public void Sender_EveryValue_ShowsRussianCaption(
@@ -69,6 +78,7 @@ public sealed class SupportTextTests
         Assert.Equal("Awaiting support reply", SupportText.Status(SupportRequestStatus.AwaitingSupport));
         Assert.Equal("Awaiting customer reply", SupportText.Status(SupportRequestStatus.AwaitingCustomer));
         Assert.Equal("Closed", SupportText.Status(SupportRequestStatus.Closed));
+        Assert.Equal("Awaiting your reply", SupportText.RequesterStatus(SupportRequestStatus.AwaitingCustomer));
         Assert.Equal("You", SupportText.Sender(SupportMessageSender.Customer));
         Assert.Equal("Support", SupportText.Sender(SupportMessageSender.Operator));
     }

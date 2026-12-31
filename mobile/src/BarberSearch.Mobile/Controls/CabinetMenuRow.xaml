@@ -39,7 +39,7 @@
 
         <Grid
             AutomationProperties.ExcludedWithChildren="True"
-            ColumnDefinitions="Auto,*"
+            ColumnDefinitions="Auto,*,Auto"
             ColumnSpacing="12"
             InputTransparent="True"
             Padding="12,0"
@@ -62,6 +62,30 @@
                 FontSize="14"
                 LineBreakMode="NoWrap"
                 VerticalTextAlignment="Center" />
+
+            <!--
+                Бейдж непрочитанных поддержки: тот же счётчик, что у вкладки «Сообщения»
+                клиента (#CE0000, белые цифры). Строка «Поддержка» — единственная с
+                бейджем; у остальных строк он остаётся скрытым, а лишняя колонка
+                схлопывается в ноль. Число диктор читает в описании строки.
+            -->
+            <Border
+                x:Name="Badge"
+                Grid.Column="2"
+                BackgroundColor="{AppThemeBinding Light={StaticResource DestructiveSolid}, Dark={StaticResource DestructiveSolidDark}}"
+                InputTransparent="True"
+                IsVisible="False"
+                Padding="5,1"
+                Stroke="Transparent"
+                StrokeShape="RoundRectangle 9"
+                VerticalOptions="Center">
+                <Label
+                    x:Name="BadgeLabel"
+                    FontFamily="GeistSemiBold"
+                    FontSize="12"
+                    TextColor="{AppThemeBinding Light={StaticResource DestructiveSolidForeground}, Dark={StaticResource DestructiveSolidForegroundDark}}"
+                    VerticalTextAlignment="Center" />
+            </Border>
         </Grid>
     </Grid>
 

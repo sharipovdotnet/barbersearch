@@ -23,8 +23,8 @@ namespace BarberSearch.Mobile.Pages;
 /// <para>
 /// Список разделов — единственное место, куда добавляется раздел: запись пары
 /// «ключ подписи», «lucide-контур» и «фабрика <c>ContentView</c>». Первые четыре раздела
-/// строят вкладки нижней панели, а меню «Ещё» показывает скрытые разделы и «Мой кабинет»:
-/// поэтому новый раздел появляется одной строкой. Экземпляр создаётся из DI лениво — при
+/// строят вкладки нижней панели, а меню «Ещё» показывает скрытые разделы, «Поддержку» и
+/// «Мой кабинет»: поэтому новый раздел появляется одной строкой. Экземпляр создаётся из DI лениво — при
 /// первом открытии раздела — и живёт до конца страницы: переключение уже созданного
 /// раздела — это только <c>IsVisible</c>. Так гейт не раздувает UI-поток всеми
 /// XAML-деревьями сразу: видимый раздел один, остальные появляются, когда их выберут.
@@ -88,6 +88,17 @@ public partial class BarberCabinetPage : ContentPage
     private readonly List<ContentView?> _sectionViews;
     private readonly List<CabinetTab> _tabs = [];
     private readonly Dictionary<CabinetMenuRow, int> _moreMenuSectionIndices = [];
+
+    /// <summary>
+    /// Вкладка «Ещё»: на ней показывается бейдж непрочитанных сообщений поддержки, чтобы
+    /// мастер видел ответ, не открывая меню.
+    /// </summary>
+    private CabinetTab? _moreTab;
+
+    /// <summary>
+    /// Строка «Поддержка» в меню «Ещё»: на ней тот же бейдж, что и на вкладке.
+    /// </summary>
+    private CabinetMenuRow? _supportRow;
 
     private int _activeIndex;
     private int? _requestedSectionIndex;
@@ -164,6 +175,7 @@ public partial class BarberCabinetPage : ContentPage
 
         BuildTabs();
         BuildMoreMenu();
+        UpdateSupportBadge();
 
         // Меню закрыто: шапка и содержимое не исключены из дерева доступности.
         UpdateMenuBackgroundAccessibility();
@@ -282,6 +294,7 @@ public partial class BarberCabinetPage : ContentPage
         // такую же долю панели и идёт последней, чтобы четыре раздела остались слева.
         // SVG-контура у неё нет: три точки рисует вариант IsEllipsis вкладки.
         AddTab(MoreTabIndex, "Ещё", isEllipsis: true);
+        _moreTab = _tabs[MoreTabIndex];
 
         UpdateTabSelection();
     }
@@ -316,8 +329,8 @@ public partial class BarberCabinetPage : ContentPage
     }
 
     /// <summary>
-    /// Строит меню «Ещё»: разделы вне нижней панели в их порядке и «Мой кабинет» перед
-    /// «Профилем».
+    /// Строит меню «Ещё»: разделы вне нижней панели в их порядке, «Поддержку» и «Мой кабинет»
+    /// перед «Профилем».
     /// </summary>
     /// <remarks>
     /// <para>
@@ -325,7 +338,8 @@ public partial class BarberCabinetPage : ContentPage
     /// страницей, а новый скрытый раздел появляется в меню одной записью. Разделы, уже
     /// стоящие на нижней панели, в меню не повторяются. «Мой кабинет» наследует знак
     /// <c>house</c> убранной пилюли шапки: это возврат в корень аккаунта, а не ещё один
-    /// раздел мастера.
+    /// раздел мастера. «Поддержка» — переход к общему чату, поэтому она тоже не раздел, а
+    /// строка-действие со знаком <c>life_buoy</c>.
     /// </para>
     /// <para>
     /// Строки — <see cref="CabinetMenuRow"/>: высота 48 pt, одна нативная цель на строку и
@@ -337,11 +351,21 @@ public partial class BarberCabinetPage : ContentPage
     {
         MoreMenuRows.Children.Clear();
         _moreMenuSectionIndices.Clear();
+        _supportRow = null;
 
         for (var index = PrimaryTabCount; index < _sections.Length; index++)
         {
             if (index == ProfileSectionIndex)
             {
+                // «Поддержка» — не раздел кабинета, а переход к общему чату поддержки.
+                // Строка стоит перед выходом в «Мой кабинет»: сначала помощь, затем
+                // возврат в корень аккаунта и профиль.
+                _supportRow = AddMoreMenuRow(
+                    "Поддержка",
+                    CabinetIcons.LifeBuoy,
+                    OnSupportClicked,
+                    null);
+
                 AddMoreMenuRow("Мой кабинет", CabinetIcons.House, OnExitToAccountClicked, null);
             }
 
@@ -359,8 +383,10 @@ public partial class BarberCabinetPage : ContentPage
     /// <param name="titleKey">Русская строка — ключ подписи.</param>
     /// <param name="iconData">SVG-путь lucide на холсте 24×24.</param>
     /// <param name="handler">Обработчик нажатия строки.</param>
-    /// <param name="sectionIndex">Индекс раздела; <c>null</c> — строка-действие «Мой кабинет».</param>
-    private void AddMoreMenuRow(
+    /// <param name="sectionIndex">
+    /// Индекс раздела; <c>null</c> — строка-действие («Поддержка» или «Мой кабинет»).
+    /// </param>
+    private CabinetMenuRow AddMoreMenuRow(
         string titleKey,
         string iconData,
         EventHandler handler,
@@ -380,6 +406,33 @@ public partial class BarberCabinetPage : ContentPage
         }
 
         MoreMenuRows.Children.Add(row);
+
+        return row;
+    }
+
+    /// <summary>
+    /// Показывает на вкладке «Ещё» и на строке «Поддержка» одно и то же число
+    /// непрочитанных сообщений поддержки.
+    /// </summary>
+    /// <remarks>
+    /// Оба элемента созданы кодом, поэтому привязка к ViewModel не нужна: страница уже
+    /// слушает его <c>PropertyChanged</c> и раздаёт подпись бейджа двум целям. Тот же
+    /// счётчик читает клиентская вкладка «Сообщения», поэтому мастер и клиент видят
+    /// согласованное число.
+    /// </remarks>
+    private void UpdateSupportBadge()
+    {
+        var badge = _viewModel.SupportUnreadBadgeText;
+
+        if (_moreTab is not null)
+        {
+            _moreTab.BadgeText = badge;
+        }
+
+        if (_supportRow is not null)
+        {
+            _supportRow.BadgeText = badge;
+        }
     }
 
     /// <summary>
@@ -1017,8 +1070,8 @@ public partial class BarberCabinetPage : ContentPage
     /// Переключает кабинет на раздел, выбранный строкой меню «Ещё».
     /// </summary>
     /// <remarks>
-    /// Индекс берётся из словаря, собранного вместе со строками: «Мой кабинет» не является
-    /// разделом и в нём отсутствует, поэтому нажатие на него сюда не попадает.
+    /// Индекс берётся из словаря, собранного вместе со строками: «Поддержка» и «Мой кабинет»
+    /// не являются разделами и в нём отсутствуют, поэтому нажатие на них сюда не попадает.
     /// </remarks>
     /// <param name="sender">Строка меню.</param>
     /// <param name="e">Аргументы нажатия.</param>
@@ -1061,6 +1114,26 @@ public partial class BarberCabinetPage : ContentPage
         SuspendActivity();
 
         await Shell.Current.GoToAsync("..");
+    }
+
+    /// <summary>
+    /// Открывает общий чат поддержки поверх кабинета.
+    /// </summary>
+    /// <remarks>
+    /// Чат, история и переписка закрытого обращения — те же страницы, что у клиента:
+    /// отдельного экрана поддержки для мастера нет. Источник передаётся строкой запроса,
+    /// чтобы возврат из истории закрытого обращения не уводил мастера в клиентскую
+    /// вкладку «Сообщения», а оставлял в стеке кабинета. Перед переходом страница гаснет,
+    /// как и перед остальными дочерними экранами: Shell не поднимает <c>OnDisappearing</c>
+    /// при push.
+    /// </remarks>
+    /// <param name="sender">Строка «Поддержка» в меню «Ещё».</param>
+    /// <param name="e">Аргументы нажатия.</param>
+    private async void OnSupportClicked(object? sender, EventArgs e)
+    {
+        SuspendActivity();
+
+        await Shell.Current.GoToAsync(SupportRoutes.SupportUri(fromCabinet: true));
     }
 
     /// <summary>
@@ -1129,6 +1202,13 @@ public partial class BarberCabinetPage : ContentPage
     /// </summary>
     private async void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
+        if (e.PropertyName == nameof(BarberCabinetViewModel.SupportUnreadBadgeText))
+        {
+            UpdateSupportBadge();
+
+            return;
+        }
+
         if (e.PropertyName != nameof(BarberCabinetViewModel.IsReady))
         {
             return;

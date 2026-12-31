@@ -11,6 +11,7 @@ import {
   isBarberProfilePath,
   isBarberSalonsPath,
   isBarberStatisticsPath,
+  isBarberSupportPath,
 } from '@/lib/barber-cabinet-path'
 import {
   BECOME_A_BARBER_PATH,
@@ -110,7 +111,8 @@ function isBarberWorkspacePath(pathname: string): boolean {
     isBarberStatisticsPath(pathname) ||
     isBarberOnboardingPath(pathname) ||
     isBarberImportPath(pathname) ||
-    isBarberNotificationsPath(pathname)
+    isBarberNotificationsPath(pathname) ||
+    isBarberSupportPath(pathname)
   )
 }
 

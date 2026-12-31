@@ -24,6 +24,7 @@ import {
   isBarberSalonsPath,
   isBarberSchedulePath,
   isBarberStatisticsPath,
+  isBarberSupportPath,
 } from '@/lib/barber-cabinet-path'
 import { matchBarberPath } from '@/lib/barber-path'
 import { isConfirmEmailChangePath } from '@/lib/email-change-path'
@@ -121,6 +122,12 @@ const BarberProfilePage = lazy(() =>
 const BarberStatisticsPage = lazy(() =>
   import('@/pages/barber-statistics-page').then((module) => ({
     default: module.BarberStatisticsPage,
+  })),
+)
+
+const BarberSupportPage = lazy(() =>
+  import('@/pages/barber-support-page').then((module) => ({
+    default: module.BarberSupportPage,
   })),
 )
 
@@ -223,6 +230,7 @@ function App() {
   const isBarberImport = isBarberImportPath(pathname)
   const isBarberNotifications = isBarberNotificationsPath(pathname)
   const isBarberStatistics = isBarberStatisticsPath(pathname)
+  const isBarberSupport = isBarberSupportPath(pathname)
   const pageKey = isRegister
     ? 'register'
     : isPrivacy
@@ -249,29 +257,31 @@ function App() {
                           ? 'barber-notifications'
                           : isBarberStatistics
                             ? 'barber-statistics'
-                            : isBarberSchedule
-                              ? 'barber-schedule'
-                              : isBarberSalons
-                                ? 'barber-salons'
-                                : isBarberProfile
-                                  ? 'barber-profile'
-                                  : isBarberCabinet
-                                    ? 'barber-cabinet'
-                                    : isVerifyEmail
-                                      ? 'verify-email'
-                                      : isForgotPassword
-                                        ? 'forgot-password'
-                                        : isResetPassword
-                                          ? 'reset-password'
-                                          : isConfirmEmailChange
-                                            ? 'confirm-email-change'
-                                            : isAccountFavorites
-                                              ? 'account-favorites'
-                                              : pathname === '/account'
-                                                ? 'account'
-                                                : barberId !== null
-                                                  ? `barber:${barberId}`
-                                                  : 'home'
+                            : isBarberSupport
+                              ? 'barber-support'
+                              : isBarberSchedule
+                                ? 'barber-schedule'
+                                : isBarberSalons
+                                  ? 'barber-salons'
+                                  : isBarberProfile
+                                    ? 'barber-profile'
+                                    : isBarberCabinet
+                                      ? 'barber-cabinet'
+                                      : isVerifyEmail
+                                        ? 'verify-email'
+                                        : isForgotPassword
+                                          ? 'forgot-password'
+                                          : isResetPassword
+                                            ? 'reset-password'
+                                            : isConfirmEmailChange
+                                              ? 'confirm-email-change'
+                                              : isAccountFavorites
+                                                ? 'account-favorites'
+                                                : pathname === '/account'
+                                                  ? 'account'
+                                                  : barberId !== null
+                                                    ? `barber:${barberId}`
+                                                    : 'home'
 
   useEffect(() => {
     // Смена верхнеуровневой страницы начинается сверху; выбор отзыва в админке
@@ -336,6 +346,8 @@ function App() {
               <BarberNotificationsPage />
             ) : isBarberStatistics ? (
               <BarberStatisticsPage />
+            ) : isBarberSupport ? (
+              <BarberSupportPage />
             ) : isBarberSchedule ? (
               <BarberSchedulePage />
             ) : isBarberSalons ? (

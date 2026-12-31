@@ -1,4 +1,5 @@
 using BarberSearch.Mobile.Core.Auth;
+using BarberSearch.Mobile.Core.Navigation;
 using BarberSearch.Mobile.Core.Sync;
 using BarberSearch.Mobile.Core.ViewModels.Support;
 
@@ -12,18 +13,19 @@ namespace BarberSearch.Mobile.Pages;
 /// перечитывается при каждом появлении, а опроса здесь нет: история не меняется сама.
 /// Подписка на singleton-сессию снимается при уходе.
 /// </remarks>
-public partial class SupportHistoryPage : ContentPage
+public partial class SupportHistoryPage : ContentPage, IQueryAttributable
 {
     /// <summary>
     /// Маршрут истории в Shell.
     /// </summary>
-    public const string Route = "support-history";
+    public const string Route = SupportRoutes.History;
 
     private readonly SupportHistoryViewModel _viewModel;
     private readonly TokenSession _session;
     private readonly ISyncEvents? _syncEvents;
 
     private bool _isNavigating;
+    private bool _fromCabinet;
 
     /// <summary>
     /// Создаёт страницу истории.
@@ -50,6 +52,22 @@ public partial class SupportHistoryPage : ContentPage
         _syncEvents = syncEvents;
 
         BindingContext = viewModel;
+    }
+
+    /// <summary>
+    /// Запоминает, открыта ли история из чата мастера.
+    /// </summary>
+    /// <remarks>
+    /// Источник едет дальше в переписку закрытого обращения: там от него зависит, куда
+    /// возвращает нижняя кнопка — в хаб «Сообщений» клиента или на шаг назад, к чату
+    /// мастера. Без параметра история ведёт себя как клиентская.
+    /// </remarks>
+    /// <param name="query">Параметры маршрута.</param>
+    public void ApplyQueryAttributes(IDictionary<string, object> query)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+
+        _fromCabinet = SupportRoutes.IsCabinetSource(query);
     }
 
     /// <summary>
@@ -94,8 +112,7 @@ public partial class SupportHistoryPage : ContentPage
 
         try
         {
-            await Shell.Current.GoToAsync(
-                string.Concat(SupportRequestPage.Route, "?id=", item.Id.ToString("D")));
+            await Shell.Current.GoToAsync(SupportRoutes.RequestUri(item.Id, _fromCabinet));
         }
         finally
         {

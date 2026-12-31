@@ -29,7 +29,7 @@ import { useI18n } from '@/i18n'
 import { formatClockTime, formatShortDateTime } from '@/lib/format'
 import {
   SUPPORT_MESSAGE_MAX_LENGTH,
-  SUPPORT_STATUS_LABELS,
+  SUPPORT_REQUESTER_STATUS_LABELS,
   SUPPORT_TOPIC_LABELS,
   SUPPORT_TOPICS,
   type SupportMessage,
@@ -40,7 +40,7 @@ import {
 import { cn } from '@/lib/utils'
 
 /**
- * Чат поддержки в кабинете.
+ * Чат поддержки в кабинетах клиента и мастера.
  *
  * Переписка живёт только на сервере: экран читает активное обращение и историю
  * закрытых, отправляет сообщения с CSRF и отмечает прочитанное. Ни `localStorage`,
@@ -48,7 +48,7 @@ import { cn } from '@/lib/utils'
  * состояние формы, которое опрос не трогает.
  *
  * Опрос активного чата идёт из хука (`useSupportChat`): 7 секунд, только пока
- * открыт активный чат и вкладка видима. Клиент видит подпись «Поддержка» и
+ * открыт активный чат и вкладка видима. Пользователь видит подпись «Поддержка» и
  * статусы из API, а не имя администратора.
  */
 
@@ -112,7 +112,7 @@ export function SupportChat({ userId }: { userId: string }) {
                     mainDetail.status === 'Closed' ? 'outline' : 'secondary'
                   }
                 >
-                  {t(SUPPORT_STATUS_LABELS[mainDetail.status])}
+                  {t(SUPPORT_REQUESTER_STATUS_LABELS[mainDetail.status])}
                 </Badge>
               </div>
             )}
@@ -685,7 +685,9 @@ function HistoryRow({
     >
       <span className="flex flex-wrap items-center gap-1.5">
         <Badge variant="secondary">{t(SUPPORT_TOPIC_LABELS[item.topic])}</Badge>
-        <Badge variant="outline">{t(SUPPORT_STATUS_LABELS[item.status])}</Badge>
+        <Badge variant="outline">
+          {t(SUPPORT_REQUESTER_STATUS_LABELS[item.status])}
+        </Badge>
       </span>
       <span className="flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
         <span>
