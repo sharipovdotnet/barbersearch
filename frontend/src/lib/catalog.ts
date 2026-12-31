@@ -84,6 +84,8 @@ export type BarberProfile = {
   telegramUsername: string | null
   /** Подтверждено ли владение именем Telegram через бота. */
   isTelegramUsernameVerified: boolean
+  /** Имя MAX в каноническом виде либо `null`; публичное поле карточки. */
+  maxUsername: string | null
   grade: BarberGrade
   bio: string | null
   yearsOfExperience: number

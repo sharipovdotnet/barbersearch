@@ -45,6 +45,11 @@ export type BarberProfileUpdateDraft = {
    * в каноническом виде. Форма отправляет `null`, пока поле не трогали.
    */
   telegramUsername: string | null
+  /**
+   * Имя MAX: `null` — «не менять», `''` — очистить, иначе новое значение
+   * в каноническом виде. Форма отправляет `null`, пока поле не трогали.
+   */
+  maxUsername: string | null
   yearsOfExperience: number
   bio: string | null
   languages: Language[]

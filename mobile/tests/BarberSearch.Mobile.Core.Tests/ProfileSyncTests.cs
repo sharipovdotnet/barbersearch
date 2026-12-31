@@ -374,7 +374,8 @@ public sealed class ProfileSyncTests
             AvatarRejectionReason: null,
             UpdatedAt: Now,
             TelegramUsername: null,
-            IsTelegramUsernameVerified: false);
+            IsTelegramUsernameVerified: false,
+            MaxUsername: null);
 
     /// <summary>
     /// Подменённая очередь: хранит заданные строки и умеет падать на очистке.

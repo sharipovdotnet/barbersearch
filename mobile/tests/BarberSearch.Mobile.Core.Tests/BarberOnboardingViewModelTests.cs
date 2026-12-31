@@ -325,6 +325,97 @@ public sealed class BarberOnboardingViewModelTests
     }
 
     [Fact]
+    public async Task SubmitAsync_MaxUsername_SendsCanonicalValue()
+    {
+        var harness = new Harness();
+
+        await harness.PrepareFormAsync();
+
+        var viewModel = harness.ViewModel;
+
+        viewModel.DisplayName = "Тимур Мастеров";
+        viewModel.ExperienceYears = "8";
+        viewModel.MaxUsername = "  @Ivan_Max  ";
+
+        await viewModel.SubmitCommand.ExecuteAsync(null);
+
+        var request = Assert.Single(harness.Profile.CreateRequests);
+
+        Assert.Equal("ivan_max", request.MaxUsername);
+    }
+
+    [Fact]
+    public async Task SubmitAsync_EmptyMaxUsername_SendsNull()
+    {
+        var harness = new Harness();
+
+        await harness.PrepareFormAsync();
+
+        var viewModel = harness.ViewModel;
+
+        viewModel.DisplayName = "Тимур Мастеров";
+        viewModel.ExperienceYears = "8";
+
+        await viewModel.SubmitCommand.ExecuteAsync(null);
+
+        var request = Assert.Single(harness.Profile.CreateRequests);
+
+        Assert.Null(request.MaxUsername);
+    }
+
+    [Theory]
+    [InlineData("ivan")]
+    [InlineData("иван_макс")]
+    [InlineData("ivan-max")]
+    public async Task SubmitAsync_InvalidMaxUsername_ShowsFieldErrorWithoutRequest(
+        string value)
+    {
+        var harness = new Harness();
+
+        await harness.PrepareFormAsync();
+
+        var viewModel = harness.ViewModel;
+
+        viewModel.DisplayName = "Тимур Мастеров";
+        viewModel.ExperienceYears = "8";
+        viewModel.MaxUsername = value;
+
+        await viewModel.SubmitCommand.ExecuteAsync(null);
+
+        Assert.Equal(
+            "Имя пользователя Max — от 5 до 32 латинских букв, цифр и подчёркивания.",
+            viewModel.MaxUsernameError);
+        Assert.True(viewModel.HasMaxUsernameError);
+        Assert.Empty(harness.Profile.CreateRequests);
+    }
+
+    [Fact]
+    public async Task SubmitAsync_ServerMaxCode_LandsOnMaxField()
+    {
+        var harness = new Harness();
+
+        await harness.PrepareFormAsync();
+
+        harness.Profile.Create = _ => Task.FromException<Guid>(
+            BarberCabinetApiError.Create(
+                HttpStatusCode.BadRequest,
+                "barberProfile.maxUsername"));
+
+        var viewModel = harness.ViewModel;
+
+        viewModel.DisplayName = "Тимур Мастеров";
+        viewModel.ExperienceYears = "8";
+
+        await viewModel.SubmitCommand.ExecuteAsync(null);
+
+        Assert.Equal(
+            "Имя пользователя Max — от 5 до 32 латинских букв, цифр и подчёркивания.",
+            viewModel.MaxUsernameError);
+        Assert.True(viewModel.HasMaxUsernameError);
+        Assert.Null(viewModel.FormError);
+    }
+
+    [Fact]
     public async Task SubmitAsync_InvalidPhone_ShowsFieldErrorWithoutRequest()
     {
         var harness = new Harness();

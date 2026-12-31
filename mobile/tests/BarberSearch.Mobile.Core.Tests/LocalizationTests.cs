@@ -42,6 +42,20 @@ public sealed class LocalizationTests
     }
 
     [Fact]
+    public void MaxUsernameTexts_English_AreTranslated()
+    {
+        using var _ = UseLocale(Locale.En);
+
+        Assert.Equal("Max", Loc.T("Max"));
+        Assert.Equal(
+            "Optional. Used for Max notifications.",
+            Loc.T("Необязательно. Используется для уведомлений в Max."));
+        Assert.Equal(
+            "Max username must be 5 to 32 characters and contain only Latin letters, digits and underscores.",
+            Loc.T("Имя пользователя Max — от 5 до 32 латинских букв, цифр и подчёркивания."));
+    }
+
+    [Fact]
     public void HairServiceGroupTexts_English_UseWebWording()
     {
         using var _ = UseLocale(Locale.En);

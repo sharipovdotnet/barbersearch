@@ -42,6 +42,7 @@ export const testBarberProfile: BarberProfile = {
   phoneNumber: '+79991234567',
   telegramUsername: 'ivan_barber',
   isTelegramUsernameVerified: false,
+  maxUsername: 'ivan_max',
   grade: 'SeniorBarber',
   bio: 'Стригу с 2015 года.',
   yearsOfExperience: 10,

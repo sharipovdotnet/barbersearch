@@ -37,6 +37,7 @@ const PROFILE: BarberProfile = {
   phoneNumber: '+79991234567',
   telegramUsername: null,
   isTelegramUsernameVerified: false,
+  maxUsername: null,
   grade: 'SeniorBarber',
   bio: null,
   yearsOfExperience: 8,

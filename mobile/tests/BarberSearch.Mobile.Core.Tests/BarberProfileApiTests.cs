@@ -89,7 +89,8 @@ public sealed class BarberProfileApiTests
             null,
             Grade.SeniorBarber,
             PhoneNumber: "+79991234567",
-            TelegramUsername: "ivan_barber"));
+            TelegramUsername: "ivan_barber",
+            MaxUsername: "ivan_max"));
 
         Assert.Equal(CreatedId, id);
         Assert.Equal(HttpMethod.Post, handler.LastMethod);
@@ -107,6 +108,7 @@ public sealed class BarberProfileApiTests
         Assert.Equal(Grade.SeniorBarber, parsed.Grade);
         Assert.Equal("+79991234567", parsed.PhoneNumber);
         Assert.Equal("ivan_barber", parsed.TelegramUsername);
+        Assert.Equal("ivan_max", parsed.MaxUsername);
     }
 
     [Fact]
@@ -140,7 +142,8 @@ public sealed class BarberProfileApiTests
             [],
             10,
             "+79991234567",
-            TelegramUsername: "");
+            TelegramUsername: "",
+            MaxUsername: "");
 
         await api.UpdateAsync(BarberProfileId, request);
 
@@ -159,6 +162,7 @@ public sealed class BarberProfileApiTests
         Assert.Equal(10, parsed.BufferMinutes);
         Assert.Equal("+79991234567", parsed.PhoneNumber);
         Assert.Equal(string.Empty, parsed.TelegramUsername);
+        Assert.Equal(string.Empty, parsed.MaxUsername);
     }
 
     [Fact]

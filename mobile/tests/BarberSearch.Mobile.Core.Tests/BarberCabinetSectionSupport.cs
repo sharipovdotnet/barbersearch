@@ -325,7 +325,8 @@ internal static class BarberCabinetData
             bufferMinutes,
             null,
             TelegramUsername: null,
-            IsTelegramUsernameVerified: false);
+            IsTelegramUsernameVerified: false,
+            MaxUsername: null);
 
     /// <summary>
     /// Профиль текущего пользователя с состоянием аватара.
@@ -358,7 +359,8 @@ internal static class BarberCabinetData
             rejectionReason,
             new DateTimeOffset(2026, 1, 1, 9, 0, 0, TimeSpan.Zero),
             TelegramUsername: null,
-            IsTelegramUsernameVerified: false);
+            IsTelegramUsernameVerified: false,
+            MaxUsername: null);
 
     /// <summary>
     /// Услуга справочника.

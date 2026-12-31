@@ -256,7 +256,8 @@ public sealed class AccountProfileSyncTests
             null,
             updatedAt ?? Version,
             TelegramUsername: null,
-            IsTelegramUsernameVerified: false);
+            IsTelegramUsernameVerified: false,
+            MaxUsername: null);
 
     /// <summary>
     /// Собранный экран: сессия с парой, настоящий outbox в памяти и фальшивый API.

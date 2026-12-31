@@ -303,7 +303,8 @@ base addresses, `ProductionEndpoints` the production one.
   card with a plain sign-in, because a second `POST` would answer `409`. The optional «Telegram»
   field after the email is checked and canonicalized by `Formatting/TelegramUsernameInput` (trim,
   one leading `@`, lower-case, 5–32 Latin letters/digits/underscores) and goes out as
-  `telegramUsername`, `null` when blank.
+  `telegramUsername`, `null` when blank. The optional «Max» field right after it follows the same
+  rule through `Formatting/MaxUsernameInput` and goes out as `maxUsername`, `null` when blank.
 - **A forgotten password is requested from the app and reset in the browser.** The sign-in form
   carries the web `LoginDialog`'s «Забыли пароль?» link, which opens `forgot-password` over the
   profile stack: one email field, `POST api/auth/password-reset`, the generic «Проверьте почту»
@@ -1481,7 +1482,9 @@ base addresses, `ProductionEndpoints` the production one.
   «Telegram» field after the phone works the same way: `telegramUsername` is the canonical value
   or `null` on create; on the profile edit the saved handle is prefilled and sent back canonical
   (keeping the stored value), while clearing sends `""` and a changed value replaces it, with
-  `barberProfile.telegramUsername` mapped to the field.
+  `barberProfile.telegramUsername` mapped to the field. The «Max» field after it mirrors that
+  through `maxUsername`; on the edit the server's `barberProfile.updateProfile.maxUsername` code
+  maps to it.
 
 - **«Записи» is a working screen, not a copy of the customer tab.** It keeps the web's two
   server scopes (`upcoming`, `past`) and builds the selected day on the client from the loaded

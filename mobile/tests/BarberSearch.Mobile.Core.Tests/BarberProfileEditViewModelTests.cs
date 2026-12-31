@@ -172,6 +172,113 @@ public sealed class BarberProfileEditViewModelTests
     }
 
     [Fact]
+    public void Initialize_ProfileWithMaxUsername_FillsField()
+    {
+        var harness = new Harness();
+
+        harness.ViewModel.Initialize(
+            Profile() with { MaxUsername = "ivan_max" });
+
+        Assert.Equal("ivan_max", harness.ViewModel.MaxUsername);
+        Assert.Null(harness.ViewModel.MaxUsernameError);
+        Assert.False(harness.ViewModel.HasMaxUsernameError);
+    }
+
+    [Fact]
+    public async Task SaveAsync_MaxUsernameChanged_SendsCanonicalValue()
+    {
+        var harness = new Harness();
+
+        harness.ViewModel.Initialize(
+            Profile() with { MaxUsername = "old_name" });
+        harness.ViewModel.MaxUsername = "  @New_Name  ";
+
+        await harness.ViewModel.SaveCommand.ExecuteAsync(null);
+
+        var request = Assert.Single(harness.Profile.UpdateRequests).Request;
+
+        Assert.Equal("new_name", request.MaxUsername);
+    }
+
+    [Fact]
+    public async Task SaveAsync_MaxUsernameCleared_SendsEmptyString()
+    {
+        var harness = new Harness();
+
+        harness.ViewModel.Initialize(
+            Profile() with { MaxUsername = "ivan_max" });
+        harness.ViewModel.MaxUsername = "   ";
+
+        await harness.ViewModel.SaveCommand.ExecuteAsync(null);
+
+        var request = Assert.Single(harness.Profile.UpdateRequests).Request;
+
+        // Пустая строка, а не null: null в правке значит «не менять».
+        Assert.Equal(string.Empty, request.MaxUsername);
+    }
+
+    [Fact]
+    public async Task SaveAsync_UntouchedMaxUsername_KeepsSavedValue()
+    {
+        var harness = new Harness();
+
+        harness.ViewModel.Initialize(
+            Profile() with { MaxUsername = "ivan_max" });
+
+        await harness.ViewModel.SaveCommand.ExecuteAsync(null);
+
+        var request = Assert.Single(harness.Profile.UpdateRequests).Request;
+
+        Assert.Equal("ivan_max", request.MaxUsername);
+    }
+
+    [Theory]
+    [InlineData("ivan")]
+    [InlineData("иван_макс")]
+    [InlineData("ivan-max")]
+    [InlineData("@@ivan_max")]
+    public async Task SaveAsync_InvalidMaxUsername_ShowsFieldErrorWithoutRequest(
+        string value)
+    {
+        var harness = new Harness();
+
+        harness.ViewModel.Initialize(Profile());
+        harness.ViewModel.MaxUsername = value;
+
+        await harness.ViewModel.SaveCommand.ExecuteAsync(null);
+
+        Assert.Equal(
+            "Имя пользователя Max — от 5 до 32 латинских букв, цифр и подчёркивания.",
+            harness.ViewModel.MaxUsernameError);
+        Assert.True(harness.ViewModel.HasMaxUsernameError);
+        Assert.Empty(harness.Profile.UpdateRequests);
+    }
+
+    [Fact]
+    public async Task SaveAsync_ServerMaxCode_ShowsFieldErrorWithoutSaved()
+    {
+        var harness = new Harness();
+        var saved = 0;
+
+        harness.ViewModel.Initialize(Profile());
+        harness.ViewModel.Saved += (_, _) => saved++;
+
+        harness.Profile.Update = (_, _) => Task.FromException(
+            BarberCabinetApiError.Create(
+                HttpStatusCode.BadRequest,
+                "barberProfile.updateProfile.maxUsername"));
+
+        await harness.ViewModel.SaveCommand.ExecuteAsync(null);
+
+        Assert.Equal(
+            "Имя пользователя Max — от 5 до 32 латинских букв, цифр и подчёркивания.",
+            harness.ViewModel.MaxUsernameError);
+        Assert.True(harness.ViewModel.HasMaxUsernameError);
+        Assert.Null(harness.ViewModel.FormError);
+        Assert.Equal(0, saved);
+    }
+
+    [Fact]
     public async Task SaveAsync_InvalidName_ShowsFieldErrorWithoutRequest()
     {
         var harness = new Harness();

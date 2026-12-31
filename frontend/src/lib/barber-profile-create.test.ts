@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import { ApiError } from '@/lib/api'
 import { describeBarberProfileCreateError } from '@/lib/barber-profile-create'
+import { MAX_USERNAME_INVALID_MESSAGE } from '@/lib/max-username'
 import { TELEGRAM_USERNAME_INVALID_MESSAGE } from '@/lib/telegram-username'
 
 /**
@@ -50,6 +51,18 @@ describe('describeBarberProfileCreateError', () => {
     ).toMatchObject({
       field: 'telegramUsername',
       message: TELEGRAM_USERNAME_INVALID_MESSAGE,
+      canRetry: false,
+    })
+  })
+
+  it('barberProfile.maxUsername — ошибка у поля Max', () => {
+    expect(
+      describeBarberProfileCreateError(
+        apiError(400, ['barberProfile.maxUsername'])
+      )
+    ).toMatchObject({
+      field: 'maxUsername',
+      message: MAX_USERNAME_INVALID_MESSAGE,
       canRetry: false,
     })
   })
