@@ -263,7 +263,7 @@ public class SyncHandlerTests
     [Fact]
     public async Task UpdateProfile_MismatchedVersion_WhenStateSameAfterNormalization_ReturnsSuccessWithoutWrite()
     {
-        var user = CreateUser();
+        var user = CreateUser("ivan_barber");
         user.UpdateProfile("First", "Last", "+79991234567", null);
         var updatedAt = user.UpdatedAt;
         var repository = new FakeUserRepository();
@@ -468,7 +468,7 @@ public class SyncHandlerTests
     [Fact]
     public async Task UpdateProfile_MismatchedVersion_WhenStateDiffers_ReturnsConflictWithoutWrite()
     {
-        var user = CreateUser();
+        var user = CreateUser("ivan_barber");
         var repository = new FakeUserRepository();
         repository.Add(user);
         var handler = new UpdateUserProfileHandler(
@@ -493,9 +493,37 @@ public class SyncHandlerTests
     }
 
     [Fact]
-    public async Task UpdateProfile_MatchingVersion_AppliesEdit()
+    public async Task UpdateProfile_MismatchedVersion_WhenProfileHasNoUsername_ReturnsValidationWithoutWrite()
     {
         var user = CreateUser();
+        var repository = new FakeUserRepository();
+        repository.Add(user);
+        var handler = new UpdateUserProfileHandler(
+            repository,
+            new FakeCurrentUser(user.Id),
+            NullLogger<UpdateUserProfileHandler>.Instance);
+
+        var result = await handler.Handle(
+            new UpdateUserProfileCommand(
+                user.Id,
+                "First",
+                "Last",
+                null,
+                null,
+                user.UpdatedAt.AddMinutes(-1)),
+            CancellationToken.None);
+
+        Assert.True(result.IsFailure);
+        var error = Assert.Single(result.Error.Errors);
+        Assert.Equal("user.updateProfile.usernameRequired", error.Code);
+        Assert.Equal(0, repository.UpdateCallCount);
+        Assert.Equal("First", user.FirstName);
+    }
+
+    [Fact]
+    public async Task UpdateProfile_MatchingVersion_AppliesEdit()
+    {
+        var user = CreateUser("ivan_barber");
         var repository = new FakeUserRepository();
         repository.Add(user);
         var handler = new UpdateUserProfileHandler(

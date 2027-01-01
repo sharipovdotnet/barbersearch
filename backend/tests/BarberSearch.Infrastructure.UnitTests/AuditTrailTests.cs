@@ -1956,7 +1956,8 @@ public class AuditTrailTests
             paymentMethods: null,
             communicationFormat: null,
             goodies: null,
-            latePolicy: null).Value;
+            latePolicy: null,
+            telegramUsername: "ivan_barber").Value;
 
     private static ApplicationDbContext CreateContext()
         => new(new DbContextOptionsBuilder<ApplicationDbContext>()

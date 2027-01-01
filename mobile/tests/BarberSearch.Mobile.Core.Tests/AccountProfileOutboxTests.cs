@@ -30,6 +30,8 @@ public sealed class AccountProfileOutboxTests
     private const string WaitingText = "Ожидает отправки";
     private const string SendingText = "Отправляется…";
     private const string NotSentText = "Не отправлено";
+    private const string UsernamesRequiredText =
+        "Укажите хотя бы одно из полей: Telegram или Max.";
 
     /// <summary>
     /// Владелец очереди и идентификатор профиля — один и тот же пользователь.
@@ -114,16 +116,24 @@ public sealed class AccountProfileOutboxTests
         Assert.False(harness.ViewModel.IsDirty);
     }
 
-    [Fact]
-    public async Task SaveAsync_WithOutbox_ClearsUsernameWithEmptyString()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task SaveAsync_WithOutbox_ClearsUsernameWithEmptyString(bool clearTelegram)
     {
         var harness = new Harness();
         harness.AccountApi.Profile = () => Task.FromResult(
             ProfileOf(telegramUsername: "old_tg", maxUsername: "old_max"));
         await harness.ViewModel.InitializeAsync();
 
-        harness.ViewModel.TelegramUsername = "   ";
-        harness.ViewModel.MaxUsername = string.Empty;
+        if (clearTelegram)
+        {
+            harness.ViewModel.TelegramUsername = "   ";
+        }
+        else
+        {
+            harness.ViewModel.MaxUsername = string.Empty;
+        }
 
         await harness.ViewModel.SaveCommand.ExecuteAsync(null);
 
@@ -132,8 +142,64 @@ public sealed class AccountProfileOutboxTests
             ApiJson.Options);
 
         Assert.NotNull(payload);
-        Assert.Equal(string.Empty, payload!.TelegramUsername);
-        Assert.Equal(string.Empty, payload.MaxUsername);
+
+        if (clearTelegram)
+        {
+            Assert.Equal(string.Empty, payload!.TelegramUsername);
+            Assert.Null(payload.MaxUsername);
+        }
+        else
+        {
+            Assert.Null(payload!.TelegramUsername);
+            Assert.Equal(string.Empty, payload.MaxUsername);
+        }
+    }
+
+    [Fact]
+    public async Task SaveAsync_WithOutbox_NoUsernames_DoesNotEnqueueAndShowsMessage()
+    {
+        var harness = new Harness();
+        harness.AccountApi.Profile = () => Task.FromResult(
+            ProfileOf(telegramUsername: null, maxUsername: null));
+        await harness.ViewModel.InitializeAsync();
+        harness.ViewModel.FirstName = "Анна";
+
+        await harness.ViewModel.SaveCommand.ExecuteAsync(null);
+
+        Assert.Equal(UsernamesRequiredText, harness.ViewModel.UsernamesError);
+        Assert.True(harness.ViewModel.HasUsernamesError);
+        Assert.Empty(await harness.Store.GetOperationsAsync(OwnerId));
+        Assert.Empty(harness.AccountApi.UpdateRequests);
+    }
+
+    [Fact]
+    public async Task OnOutboxChangedAsync_FailedUsernameRequired_ShowsCrossFieldMessage()
+    {
+        var harness = new Harness();
+        await harness.ViewModel.InitializeAsync();
+        harness.ViewModel.FirstName = "Анна";
+        await harness.ViewModel.SaveCommand.ExecuteAsync(null);
+
+        var operation = Assert.Single(await harness.Store.GetOperationsAsync(OwnerId));
+        var failed = await harness.Store.MarkAsync(
+            OwnerId,
+            operation.Id,
+            OutboxOperationStatus.Failed,
+            400,
+            "user.updateProfile.usernameRequired",
+            ["user.updateProfile.usernameRequired"],
+            nextAttemptAt: null,
+            Now);
+
+        Assert.NotNull(failed);
+
+        await harness.ViewModel.OnOutboxChangedAsync(
+            new OutboxChangedEventArgs(OutboxChangeKind.Failed, failed!));
+
+        Assert.Equal(UsernamesRequiredText, harness.ViewModel.UsernamesError);
+        Assert.True(harness.ViewModel.HasUsernamesError);
+        Assert.False(harness.ViewModel.HasFormError);
+        Assert.True(harness.ViewModel.HasPendingFailure);
     }
 
     [Fact]
@@ -495,8 +561,8 @@ public sealed class AccountProfileOutboxTests
         string firstName = "Ева",
         string lastName = "Клиентова",
         string? phoneNumber = "+79000000003",
-        string? telegramUsername = null,
-        string? maxUsername = null) =>
+        string? telegramUsername = "saved_tg",
+        string? maxUsername = "saved_max") =>
         new(
             OwnerId,
             UserEmail,

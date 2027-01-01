@@ -16,7 +16,9 @@ public class BarberProfileMaxUsernameTests
 
     private const string CANONICAL = USERNAME;
 
-    private static Result<BarberProfile, Failure> CreateProfile(string? maxUsername = null)
+    private static Result<BarberProfile, Failure> CreateProfile(
+        string? maxUsername = null,
+        string? telegramUsername = null)
         => BarberProfile.Create(
             userId: Guid.CreateVersion7(),
             displayName: "Ivan the Barber",
@@ -29,10 +31,13 @@ public class BarberProfileMaxUsernameTests
             communicationFormat: ["Chatty"],
             goodies: ["Coffee"],
             latePolicy: "Wait 10 minutes max",
+            telegramUsername: telegramUsername,
             maxUsername: maxUsername);
 
-    private static BarberProfile CreateValidProfile(string? maxUsername = null)
-        => CreateProfile(maxUsername).Value;
+    private static BarberProfile CreateValidProfile(
+        string? maxUsername = null,
+        string? telegramUsername = null)
+        => CreateProfile(maxUsername, telegramUsername).Value;
 
     private static UnitResult<Failure> UpdateMaxUsername(
         BarberProfile profile,
@@ -147,12 +152,13 @@ public class BarberProfileMaxUsernameTests
     [InlineData("   ")]
     public void UpdateProfile_WithBlankMaxUsername_ClearsUsername(string maxUsername)
     {
-        var profile = CreateValidProfile(USERNAME);
+        var profile = CreateValidProfile(USERNAME, telegramUsername: "telegram_barber");
 
         var result = UpdateMaxUsername(profile, maxUsername);
 
         Assert.True(result.IsSuccess);
         Assert.Null(profile.MaxUsername);
+        Assert.Equal("telegram_barber", profile.TelegramUsername?.Value);
     }
 
     [Fact]

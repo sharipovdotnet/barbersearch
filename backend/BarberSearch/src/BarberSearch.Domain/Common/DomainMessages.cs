@@ -99,4 +99,10 @@ public static class DomainMessages
     /// <param name="category">Некорректная категория услуги.</param>
     public static string UnknownServiceCategory(ServiceCategory category)
         => $"Unknown service category value {(int)category}.";
+
+    /// <summary>
+    /// У профиля не задано ни имя Telegram, ни имя MAX.
+    /// </summary>
+    public const string MESSENGER_USERNAME_REQUIRED =
+        "At least one of the Telegram or Max usernames must be set.";
 }

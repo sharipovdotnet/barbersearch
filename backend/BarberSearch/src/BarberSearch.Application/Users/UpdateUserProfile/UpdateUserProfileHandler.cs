@@ -1,6 +1,7 @@
 using BarberSearch.Application.Abstractions;
 using BarberSearch.Application.Common;
 using BarberSearch.Contracts.Common;
+using BarberSearch.Domain.Common;
 using BarberSearch.Domain.Common.ValueObjects;
 using BarberSearch.Domain.Users;
 using CSharpFunctionalExtensions;
@@ -14,6 +15,11 @@ namespace BarberSearch.Application.Users.UpdateUserProfile;
 /// </summary>
 public class UpdateUserProfileHandler : ICommandHandler<UpdateUserProfileCommand>
 {
+    /// <summary>
+    /// Публичный код ошибки «не задано ни имени Telegram, ни имени MAX».
+    /// </summary>
+    private const string USERNAME_REQUIRED_CODE = "user.updateProfile.usernameRequired";
+
     private readonly IUserRepository _repository;
     private readonly ICurrentUser _currentUser;
     private readonly ILogger<UpdateUserProfileHandler> _logger;
@@ -58,6 +64,29 @@ public class UpdateUserProfileHandler : ICommandHandler<UpdateUserProfileCommand
             if (IsSameProfile(user, command))
             {
                 return UnitResult.Success<Failure>();
+            }
+
+            // Отсутствие обоих имён — ошибка самого запроса, а не устаревшая версия:
+            // пусть доменное обновление вернёт свою ошибку валидации, а не 409.
+            if (TryResolveFinalUsernames(
+                    user,
+                    command,
+                    out var finalTelegramUsername,
+                    out var finalMaxUsername)
+                && MessengerUsernames.RequiredError(
+                    USERNAME_REQUIRED_CODE,
+                    finalTelegramUsername,
+                    finalMaxUsername) is not null)
+            {
+                var invalid = user.UpdateProfile(
+                    command.FirstName,
+                    command.LastName,
+                    command.PhoneNumber,
+                    command.AvatarUrl,
+                    telegramUsername: command.TelegramUsername,
+                    maxUsername: command.MaxUsername);
+
+                return invalid.Error;
             }
 
             return new Failure(Error.Conflict(
@@ -109,17 +138,56 @@ public class UpdateUserProfileHandler : ICommandHandler<UpdateUserProfileCommand
             return false;
         }
 
-        // null — «не менять»: старое значение не участвует в сравнении. Непустое значение
-        // сравнивается в каноническом виде; недопустимое не считается тем же состоянием,
-        // чтобы домен вернул свою ошибку валидации, а не успех без записи.
+        // Сравниваются итоговые имена после тех же правил, что у домена: null — «не менять»,
+        // непустое значение — в каноническом виде. Профиль без обоих имён не является
+        // корректным no-op: иначе успех без записи обошёл бы новое требование.
+        if (!TryResolveFinalUsernames(
+                user,
+                command,
+                out var telegramUsername,
+                out var maxUsername)
+            || MessengerUsernames.RequiredError(
+                USERNAME_REQUIRED_CODE,
+                telegramUsername,
+                maxUsername) is not null
+            || user.TelegramUsername != telegramUsername
+            || user.MaxUsername != maxUsername)
+        {
+            return false;
+        }
+
+        var avatarUrl = string.IsNullOrWhiteSpace(command.AvatarUrl)
+            ? null
+            : command.AvatarUrl.Trim();
+
+        return string.Equals(user.AvatarUrl, avatarUrl, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// Вычисляет итоговые имена пользователя после применения команды по тем же правилам,
+    /// что и <see cref="User.UpdateProfile"/>: <c>null</c> — «не менять», пустая строка —
+    /// снять, непустая — нормализовать.
+    /// </summary>
+    /// <returns>
+    /// <c>false</c>, если присланное имя недопустимо: итоговое состояние тогда не определено.
+    /// </returns>
+    private static bool TryResolveFinalUsernames(
+        User user,
+        UpdateUserProfileCommand command,
+        out TelegramUsername? telegramUsername,
+        out MaxUsername? maxUsername)
+    {
+        telegramUsername = user.TelegramUsername;
+        maxUsername = user.MaxUsername;
+
         if (command.TelegramUsername is not null)
         {
             var telegramUsernameError = TelegramUsername.Validate(
                 command.TelegramUsername,
                 "user.updateProfile.telegramUsername",
                 nameof(command.TelegramUsername),
-                out var parsedTelegramUsername);
-            if (telegramUsernameError is not null || user.TelegramUsername != parsedTelegramUsername)
+                out telegramUsername);
+            if (telegramUsernameError is not null)
             {
                 return false;
             }
@@ -131,17 +199,13 @@ public class UpdateUserProfileHandler : ICommandHandler<UpdateUserProfileCommand
                 command.MaxUsername,
                 "user.updateProfile.maxUsername",
                 nameof(command.MaxUsername),
-                out var parsedMaxUsername);
-            if (maxUsernameError is not null || user.MaxUsername != parsedMaxUsername)
+                out maxUsername);
+            if (maxUsernameError is not null)
             {
                 return false;
             }
         }
 
-        var avatarUrl = string.IsNullOrWhiteSpace(command.AvatarUrl)
-            ? null
-            : command.AvatarUrl.Trim();
-
-        return string.Equals(user.AvatarUrl, avatarUrl, StringComparison.Ordinal);
+        return true;
     }
 }

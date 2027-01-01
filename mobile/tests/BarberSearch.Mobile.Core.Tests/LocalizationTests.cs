@@ -34,8 +34,8 @@ public sealed class LocalizationTests
 
         Assert.Equal("Telegram", Loc.T("Telegram"));
         Assert.Equal(
-            "Optional. Used for Telegram notifications.",
-            Loc.T("Необязательно. Используется для уведомлений в Telegram."));
+            "Used for Telegram notifications. Enter at least one of the fields: Telegram or Max.",
+            Loc.T("Используется для уведомлений в Telegram. Укажите хотя бы одно из полей: Telegram или Max."));
         Assert.Equal(
             "Telegram username must be 5 to 32 characters and contain only Latin letters, digits and underscores.",
             Loc.T("Имя пользователя Telegram — от 5 до 32 латинских букв, цифр и подчёркивания."));
@@ -48,11 +48,14 @@ public sealed class LocalizationTests
 
         Assert.Equal("Max", Loc.T("Max"));
         Assert.Equal(
-            "Optional. Used for Max notifications.",
-            Loc.T("Необязательно. Используется для уведомлений в Max."));
+            "Used for Max notifications. Enter at least one of the fields: Telegram or Max.",
+            Loc.T("Используется для уведомлений в Max. Укажите хотя бы одно из полей: Telegram или Max."));
         Assert.Equal(
             "Max username must be 5 to 32 characters and contain only Latin letters, digits and underscores.",
             Loc.T("Имя пользователя Max — от 5 до 32 латинских букв, цифр и подчёркивания."));
+        Assert.Equal(
+            "Enter at least one of the fields: Telegram or Max.",
+            Loc.T("Укажите хотя бы одно из полей: Telegram или Max."));
     }
 
     [Fact]

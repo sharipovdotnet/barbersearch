@@ -1513,6 +1513,17 @@ VALUES
      (date_trunc('day', now() AT TIME ZONE 'Europe/Moscow') + TIME '08:00')
          AT TIME ZONE 'Europe/Moscow');
 
+-- Профиль клиента и мастера должен иметь хотя бы одно имя мессенджера при
+-- обновлении (user/barberProfile.updateProfile.usernameRequired), поэтому
+-- фикстуры получают Telegram-имя, если оба поля пусты.
+UPDATE users
+SET telegram_username = 'e2e_' || right(replace(id::text, '-', ''), 12)
+WHERE telegram_username IS NULL AND max_username IS NULL;
+
+UPDATE barber_profiles
+SET telegram_username = 'e2e_' || right(replace(id::text, '-', ''), 12)
+WHERE telegram_username IS NULL AND max_username IS NULL;
+
 COMMIT;
 
 \echo '== e2e fixtures ready =='

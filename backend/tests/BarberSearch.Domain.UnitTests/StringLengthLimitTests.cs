@@ -632,7 +632,12 @@ public class StringLengthLimitTests
     }
 
     private static User CreateUser()
-        => User.Create("barber@example.com", "hash", "Ivan", "Petrov").Value;
+        => User.Create(
+            "barber@example.com",
+            "hash",
+            "Ivan",
+            "Petrov",
+            telegramUsername: "ivan_barber").Value;
 
     private static Salon CreateSalon()
         => Salon.Create("Barbershop", "Tverskaya 1", "Moscow", "RU", "Europe/Moscow", 55, 37).Value;
@@ -668,5 +673,6 @@ public class StringLengthLimitTests
             paymentMethods: [PaymentMethod.Cash],
             communicationFormat: [],
             goodies: [],
-            latePolicy: latePolicy);
+            latePolicy: latePolicy,
+            telegramUsername: "ivan_barber");
 }

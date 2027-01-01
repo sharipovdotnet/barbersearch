@@ -15,12 +15,15 @@ public class UserMaxUsernameTests
 
     private const string CANONICAL = USERNAME;
 
-    private static User CreateUser(string? maxUsername = null)
+    private static User CreateUser(
+        string? maxUsername = null,
+        string? telegramUsername = null)
         => User.Create(
             "barber@example.com",
             "hash",
             "Ivan",
             "Petrov",
+            telegramUsername: telegramUsername,
             maxUsername: maxUsername).Value;
 
     private static UnitResult<Failure> UpdateMaxUsername(User user, string? maxUsername)
@@ -122,12 +125,13 @@ public class UserMaxUsernameTests
     [InlineData("   ")]
     public void UpdateProfile_WithBlankMaxUsername_ClearsUsername(string maxUsername)
     {
-        var user = CreateUser(USERNAME);
+        var user = CreateUser(USERNAME, telegramUsername: "telegram_barber");
 
         var result = UpdateMaxUsername(user, maxUsername);
 
         Assert.True(result.IsSuccess);
         Assert.Null(user.MaxUsername);
+        Assert.Equal("telegram_barber", user.TelegramUsername?.Value);
     }
 
     [Fact]

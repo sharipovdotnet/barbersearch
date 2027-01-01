@@ -416,9 +416,9 @@ public sealed class AccountProfileConflictTests
             PhotoModerationStatus.Approved,
             null,
             updatedAt,
-            TelegramUsername: null,
+            TelegramUsername: "saved_tg",
             IsTelegramUsernameVerified: false,
-            MaxUsername: null);
+            MaxUsername: "saved_max");
 
     /// <summary>
     /// Собранный экран: сессия с парой, настоящий outbox в памяти и фальшивый API.

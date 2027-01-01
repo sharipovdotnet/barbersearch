@@ -28,8 +28,8 @@ namespace BarberSearch.Mobile.Core.ViewModels.Barber;
 /// Клиентские границы совпадают с доменом: имя 1..120, опыт 1..70, хотя бы один язык,
 /// описание до 2000, правило опозданий до 500, пункт списка до 500. Рабочий телефон
 /// обязателен: без него сервер не сохранит карточку, а старый профиль без номера просит
-/// ввести его при первой правке. Сервер остаётся
-/// источником истины: его коды раскладываются по тем же полям, а не показываются общей
+/// ввести его при первой правке. Хотя бы одно из имён Telegram и Max тоже обязательно.
+/// Сервер остаётся источником истины: его коды раскладываются по тем же полям, а не показываются общей
 /// строкой. <c>latePolicy</c> уходит пустой строкой, а не <c>null</c>, — таков контракт.
 /// </para>
 /// </remarks>
@@ -58,6 +58,8 @@ public sealed partial class BarberProfileEditViewModel : ObservableObject
         "Имя пользователя Telegram — от 5 до 32 латинских букв, цифр и подчёркивания.");
     private static string MaxUsernameInvalidText => Loc.T(
         "Имя пользователя Max — от 5 до 32 латинских букв, цифр и подчёркивания.");
+    private static string UsernamesRequiredText => Loc.T(
+        "Укажите хотя бы одно из полей: Telegram или Max.");
 
     /// <summary>
     /// Отказ сервера по диапазону перерыва: клиентской границы здесь нет, решает сервер.
@@ -104,7 +106,8 @@ public sealed partial class BarberProfileEditViewModel : ObservableObject
     private string _phoneNumber = string.Empty;
 
     /// <summary>
-    /// Имя пользователя Telegram; необязательно, пустое уходит пустой строкой и снимает имя.
+    /// Имя пользователя Telegram; одно из двух имён обязательно, пустое уходит пустой
+    /// строкой и снимает имя.
     /// </summary>
     /// <remarks>
     /// Загружается из карточки: <c>null</c> в запросе правки значит «не менять», поэтому
@@ -115,7 +118,8 @@ public sealed partial class BarberProfileEditViewModel : ObservableObject
     private string _telegramUsername = string.Empty;
 
     /// <summary>
-    /// Имя пользователя MAX; необязательно, пустое уходит пустой строкой и снимает имя.
+    /// Имя пользователя MAX; одно из двух имён обязательно, пустое уходит пустой строкой
+    /// и снимает имя.
     /// </summary>
     /// <remarks>
     /// Загружается из карточки: <c>null</c> в запросе правки значит «не менять», поэтому
@@ -216,6 +220,12 @@ public sealed partial class BarberProfileEditViewModel : ObservableObject
     private string? _maxUsernameError;
 
     /// <summary>
+    /// Ошибка пары «Telegram» и «Max»: оба имени пусты.
+    /// </summary>
+    [ObservableProperty]
+    private string? _usernamesError;
+
+    /// <summary>
     /// Ошибка поля «Опыт, лет».
     /// </summary>
     [ObservableProperty]
@@ -311,6 +321,11 @@ public sealed partial class BarberProfileEditViewModel : ObservableObject
     /// Есть ошибка поля «Max».
     /// </summary>
     public bool HasMaxUsernameError => MaxUsernameError is not null;
+
+    /// <summary>
+    /// Есть ошибка пары «Telegram» и «Max».
+    /// </summary>
+    public bool HasUsernamesError => UsernamesError is not null;
 
     /// <summary>
     /// Заполняет форму из карточки.
@@ -432,6 +447,13 @@ public sealed partial class BarberProfileEditViewModel : ObservableObject
         OnPropertyChanged(nameof(HasMaxUsernameError));
 
     /// <summary>
+    /// Ошибка пары «Telegram» и «Max» появилась или исчезла.
+    /// </summary>
+    /// <param name="value">Текст ошибки.</param>
+    partial void OnUsernamesErrorChanged(string? value) =>
+        OnPropertyChanged(nameof(HasUsernamesError));
+
+    /// <summary>
     /// Проверяет поля и раскладывает ошибки по ним.
     /// </summary>
     /// <param name="years">Разобранный опыт, если проверка прошла.</param>
@@ -517,6 +539,13 @@ public sealed partial class BarberProfileEditViewModel : ObservableObject
         if (!MaxUsernameInput.IsValid(MaxUsername))
         {
             MaxUsernameError = MaxUsernameInvalidText;
+            isValid = false;
+        }
+
+        if (TelegramUsernameInput.Normalize(TelegramUsername).Length == 0
+            && MaxUsernameInput.Normalize(MaxUsername).Length == 0)
+        {
+            UsernamesError = UsernamesRequiredText;
             isValid = false;
         }
 
@@ -610,6 +639,9 @@ public sealed partial class BarberProfileEditViewModel : ObservableObject
                 case "barberProfile.updateProfile.maxUsername":
                     MaxUsernameError = MaxUsernameInvalidText;
                     return;
+                case "barberProfile.updateProfile.usernameRequired":
+                    UsernamesError = UsernamesRequiredText;
+                    return;
                 case "barberProfile.bufferMinutes.range":
                     // Отказ относится к полю: общая строка формы только повторяла бы факт.
                     BufferError = BufferRangeText;
@@ -642,6 +674,7 @@ public sealed partial class BarberProfileEditViewModel : ObservableObject
         PhoneNumberError = null;
         TelegramUsernameError = null;
         MaxUsernameError = null;
+        UsernamesError = null;
         ExperienceError = null;
         BufferError = null;
         LanguagesError = null;

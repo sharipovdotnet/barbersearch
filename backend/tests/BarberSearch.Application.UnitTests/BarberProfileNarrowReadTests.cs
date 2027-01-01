@@ -57,7 +57,7 @@ public class BarberProfileNarrowReadTests
     private static (BarberProfile Profile, FakeBarberProfileRepository Repository, Guid OwnerId) CreateOwner()
     {
         var ownerId = Guid.CreateVersion7();
-        var profile = CreateProfile(ownerId);
+        var profile = CreateProfile(ownerId, telegramUsername: "master_barber");
         var repository = new FakeBarberProfileRepository();
         repository.Add(profile);
 
@@ -115,7 +115,10 @@ public class BarberProfileNarrowReadTests
     public async Task UpdateProfile_WithoutBufferField_KeepsTheStoredBuffer()
     {
         var ownerId = Guid.CreateVersion7();
-        var profile = CreateProfile(ownerId, bufferMinutes: 15);
+        var profile = CreateProfile(
+            ownerId,
+            bufferMinutes: 15,
+            telegramUsername: "master_barber");
         var repository = new FakeBarberProfileRepository();
         repository.Add(profile);
         var handler = new UpdateBarberProfileHandler(
@@ -148,7 +151,10 @@ public class BarberProfileNarrowReadTests
     public async Task UpdateProfile_ChangesWorkPhoneToCanonicalValue()
     {
         var ownerId = Guid.CreateVersion7();
-        var profile = CreateProfile(ownerId, phoneNumber: "9991234567");
+        var profile = CreateProfile(
+            ownerId,
+            phoneNumber: "9991234567",
+            telegramUsername: "master_barber");
         var repository = new FakeBarberProfileRepository();
         repository.Add(profile);
         var handler = new UpdateBarberProfileHandler(
@@ -182,7 +188,10 @@ public class BarberProfileNarrowReadTests
     public async Task UpdateProfile_WithoutWorkPhone_KeepsStoredValue()
     {
         var ownerId = Guid.CreateVersion7();
-        var profile = CreateProfile(ownerId, phoneNumber: "9991234567");
+        var profile = CreateProfile(
+            ownerId,
+            phoneNumber: "9991234567",
+            telegramUsername: "master_barber");
         var repository = new FakeBarberProfileRepository();
         repository.Add(profile);
         var handler = new UpdateBarberProfileHandler(
@@ -282,7 +291,10 @@ public class BarberProfileNarrowReadTests
     public async Task UpdateProfile_WithEmptyTelegramUsername_ClearsStoredValue()
     {
         var ownerId = Guid.CreateVersion7();
-        var profile = CreateProfile(ownerId, telegramUsername: "ivan_barber");
+        var profile = CreateProfile(
+            ownerId,
+            telegramUsername: "ivan_barber",
+            maxUsername: "max_barber");
         var repository = new FakeBarberProfileRepository();
         repository.Add(profile);
         var handler = new UpdateBarberProfileHandler(
@@ -309,6 +321,7 @@ public class BarberProfileNarrowReadTests
 
         Assert.True(result.IsSuccess);
         Assert.Null(profile.TelegramUsername);
+        Assert.Equal("max_barber", profile.MaxUsername?.Value);
         Assert.False(profile.IsTelegramUsernameVerified);
     }
 
@@ -421,7 +434,10 @@ public class BarberProfileNarrowReadTests
     public async Task UpdateProfile_WithEmptyMaxUsername_ClearsStoredValue()
     {
         var ownerId = Guid.CreateVersion7();
-        var profile = CreateProfile(ownerId, maxUsername: "ivan_barber");
+        var profile = CreateProfile(
+            ownerId,
+            telegramUsername: "telegram_barber",
+            maxUsername: "ivan_barber");
         var repository = new FakeBarberProfileRepository();
         repository.Add(profile);
         var handler = new UpdateBarberProfileHandler(
@@ -448,6 +464,7 @@ public class BarberProfileNarrowReadTests
 
         Assert.True(result.IsSuccess);
         Assert.Null(profile.MaxUsername);
+        Assert.Equal("telegram_barber", profile.TelegramUsername?.Value);
     }
 
     [Fact]
@@ -488,6 +505,80 @@ public class BarberProfileNarrowReadTests
         Assert.Equal(0, repository.UpdateCallCount);
     }
 
+    [Fact]
+    public async Task UpdateProfile_WithoutAnyUsername_ReturnsValidationAndDoesNotSave()
+    {
+        var ownerId = Guid.CreateVersion7();
+        var profile = CreateProfile(ownerId);
+        var repository = new FakeBarberProfileRepository();
+        repository.Add(profile);
+        var handler = new UpdateBarberProfileHandler(
+            repository,
+            NullLogger<UpdateBarberProfileHandler>.Instance,
+            new FakeCurrentUser(ownerId));
+        var request = new BarberProfileUpdateRequest(
+            DisplayName: "Updated Barber",
+            YearsOfExperience: 7,
+            Bio: "New bio",
+            Languages: [Language.Ru],
+            CertificatesAndTraining: [],
+            Achievements: [],
+            PaymentMethods: [],
+            CommunicationFormat: [],
+            Goodies: [],
+            LatePolicy: "10 minutes",
+            AdditionalServices: []);
+
+        var result = await handler.Handle(
+            new UpdateBarberProfileCommand(profile.Id, request),
+            CancellationToken.None);
+
+        Assert.True(result.IsFailure);
+        var error = Assert.Single(result.Error.Errors);
+        Assert.Equal(ErrorType.VALIDATION, error.Type);
+        Assert.Equal("barberProfile.updateProfile.usernameRequired", error.Code);
+        Assert.Null(error.InvalidField);
+        Assert.Equal("Master Barber", profile.DisplayName.Value);
+        Assert.Equal(0, repository.UpdateCallCount);
+    }
+
+    [Fact]
+    public async Task UpdateProfile_ClearingOnlyUsername_ReturnsValidationAndDoesNotSave()
+    {
+        var ownerId = Guid.CreateVersion7();
+        var profile = CreateProfile(ownerId, maxUsername: "ivan_barber");
+        var repository = new FakeBarberProfileRepository();
+        repository.Add(profile);
+        var handler = new UpdateBarberProfileHandler(
+            repository,
+            NullLogger<UpdateBarberProfileHandler>.Instance,
+            new FakeCurrentUser(ownerId));
+        var request = new BarberProfileUpdateRequest(
+            DisplayName: "Updated Barber",
+            YearsOfExperience: 7,
+            Bio: "New bio",
+            Languages: [Language.Ru],
+            CertificatesAndTraining: [],
+            Achievements: [],
+            PaymentMethods: [],
+            CommunicationFormat: [],
+            Goodies: [],
+            LatePolicy: "10 minutes",
+            AdditionalServices: [],
+            MaxUsername: "   ");
+
+        var result = await handler.Handle(
+            new UpdateBarberProfileCommand(profile.Id, request),
+            CancellationToken.None);
+
+        Assert.True(result.IsFailure);
+        var error = Assert.Single(result.Error.Errors);
+        Assert.Equal(ErrorType.VALIDATION, error.Type);
+        Assert.Equal("barberProfile.updateProfile.usernameRequired", error.Code);
+        Assert.Equal("ivan_barber", profile.MaxUsername?.Value);
+        Assert.Equal(0, repository.UpdateCallCount);
+    }
+
     [Theory]
     [InlineData("   ")]
     [InlineData("4951234567")]
@@ -495,7 +586,10 @@ public class BarberProfileNarrowReadTests
         string phoneNumber)
     {
         var ownerId = Guid.CreateVersion7();
-        var profile = CreateProfile(ownerId, phoneNumber: "9991234567");
+        var profile = CreateProfile(
+            ownerId,
+            phoneNumber: "9991234567",
+            telegramUsername: "master_barber");
         var repository = new FakeBarberProfileRepository();
         repository.Add(profile);
         var handler = new UpdateBarberProfileHandler(

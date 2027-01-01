@@ -23,20 +23,23 @@ public class UserTelegramUsernameTests
     private const string ValidHash =
         "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 
-    private static User CreateUser(string? telegramUsername = null)
+    private static User CreateUser(
+        string? telegramUsername = null,
+        string? maxUsername = null)
         => User.Create(
             "barber@example.com",
             "hash",
             "Ivan",
             "Petrov",
-            telegramUsername: telegramUsername).Value;
+            telegramUsername: telegramUsername,
+            maxUsername: maxUsername).Value;
 
     private static UnitResult<Failure> UpdateTelegramUsername(User user, string? telegramUsername)
         => user.UpdateProfile("Ivan", "Petrov", null, null, telegramUsername);
 
     private static User CreateVerifiedUser()
     {
-        var user = CreateUser(USERNAME);
+        var user = CreateUser(USERNAME, maxUsername: "max_barber");
         Assert.True(user.IssueTelegramVerificationCode(ValidHash, ExpiresAt, Now).IsSuccess);
         Assert.True(user.VerifyTelegramUsername(USERNAME, Now).IsSuccess);
 
@@ -191,6 +194,7 @@ public class UserTelegramUsernameTests
 
         Assert.True(result.IsSuccess);
         Assert.Null(user.TelegramUsername);
+        Assert.Equal("max_barber", user.MaxUsername?.Value);
         Assert.False(user.IsTelegramUsernameVerified);
         Assert.Null(user.TelegramVerificationCodeHash);
         Assert.Null(user.TelegramVerificationExpiresAt);

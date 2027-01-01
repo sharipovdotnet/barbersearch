@@ -14,6 +14,7 @@ import {
   type BarberProfileUpdateDraft,
 } from '@/lib/barber-profile'
 import { MAX_USERNAME_INVALID_MESSAGE } from '@/lib/max-username'
+import { MESSENGER_USERNAMES_REQUIRED_MESSAGE } from '@/lib/messenger-usernames'
 import { TELEGRAM_USERNAME_INVALID_MESSAGE } from '@/lib/telegram-username'
 import { testBarberProfile } from '@/test/msw/handlers'
 import { countRequests } from '@/test/msw/requests'
@@ -275,6 +276,16 @@ describe('describeBarberProfileError', () => {
     ).toMatchObject({
       field: 'maxUsername',
       message: MAX_USERNAME_INVALID_MESSAGE,
+      canRetry: false,
+    })
+
+    expect(
+      describeBarberProfileError(
+        apiError(400, ['barberProfile.updateProfile.usernameRequired'])
+      )
+    ).toMatchObject({
+      field: null,
+      message: MESSENGER_USERNAMES_REQUIRED_MESSAGE,
       canRetry: false,
     })
   })

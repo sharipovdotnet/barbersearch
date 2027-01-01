@@ -121,7 +121,12 @@ public class BarberClientSearchTests
 
     private static User CreateCustomer(string email, string? phoneNumber)
     {
-        var user = User.Create(email, "hash", "Ivan", "Petrov").Value;
+        var user = User.Create(
+            email,
+            "hash",
+            "Ivan",
+            "Petrov",
+            telegramUsername: "ivan_barber").Value;
 
         Assert.True(user.UpdateProfile(
             "Ivan",
