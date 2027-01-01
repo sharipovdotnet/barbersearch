@@ -27,7 +27,7 @@ public sealed class AccountProfileViewModelTests
     private const string UserEmail = "mobile-test@barbersearch.test";
     private const string NetworkText = "Нет связи с сервером. Проверьте подключение и повторите попытку.";
     private const string UsernamesRequiredText =
-        "Укажите хотя бы одно из полей: Telegram или Max.";
+        "Укажите ровно одно из полей: Telegram или Max.";
 
     /// <summary>
     /// «Сейчас» экрана: год служебных моментов проверяется без ожидания реальных часов.
@@ -75,30 +75,55 @@ public sealed class AccountProfileViewModelTests
         Assert.False(harness.ViewModel.HasMaxUsernameError);
     }
 
-    [Fact]
-    public async Task SaveAsync_UsernamesChanged_SendsCanonicalValues()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task SaveAsync_OneUsernameChanged_SendsCanonicalValue(bool changeTelegram)
     {
         var harness = new Harness();
+        harness.AccountApi.Profile = () => Task.FromResult(
+            ProfileOf(
+                telegramUsername: changeTelegram ? "Old_Tg" : null,
+                maxUsername: changeTelegram ? null : "Old_Max"));
         await harness.ViewModel.InitializeAsync();
-        harness.ViewModel.TelegramUsername = "  @New_Name  ";
-        harness.ViewModel.MaxUsername = "  @New_Max  ";
+
+        if (changeTelegram)
+        {
+            harness.ViewModel.TelegramUsername = "  @New_Name  ";
+        }
+        else
+        {
+            harness.ViewModel.MaxUsername = "  @New_Max  ";
+        }
 
         await harness.ViewModel.SaveCommand.ExecuteAsync(null);
 
         var request = Assert.Single(harness.AccountApi.UpdateRequests);
 
-        Assert.Equal("new_name", request.TelegramUsername);
-        Assert.Equal("new_max", request.MaxUsername);
-        Assert.Equal("new_name", harness.ViewModel.TelegramUsername);
-        Assert.Equal("new_max", harness.ViewModel.MaxUsername);
+        if (changeTelegram)
+        {
+            Assert.Equal("new_name", request.TelegramUsername);
+            Assert.Null(request.MaxUsername);
+            Assert.Equal("new_name", harness.ViewModel.TelegramUsername);
+        }
+        else
+        {
+            Assert.Null(request.TelegramUsername);
+            Assert.Equal("new_max", request.MaxUsername);
+            Assert.Equal("new_max", harness.ViewModel.MaxUsername);
+        }
     }
 
-    [Fact]
-    public async Task SaveAsync_UsernamesUntouched_SendsNull()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task SaveAsync_UsernameUntouched_SendsNull(bool telegramSaved)
     {
         var harness = new Harness();
         harness.AccountApi.Profile = () => Task.FromResult(
-            ProfileOf(telegramUsername: "ivan_barber", maxUsername: "ivan_max"));
+            ProfileOf(
+                telegramUsername: telegramSaved ? "ivan_barber" : null,
+                maxUsername: telegramSaved ? null : "ivan_max"));
         await harness.ViewModel.InitializeAsync();
         harness.ViewModel.FirstName = "Анна";
 
@@ -169,8 +194,7 @@ public sealed class AccountProfileViewModelTests
     [Theory]
     [InlineData("only_telegram", null)]
     [InlineData(null, "only_max")]
-    [InlineData("both_telegram", "both_max")]
-    public async Task SaveAsync_AtLeastOneUsername_AllowsSave(
+    public async Task SaveAsync_ExactlyOneUsername_AllowsSave(
         string? telegramUsername,
         string? maxUsername)
     {
@@ -189,6 +213,24 @@ public sealed class AccountProfileViewModelTests
         Assert.Equal(maxUsername, request.MaxUsername);
         Assert.Null(harness.ViewModel.UsernamesError);
         Assert.False(harness.ViewModel.HasUsernamesError);
+    }
+
+    [Fact]
+    public async Task SaveAsync_BothUsernames_BlocksSaveAndShowsMessage()
+    {
+        var harness = new Harness();
+        harness.AccountApi.Profile = () => Task.FromResult(
+            ProfileOf(telegramUsername: "both_telegram", maxUsername: "both_max"));
+        await harness.ViewModel.InitializeAsync();
+        harness.ViewModel.FirstName = "Анна";
+
+        await harness.ViewModel.SaveCommand.ExecuteAsync(null);
+
+        Assert.Equal(UsernamesRequiredText, harness.ViewModel.UsernamesError);
+        Assert.True(harness.ViewModel.HasUsernamesError);
+        Assert.False(harness.ViewModel.HasFormError);
+        Assert.Empty(harness.AccountApi.UpdateRequests);
+        Assert.Null(harness.ViewModel.Announcement);
     }
 
     [Theory]
@@ -235,6 +277,35 @@ public sealed class AccountProfileViewModelTests
         Assert.Equal(UsernamesRequiredText, harness.ViewModel.UsernamesError);
         Assert.True(harness.ViewModel.HasUsernamesError);
         Assert.Empty(harness.AccountApi.UpdateRequests);
+    }
+
+    [Fact]
+    public async Task SaveAsync_AfterBothUsernamesError_ClearingOneClearsErrorAndAllowsSave()
+    {
+        var harness = new Harness();
+        harness.AccountApi.Profile = () => Task.FromResult(
+            ProfileOf(telegramUsername: "both_telegram", maxUsername: "both_max"));
+        await harness.ViewModel.InitializeAsync();
+        harness.ViewModel.FirstName = "Анна";
+
+        await harness.ViewModel.SaveCommand.ExecuteAsync(null);
+
+        Assert.Equal(UsernamesRequiredText, harness.ViewModel.UsernamesError);
+        Assert.Empty(harness.AccountApi.UpdateRequests);
+
+        harness.ViewModel.MaxUsername = "   ";
+
+        // Правка поля снимает ошибку пары до следующего сохранения.
+        Assert.Null(harness.ViewModel.UsernamesError);
+        Assert.False(harness.ViewModel.HasUsernamesError);
+
+        await harness.ViewModel.SaveCommand.ExecuteAsync(null);
+
+        var request = Assert.Single(harness.AccountApi.UpdateRequests);
+
+        Assert.Null(request.TelegramUsername);
+        Assert.Equal(string.Empty, request.MaxUsername);
+        Assert.Null(harness.ViewModel.UsernamesError);
     }
 
     [Fact]
@@ -1200,7 +1271,7 @@ public sealed class AccountProfileViewModelTests
         DateTimeOffset? createdAt = null,
         string? phoneNumber = "+79000000003",
         string? telegramUsername = "saved_tg",
-        string? maxUsername = "saved_max") =>
+        string? maxUsername = null) =>
         new(
             Guid.CreateVersion7(),
             UserEmail,

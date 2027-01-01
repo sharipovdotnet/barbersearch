@@ -239,7 +239,7 @@
                             Text="{loc:Translate Key='Необязательно. По этому номеру с вами может связаться салон.'}"
                             TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
 
-                        <!-- Хотя бы одно имя мессенджера обязательно; оба проверяются общим правилом. -->
+                        <!-- Ровно одно имя мессенджера обязательно; оба проверяются общим правилом. -->
                         <Label Text="{loc:Translate Key='Telegram'}" />
                         <Entry
                             Placeholder="@username"
@@ -247,7 +247,7 @@
                         <Label
                             FontSize="12"
                             LineBreakMode="WordWrap"
-                            Text="{loc:Translate Key='Используется для уведомлений в Telegram. Укажите хотя бы одно из полей: Telegram или Max.'}"
+                            Text="{loc:Translate Key='Используется для уведомлений в Telegram. Укажите ровно одно из полей: Telegram или Max.'}"
                             TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
                         <Label
                             FontSize="12"
@@ -263,7 +263,7 @@
                         <Label
                             FontSize="12"
                             LineBreakMode="WordWrap"
-                            Text="{loc:Translate Key='Используется для уведомлений в Max. Укажите хотя бы одно из полей: Telegram или Max.'}"
+                            Text="{loc:Translate Key='Используется для уведомлений в Max. Укажите ровно одно из полей: Telegram или Max.'}"
                             TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
                         <Label
                             FontSize="12"

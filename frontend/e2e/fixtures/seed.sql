@@ -1513,7 +1513,7 @@ VALUES
      (date_trunc('day', now() AT TIME ZONE 'Europe/Moscow') + TIME '08:00')
          AT TIME ZONE 'Europe/Moscow');
 
--- Профиль клиента и мастера должен иметь хотя бы одно имя мессенджера при
+-- Профиль клиента и мастера должен иметь ровно одно имя мессенджера при
 -- обновлении (user/barberProfile.updateProfile.usernameRequired), поэтому
 -- фикстуры получают Telegram-имя, если оба поля пусты.
 UPDATE users

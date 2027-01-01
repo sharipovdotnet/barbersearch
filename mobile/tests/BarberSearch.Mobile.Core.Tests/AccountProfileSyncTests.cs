@@ -72,13 +72,16 @@ public sealed class AccountProfileSyncTests
     public async Task OnSyncAppliedAsync_Profile_KeepsPendingUsernameChanges()
     {
         var harness = new Harness();
-        harness.AccountApi.Profile = () => Task.FromResult(
-            ProfileOf(telegramUsername: "old_tg", maxUsername: "old_max"));
-        await harness.ViewModel.InitializeAsync();
-        harness.ViewModel.TelegramUsername = "pending_tg";
-        harness.ViewModel.MaxUsername = "pending_max";
-        await harness.ViewModel.SaveCommand.ExecuteAsync(null);
+        var enqueued = await harness.Outbox.EnqueueAsync(
+            OutboxOperations.UpdateProfile(
+                "Ева",
+                "Клиентова",
+                "+79000000003",
+                telegramUsername: "pending_tg",
+                maxUsername: "pending_max"));
+        Assert.Equal(OutboxOperationOutcome.Enqueued, enqueued.Outcome);
 
+        await harness.ViewModel.InitializeAsync();
         harness.AccountApi.Profile = () => Task.FromResult(
             ProfileOf(
                 firstName: "Сервер",
@@ -271,7 +274,7 @@ public sealed class AccountProfileSyncTests
         string firstName = "Ева",
         DateTimeOffset? updatedAt = null,
         string? telegramUsername = "saved_tg",
-        string? maxUsername = "saved_max") =>
+        string? maxUsername = null) =>
         new(
             OwnerId,
             UserEmail,

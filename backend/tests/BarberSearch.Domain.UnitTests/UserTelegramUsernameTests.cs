@@ -37,9 +37,9 @@ public class UserTelegramUsernameTests
     private static UnitResult<Failure> UpdateTelegramUsername(User user, string? telegramUsername)
         => user.UpdateProfile("Ivan", "Petrov", null, null, telegramUsername);
 
-    private static User CreateVerifiedUser()
+    private static User CreateVerifiedUser(string? maxUsername = null)
     {
-        var user = CreateUser(USERNAME, maxUsername: "max_barber");
+        var user = CreateUser(USERNAME, maxUsername: maxUsername);
         Assert.True(user.IssueTelegramVerificationCode(ValidHash, ExpiresAt, Now).IsSuccess);
         Assert.True(user.VerifyTelegramUsername(USERNAME, Now).IsSuccess);
 
@@ -188,7 +188,7 @@ public class UserTelegramUsernameTests
     public void UpdateProfile_WithBlankTelegramUsername_ClearsUsernameAndVerification(
         string telegramUsername)
     {
-        var user = CreateVerifiedUser();
+        var user = CreateVerifiedUser(maxUsername: "max_barber");
 
         var result = UpdateTelegramUsername(user, telegramUsername);
 

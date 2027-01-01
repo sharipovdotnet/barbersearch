@@ -254,7 +254,7 @@ base addresses, `ProductionEndpoints` the production one.
   does need an immediate second sign-in in the app, unlike the web: the server revokes every refresh
   token and rotates `SecurityStamp`, so the mobile pair is dead the moment `204` arrives, and the
   app re-authenticates with the new password instead of keeping a dead session.
-- **The account's «Личные данные» page carries the Telegram and MAX usernames, at least one of
+- **The account's «Личные данные» page carries the Telegram and MAX usernames, exactly one of
   which is required.** They sit after the phone, are prefilled canonically from
   `GET api/users/me`, and reuse
   `Formatting/TelegramUsernameInput` / `Formatting/MaxUsernameInput`: the same 5–32 Latin
@@ -265,10 +265,11 @@ base addresses, `ProductionEndpoints` the production one.
   engine forwards them and its “already applied” check treats `null` as “do not change”, and the
   conflict screen shows the server's handles next to the local change. Local errors reuse the
   existing register texts; `user.updateProfile.telegramUsername` and
-  `user.updateProfile.maxUsername` map to the fields. The pair cannot be left empty: the page blocks
-  a save that would leave both names absent (including clearing the only saved name, while
-  `null` stays “do not change”) and maps the cross-field
-  `user.updateProfile.usernameRequired` to «Укажите хотя бы одно из полей: Telegram или Max.».
+  `user.updateProfile.maxUsername` map to the fields. The pair must contain exactly one name: the
+  page blocks a save that would leave both names absent or both filled (including clearing the
+  only saved name or filling the second one, while `null` stays “do not change”) and maps the
+  cross-field `user.updateProfile.usernameRequired` to
+  «Укажите ровно одно из полей: Telegram или Max.».
 - **The hub's five actions carry the web's own lucide marks.** «Личные данные» takes
   `user-round` (the web calls that section «Профиль»), «Мои отзывы» `message-square`,
   «Избранное» `heart`, «Безопасность» `shield-check` and «Выйти» `log-out` — the same five
@@ -1505,10 +1506,11 @@ base addresses, `ProductionEndpoints` the production one.
   back canonical (keeping the stored value), while clearing sends `""` and a changed value
   replaces it, with `barberProfile.telegramUsername` mapped to the field. The «Max» field mirrors
   that through `maxUsername`; on the edit the server's
-  `barberProfile.updateProfile.maxUsername` code maps to it. At least one of the two is required
-  on the edit: the form blocks a save that would leave both empty, including clearing the only
-  saved handle, and maps the cross-field `barberProfile.updateProfile.usernameRequired` to
-  «Укажите хотя бы одно из полей: Telegram или Max.». Registration and onboarding stay permissive.
+  `barberProfile.updateProfile.maxUsername` code maps to it. Exactly one of the two is required
+  on the edit: the form blocks a save that would leave both empty or both filled, including
+  clearing the only saved handle or filling the second one, and maps the cross-field
+  `barberProfile.updateProfile.usernameRequired` to «Укажите ровно одно из полей: Telegram или Max.».
+  Registration and onboarding stay permissive.
 
 - **«Записи» is a working screen, not a copy of the customer tab.** It keeps the web's two
   server scopes (`upcoming`, `past`) and builds the selected day on the client from the loaded
@@ -2569,7 +2571,7 @@ base addresses, `ProductionEndpoints` the production one.
   start/resume, connectivity, enqueue, manual retry, pull-to-refresh, existing screen timers and
   a 15 s foreground timer. Stage 3 added background sync and delta (see below); realtime, silent
   push and local-first screen reads remain out.
-- `ProfileUpdate` queues name, last name, phone and the Telegram/MAX usernames (at least one of the
+- `ProfileUpdate` queues name, last name, phone and the Telegram/MAX usernames (exactly one of the
   pair; `null` means “do not change”); before `PUT` the engine reads `GET users/me` to keep the
   current `avatarUrl`. Stage 2 sends no version
   and there is no partial update, so name edits are last-write-wins and a concurrent edit from

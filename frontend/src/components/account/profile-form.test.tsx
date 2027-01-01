@@ -50,7 +50,13 @@ const PROFILE: MyProfile = {
   lastLoginAt: '2026-11-02T14:00:00+00:00',
 }
 
-function renderForm(profile: MyProfile = PROFILE) {
+/** Ровно одно сохранённое имя: базовое состояние, при котором правка разрешена. */
+const SINGLE_USERNAME_PROFILE: MyProfile = {
+  ...PROFILE,
+  maxUsername: null,
+}
+
+function renderForm(profile: MyProfile = SINGLE_USERNAME_PROFILE) {
   const save = vi.fn(
     async (input: UpdateMyProfileInput): Promise<MyProfile> => ({
       ...profile,
@@ -248,7 +254,7 @@ describe('ProfileForm', () => {
   })
 
   it('показывает необязательные поля Telegram и Max из профиля', () => {
-    renderForm()
+    renderForm(PROFILE)
 
     expect(screen.getByLabelText('Telegram')).toHaveValue('eva_tg')
     expect(screen.getByLabelText('Telegram')).toHaveAttribute(
@@ -303,12 +309,33 @@ describe('ProfileForm', () => {
     expect(save).not.toHaveBeenCalled()
   })
 
-  it('нормализует новые имена Telegram и Max в PUT', async () => {
+  it('нормализует новое имя Telegram, когда Max очищен', async () => {
     const user = userEvent.setup()
-    const { save } = renderForm()
+    const { save } = renderForm(PROFILE)
 
     fireEvent.change(screen.getByLabelText('Telegram'), {
       target: { value: '  @New_Tg  ' },
+    })
+    fireEvent.change(screen.getByLabelText('Max'), { target: { value: '' } })
+    await user.click(screen.getByRole('button', { name: 'Сохранить' }))
+
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(1))
+    expect(save).toHaveBeenCalledWith({
+      firstName: 'Мария',
+      lastName: 'Кузнецова',
+      phoneNumber: '+79991234567',
+      avatarUrl: null,
+      telegramUsername: 'new_tg',
+      maxUsername: '',
+    })
+  })
+
+  it('нормализует новое имя Max, когда Telegram очищен', async () => {
+    const user = userEvent.setup()
+    const { save } = renderForm(PROFILE)
+
+    fireEvent.change(screen.getByLabelText('Telegram'), {
+      target: { value: '' },
     })
     fireEvent.change(screen.getByLabelText('Max'), {
       target: { value: 'New_Max' },
@@ -321,14 +348,14 @@ describe('ProfileForm', () => {
       lastName: 'Кузнецова',
       phoneNumber: '+79991234567',
       avatarUrl: null,
-      telegramUsername: 'new_tg',
+      telegramUsername: '',
       maxUsername: 'new_max',
     })
   })
 
   it('намеренно очищенное имя Telegram уходит пустой строкой, Max остаётся сохранённым', async () => {
     const user = userEvent.setup()
-    const { save } = renderForm()
+    const { save } = renderForm(PROFILE)
     const telegram = screen.getByLabelText('Telegram')
 
     fireEvent.change(telegram, { target: { value: '' } })
@@ -349,7 +376,7 @@ describe('ProfileForm', () => {
 
   it('намеренно очищенное имя Max уходит пустой строкой, Telegram остаётся сохранённым', async () => {
     const user = userEvent.setup()
-    const { save } = renderForm()
+    const { save } = renderForm(PROFILE)
     const max = screen.getByLabelText('Max')
 
     fireEvent.change(max, { target: { value: '' } })
@@ -429,7 +456,7 @@ describe('ProfileForm', () => {
     })
   })
 
-  it('сохраняет профиль, когда заполнены оба имени', async () => {
+  it('блокирует сохранение, если заполнены оба имени, и объясняет почему', async () => {
     const user = userEvent.setup()
     const { save } = renderForm({
       ...PROFILE,
@@ -441,15 +468,23 @@ describe('ProfileForm', () => {
     await user.type(screen.getByLabelText('Max'), 'both_max')
     await user.click(screen.getByRole('button', { name: 'Сохранить' }))
 
-    await waitFor(() => expect(save).toHaveBeenCalledTimes(1))
-    expect(save).toHaveBeenCalledWith({
-      firstName: 'Мария',
-      lastName: 'Кузнецова',
-      phoneNumber: '+79991234567',
-      avatarUrl: null,
-      telegramUsername: 'both_tg',
-      maxUsername: 'both_max',
-    })
+    expect(
+      await screen.findByText(MESSENGER_USERNAMES_REQUIRED_MESSAGE)
+    ).toBeVisible()
+    expect(save).not.toHaveBeenCalled()
+  })
+
+  it('блокирует правку другого поля, пока сохранены оба имени', async () => {
+    const user = userEvent.setup()
+    const { save } = renderForm(PROFILE)
+
+    await user.type(screen.getByLabelText('Имя'), '!')
+    await user.click(screen.getByRole('button', { name: 'Сохранить' }))
+
+    expect(
+      await screen.findByText(MESSENGER_USERNAMES_REQUIRED_MESSAGE)
+    ).toBeVisible()
+    expect(save).not.toHaveBeenCalled()
   })
 
   it('блокирует очистку единственного сохранённого имени', async () => {
@@ -515,7 +550,7 @@ describe('ProfileForm', () => {
 
   it('показывает серверную ошибку Max у поля', async () => {
     const user = userEvent.setup()
-    const { save } = renderForm()
+    const { save } = renderForm({ ...PROFILE, telegramUsername: null })
 
     save.mockRejectedValueOnce(
       new ApiError(
@@ -543,7 +578,7 @@ describe('ProfileForm', () => {
       new ApiError(
         400,
         { errorCodes: ['user.updateProfile.usernameRequired'] },
-        'At least one messenger username is required.'
+        'Exactly one messenger username is required.'
       )
     )
 

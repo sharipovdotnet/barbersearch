@@ -26,6 +26,8 @@ public sealed class AccountProfileOfflineTests
     private const string UserEmail = "mobile-test@barbersearch.test";
     private const string NetworkText = "Нет связи с сервером. Проверьте подключение и повторите попытку.";
     private const string LoadFailedText = "Не удалось загрузить профиль.";
+    private const string UsernamesRequiredText =
+        "Укажите ровно одно из полей: Telegram или Max.";
 
     /// <summary>
     /// «Сейчас» экрана: срок жизни кэша и год служебных моментов проверяются без ожидания.
@@ -245,6 +247,24 @@ public sealed class AccountProfileOfflineTests
     }
 
     [Fact]
+    public async Task SaveAsync_OfflineCachedBothUsernames_BlocksBeforeApiCall()
+    {
+        var harness = new Harness(online: false);
+        await harness.Cache.WriteAsync(
+            ProfileKey,
+            ProfileOf(telegramUsername: "cached_tg", maxUsername: "cached_max"));
+        await harness.ViewModel.InitializeAsync();
+        harness.ViewModel.FirstName = "Анна";
+
+        await harness.ViewModel.SaveCommand.ExecuteAsync(null);
+
+        // Устаревшая пара из кэша не уходит на сервер: форма требует оставить ровно одно имя.
+        Assert.Equal(UsernamesRequiredText, harness.ViewModel.UsernamesError);
+        Assert.True(harness.ViewModel.HasUsernamesError);
+        Assert.Empty(harness.AccountApi.UpdateRequests);
+    }
+
+    [Fact]
     public async Task SendEmailChangeAsync_NetworkFailure_KeepsProfileCacheAndNotice()
     {
         var harness = new Harness(online: false);
@@ -275,7 +295,7 @@ public sealed class AccountProfileOfflineTests
         string firstName = "Ева",
         string? phoneNumber = "+79000000003",
         string? telegramUsername = "saved_tg",
-        string? maxUsername = "saved_max") =>
+        string? maxUsername = null) =>
         new(
             Guid.CreateVersion7(),
             UserEmail,

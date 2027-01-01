@@ -28,7 +28,7 @@ namespace BarberSearch.Mobile.Core.ViewModels.Barber;
 /// Клиентские границы совпадают с доменом: имя 1..120, опыт 1..70, хотя бы один язык,
 /// описание до 2000, правило опозданий до 500, пункт списка до 500. Рабочий телефон
 /// обязателен: без него сервер не сохранит карточку, а старый профиль без номера просит
-/// ввести его при первой правке. Хотя бы одно из имён Telegram и Max тоже обязательно.
+/// ввести его при первой правке. В паре имён Telegram и Max должно остаться ровно одно.
 /// Сервер остаётся источником истины: его коды раскладываются по тем же полям, а не показываются общей
 /// строкой. <c>latePolicy</c> уходит пустой строкой, а не <c>null</c>, — таков контракт.
 /// </para>
@@ -59,7 +59,7 @@ public sealed partial class BarberProfileEditViewModel : ObservableObject
     private static string MaxUsernameInvalidText => Loc.T(
         "Имя пользователя Max — от 5 до 32 латинских букв, цифр и подчёркивания.");
     private static string UsernamesRequiredText => Loc.T(
-        "Укажите хотя бы одно из полей: Telegram или Max.");
+        "Укажите ровно одно из полей: Telegram или Max.");
 
     /// <summary>
     /// Отказ сервера по диапазону перерыва: клиентской границы здесь нет, решает сервер.
@@ -106,8 +106,8 @@ public sealed partial class BarberProfileEditViewModel : ObservableObject
     private string _phoneNumber = string.Empty;
 
     /// <summary>
-    /// Имя пользователя Telegram; одно из двух имён обязательно, пустое уходит пустой
-    /// строкой и снимает имя.
+    /// Имя пользователя Telegram; в паре с Max обязательно ровно одно имя, пустое уходит
+    /// пустой строкой и снимает имя.
     /// </summary>
     /// <remarks>
     /// Загружается из карточки: <c>null</c> в запросе правки значит «не менять», поэтому
@@ -118,8 +118,8 @@ public sealed partial class BarberProfileEditViewModel : ObservableObject
     private string _telegramUsername = string.Empty;
 
     /// <summary>
-    /// Имя пользователя MAX; одно из двух имён обязательно, пустое уходит пустой строкой
-    /// и снимает имя.
+    /// Имя пользователя MAX; в паре с Telegram обязательно ровно одно имя, пустое уходит
+    /// пустой строкой и снимает имя.
     /// </summary>
     /// <remarks>
     /// Загружается из карточки: <c>null</c> в запросе правки значит «не менять», поэтому
@@ -542,8 +542,8 @@ public sealed partial class BarberProfileEditViewModel : ObservableObject
             isValid = false;
         }
 
-        if (TelegramUsernameInput.Normalize(TelegramUsername).Length == 0
-            && MaxUsernameInput.Normalize(MaxUsername).Length == 0)
+        if ((TelegramUsernameInput.Normalize(TelegramUsername).Length == 0)
+            == (MaxUsernameInput.Normalize(MaxUsername).Length == 0))
         {
             UsernamesError = UsernamesRequiredText;
             isValid = false;

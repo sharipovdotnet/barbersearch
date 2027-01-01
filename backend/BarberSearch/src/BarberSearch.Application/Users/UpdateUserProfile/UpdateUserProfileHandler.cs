@@ -16,7 +16,7 @@ namespace BarberSearch.Application.Users.UpdateUserProfile;
 public class UpdateUserProfileHandler : ICommandHandler<UpdateUserProfileCommand>
 {
     /// <summary>
-    /// Публичный код ошибки «не задано ни имени Telegram, ни имени MAX».
+    /// Публичный код ошибки нарушения правила «ровно одно имя Telegram или MAX».
     /// </summary>
     private const string USERNAME_REQUIRED_CODE = "user.updateProfile.usernameRequired";
 
@@ -57,8 +57,9 @@ public class UpdateUserProfileHandler : ICommandHandler<UpdateUserProfileCommand
 
         // Проверка версии после владения и до мутации: совпала — обычная правка; не совпала,
         // но запрошенное состояние уже равно текущему после нормализации (телефон и имя
-        // Telegram — object-значения, аватар — trim/пустое → null) — успех без записи и без сдвига UpdatedAt;
-        // иначе — 409. При невалидном вводе сравнение не срабатывает и домен вернёт свой 400.
+        // Telegram — object-значения, аватар — trim/пустое → null) и итоговые имена содержат
+        // ровно одно имя — успех без записи и без сдвига UpdatedAt; иначе — 409. При невалидном
+        // вводе сравнение не срабатывает и домен вернёт свой 400.
         if (command.ExpectedUpdatedAt is { } expected && expected != user.UpdatedAt)
         {
             if (IsSameProfile(user, command))
@@ -66,14 +67,15 @@ public class UpdateUserProfileHandler : ICommandHandler<UpdateUserProfileCommand
                 return UnitResult.Success<Failure>();
             }
 
-            // Отсутствие обоих имён — ошибка самого запроса, а не устаревшая версия:
-            // пусть доменное обновление вернёт свою ошибку валидации, а не 409.
+            // Нарушение правила «ровно одно имя» (ни одного или оба) — ошибка самого запроса,
+            // а не устаревшая версия: пусть доменное обновление вернёт свою ошибку валидации,
+            // а не 409.
             if (TryResolveFinalUsernames(
                     user,
                     command,
                     out var finalTelegramUsername,
                     out var finalMaxUsername)
-                && MessengerUsernames.RequiredError(
+                && MessengerUsernames.ExactlyOneError(
                     USERNAME_REQUIRED_CODE,
                     finalTelegramUsername,
                     finalMaxUsername) is not null)
@@ -139,14 +141,15 @@ public class UpdateUserProfileHandler : ICommandHandler<UpdateUserProfileCommand
         }
 
         // Сравниваются итоговые имена после тех же правил, что у домена: null — «не менять»,
-        // непустое значение — в каноническом виде. Профиль без обоих имён не является
-        // корректным no-op: иначе успех без записи обошёл бы новое требование.
+        // непустое значение — в каноническом виде. Профиль, где итоговые имена не дают ровно
+        // одного имени, не является корректным no-op: иначе успех без записи обошёл бы новое
+        // требование.
         if (!TryResolveFinalUsernames(
                 user,
                 command,
                 out var telegramUsername,
                 out var maxUsername)
-            || MessengerUsernames.RequiredError(
+            || MessengerUsernames.ExactlyOneError(
                 USERNAME_REQUIRED_CODE,
                 telegramUsername,
                 maxUsername) is not null

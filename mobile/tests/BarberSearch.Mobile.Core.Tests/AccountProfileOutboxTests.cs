@@ -31,7 +31,7 @@ public sealed class AccountProfileOutboxTests
     private const string SendingText = "Отправляется…";
     private const string NotSentText = "Не отправлено";
     private const string UsernamesRequiredText =
-        "Укажите хотя бы одно из полей: Telegram или Max.";
+        "Укажите ровно одно из полей: Telegram или Max.";
 
     /// <summary>
     /// Владелец очереди и идентификатор профиля — один и тот же пользователь.
@@ -173,6 +173,23 @@ public sealed class AccountProfileOutboxTests
     }
 
     [Fact]
+    public async Task SaveAsync_WithOutbox_BothUsernames_DoesNotEnqueueAndShowsMessage()
+    {
+        var harness = new Harness();
+        harness.AccountApi.Profile = () => Task.FromResult(
+            ProfileOf(telegramUsername: "saved_tg", maxUsername: "saved_max"));
+        await harness.ViewModel.InitializeAsync();
+        harness.ViewModel.FirstName = "Анна";
+
+        await harness.ViewModel.SaveCommand.ExecuteAsync(null);
+
+        Assert.Equal(UsernamesRequiredText, harness.ViewModel.UsernamesError);
+        Assert.True(harness.ViewModel.HasUsernamesError);
+        Assert.Empty(await harness.Store.GetOperationsAsync(OwnerId));
+        Assert.Empty(harness.AccountApi.UpdateRequests);
+    }
+
+    [Fact]
     public async Task OnOutboxChangedAsync_FailedUsernameRequired_ShowsCrossFieldMessage()
     {
         var harness = new Harness();
@@ -223,21 +240,33 @@ public sealed class AccountProfileOutboxTests
         Assert.False(harness.ViewModel.IsDirty);
     }
 
-    [Fact]
-    public async Task SaveAsync_WithOutboxResave_KeepsUsernameIntent()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task SaveAsync_WithOutboxResave_KeepsUsernameIntent(bool useTelegram)
     {
         var harness = new Harness();
         harness.AccountApi.Profile = () => Task.FromResult(
-            ProfileOf(telegramUsername: "old_tg", maxUsername: "old_max"));
+            ProfileOf(
+                telegramUsername: useTelegram ? "old_tg" : null,
+                maxUsername: useTelegram ? null : "old_max"));
         await harness.ViewModel.InitializeAsync();
 
         harness.ViewModel.FirstName = "Анна";
-        harness.ViewModel.TelegramUsername = "new_tg";
-        harness.ViewModel.MaxUsername = "new_max";
+
+        if (useTelegram)
+        {
+            harness.ViewModel.TelegramUsername = "new_tg";
+        }
+        else
+        {
+            harness.ViewModel.MaxUsername = "new_max";
+        }
+
         await harness.ViewModel.SaveCommand.ExecuteAsync(null);
 
         // Первая операция ещё не подтверждена сервером; повторное сохранение сливается с ней,
-        // но намерение по именам не должно превратиться в «не менять».
+        // но намерение по имени не должно превратиться в «не менять».
         harness.ViewModel.LastName = "Новая";
         await harness.ViewModel.SaveCommand.ExecuteAsync(null);
 
@@ -246,8 +275,17 @@ public sealed class AccountProfileOutboxTests
             ApiJson.Options);
 
         Assert.NotNull(payload);
-        Assert.Equal("new_tg", payload!.TelegramUsername);
-        Assert.Equal("new_max", payload.MaxUsername);
+
+        if (useTelegram)
+        {
+            Assert.Equal("new_tg", payload!.TelegramUsername);
+            Assert.Null(payload.MaxUsername);
+        }
+        else
+        {
+            Assert.Null(payload!.TelegramUsername);
+            Assert.Equal("new_max", payload.MaxUsername);
+        }
     }
 
     [Fact]
@@ -562,7 +600,7 @@ public sealed class AccountProfileOutboxTests
         string lastName = "Клиентова",
         string? phoneNumber = "+79000000003",
         string? telegramUsername = "saved_tg",
-        string? maxUsername = "saved_max") =>
+        string? maxUsername = null) =>
         new(
             OwnerId,
             UserEmail,

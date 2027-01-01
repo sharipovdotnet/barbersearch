@@ -51,7 +51,7 @@
                     TextColor="{AppThemeBinding Light={StaticResource Destructive}, Dark={StaticResource DestructiveDark}}" />
             </VerticalStackLayout>
 
-            <!-- Имя Telegram нужно для уведомлений; хотя бы одно из имён Telegram и Max обязательно. -->
+            <!-- Имя Telegram нужно для уведомлений; ровно одно из имён Telegram и Max обязательно. -->
             <VerticalStackLayout Spacing="4">
                 <Label Text="{loc:Translate Key='Telegram'}" />
                 <Entry
@@ -60,7 +60,7 @@
                 <Label
                     FontSize="12"
                     LineBreakMode="WordWrap"
-                    Text="{loc:Translate Key='Используется для уведомлений в Telegram. Укажите хотя бы одно из полей: Telegram или Max.'}"
+                    Text="{loc:Translate Key='Используется для уведомлений в Telegram. Укажите ровно одно из полей: Telegram или Max.'}"
                     TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
                 <Label
                     FontSize="12"
@@ -70,7 +70,7 @@
                     TextColor="{AppThemeBinding Light={StaticResource Destructive}, Dark={StaticResource DestructiveDark}}" />
             </VerticalStackLayout>
 
-            <!-- Имя Max нужно для уведомлений; хотя бы одно из имён Telegram и Max обязательно. -->
+            <!-- Имя Max нужно для уведомлений; ровно одно из имён Telegram и Max обязательно. -->
             <VerticalStackLayout Spacing="4">
                 <Label Text="{loc:Translate Key='Max'}" />
                 <Entry
@@ -79,7 +79,7 @@
                 <Label
                     FontSize="12"
                     LineBreakMode="WordWrap"
-                    Text="{loc:Translate Key='Используется для уведомлений в Max. Укажите хотя бы одно из полей: Telegram или Max.'}"
+                    Text="{loc:Translate Key='Используется для уведомлений в Max. Укажите ровно одно из полей: Telegram или Max.'}"
                     TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
                 <Label
                     FontSize="12"

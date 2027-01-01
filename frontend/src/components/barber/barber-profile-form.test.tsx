@@ -566,9 +566,20 @@ describe('BarberProfileForm: правка профиля', () => {
     maxUsername: null,
   }
 
+  /** Ровно одно сохранённое имя: базовое состояние, при котором правка разрешена. */
+  const ONLY_TELEGRAM: BarberProfile = {
+    ...testBarberProfile,
+    maxUsername: null,
+  }
+
+  const ONLY_MAX: BarberProfile = {
+    ...testBarberProfile,
+    telegramUsername: null,
+  }
+
   function renderEdit(
     onSaved = vi.fn(),
-    initial: BarberProfile = testBarberProfile
+    initial: BarberProfile = ONLY_TELEGRAM
   ) {
     render(
       <BarberProfileForm mode="edit" initial={initial} onSaved={onSaved} />
@@ -578,7 +589,7 @@ describe('BarberProfileForm: правка профиля', () => {
   }
 
   it('заполняет поля из профиля, грейда-выбора нет, есть строка грейда', () => {
-    renderEdit()
+    renderEdit(undefined, testBarberProfile)
 
     expect(screen.getByLabelText('Как вас представить')).toHaveValue(
       'Иван Петров'
@@ -686,7 +697,7 @@ describe('BarberProfileForm: правка профиля', () => {
       })
     )
 
-    const { onSaved } = renderEdit()
+    const { onSaved } = renderEdit(undefined, testBarberProfile)
 
     change('Telegram', '')
     await userEvent.click(screen.getByRole('button', { name: 'Сохранить' }))
@@ -732,7 +743,7 @@ describe('BarberProfileForm: правка профиля', () => {
       })
     )
 
-    const { onSaved } = renderEdit()
+    const { onSaved } = renderEdit(undefined, testBarberProfile)
 
     change('Max', '')
     await userEvent.click(screen.getByRole('button', { name: 'Сохранить' }))
@@ -755,7 +766,7 @@ describe('BarberProfileForm: правка профиля', () => {
       })
     )
 
-    const { onSaved } = renderEdit()
+    const { onSaved } = renderEdit(undefined, ONLY_MAX)
 
     change('Max', ' @New_Max ')
     await userEvent.click(screen.getByRole('button', { name: 'Сохранить' }))
@@ -779,7 +790,7 @@ describe('BarberProfileForm: правка профиля', () => {
       )
     )
 
-    const { onSaved } = renderEdit()
+    const { onSaved } = renderEdit(undefined, ONLY_MAX)
 
     change('Max', '@New_Max')
     await userEvent.click(screen.getByRole('button', { name: 'Сохранить' }))
@@ -856,31 +867,33 @@ describe('BarberProfileForm: правка профиля', () => {
     })
   })
 
-  it('заполнены оба имени: PUT уходит с обоими', async () => {
-    let body: unknown = null
-
-    server.use(
-      http.put(PROFILE_URL, async ({ request }) => {
-        body = await request.json()
-
-        return noContent()
-      })
-    )
-
+  it('заполнены оба имени: сообщение формы, PUT не уходит', async () => {
+    const putCalls = countRequests(PROFILE_URL)
     const { onSaved } = renderEdit(undefined, NO_USERNAMES)
 
     change('Telegram', 'both_tg')
     change('Max', 'both_max')
     await userEvent.click(screen.getByRole('button', { name: 'Сохранить' }))
 
-    await waitFor(() => {
-      expect(onSaved).toHaveBeenCalledTimes(1)
-    })
+    expect(
+      await screen.findByText(MESSENGER_USERNAMES_REQUIRED_MESSAGE)
+    ).toBeVisible()
+    expect(putCalls()).toBe(0)
+    expect(onSaved).not.toHaveBeenCalled()
+  })
 
-    expect(body).toMatchObject({
-      telegramUsername: 'both_tg',
-      maxUsername: 'both_max',
-    })
+  it('блокирует правку другого поля, пока сохранены оба имени', async () => {
+    const putCalls = countRequests(PROFILE_URL)
+    const { onSaved } = renderEdit(undefined, testBarberProfile)
+
+    change('О себе', 'Новое описание')
+    await userEvent.click(screen.getByRole('button', { name: 'Сохранить' }))
+
+    expect(
+      await screen.findByText(MESSENGER_USERNAMES_REQUIRED_MESSAGE)
+    ).toBeVisible()
+    expect(putCalls()).toBe(0)
+    expect(onSaved).not.toHaveBeenCalled()
   })
 
   it('очистка единственного сохранённого имени блокируется', async () => {

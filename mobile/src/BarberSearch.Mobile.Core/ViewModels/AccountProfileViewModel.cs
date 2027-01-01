@@ -76,7 +76,7 @@ public sealed partial class AccountProfileViewModel : ObservableObject
     private static string MaxUsernameInvalidText => Loc.T(
         "Имя пользователя Max — от 5 до 32 латинских букв, цифр и подчёркивания.");
     private static string UsernamesRequiredText => Loc.T(
-        "Укажите хотя бы одно из полей: Telegram или Max.");
+        "Укажите ровно одно из полей: Telegram или Max.");
 
     private static string NetworkText => Loc.T("Нет связи с сервером. Проверьте подключение и повторите попытку.");
     private static string TooManyRequestsText => Loc.T("Слишком много запросов. Подождите минуту и повторите.");
@@ -423,11 +423,11 @@ public sealed partial class AccountProfileViewModel : ObservableObject
     private string? _maxUsernameError;
 
     /// <summary>
-    /// Ошибка пары «Telegram» и «Max»: оба имени пусты.
+    /// Ошибка пары «Telegram» и «Max»: оба имени пусты или оба заполнены.
     /// </summary>
     /// <remarks>
     /// Правило относится к паре полей, поэтому ошибка не встаёт под одним из них: человек
-    /// может заполнить любое одно из двух.
+    /// должен оставить ровно одно из двух.
     /// </remarks>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasUsernamesError))]
@@ -1200,8 +1200,8 @@ public sealed partial class AccountProfileViewModel : ObservableObject
     /// же, по общему доменному правилу, не дожидаясь <c>400</c>. Одно начало <c>+7</c> —
     /// это пустое поле, а не номер. Аватар передаётся обратно без изменений. Успех —
     /// <c>204</c>, затем локальные значения и baseline обновляются: повторный <c>GET</c>
-    /// не нужен. Имена Telegram и Max проверяются по общему правилу, а пара не может быть
-    /// пустой: хотя бы одно из двух имён должно остаться в сохранённом профиле.
+    /// не нужен. Имена Telegram и Max проверяются по общему правилу, а в паре должно остаться
+    /// ровно одно имя: и пустая пара, и пара из двух имён отклоняются.
     /// </remarks>
     [RelayCommand]
     private async Task SaveAsync()
@@ -1250,7 +1250,7 @@ public sealed partial class AccountProfileViewModel : ObservableObject
             MaxUsernameError = MaxUsernameInvalidText;
         }
 
-        if (telegramUsername.Length == 0 && maxUsername.Length == 0)
+        if ((telegramUsername.Length == 0) == (maxUsername.Length == 0))
         {
             UsernamesError = UsernamesRequiredText;
         }
