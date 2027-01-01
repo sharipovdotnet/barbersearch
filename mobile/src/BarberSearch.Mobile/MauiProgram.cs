@@ -251,6 +251,11 @@ public static partial class MauiProgram
         // от интерфейса аватара, а не от всего клиента аккаунта.
         builder.Services.AddAuthenticatedHttpClient<IAccountAvatarApi, AccountApi>(ConfigureHttpClient);
 
+        // Привязка Telegram клиента — аккаунт с Bearer, отдельная точка внедрения: экран
+        // безопасности зависит от порта привязки, а не от всего клиента аккаунта. Мастер
+        // привязывает чат через собственный клиент уведомлений, новых эндпоинтов у него нет.
+        builder.Services.AddAuthenticatedHttpClient<IClientTelegramApi, ClientTelegramApi>(ConfigureHttpClient);
+
         // Избранное — чтение и две записи с Bearer: список принадлежит владельцу токена,
         // а antiforgery-фильтр пропускает такой запрос без X-CSRF-TOKEN.
         builder.Services.AddAuthenticatedHttpClient<IFavoritesApi, FavoritesApi>(ConfigureHttpClient);

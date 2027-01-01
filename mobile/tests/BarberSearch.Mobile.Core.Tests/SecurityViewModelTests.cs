@@ -2,12 +2,14 @@ using System.Net;
 using BarberSearch.Contracts.Auth.Login;
 using BarberSearch.Contracts.Auth.Me;
 using BarberSearch.Contracts.Auth.Register;
+using BarberSearch.Contracts.Notifications.CreateTelegramLink;
 using BarberSearch.Contracts.Users.Me;
 using BarberSearch.Domain.Common;
 using BarberSearch.Domain.Users;
 using BarberSearch.Mobile.Core.Api;
 using BarberSearch.Mobile.Core.Api.Account;
 using BarberSearch.Mobile.Core.Api.Auth;
+using BarberSearch.Mobile.Core.Api.Telegram;
 using BarberSearch.Mobile.Core.Auth;
 using BarberSearch.Mobile.Core.Auth.QuickSignIn;
 using BarberSearch.Mobile.Core.Formatting;
@@ -79,6 +81,41 @@ public sealed class SecurityViewModelTests
         Assert.Equal(0, harness.AccountApi.ProfileCalls);
         Assert.False(harness.ViewModel.IsAuthenticated);
         Assert.False(harness.ViewModel.ShowContent);
+    }
+
+    [Fact]
+    public async Task InitializeAsync_LoadsTelegramState()
+    {
+        var harness = new Harness();
+        harness.TelegramApi.State = _ => Task.FromResult(new TelegramLinkState(
+            true,
+            new DateTimeOffset(2026, 11, 15, 12, 0, 0, TimeSpan.Zero),
+            true,
+            true));
+
+        await harness.ViewModel.InitializeAsync();
+
+        Assert.NotNull(harness.ViewModel.Telegram);
+        Assert.True(harness.ViewModel.Telegram!.HasLoaded);
+        Assert.True(harness.ViewModel.Telegram.IsLinked);
+        Assert.Equal(1, harness.TelegramApi.StateCalls);
+    }
+
+    [Fact]
+    public async Task ApplySignedOutState_ResetsTelegramCard()
+    {
+        var harness = new Harness();
+
+        await harness.ViewModel.InitializeAsync();
+
+        Assert.True(harness.ViewModel.Telegram!.HasLoaded);
+
+        harness.ViewModel.ApplySignedOutState();
+
+        Assert.False(harness.ViewModel.Telegram.HasLoaded);
+        Assert.False(harness.ViewModel.Telegram.IsLinked);
+        Assert.Null(harness.ViewModel.Telegram.LoadError);
+        Assert.Null(harness.ViewModel.Telegram.ErrorMessage);
     }
 
     [Fact]
@@ -1294,7 +1331,8 @@ public sealed class SecurityViewModelTests
                 QuickSignIn,
                 autoRetry,
                 pinSignIn,
-                QuickSignInIntent);
+                QuickSignInIntent,
+                telegramApi: TelegramApi);
         }
 
         public FakeQuickSignInIntentStore QuickSignInIntent { get; } = new();
@@ -1315,7 +1353,34 @@ public sealed class SecurityViewModelTests
 
         public FakeAuthApi AuthApi { get; } = new();
 
+        public FakeClientTelegramApi TelegramApi { get; } = new();
+
         public SecurityViewModel ViewModel { get; }
+    }
+
+    /// <summary>
+    /// Подменённый клиент привязки Telegram: экран только читает состояние.
+    /// </summary>
+    private sealed class FakeClientTelegramApi : IClientTelegramApi
+    {
+        public int StateCalls { get; private set; }
+
+        public Func<CancellationToken, Task<TelegramLinkState>> State { get; set; } =
+            static _ => Task.FromResult(new TelegramLinkState(false, null, true, true));
+
+        public Task<TelegramLinkState> GetStateAsync(CancellationToken cancellationToken = default)
+        {
+            StateCalls++;
+
+            return State(cancellationToken);
+        }
+
+        public Task<TelegramLinkResponse> CreateLinkAsync(
+            CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException("Экран безопасности не проверяет выдачу кода Telegram.");
+
+        public Task UnlinkAsync(CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException("Экран безопасности не проверяет отвязку Telegram.");
     }
 
     /// <summary>

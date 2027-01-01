@@ -1,4 +1,5 @@
 using BarberSearch.Application.Abstractions;
+using BarberSearch.Application.TelegramNotifications;
 using CSharpFunctionalExtensions;
 using Microsoft.Extensions.Logging;
 using Shared;
@@ -6,25 +7,41 @@ using Shared;
 namespace BarberSearch.Application.Notifications.LinkTelegramChat;
 
 /// <summary>
-/// Обработчик привязки чата Telegram по одноразовому коду.
+/// Обработчик привязки барберского чата Telegram по одноразовому коду.
 /// </summary>
 /// <remarks>
 /// <para>
-/// Порядок шагов повторяет §6.1 спецификации: идемпотентность по <c>update_id</c>, поиск
-/// настроек по хешу и сроку кода, проверка «чат уже привязан к другому кабинету», затем
-/// <c>LinkTelegram</c>. Во всех случаях, включая неуспех, бот отвечает сообщением, а вебхук
-/// отвечает <c>200</c>: Telegram ретраит не-<c>2xx</c>, и повтор не должен менять состояние.
+/// Порядок шагов: идемпотентность по <c>update_id</c>, транзакция с advisory-блокировкой
+/// чата, поиск настроек по хешу и сроку кода, проверка «чат уже привязан к другому
+/// пользователю» по обеим таблицам, затем <c>LinkTelegram</c> и сохранение. Во всех случаях,
+/// включая неуспех, бот отвечает сообщением, а вебхук отвечает <c>200</c>: Telegram ретраит
+/// не-<c>2xx</c>, и повтор не должен менять состояние.
 /// </para>
 /// <para>
-/// Неизвестный или истёкший код — не ошибка (код одноразовый и живёт 10 минут), а повод
-/// отправить «Код устарел…». Отправка ответа не влияет на успех привязки: если Telegram
-/// недоступен, чат всё равно остаётся привязанным, а сообщение можно получить в кабинете.
+/// Проверка владения чатом общая с клиентской привязкой
+/// (<see cref="ITelegramChatOwnership"/>): один чат — один пользователь сайта, а свой чат
+/// в другой роли тому же пользователю разрешён. Неизвестный или истёкший код — не ошибка
+/// (код одноразовый и живёт 10 минут), а повод отправить «Код устарел…».
+/// </para>
+/// <para>
+/// Ответ бота отправляется после коммита: отправка не влияет на успех привязки, и если
+/// Telegram недоступен, чат всё равно остаётся привязанным, а ошибка логируется стабильным
+/// кодом без текста и чата.
 /// </para>
 /// </remarks>
 public sealed class LinkTelegramChatHandler : ICommandHandler<LinkTelegramChatCommand>
 {
+    private enum LinkOutcome
+    {
+        Linked,
+        Expired,
+        Busy
+    }
+
     private readonly ITelegramUpdateRepository _updates;
     private readonly IBarberNotificationSettingsRepository _settings;
+    private readonly ITelegramChatOwnership _ownership;
+    private readonly IUnitOfWork _unitOfWork;
     private readonly ITelegramSender _telegram;
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<LinkTelegramChatHandler> _logger;
@@ -32,18 +49,24 @@ public sealed class LinkTelegramChatHandler : ICommandHandler<LinkTelegramChatCo
     public LinkTelegramChatHandler(
         ITelegramUpdateRepository updates,
         IBarberNotificationSettingsRepository settings,
+        ITelegramChatOwnership ownership,
+        IUnitOfWork unitOfWork,
         ITelegramSender telegram,
         TimeProvider timeProvider,
         ILogger<LinkTelegramChatHandler> logger)
     {
         ArgumentNullException.ThrowIfNull(updates);
         ArgumentNullException.ThrowIfNull(settings);
+        ArgumentNullException.ThrowIfNull(ownership);
+        ArgumentNullException.ThrowIfNull(unitOfWork);
         ArgumentNullException.ThrowIfNull(telegram);
         ArgumentNullException.ThrowIfNull(timeProvider);
         ArgumentNullException.ThrowIfNull(logger);
 
         _updates = updates;
         _settings = settings;
+        _ownership = ownership;
+        _unitOfWork = unitOfWork;
         _telegram = telegram;
         _timeProvider = timeProvider;
         _logger = logger;
@@ -80,65 +103,79 @@ public sealed class LinkTelegramChatHandler : ICommandHandler<LinkTelegramChatCo
 
         var hash = TelegramLinkCode.Hash(command.Code);
 
-        var settingsResult = await _settings.FindByTelegramLinkCodeHashAsync(
-            hash,
-            now,
-            cancellationToken);
-        if (settingsResult.IsFailure)
+        var outcome = await _unitOfWork.ExecuteAsync<LinkOutcome>(async ct =>
         {
-            return settingsResult.Error;
-        }
+            var locked = await _ownership.AcquireChatLockAsync(command.ChatId, ct);
+            if (locked.IsFailure)
+            {
+                return locked.Error;
+            }
 
-        var settings = settingsResult.Value;
+            var settingsResult = await _settings.FindByTelegramLinkCodeHashAsync(
+                hash,
+                now,
+                ct);
+            if (settingsResult.IsFailure)
+            {
+                return settingsResult.Error;
+            }
 
-        if (settings is null)
-        {
-            await SendAsync(
+            var settings = settingsResult.Value;
+
+            if (settings is null)
+            {
+                return LinkOutcome.Expired;
+            }
+
+            var linkedToAnother = await _ownership.IsChatLinkedToAnotherUserAsync(
                 command.ChatId,
-                NotificationMessages.TELEGRAM_LINK_CODE_EXPIRED,
-                cancellationToken);
+                settings.UserId,
+                ct);
+            if (linkedToAnother.IsFailure)
+            {
+                return linkedToAnother.Error;
+            }
 
-            return UnitResult.Success<Failure>();
-        }
+            if (linkedToAnother.Value)
+            {
+                return LinkOutcome.Busy;
+            }
 
-        var linkedToAnother = await _settings.IsChatLinkedToAnotherUserAsync(
-            command.ChatId,
-            settings.UserId,
-            cancellationToken);
-        if (linkedToAnother.IsFailure)
+            var linked = settings.LinkTelegram(command.ChatId, now);
+            if (linked.IsFailure)
+            {
+                return linked.Error;
+            }
+
+            var saved = await _settings.UpdateAsync(settings, ct);
+            if (saved.IsFailure)
+            {
+                return saved.Error;
+            }
+
+            return LinkOutcome.Linked;
+        }, cancellationToken);
+
+        if (outcome.IsFailure)
         {
-            return linkedToAnother.Error;
+            return outcome.Error;
         }
 
-        if (linkedToAnother.Value)
-        {
-            await SendAsync(
-                command.ChatId,
-                NotificationMessages.TELEGRAM_CHAT_ALREADY_LINKED,
-                cancellationToken);
-
-            return UnitResult.Success<Failure>();
-        }
-
-        var linked = settings.LinkTelegram(command.ChatId, now);
-        if (linked.IsFailure)
-        {
-            return linked.Error;
-        }
-
-        var saved = await _settings.UpdateAsync(settings, cancellationToken);
-        if (saved.IsFailure)
-        {
-            return saved.Error;
-        }
-
-        await SendAsync(
-            command.ChatId,
-            NotificationMessages.TELEGRAM_LINKED,
-            cancellationToken);
+        await SendAsync(command.ChatId, ReplyFor(outcome.Value), cancellationToken);
 
         return UnitResult.Success<Failure>();
     }
+
+    /// <summary>
+    /// Текст ответа бота по исходу привязки.
+    /// </summary>
+    private static string ReplyFor(LinkOutcome outcome)
+        => outcome switch
+        {
+            LinkOutcome.Linked => NotificationMessages.TELEGRAM_LINKED,
+            LinkOutcome.Busy => NotificationMessages.TELEGRAM_CHAT_ALREADY_LINKED,
+            _ => NotificationMessages.TELEGRAM_LINK_CODE_EXPIRED
+        };
 
     /// <summary>
     /// Отправляет ответ бота. Неудача отправки логируется без текста и чата: привязка уже

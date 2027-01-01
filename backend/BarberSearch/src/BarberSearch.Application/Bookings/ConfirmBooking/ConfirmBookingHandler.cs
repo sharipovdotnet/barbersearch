@@ -2,6 +2,7 @@ using BarberSearch.Application.Abstractions;
 using BarberSearch.Application.BarberProfiles;
 using BarberSearch.Application.Common;
 using BarberSearch.Application.Push.BookingStatus;
+using BarberSearch.Application.TelegramNotifications;
 using CSharpFunctionalExtensions;
 using Microsoft.Extensions.Logging;
 using Shared;
@@ -25,6 +26,7 @@ public class ConfirmBookingHandler : ICommandHandler<ConfirmBookingCommand>
     private readonly IBarberProfileRepository _barberProfiles;
     private readonly ICurrentUser _currentUser;
     private readonly IBookingStatusPushNotifier _pushNotifier;
+    private readonly IBookingTelegramNotifier _telegramNotifier;
     private readonly ILogger<ConfirmBookingHandler> _logger;
 
     public ConfirmBookingHandler(
@@ -32,12 +34,14 @@ public class ConfirmBookingHandler : ICommandHandler<ConfirmBookingCommand>
         IBarberProfileRepository barberProfiles,
         ICurrentUser currentUser,
         IBookingStatusPushNotifier pushNotifier,
+        IBookingTelegramNotifier telegramNotifier,
         ILogger<ConfirmBookingHandler> logger)
     {
         _repository = repository;
         _barberProfiles = barberProfiles;
         _currentUser = currentUser;
         _pushNotifier = pushNotifier;
+        _telegramNotifier = telegramNotifier;
         _logger = logger;
     }
 
@@ -84,6 +88,14 @@ public class ConfirmBookingHandler : ICommandHandler<ConfirmBookingCommand>
             _logger,
             booking,
             BookingStatusChange.Confirmed,
+            cancellationToken);
+
+        await BookingTelegramNotify.NotifyStatusAsync(
+            _telegramNotifier,
+            _logger,
+            booking,
+            BookingStatusChange.Confirmed,
+            cancelledByBarber: false,
             cancellationToken);
 
         return UnitResult.Success<Failure>();

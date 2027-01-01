@@ -5,6 +5,7 @@ using BarberSearch.Application.Bookings.BookingChangeEmail;
 using BarberSearch.Application.Common;
 using BarberSearch.Application.Push.BookingStatus;
 using BarberSearch.Application.Salons;
+using BarberSearch.Application.TelegramNotifications;
 using BarberSearch.Contracts.Common;
 using BarberSearch.Domain;
 using BarberSearch.Domain.Bookings;
@@ -73,6 +74,7 @@ public sealed class RescheduleBookingHandler : ICommandHandler<RescheduleBooking
     private readonly ICurrentUser _currentUser;
     private readonly IBookingStatusPushNotifier _pushNotifier;
     private readonly IBookingChangeEmailNotifier _emailNotifier;
+    private readonly IBookingTelegramNotifier _telegramNotifier;
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<RescheduleBookingHandler> _logger;
 
@@ -84,6 +86,7 @@ public sealed class RescheduleBookingHandler : ICommandHandler<RescheduleBooking
         ICurrentUser currentUser,
         IBookingStatusPushNotifier pushNotifier,
         IBookingChangeEmailNotifier emailNotifier,
+        IBookingTelegramNotifier telegramNotifier,
         TimeProvider timeProvider,
         ILogger<RescheduleBookingHandler> logger)
     {
@@ -104,6 +107,7 @@ public sealed class RescheduleBookingHandler : ICommandHandler<RescheduleBooking
         _currentUser = currentUser;
         _pushNotifier = pushNotifier;
         _emailNotifier = emailNotifier;
+        _telegramNotifier = telegramNotifier;
         _timeProvider = timeProvider;
         _logger = logger;
     }
@@ -162,6 +166,15 @@ public sealed class RescheduleBookingHandler : ICommandHandler<RescheduleBooking
                 _logger,
                 outcome.Booking,
                 change,
+                cancellationToken);
+
+            // Telegram-перенос клиенту: гейт поверхности — в уведомителе, не здесь.
+            await BookingTelegramNotify.NotifyStatusAsync(
+                _telegramNotifier,
+                _logger,
+                outcome.Booking,
+                change,
+                cancelledByBarber: false,
                 cancellationToken);
 
             // Письмо уходит только за перенос из приложения; решение — в уведомителе.

@@ -148,6 +148,7 @@ public class CancelBookingIdempotencyTests
             push,
             barberPush,
             email,
+            new FakeBookingTelegramNotifier(),
             NullLogger<CancelBookingHandler>.Instance);
 
         return (handler, bookings, push, barberPush, email);

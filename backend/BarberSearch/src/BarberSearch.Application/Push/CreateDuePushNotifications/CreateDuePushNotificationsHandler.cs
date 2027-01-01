@@ -1,4 +1,5 @@
 using BarberSearch.Application.Abstractions;
+using BarberSearch.Application.Notifications;
 using BarberSearch.Domain.Push;
 using CSharpFunctionalExtensions;
 using Microsoft.Extensions.Logging;
@@ -38,12 +39,6 @@ namespace BarberSearch.Application.Push.CreateDuePushNotifications;
 public sealed class CreateDuePushNotificationsHandler
     : ICommandHandler<CreateDuePushNotificationsResult, CreateDuePushNotificationsCommand>
 {
-    /// <summary>
-    /// Верхняя граница допуска на опоздание тика, секунды. Пять минут покрывают паузу
-    /// процесса и медленный первый тик, но не превращают «через час» в «через десять минут».
-    /// </summary>
-    private const int MAX_LATE_TOLERANCE_SECONDS = 300;
-
     private readonly IPushNotificationRepository _notifications;
     private readonly IPushSourceRepository _source;
     private readonly PushOptions _options;
@@ -81,31 +76,16 @@ public sealed class CreateDuePushNotificationsHandler
 
         var now = _timeProvider.GetUtcNow();
 
-        var leadMinutes = _options.ReminderLeadMinutes > 0
-            ? _options.ReminderLeadMinutes
-            : PushOptions.DEFAULT_REMINDER_LEAD_MINUTES;
-
-        var intervalSeconds = _options.IntervalSeconds > 0
-            ? _options.IntervalSeconds
-            : PushOptions.DEFAULT_INTERVAL_SECONDS;
-
-        var windowEnd = now.AddMinutes(leadMinutes);
-
-        // После простоя тик может впервые увидеть визит, до которого осталось десять минут:
-        // окно wide enough, но текст «Через час» уже ложь. Допускаем опоздание не больше
-        // двух тиков (и не больше пяти минут): обычный тик в 60 секунд укладывается,
-        // а «проснулись за десять минут до визита» — нет.
-        var toleranceSeconds = Math.Clamp(
-            intervalSeconds * 2,
-            1,
-            MAX_LATE_TOLERANCE_SECONDS);
-        var latestAllowedRemaining = TimeSpan.FromMinutes(leadMinutes)
-            - TimeSpan.FromSeconds(toleranceSeconds);
+        // Окно и допуск на опоздание общие с Telegram (ReminderWindow): push и Telegram
+        // не должны разойтись в границах окна. После простоя тик может впервые увидеть визит,
+        // до которого осталось десять минут: окно wide enough, но текст «Через час» уже ложь.
+        var window = ReminderWindow.For(_options.ReminderLeadMinutes, _options.IntervalSeconds);
+        var windowEnd = window.EndFor(now);
 
         var bookingsResult = await _source.GetDueBookingsAsync(
             now,
             windowEnd,
-            leadMinutes,
+            window.LeadMinutes,
             cancellationToken);
         if (bookingsResult.IsFailure)
         {
@@ -117,19 +97,19 @@ public sealed class CreateDuePushNotificationsHandler
 
         foreach (var booking in bookingsResult.Value)
         {
-            if (booking.StartAt <= now || booking.StartAt > windowEnd)
+            if (!window.Contains(booking.StartAt, now))
             {
                 continue;
             }
 
             // Бронь, созданная внутри окна напоминания, — не «через час», а только что
             // оформленная запись; push о ней не создаётся (см. примечание класса).
-            if (booking.BookingCreatedAt > booking.StartAt.AddMinutes(-leadMinutes))
+            if (window.WasCreatedInsideWindow(booking.StartAt, booking.BookingCreatedAt))
             {
                 continue;
             }
 
-            if (booking.StartAt - now < latestAllowedRemaining)
+            if (window.IsLate(booking.StartAt, now))
             {
                 skippedLate++;
 

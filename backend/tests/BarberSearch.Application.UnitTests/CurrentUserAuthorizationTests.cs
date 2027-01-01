@@ -73,6 +73,7 @@ public class CurrentUserAuthorizationTests
             new FakeBookingStatusPushNotifier(),
             new FakeBarberBookingPushNotifier(),
             new FakeBookingChangeEmailNotifier(),
+            new FakeBookingTelegramNotifier(),
             NullLogger<CancelBookingHandler>.Instance);
 
         var result = await handler.Handle(
@@ -101,6 +102,7 @@ public class CurrentUserAuthorizationTests
             FakeCurrentUser.Anonymous(),
             notifier,
             new FakeBarberBookingPushNotifier(),
+            new FakeBookingTelegramNotifier(),
             TimeProvider.System,
             NullLogger<CreateBookingHandler>.Instance);
 

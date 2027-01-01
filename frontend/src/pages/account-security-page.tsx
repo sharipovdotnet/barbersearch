@@ -14,6 +14,7 @@ import {
 import { AccountShell } from '@/components/account/account-shell'
 import { useAccountProfile } from '@/components/account/account-profile-context'
 import { ChangePasswordDialog } from '@/components/account/change-password-dialog'
+import { ClientTelegramCard } from '@/components/account/client-telegram-card'
 import { Button } from '@/components/ui/button'
 import {
   Card,
@@ -43,11 +44,12 @@ const RESEND_COOLDOWN_SECONDS = 60
 /**
  * «Безопасность» личного кабинета.
  *
- * Здесь только то, что действительно поддерживает API: смена пароля, выход и
- * подтверждение email. Списка активных устройств нет — сервер его не отдаёт,
- * поэтому экран не рисует фальшивые строки. Повторная отправка письма живёт с
- * локальным кулдауном, а `429` лимитера объясняется тем же текстом, что и `409`
- * кулдауна: пользователю не важно, кто именно попросил подождать минуту.
+ * Здесь только то, что действительно поддерживает API: смена пароля, выход,
+ * подтверждение email и уведомления в Telegram. Списка активных устройств нет —
+ * сервер его не отдаёт, поэтому экран не рисует фальшивые строки. Повторная
+ * отправка письма живёт с локальным кулдауном, а `429` лимитера объясняется тем
+ * же текстом, что и `409` кулдауна: пользователю не важно, кто именно попросил
+ * подождать минуту.
  */
 export function AccountSecurityPage() {
   const { locale, t } = useI18n()
@@ -81,7 +83,7 @@ export function AccountSecurityPage() {
           section="security"
           title={t('Безопасность')}
           description={t(
-            'Пароль, вход и подтверждение адреса. Остальные настройки аккаунта — в профиле.'
+            'Пароль, вход, подтверждение адреса и уведомления в Telegram. Остальные настройки аккаунта — в профиле.'
           )}
         >
           <SecurityScreen user={user} verificationSent={verificationSent} />
@@ -403,6 +405,8 @@ function SecurityScreen({
           )}
         </CardContent>
       </Card>
+
+      <ClientTelegramCard />
 
       <ChangePasswordDialog
         open={isPasswordOpen}

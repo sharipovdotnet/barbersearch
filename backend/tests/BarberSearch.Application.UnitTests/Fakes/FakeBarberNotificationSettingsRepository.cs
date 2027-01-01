@@ -1,4 +1,5 @@
 using BarberSearch.Application.Notifications;
+using BarberSearch.Contracts.Common;
 using BarberSearch.Domain.Notifications;
 using CSharpFunctionalExtensions;
 using Shared;
@@ -29,6 +30,12 @@ public sealed class FakeBarberNotificationSettingsRepository
     public int AddCalls { get; private set; }
 
     public int UpdateCalls { get; private set; }
+
+    /// <summary>
+    /// Хук перед вставкой: тест может «посадить» строку победителя гонки, чтобы
+    /// <see cref="AddAsync"/> вернул unique violation, как параллельная транзакция.
+    /// </summary>
+    public Action? OnAdd { get; set; }
 
     public void Seed(BarberNotificationSettings settings)
         => _settings[settings.UserId] = settings;
@@ -67,27 +74,18 @@ public sealed class FakeBarberNotificationSettingsRepository
             Result.Success<BarberNotificationSettings?, Failure>(settings));
     }
 
-    public Task<Result<bool, Failure>> IsChatLinkedToAnotherUserAsync(
-        long chatId,
-        Guid exceptUserId,
-        CancellationToken cancellationToken = default)
-    {
-        var linked = _settings.Values.Any(candidate =>
-            candidate.UserId != exceptUserId && candidate.TelegramChatId == chatId);
-
-        return Task.FromResult(Result.Success<bool, Failure>(linked));
-    }
-
     public Task<UnitResult<Failure>> AddAsync(
         BarberNotificationSettings settings,
         CancellationToken cancellationToken = default)
     {
         AddCalls++;
 
+        OnAdd?.Invoke();
+
         if (_settings.ContainsKey(settings.UserId))
         {
             return Task.FromResult(UnitResult.Failure(new Failure(Error.Conflict(
-                "notificationSettings.add.uniqueViolation",
+                ApiErrorCodes.NotificationSettings.AddUniqueViolation,
                 "Notification settings for this user already exist."))));
         }
 

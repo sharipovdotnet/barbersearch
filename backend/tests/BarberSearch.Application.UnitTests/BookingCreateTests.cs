@@ -214,7 +214,8 @@ public class BookingCreateTests
     {
         var context = CreateContext();
         var request = CreateRequest(context.Profile.Id, context.Service.Id, "repeat-key");
-        var handler = CreateHandler(context);
+        var telegram = new FakeBookingTelegramNotifier();
+        var handler = CreateHandler(context, telegramNotifier: telegram);
 
         var first = await handler.Handle(
             new CreateBookingCommand(request),
@@ -231,6 +232,9 @@ public class BookingCreateTests
         // Повтор по ключу возвращается до транзакции: блокировка берётся только при создании.
         Assert.Equal(1, context.Bookings.LockCalls);
         Assert.Equal(1, context.Bookings.AddCalls);
+
+        // Идемпотентный повтор не создаёт второго Telegram-события.
+        Assert.Equal(1, telegram.CreatedCalls);
     }
 
     [Fact]
@@ -896,7 +900,8 @@ public class BookingCreateTests
 
             return UnitResult.Success<Failure>();
         };
-        var handler = CreateHandler(context);
+        var telegram = new FakeBookingTelegramNotifier();
+        var handler = CreateHandler(context, telegramNotifier: telegram);
 
         var result = await handler.Handle(
             new CreateBookingCommand(request),
@@ -906,6 +911,9 @@ public class BookingCreateTests
         Assert.Equal(winner.Id, result.Value);
         Assert.Equal(0, context.Bookings.AddCalls);
         Assert.Single(context.Bookings.Bookings);
+
+        // Проигравшая гонка сторона возвращает чужую бронь и не ставит своё событие.
+        Assert.Equal(0, telegram.CreatedCalls);
     }
 
     [Fact]
@@ -1351,6 +1359,55 @@ public class BookingCreateTests
     }
 
     [Fact]
+    public async Task Create_WhenTelegramNotifierFails_StillCreatesTheBooking()
+    {
+        var context = CreateContext();
+        var telegram = new FakeBookingTelegramNotifier
+        {
+            Failure = new Failure(Error.Failure(
+                "internal.database",
+                "The Telegram notification could not be saved."))
+        };
+        var handler = CreateHandler(context, telegramNotifier: telegram);
+        var request = CreateRequest(
+            context.Profile.Id,
+            context.Service.Id,
+            "telegram-failure-key");
+
+        var result = await handler.Handle(
+            new CreateBookingCommand(request),
+            CancellationToken.None);
+
+        // Telegram ставится после коммита: его сбой не должен откатывать уже созданную бронь.
+        Assert.True(result.IsSuccess);
+        Assert.Single(context.Bookings.Bookings);
+        Assert.Equal(1, telegram.CreatedCalls);
+    }
+
+    [Fact]
+    public async Task Create_WhenTelegramNotifierThrows_StillCreatesTheBooking()
+    {
+        var context = CreateContext();
+        var telegram = new FakeBookingTelegramNotifier
+        {
+            Exception = new InvalidOperationException("SQL parameters: secret")
+        };
+        var handler = CreateHandler(context, telegramNotifier: telegram);
+        var request = CreateRequest(
+            context.Profile.Id,
+            context.Service.Id,
+            "telegram-exception-key");
+
+        var result = await handler.Handle(
+            new CreateBookingCommand(request),
+            CancellationToken.None);
+
+        Assert.True(result.IsSuccess);
+        Assert.Single(context.Bookings.Bookings);
+        Assert.Equal(1, telegram.CreatedCalls);
+    }
+
+    [Fact]
     public async Task CreateByBarber_ForForeignProfile_ReturnsForbiddenAndWritesNothing()
     {
         var context = CreateContext();
@@ -1680,7 +1737,8 @@ public class BookingCreateTests
         DateTimeOffset? now = null,
         FakeUnitOfWork? unitOfWork = null,
         FakeBookingCreatedPushNotifier? notifier = null,
-        FakeBarberBookingPushNotifier? barberNotifier = null)
+        FakeBarberBookingPushNotifier? barberNotifier = null,
+        FakeBookingTelegramNotifier? telegramNotifier = null)
         => new(
             context.Bookings,
             context.Profiles,
@@ -1692,6 +1750,7 @@ public class BookingCreateTests
                 barberProfileId: barberProfileId),
             notifier ?? new FakeBookingCreatedPushNotifier(),
             barberNotifier ?? new FakeBarberBookingPushNotifier(),
+            telegramNotifier ?? new FakeBookingTelegramNotifier(),
             new FakeTimeProvider(now ?? Now),
             NullLogger<CreateBookingHandler>.Instance);
 

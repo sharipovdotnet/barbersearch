@@ -78,6 +78,7 @@ import type {
   NotificationSettings,
   TelegramLink,
 } from '@/lib/barber-notifications'
+import type { ClientTelegramSettings } from '@/lib/client-telegram'
 import type { BarberClient } from '@/lib/barber-clients'
 import type { BarberGrade } from '@/lib/barber-grade'
 import type { DayOfWeek, Language, PaymentMethod, ServiceCategory } from '@/lib/barber-profile-labels'
@@ -2186,6 +2187,26 @@ export function isTelegramLink(value: unknown): value is TelegramLink {
     isNonEmptyString(value.code) &&
     isNonEmptyString(value.deepLink) &&
     isString(value.expiresAt)
+  )
+}
+
+/**
+ * `ClientTelegramSettingsResponse`.
+ *
+ * `chatId` в контракте отсутствует: клиент получает только факт привязки, время
+ * подключения и доступность канала. `telegramLinkedAt` может быть `null`; лишние
+ * поля ответа guard игнорирует по общему правилу, поэтому случайный `chatId` от
+ * старого сервера не уронит экран и не попадёт в интерфейс.
+ */
+export function isClientTelegramSettings(
+  value: unknown
+): value is ClientTelegramSettings {
+  return (
+    isRecord(value) &&
+    isBoolean(value.telegramLinked) &&
+    isNullableString(value.telegramLinkedAt) &&
+    isBoolean(value.botConfigured) &&
+    isBoolean(value.notificationsEnabled)
   )
 }
 

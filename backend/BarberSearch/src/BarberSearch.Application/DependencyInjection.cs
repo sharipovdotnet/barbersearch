@@ -7,6 +7,7 @@ using BarberSearch.Application.Push.BookingStatus;
 using BarberSearch.Application.Reviews;
 using BarberSearch.Application.SupportRequests;
 using BarberSearch.Application.SupportRequests.Admin;
+using BarberSearch.Application.TelegramNotifications;
 using BarberSearch.Application.Users.Passwords;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -71,6 +72,14 @@ public static class DependencyInjection
         // Telegram-пинг операторам поддержки — application-сервис, а не обработчик: его
         // вызывают создание обращения и отправка сообщения клиентом после успешного коммита.
         services.AddScoped<ISupportTelegramNotifier, SupportTelegramNotifier>();
+
+        // Общая постановка Telegram-событий о брони: клиентские и мастерские виды, гейты
+        // канала, чата и поверхности. Scoped — читает настройки и пишет очередь в scope запроса.
+        services.AddScoped<TelegramNotificationEnqueuer>();
+
+        // События брони в Telegram — один порт на создание, подтверждение, отмену и перенос:
+        // обработчики вызывают его после сохранения брони через BookingTelegramNotify.
+        services.AddScoped<IBookingTelegramNotifier, BookingTelegramNotifier>();
 
         // Сборка админской карточки обращения: чтение клиента, авторов и последних броней.
         // Scoped: работает через scoped-репозитории того же запроса.

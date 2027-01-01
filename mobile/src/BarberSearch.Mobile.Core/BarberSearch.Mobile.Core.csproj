@@ -30,6 +30,20 @@
     <EmbeddedResource Include="Localization\messages\en.json">
       <LogicalName>BarberSearch.Mobile.Core.Localization.messages.en.json</LogicalName>
     </EmbeddedResource>
+    <!--
+      Строки карточки привязки Telegram — отдельным файлом: общий каталог новый срез не
+      правит, а Localization.cs объединяет оба ресурса при загрузке.
+    -->
+    <EmbeddedResource Include="Localization\messages\telegram.en.json">
+      <!--
+        Имя «telegram.en.json» содержит «.en.», и MSBuild принял бы ресурс за спутниковую
+        сборку культуры en. WithCulture=false отключает это распознавание (dotnet/msbuild#3064)
+        и удерживает файл в основной сборке рядом с en.json: каталог читается из того же
+        ассемблера.
+      -->
+      <WithCulture>false</WithCulture>
+      <LogicalName>BarberSearch.Mobile.Core.Localization.messages.telegram.en.json</LogicalName>
+    </EmbeddedResource>
   </ItemGroup>
 
   <ItemGroup>

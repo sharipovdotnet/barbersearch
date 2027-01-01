@@ -87,22 +87,6 @@ public sealed class BarberNotificationSettingsRepository : IBarberNotificationSe
     }
 
     /// <inheritdoc />
-    public async Task<Result<bool, Failure>> IsChatLinkedToAnotherUserAsync(
-        long chatId,
-        Guid exceptUserId,
-        CancellationToken cancellationToken = default)
-    {
-        var linked = await _context.BarberNotificationSettings
-            .AsNoTracking()
-            .AnyAsync(
-                candidate => candidate.TelegramChatId == chatId
-                             && candidate.UserId != exceptUserId,
-                cancellationToken);
-
-        return linked;
-    }
-
-    /// <inheritdoc />
     public async Task<UnitResult<Failure>> AddAsync(
         BarberNotificationSettings settings,
         CancellationToken cancellationToken = default)

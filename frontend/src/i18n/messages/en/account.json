@@ -171,7 +171,7 @@
   "Безопасность — Klipp": "Security — Klipp",
   "Войдите, чтобы открыть настройки безопасности": "Sign in to open security settings",
   "Смена пароля и выход доступны после входа. Вход по email и паролю.": "Changing the password and signing out are available after signing in. Sign in with your email and password.",
-  "Пароль, вход и подтверждение адреса. Остальные настройки аккаунта — в профиле.": "Password, sign-in and address verification. Other account settings are in the profile.",
+  "Пароль, вход, подтверждение адреса и уведомления в Telegram. Остальные настройки аккаунта — в профиле.": "Password, sign-in, address verification and Telegram notifications. Other account settings are in the profile.",
   "Не удалось выйти. Проверьте соединение и попробуйте снова.": "Could not sign out. Check your connection and try again.",
   "Вход в аккаунт": "Account sign-in",
   "Вы вошли в этом браузере. Выйти можно здесь; смена пароля завершает остальные сессии.": "You are signed in in this browser. You can sign out here; changing the password ends your other sessions.",
@@ -304,5 +304,17 @@
   "Не удалось загрузить обращения.": "Could not load requests.",
   "Не удалось загрузить обращение.": "Could not load the request.",
   "Не удалось загрузить историю обращений.": "Could not load request history.",
-  "Назад к сообщениям": "Back to messages"
+  "Назад к сообщениям": "Back to messages",
+  "Уведомления в Telegram": "Telegram notifications",
+  "Напоминания о визите и изменения записи приходят в Telegram.": "Visit reminders and booking changes arrive in Telegram.",
+  "В сообщении — время, услуга, салон и мастер. Телефон, заметки и причина отмены не отправляются.": "The message contains the time, service, salon and barber. Your phone number, notes and cancellation reason are not sent.",
+  "Загружаем настройки Telegram…": "Loading Telegram settings…",
+  "Не удалось загрузить настройки Telegram.": "Could not load Telegram settings.",
+  "Telegram не настроен на сервере.": "Telegram is not configured on the server.",
+  "Уведомления в Telegram временно отключены.": "Telegram notifications are temporarily disabled.",
+  "Подключён {date}": "Connected {date}",
+  "Код готов. Откройте Telegram и нажмите «Запустить».": "The code is ready. Open Telegram and tap “Start”.",
+  "Telegram подключён.": "Telegram connected.",
+  "Telegram отключён.": "Telegram disconnected.",
+  "Нет доступа к настройкам Telegram. Войдите снова.": "You do not have access to Telegram settings. Sign in again."
 }

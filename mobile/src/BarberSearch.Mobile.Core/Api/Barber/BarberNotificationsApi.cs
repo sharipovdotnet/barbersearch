@@ -4,6 +4,7 @@ using BarberSearch.Contracts.Common;
 using BarberSearch.Contracts.Notifications;
 using BarberSearch.Contracts.Notifications.CreateTelegramLink;
 using BarberSearch.Contracts.Notifications.UpdateNotificationSettings;
+using BarberSearch.Mobile.Core.Api.Telegram;
 
 namespace BarberSearch.Mobile.Core.Api.Barber;
 
@@ -163,6 +164,24 @@ public sealed class BarberNotificationsApi : IBarberNotificationsApi
                 cancellationToken)
             .ConfigureAwait(false);
     }
+
+    /// <inheritdoc />
+    public async Task<TelegramLinkState> GetStateAsync(
+        CancellationToken cancellationToken = default)
+    {
+        var settings = await GetSettingsAsync(cancellationToken).ConfigureAwait(false);
+
+        return TelegramLinkState.FromBarberSettings(settings);
+    }
+
+    /// <inheritdoc />
+    public Task<TelegramLinkResponse> CreateLinkAsync(
+        CancellationToken cancellationToken = default) =>
+        CreateTelegramLinkAsync(cancellationToken);
+
+    /// <inheritdoc />
+    public Task UnlinkAsync(CancellationToken cancellationToken = default) =>
+        UnlinkTelegramAsync(cancellationToken);
 
     /// <summary>
     /// Читает настройки из успешного ответа и проверяет, что тело не потеряно.

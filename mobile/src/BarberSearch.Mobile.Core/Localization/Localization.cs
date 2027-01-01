@@ -31,27 +31,61 @@ internal sealed class EmbeddedTranslationCatalog : ITranslationCatalog
     private const string ResourceName =
         "BarberSearch.Mobile.Core.Localization.messages.en.json";
 
+    private const string TelegramResourceName =
+        "BarberSearch.Mobile.Core.Localization.messages.telegram.en.json";
+
     private readonly IReadOnlyDictionary<string, string> _messages;
 
     private EmbeddedTranslationCatalog(IReadOnlyDictionary<string, string> messages) =>
         _messages = messages;
 
     /// <summary>
-    /// Загружает каталог из ресурса сборки.
+    /// Загружает каталог из ресурсов сборки.
     /// </summary>
+    /// <remarks>
+    /// Строки Telegram-карточки лежат отдельным файлом <c>telegram.en.json</c>, чтобы новый
+    /// срез не правил общий каталог. Файлы объединяются: сначала общий, затем Telegram, а
+    /// повтор уже существующего ключа не перезаписывается — каталог остаётся тем же, что и
+    /// был до среза.
+    /// </remarks>
     /// <returns>Готовый каталог.</returns>
     public static EmbeddedTranslationCatalog Load()
     {
-        using var stream = typeof(EmbeddedTranslationCatalog).Assembly
-            .GetManifestResourceStream(ResourceName)
-            ?? throw new InvalidOperationException(
-                $"Не найден встроенный ресурс {ResourceName}.");
+        var messages = new Dictionary<string, string>(StringComparer.Ordinal);
 
-        var messages = JsonSerializer.Deserialize<Dictionary<string, string>>(stream)
-            ?? throw new InvalidOperationException(
-                $"Ресурс {ResourceName} пуст или имеет неверный формат.");
+        ReadResource(ResourceName, messages);
+        ReadResource(TelegramResourceName, messages);
 
         return new EmbeddedTranslationCatalog(messages);
+    }
+
+    /// <summary>
+    /// Читает один встроенный каталог и добавляет его строки в общий словарь.
+    /// </summary>
+    /// <remarks>
+    /// Ошибка чтения — ошибка сборки, а не экрана: без каталога английский интерфейс молча
+    /// остался бы русским. <c>TryAdd</c> оставляет приоритет у первого файла: строки общего
+    /// каталога не меняются, а Telegram-файл только добавляет недостающие.
+    /// </remarks>
+    /// <param name="resourceName">Полное имя встроенного ресурса.</param>
+    /// <param name="messages">Словарь, куда добавляются пары.</param>
+    private static void ReadResource(
+        string resourceName,
+        Dictionary<string, string> messages)
+    {
+        using var stream = typeof(EmbeddedTranslationCatalog).Assembly
+            .GetManifestResourceStream(resourceName)
+            ?? throw new InvalidOperationException(
+                $"Не найден встроенный ресурс {resourceName}.");
+
+        var loaded = JsonSerializer.Deserialize<Dictionary<string, string>>(stream)
+            ?? throw new InvalidOperationException(
+                $"Ресурс {resourceName} пуст или имеет неверный формат.");
+
+        foreach (var pair in loaded)
+        {
+            messages.TryAdd(pair.Key, pair.Value);
+        }
     }
 
     /// <inheritdoc />

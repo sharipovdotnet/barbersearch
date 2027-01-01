@@ -19,6 +19,7 @@ using BarberSearch.Application.Salons;
 using BarberSearch.Application.Specializations;
 using BarberSearch.Application.SupportRequests;
 using BarberSearch.Application.Sync;
+using BarberSearch.Application.TelegramNotifications;
 using BarberSearch.Application.Users;
 using BarberSearch.Infrastructure.Postgresql.Audit;
 using BarberSearch.Infrastructure.Postgresql.Repositories;
@@ -101,6 +102,9 @@ public static class DependencyInjection
         services.AddScoped<IEmailOutboxRepository, EmailOutboxRepository>();
         services.AddScoped<IBarberNotificationRepository, BarberNotificationsRepository>();
         services.AddScoped<IBarberNotificationSettingsRepository, BarberNotificationSettingsRepository>();
+        services.AddScoped<IClientTelegramSettingsRepository, ClientTelegramSettingsRepository>();
+        services.AddScoped<ITelegramNotificationRepository, TelegramNotificationRepository>();
+        services.AddScoped<ITelegramChatOwnership, TelegramChatOwnershipRepository>();
         services.AddScoped<IReminderSourceRepository, ReminderSourceRepository>();
         services.AddScoped<IPushNotificationRepository, PushNotificationRepository>();
         services.AddScoped<IPushDeviceTokenRepository, PushDeviceTokenRepository>();

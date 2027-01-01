@@ -9,8 +9,10 @@ import type { SessionUser } from '@/lib/auth'
 import type { MyProfile } from '@/lib/my-profile'
 import { AccountSecurityPage } from '@/pages/account-security-page'
 import {
+  clientTelegramSettings,
   noContent,
   problemDetails,
+  unauthorized,
 } from '@/test/msw/handlers'
 import { countRequests } from '@/test/msw/requests'
 import { server } from '@/test/msw/server'
@@ -276,5 +278,71 @@ describe('AccountSecurityPage: приземление после регистр�
     ).toBeInTheDocument()
 
     await waitFor(() => expect(window.location.search).toBe(''))
+  })
+})
+
+describe('AccountSecurityPage: Telegram', () => {
+  it('рендерит карточку уведомлений в Telegram и даёт подключить чат', async () => {
+    const current = profile('99999999-9999-4999-8999-999999999999', true)
+
+    server.use(http.get('/api/v1/users/me', () => HttpResponse.json(current)))
+
+    renderPage(current)
+
+    expect(
+      await screen.findByRole('heading', { name: 'Уведомления в Telegram' })
+    ).toBeInTheDocument()
+    expect(
+      await screen.findByRole('button', { name: 'Подключить' })
+    ).toBeEnabled()
+    expect(
+      screen.getByText(
+        'Пароль, вход, подтверждение адреса и уведомления в Telegram. Остальные настройки аккаунта — в профиле.'
+      )
+    ).toBeInTheDocument()
+  })
+
+  it('показывает привязанный Telegram и дату подключения', async () => {
+    const current = profile('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', true)
+
+    server.use(
+      http.get('/api/v1/users/me', () => HttpResponse.json(current)),
+      http.get('/api/v1/users/me/telegram', () =>
+        HttpResponse.json({
+          ...clientTelegramSettings,
+          telegramLinked: true,
+          telegramLinkedAt: '2026-11-07T09:00:00Z',
+        })
+      )
+    )
+
+    renderPage(current)
+
+    expect(
+      await screen.findByRole('button', { name: 'Отключить' })
+    ).toBeInTheDocument()
+    expect(screen.getByText('Подключён')).toBeInTheDocument()
+    expect(screen.getByText(/^Подключён /)).toBeInTheDocument()
+  })
+
+  it('401 от настроек Telegram показывает ошибку в карточке, а не гейт страницы', async () => {
+    const current = profile('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', true)
+
+    server.use(
+      http.get('/api/v1/users/me', () => HttpResponse.json(current)),
+      http.get('/api/v1/users/me/telegram', () => unauthorized())
+    )
+
+    renderPage(current)
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Сессия истекла — войдите снова.'
+    )
+    expect(
+      screen.getByRole('heading', { name: 'Безопасность' })
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByText('Войдите, чтобы открыть настройки безопасности')
+    ).not.toBeInTheDocument()
   })
 })

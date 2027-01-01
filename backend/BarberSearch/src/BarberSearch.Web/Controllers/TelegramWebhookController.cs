@@ -4,6 +4,8 @@ using System.Text;
 using BarberSearch.Application.Abstractions;
 using BarberSearch.Application.Notifications;
 using BarberSearch.Application.Notifications.LinkTelegramChat;
+using BarberSearch.Application.TelegramNotifications;
+using BarberSearch.Application.TelegramNotifications.LinkClientTelegramChat;
 using BarberSearch.Application.TelegramVerifications;
 using BarberSearch.Application.TelegramVerifications.VerifyTelegramUsername;
 using BarberSearch.Infrastructure.Telegram;
@@ -68,12 +70,15 @@ public sealed class TelegramWebhookController : ControllerBase
     /// имя Telegram по префиксу кода.
     /// </summary>
     /// <remarks>
-    /// Маршрут однозначен по длине кода: код подтверждения имени начинается с <c>V</c> и
-    /// содержит 33 символа, код привязки — 32. Оба обработчика получают <c>update_id</c> и
-    /// отвечают за идемпотентность сами; вебхук в любом случае отвечает <c>200</c>.
+    /// Маршрут однозначен по длине и префиксу кода и общий с polling-воркером
+    /// (<see cref="TelegramBotCommandRouter"/>): 32 символа — барберская привязка,
+    /// 33 символа с <c>C</c> — клиентская, 33 с <c>V</c> — подтверждение имени. Обработчики
+    /// получают <c>update_id</c> и отвечают за идемпотентность сами; вебхук в любом случае
+    /// отвечает <c>200</c>.
     /// </remarks>
     /// <param name="update">Обновление Bot API; пустое тело допускается.</param>
     /// <param name="handler">Обработчик привязки.</param>
+    /// <param name="clientHandler">Обработчик клиентской привязки.</param>
     /// <param name="verificationHandler">Обработчик подтверждения имени Telegram.</param>
     /// <param name="cancellationToken">Токен отмены.</param>
     [HttpPost]
@@ -82,6 +87,7 @@ public sealed class TelegramWebhookController : ControllerBase
     public async Task<IActionResult> Receive(
         [FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] TelegramWebhookUpdate? update,
         [FromServices] ICommandHandler<LinkTelegramChatCommand> handler,
+        [FromServices] ICommandHandler<LinkClientTelegramChatCommand> clientHandler,
         [FromServices] ICommandHandler<VerifyTelegramUsernameCommand> verificationHandler,
         CancellationToken cancellationToken)
     {
@@ -103,21 +109,33 @@ public sealed class TelegramWebhookController : ControllerBase
 
         UnitResult<Failure> result;
 
-        if (TelegramVerificationCode.IsVerificationCode(code))
+        switch (TelegramBotCommandRouter.Route(code))
         {
-            result = await verificationHandler.Handle(
-                new VerifyTelegramUsernameCommand(
-                    update.UpdateId,
-                    chat.Id,
-                    code,
-                    update.Message.From?.Username),
-                cancellationToken);
-        }
-        else
-        {
-            result = await handler.Handle(
-                new LinkTelegramChatCommand(update.UpdateId, chat.Id, code),
-                cancellationToken);
+            case TelegramBotCommand.VerifyUsername:
+                result = await verificationHandler.Handle(
+                    new VerifyTelegramUsernameCommand(
+                        update.UpdateId,
+                        chat.Id,
+                        code,
+                        update.Message.From?.Username),
+                    cancellationToken);
+                break;
+
+            case TelegramBotCommand.LinkClient:
+                result = await clientHandler.Handle(
+                    new LinkClientTelegramChatCommand(update.UpdateId, chat.Id, code),
+                    cancellationToken);
+                break;
+
+            case TelegramBotCommand.LinkBarber:
+                result = await handler.Handle(
+                    new LinkTelegramChatCommand(update.UpdateId, chat.Id, code),
+                    cancellationToken);
+                break;
+
+            default:
+                // Кода нет: бот молчит, состояние не меняется.
+                return Ok();
         }
 
         if (result.IsFailure)
