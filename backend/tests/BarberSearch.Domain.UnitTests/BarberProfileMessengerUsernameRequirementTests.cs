@@ -7,7 +7,7 @@ using Xunit;
 namespace BarberSearch.Domain.UnitTests;
 
 /// <summary>
-/// Обязательность хотя бы одного имени мессенджера при обновлении профиля мастера.
+/// Обязательность ровно одного имени мессенджера при обновлении профиля мастера.
 /// Создание остаётся необязательным, а <see cref="BarberProfile.UpdateProfile"/> проверяет
 /// итоговое состояние после слияния полей.
 /// </summary>
@@ -20,7 +20,7 @@ public class BarberProfileMessengerUsernameRequirementTests
     private const string REQUIRED_CODE = "barberProfile.updateProfile.usernameRequired";
 
     private const string REQUIRED_MESSAGE =
-        "At least one of the Telegram or Max usernames must be set.";
+        "Exactly one of the Telegram or Max usernames must be set.";
 
     private static BarberProfile CreateProfile(
         string? telegramUsername = null,
@@ -112,16 +112,35 @@ public class BarberProfileMessengerUsernameRequirementTests
     }
 
     [Fact]
-    public void UpdateProfile_WithBothUsernames_Succeeds()
+    public void UpdateProfile_WithBothUsernames_ReturnsUsernameRequiredAndKeepsState()
     {
         var profile = CreateProfile(telegramUsername: TELEGRAM, maxUsername: MAX);
 
         var result = UpdateProfile(profile, displayName: "Changed");
 
-        Assert.True(result.IsSuccess);
-        Assert.Equal("Changed", profile.DisplayName.Value);
+        Assert.True(result.IsFailure);
+        var error = Assert.Single(result.Error.Errors);
+        Assert.Equal(REQUIRED_CODE, error.Code);
+        Assert.Equal(REQUIRED_MESSAGE, error.Message);
+        Assert.Equal(ErrorType.VALIDATION, error.Type);
+        Assert.Null(error.InvalidField);
+        Assert.Equal("Ivan the Barber", profile.DisplayName.Value);
         Assert.Equal(TELEGRAM, profile.TelegramUsername?.Value);
         Assert.Equal(MAX, profile.MaxUsername?.Value);
+    }
+
+    [Fact]
+    public void UpdateProfile_AddingSecondUsername_ReturnsUsernameRequiredAndKeepsState()
+    {
+        var profile = CreateProfile(telegramUsername: TELEGRAM);
+
+        var result = UpdateProfile(profile, maxUsername: MAX);
+
+        Assert.True(result.IsFailure);
+        var error = Assert.Single(result.Error.Errors);
+        Assert.Equal(REQUIRED_CODE, error.Code);
+        Assert.Equal(TELEGRAM, profile.TelegramUsername?.Value);
+        Assert.Null(profile.MaxUsername);
     }
 
     [Theory]
@@ -181,6 +200,20 @@ public class BarberProfileMessengerUsernameRequirementTests
     }
 
     [Fact]
+    public void UpdateProfile_ClearingBothUsernames_ReturnsUsernameRequiredAndKeepsUsernames()
+    {
+        var profile = CreateProfile(telegramUsername: TELEGRAM, maxUsername: MAX);
+
+        var result = UpdateProfile(profile, telegramUsername: "   ", maxUsername: "");
+
+        Assert.True(result.IsFailure);
+        var error = Assert.Single(result.Error.Errors);
+        Assert.Equal(REQUIRED_CODE, error.Code);
+        Assert.Equal(TELEGRAM, profile.TelegramUsername?.Value);
+        Assert.Equal(MAX, profile.MaxUsername?.Value);
+    }
+
+    [Fact]
     public void UpdateProfile_WithNullUsernames_KeepsExistingUsername()
     {
         var profile = CreateProfile(telegramUsername: TELEGRAM);
@@ -203,6 +236,21 @@ public class BarberProfileMessengerUsernameRequirementTests
         var error = Assert.Single(result.Error.Errors);
         Assert.Equal("barberProfile.updateProfile.maxUsername", error.Code);
         Assert.Equal("maxUsername", error.InvalidField);
+    }
+
+    [Fact]
+    public void UpdateProfile_WithBothUsernamesAndInvalidUsername_ReportsOnlyTheFormatError()
+    {
+        var profile = CreateProfile(telegramUsername: TELEGRAM, maxUsername: MAX);
+
+        var result = UpdateProfile(profile, telegramUsername: "not a telegram username");
+
+        Assert.True(result.IsFailure);
+        var error = Assert.Single(result.Error.Errors);
+        Assert.Equal("barberProfile.telegramUsername", error.Code);
+        Assert.Equal("telegramUsername", error.InvalidField);
+        Assert.Equal(TELEGRAM, profile.TelegramUsername?.Value);
+        Assert.Equal(MAX, profile.MaxUsername?.Value);
     }
 
     [Fact]

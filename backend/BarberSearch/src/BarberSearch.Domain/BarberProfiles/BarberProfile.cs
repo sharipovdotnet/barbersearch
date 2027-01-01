@@ -62,7 +62,8 @@ public class BarberProfile : AggregateRoot
     private const int TELEGRAM_VERIFICATION_CODE_HASH_LENGTH = 64;
 
     /// <summary>
-    /// Публичный код ошибки «не задано ни имени Telegram, ни имени MAX» при обновлении; <c>400</c>.
+    /// Публичный код ошибки нарушения правила «ровно одно имя Telegram или MAX» при обновлении;
+    /// <c>400</c>.
     /// </summary>
     private const string UPDATE_PROFILE_USERNAME_REQUIRED_CODE =
         "barberProfile.updateProfile.usernameRequired";
@@ -372,8 +373,9 @@ public class BarberProfile : AggregateRoot
     /// <c>400 barberProfile.updateProfile.maxUsername</c>.
     /// </para>
     /// <para>
-    /// Итоговый профиль обязан иметь хотя бы одно имя мессенджера: если после слияния
-    /// отсутствуют и <see cref="TelegramUsername"/>, и <see cref="MaxUsername"/>, операция
+    /// Итоговый профиль обязан иметь ровно одно имя мессенджера: если после слияния
+    /// отсутствуют оба имени или заданы и <see cref="TelegramUsername"/>, и
+    /// <see cref="MaxUsername"/>, операция
     /// возвращает <c>400 barberProfile.updateProfile.usernameRequired</c>. Ошибка относится
     /// ко всему профилю и не указывает одно поле.
     /// </para>
@@ -1308,7 +1310,7 @@ public class BarberProfile : AggregateRoot
             errors.Add(maxUsernameError);
         }
 
-        // Требование проверяется по итоговому состоянию после слияния. Если формат
+        // Требование «ровно одно имя» проверяется по итоговому состоянию после слияния. Если формат
         // присланного имени неверен, итоговое значение не определено — ошибку формата
         // уже дал разбор выше. Создание передаёт usernameRequiredCode = null и остаётся
         // необязательным.
@@ -1322,13 +1324,13 @@ public class BarberProfile : AggregateRoot
             var finalMaxUsername = maxUsername is not null
                 ? parsedMaxUsername
                 : currentMaxUsername;
-            var usernameRequiredError = MessengerUsernames.RequiredError(
+            var usernameRuleError = MessengerUsernames.ExactlyOneError(
                 usernameRequiredCode,
                 finalTelegramUsername,
                 finalMaxUsername);
-            if (usernameRequiredError is not null)
+            if (usernameRuleError is not null)
             {
-                errors.Add(usernameRequiredError);
+                errors.Add(usernameRuleError);
             }
         }
 

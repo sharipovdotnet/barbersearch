@@ -6,7 +6,7 @@ using Xunit;
 namespace BarberSearch.Domain.UnitTests;
 
 /// <summary>
-/// Обязательность хотя бы одного имени мессенджера при обновлении профиля пользователя.
+/// Обязательность ровно одного имени мессенджера при обновлении профиля пользователя.
 /// Создание остаётся необязательным, а <see cref="User.UpdateProfile"/> проверяет итоговое
 /// состояние после слияния полей.
 /// </summary>
@@ -19,7 +19,7 @@ public class UserMessengerUsernameRequirementTests
     private const string REQUIRED_CODE = "user.updateProfile.usernameRequired";
 
     private const string REQUIRED_MESSAGE =
-        "At least one of the Telegram or Max usernames must be set.";
+        "Exactly one of the Telegram or Max usernames must be set.";
 
     private static User CreateUser(
         string? telegramUsername = null,
@@ -97,16 +97,35 @@ public class UserMessengerUsernameRequirementTests
     }
 
     [Fact]
-    public void UpdateProfile_WithBothUsernames_Succeeds()
+    public void UpdateProfile_WithBothUsernames_ReturnsUsernameRequiredAndKeepsState()
     {
         var user = CreateUser(telegramUsername: TELEGRAM, maxUsername: MAX);
 
         var result = UpdateUser(user, firstName: "Changed");
 
-        Assert.True(result.IsSuccess);
-        Assert.Equal("Changed", user.FirstName);
+        Assert.True(result.IsFailure);
+        var error = Assert.Single(result.Error.Errors);
+        Assert.Equal(REQUIRED_CODE, error.Code);
+        Assert.Equal(REQUIRED_MESSAGE, error.Message);
+        Assert.Equal(ErrorType.VALIDATION, error.Type);
+        Assert.Null(error.InvalidField);
+        Assert.Equal("Ivan", user.FirstName);
         Assert.Equal(TELEGRAM, user.TelegramUsername?.Value);
         Assert.Equal(MAX, user.MaxUsername?.Value);
+    }
+
+    [Fact]
+    public void UpdateProfile_AddingSecondUsername_ReturnsUsernameRequiredAndKeepsState()
+    {
+        var user = CreateUser(telegramUsername: TELEGRAM);
+
+        var result = UpdateUser(user, maxUsername: MAX);
+
+        Assert.True(result.IsFailure);
+        var error = Assert.Single(result.Error.Errors);
+        Assert.Equal(REQUIRED_CODE, error.Code);
+        Assert.Equal(TELEGRAM, user.TelegramUsername?.Value);
+        Assert.Null(user.MaxUsername);
     }
 
     [Theory]
@@ -166,6 +185,20 @@ public class UserMessengerUsernameRequirementTests
     }
 
     [Fact]
+    public void UpdateProfile_ClearingBothUsernames_ReturnsUsernameRequiredAndKeepsUsernames()
+    {
+        var user = CreateUser(telegramUsername: TELEGRAM, maxUsername: MAX);
+
+        var result = UpdateUser(user, telegramUsername: "   ", maxUsername: "");
+
+        Assert.True(result.IsFailure);
+        var error = Assert.Single(result.Error.Errors);
+        Assert.Equal(REQUIRED_CODE, error.Code);
+        Assert.Equal(TELEGRAM, user.TelegramUsername?.Value);
+        Assert.Equal(MAX, user.MaxUsername?.Value);
+    }
+
+    [Fact]
     public void UpdateProfile_WithNullUsernames_KeepsExistingUsername()
     {
         var user = CreateUser(telegramUsername: TELEGRAM);
@@ -188,6 +221,21 @@ public class UserMessengerUsernameRequirementTests
         var error = Assert.Single(result.Error.Errors);
         Assert.Equal("user.updateProfile.maxUsername", error.Code);
         Assert.Equal("maxUsername", error.InvalidField);
+    }
+
+    [Fact]
+    public void UpdateProfile_WithBothUsernamesAndInvalidUsername_ReportsOnlyTheFormatError()
+    {
+        var user = CreateUser(telegramUsername: TELEGRAM, maxUsername: MAX);
+
+        var result = UpdateUser(user, telegramUsername: "not a telegram username");
+
+        Assert.True(result.IsFailure);
+        var error = Assert.Single(result.Error.Errors);
+        Assert.Equal("user.updateProfile.telegramUsername", error.Code);
+        Assert.Equal("telegramUsername", error.InvalidField);
+        Assert.Equal(TELEGRAM, user.TelegramUsername?.Value);
+        Assert.Equal(MAX, user.MaxUsername?.Value);
     }
 
     [Fact]

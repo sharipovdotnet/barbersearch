@@ -26,7 +26,7 @@ public sealed class BarberProfileEditViewModelTests
         "Телефон — российский мобильный в формате +7 999 123-45-67.";
 
     private const string UsernamesRequiredText =
-        "Укажите хотя бы одно из полей: Telegram или Max.";
+        "Укажите ровно одно из полей: Telegram или Max.";
 
     [Fact]
     public void Initialize_FillsFormFromProfile()
@@ -102,7 +102,7 @@ public sealed class BarberProfileEditViewModelTests
         var harness = new Harness();
 
         harness.ViewModel.Initialize(
-            Profile() with { TelegramUsername = "ivan_barber" });
+            Profile() with { TelegramUsername = "ivan_barber", MaxUsername = "ivan_max" });
         harness.ViewModel.TelegramUsername = "   ";
 
         await harness.ViewModel.SaveCommand.ExecuteAsync(null);
@@ -111,6 +111,7 @@ public sealed class BarberProfileEditViewModelTests
 
         // Пустая строка, а не null: null в правке значит «не менять».
         Assert.Equal(string.Empty, request.TelegramUsername);
+        Assert.Equal("ivan_max", request.MaxUsername);
     }
 
     [Fact]
@@ -193,7 +194,7 @@ public sealed class BarberProfileEditViewModelTests
         var harness = new Harness();
 
         harness.ViewModel.Initialize(
-            Profile() with { MaxUsername = "old_name" });
+            Profile() with { TelegramUsername = null, MaxUsername = "old_name" });
         harness.ViewModel.MaxUsername = "  @New_Name  ";
 
         await harness.ViewModel.SaveCommand.ExecuteAsync(null);
@@ -218,6 +219,7 @@ public sealed class BarberProfileEditViewModelTests
 
         // Пустая строка, а не null: null в правке значит «не менять».
         Assert.Equal(string.Empty, request.MaxUsername);
+        Assert.Equal("saved_tg", request.TelegramUsername);
     }
 
     [Fact]
@@ -226,7 +228,7 @@ public sealed class BarberProfileEditViewModelTests
         var harness = new Harness();
 
         harness.ViewModel.Initialize(
-            Profile() with { MaxUsername = "ivan_max" });
+            Profile() with { TelegramUsername = null, MaxUsername = "ivan_max" });
 
         await harness.ViewModel.SaveCommand.ExecuteAsync(null);
 
@@ -302,8 +304,7 @@ public sealed class BarberProfileEditViewModelTests
     [Theory]
     [InlineData("only_telegram", null)]
     [InlineData(null, "only_max")]
-    [InlineData("both_telegram", "both_max")]
-    public async Task SaveAsync_AtLeastOneUsername_AllowsSave(
+    public async Task SaveAsync_ExactlyOneUsername_AllowsSave(
         string? telegramUsername,
         string? maxUsername)
     {
@@ -324,6 +325,22 @@ public sealed class BarberProfileEditViewModelTests
         Assert.Equal(maxUsername ?? string.Empty, request.MaxUsername);
         Assert.Null(harness.ViewModel.UsernamesError);
         Assert.False(harness.ViewModel.HasUsernamesError);
+    }
+
+    [Fact]
+    public async Task SaveAsync_BothUsernames_ShowsCrossFieldErrorWithoutRequest()
+    {
+        var harness = new Harness();
+
+        harness.ViewModel.Initialize(
+            Profile() with { TelegramUsername = "both_telegram", MaxUsername = "both_max" });
+
+        await harness.ViewModel.SaveCommand.ExecuteAsync(null);
+
+        Assert.Equal(UsernamesRequiredText, harness.ViewModel.UsernamesError);
+        Assert.True(harness.ViewModel.HasUsernamesError);
+        Assert.Null(harness.ViewModel.FormError);
+        Assert.Empty(harness.Profile.UpdateRequests);
     }
 
     [Theory]
@@ -373,6 +390,30 @@ public sealed class BarberProfileEditViewModelTests
         Assert.Equal(UsernamesRequiredText, harness.ViewModel.UsernamesError);
         Assert.True(harness.ViewModel.HasUsernamesError);
         Assert.Empty(harness.Profile.UpdateRequests);
+    }
+
+    [Fact]
+    public async Task SaveAsync_AfterBothUsernamesError_ClearingOneAllowsSave()
+    {
+        var harness = new Harness();
+
+        harness.ViewModel.Initialize(
+            Profile() with { TelegramUsername = "both_telegram", MaxUsername = "both_max" });
+
+        await harness.ViewModel.SaveCommand.ExecuteAsync(null);
+
+        Assert.Equal(UsernamesRequiredText, harness.ViewModel.UsernamesError);
+
+        harness.ViewModel.MaxUsername = "   ";
+
+        await harness.ViewModel.SaveCommand.ExecuteAsync(null);
+
+        var request = Assert.Single(harness.Profile.UpdateRequests).Request;
+
+        Assert.Equal("both_telegram", request.TelegramUsername);
+        Assert.Equal(string.Empty, request.MaxUsername);
+        Assert.Null(harness.ViewModel.UsernamesError);
+        Assert.False(harness.ViewModel.HasUsernamesError);
     }
 
     [Fact]
@@ -515,6 +556,8 @@ public sealed class BarberProfileEditViewModelTests
         Assert.Equal("Тимур Мастеров", request.DisplayName);
         Assert.Equal(ValidPhone, request.PhoneNumber);
         Assert.Equal(9, request.YearsOfExperience);
+        Assert.Equal("saved_tg", request.TelegramUsername);
+        Assert.Equal(string.Empty, request.MaxUsername);
         Assert.Equal("Новая история", request.Bio);
         Assert.Equal("Жду 5 минут", request.LatePolicy);
         Assert.Equal(12, request.BufferMinutes);
@@ -726,8 +769,8 @@ public sealed class BarberProfileEditViewModelTests
     }
 
     /// <summary>
-    /// Карточка с заполненным рабочим телефоном и обоими именами мессенджеров: без
-    /// телефона или без пары имён форма не сохраняется.
+    /// Карточка с заполненным рабочим телефоном и ровно одним именем мессенджера: без
+    /// телефона или без одного имени форма не сохраняется.
     /// </summary>
     /// <param name="bufferMinutes">Перерыв между клиентами.</param>
     /// <returns>Карточка для правки.</returns>
@@ -736,7 +779,7 @@ public sealed class BarberProfileEditViewModelTests
         {
             PhoneNumber = ValidPhone,
             TelegramUsername = "saved_tg",
-            MaxUsername = "saved_max",
+            MaxUsername = null,
         };
 
     /// <summary>

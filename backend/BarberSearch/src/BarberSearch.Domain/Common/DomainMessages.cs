@@ -101,8 +101,8 @@ public static class DomainMessages
         => $"Unknown service category value {(int)category}.";
 
     /// <summary>
-    /// У профиля не задано ни имя Telegram, ни имя MAX.
+    /// У профиля не задано ровно одно имя мессенджера: отсутствуют оба или заданы оба.
     /// </summary>
     public const string MESSENGER_USERNAME_REQUIRED =
-        "At least one of the Telegram or Max usernames must be set.";
+        "Exactly one of the Telegram or Max usernames must be set.";
 }

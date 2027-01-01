@@ -24,6 +24,8 @@ public sealed class AccountProfileConflictTests
     private const string NotSentText = "Не отправлено";
     private const string ConflictFailedText = "Изменение не отправлено из-за конфликта.";
     private const string MissingConflictText = "Нет изменений, требующих решения.";
+    private const string UsernamesRequiredText =
+        "Укажите ровно одно из полей: Telegram или Max.";
 
     private static readonly Guid OwnerId = Guid.Parse("9f000000-0000-4000-8000-0000000000c3");
     private static readonly DateTimeOffset Now = new(2026, 11, 18, 12, 0, 0, TimeSpan.Zero);
@@ -248,6 +250,28 @@ public sealed class AccountProfileConflictTests
     }
 
     [Fact]
+    public async Task SaveAsync_ConflictMode_BothUsernames_StaysAndDoesNotCallResolver()
+    {
+        var resolver = new FakeConflictResolver();
+        var harness = new Harness(resolver: resolver);
+        var (operation, _) = await CreateConflictAsync(
+            harness,
+            telegramUsername: "pending_tg",
+            maxUsername: "pending_max");
+
+        await harness.ViewModel.InitializeConflictAsync(operation.Id);
+        harness.ViewModel.FirstName = "Новое";
+
+        await harness.ViewModel.SaveCommand.ExecuteAsync(null);
+
+        Assert.Equal(UsernamesRequiredText, harness.ViewModel.UsernamesError);
+        Assert.True(harness.ViewModel.HasUsernamesError);
+        Assert.Empty(resolver.EditCalls);
+        Assert.Equal(OutboxOperationStatus.Conflict, Assert.Single(
+            await harness.Store.GetOperationsAsync(OwnerId)).Status);
+    }
+
+    [Fact]
     public async Task InitializeConflictAsync_MissingOperation_ShowsErrorAndBlocksSave()
     {
         var harness = new Harness();
@@ -418,7 +442,7 @@ public sealed class AccountProfileConflictTests
             updatedAt,
             TelegramUsername: "saved_tg",
             IsTelegramUsernameVerified: false,
-            MaxUsername: "saved_max");
+            MaxUsername: null);
 
     /// <summary>
     /// Собранный экран: сессия с парой, настоящий outbox в памяти и фальшивый API.

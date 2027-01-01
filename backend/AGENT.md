@@ -1131,15 +1131,17 @@ user responses and the barber card (`BarberProfileResponse`); verification code 
 projected.
 
 On update only (`User.UpdateProfile`, `BarberProfile.UpdateProfile`) the merged profile must keep
-at least one messenger username: `TelegramUsername` or `MaxUsername`. If both are absent after
-`null`/blank/new values are applied, the aggregate returns one cross-field validation error —
+exactly one messenger username: `TelegramUsername` or `MaxUsername` — not zero and not both. If
+both are absent or both are present after `null`/blank/new values are applied, the aggregate
+returns one cross-field validation error —
 `400 user.updateProfile.usernameRequired` or
 `400 barberProfile.updateProfile.usernameRequired`
-(`At least one of the Telegram or Max usernames must be set.`) — and changes nothing. Creation
+(`Exactly one of the Telegram or Max usernames must be set.`) — and changes nothing. Creation
 paths stay permissive and no migration is needed. The shared check lives in
 `Domain/Common/MessengerUsernames`; `UpdateUserProfileHandler.IsSameProfile` does not treat a
-profile without both usernames as a concurrency no-op, so a stale-version request that would
-leave both empty is rejected by the domain validation instead of returning `409`.
+profile whose merged usernames do not give exactly one as a concurrency no-op, so a stale-version
+request that would leave zero or both is rejected by the domain validation instead of returning
+`409`.
 
 Ownership verification (`/start` deep link from the bot):
 - `POST api/v1/users/me/telegram-verification` and

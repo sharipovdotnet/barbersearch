@@ -521,6 +521,36 @@ public class SyncHandlerTests
     }
 
     [Fact]
+    public async Task UpdateProfile_MismatchedVersion_WhenProfileHasBothUsernames_ReturnsValidationWithoutWrite()
+    {
+        var user = CreateUser("ivan_barber", "max_barber");
+        var repository = new FakeUserRepository();
+        repository.Add(user);
+        var handler = new UpdateUserProfileHandler(
+            repository,
+            new FakeCurrentUser(user.Id),
+            NullLogger<UpdateUserProfileHandler>.Instance);
+
+        var result = await handler.Handle(
+            new UpdateUserProfileCommand(
+                user.Id,
+                "First",
+                "Last",
+                null,
+                null,
+                user.UpdatedAt.AddMinutes(-1)),
+            CancellationToken.None);
+
+        Assert.True(result.IsFailure);
+        var error = Assert.Single(result.Error.Errors);
+        Assert.Equal("user.updateProfile.usernameRequired", error.Code);
+        Assert.Equal(0, repository.UpdateCallCount);
+        Assert.Equal("First", user.FirstName);
+        Assert.Equal("ivan_barber", user.TelegramUsername?.Value);
+        Assert.Equal("max_barber", user.MaxUsername?.Value);
+    }
+
+    [Fact]
     public async Task UpdateProfile_MatchingVersion_AppliesEdit()
     {
         var user = CreateUser("ivan_barber");

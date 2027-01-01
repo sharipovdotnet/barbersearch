@@ -64,9 +64,9 @@ public class BarberProfileTelegramUsernameTests
             additionalServices: [],
             telegramUsername: telegramUsername);
 
-    private static BarberProfile CreateVerifiedProfile()
+    private static BarberProfile CreateVerifiedProfile(string? maxUsername = null)
     {
-        var profile = CreateValidProfile(USERNAME, maxUsername: "max_barber");
+        var profile = CreateValidProfile(USERNAME, maxUsername: maxUsername);
         Assert.True(profile.IssueTelegramVerificationCode(ValidHash, ExpiresAt, Now).IsSuccess);
         Assert.True(profile.VerifyTelegramUsername(USERNAME, Now).IsSuccess);
 
@@ -226,7 +226,7 @@ public class BarberProfileTelegramUsernameTests
     public void UpdateProfile_WithBlankTelegramUsername_ClearsUsernameAndVerification(
         string telegramUsername)
     {
-        var profile = CreateVerifiedProfile();
+        var profile = CreateVerifiedProfile(maxUsername: "max_barber");
 
         var result = UpdateTelegramUsername(profile, telegramUsername);
 

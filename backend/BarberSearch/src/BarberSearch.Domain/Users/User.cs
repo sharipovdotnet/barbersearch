@@ -54,7 +54,7 @@ public class User : AggregateRoot
     private const string LAST_NAME_TOO_LONG_CODE = "user.lastName.tooLong";
 
     /// <summary>
-    /// Публичный код ошибки «не задано ни имени Telegram, ни имени MAX»; <c>400</c>.
+    /// Публичный код ошибки нарушения правила «ровно одно имя Telegram или MAX»; <c>400</c>.
     /// </summary>
     private const string USERNAME_REQUIRED_CODE = "user.updateProfile.usernameRequired";
 
@@ -394,8 +394,9 @@ public class User : AggregateRoot
     /// <c>400 user.updateProfile.maxUsername</c>.
     /// </para>
     /// <para>
-    /// Итоговый профиль обязан иметь хотя бы одно имя мессенджера: если после слияния
-    /// отсутствуют и <see cref="TelegramUsername"/>, и <see cref="MaxUsername"/>, операция
+    /// Итоговый профиль обязан иметь ровно одно имя мессенджера: если после слияния
+    /// отсутствуют оба имени или заданы и <see cref="TelegramUsername"/>, и
+    /// <see cref="MaxUsername"/>, операция
     /// возвращает <c>400 user.updateProfile.usernameRequired</c>. Ошибка относится ко всему
     /// профилю и не указывает одно поле.
     /// </para>
@@ -496,7 +497,7 @@ public class User : AggregateRoot
             }
         }
 
-        // Требование проверяется по итоговому состоянию после слияния. Если формат
+        // Требование «ровно одно имя» проверяется по итоговому состоянию после слияния. Если формат
         // присланного имени неверен, итоговое значение не определено — ошибку формата
         // уже дал разбор выше.
         if (telegramUsernameError is null && maxUsernameError is null)
@@ -505,13 +506,13 @@ public class User : AggregateRoot
                 ? parsedTelegramUsername
                 : TelegramUsername;
             var finalMaxUsername = maxUsernameProvided ? parsedMaxUsername : MaxUsername;
-            var usernameRequiredError = MessengerUsernames.RequiredError(
+            var usernameRuleError = MessengerUsernames.ExactlyOneError(
                 USERNAME_REQUIRED_CODE,
                 finalTelegramUsername,
                 finalMaxUsername);
-            if (usernameRequiredError is not null)
+            if (usernameRuleError is not null)
             {
-                errors.Add(usernameRequiredError);
+                errors.Add(usernameRuleError);
             }
         }
 

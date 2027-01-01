@@ -432,7 +432,7 @@ public sealed class TestApp : IAsyncDisposable
         DateTimeOffset? emailVerificationDeadline = null,
         string? telegramUsername = null)
     {
-        // Профиль обязан иметь хотя бы одно имя мессенджера при обновлении; сидируем
+        // Профиль обязан иметь ровно одно имя мессенджера при обновлении; сидируем
         // Telegram-имя по умолчанию, чтобы тесты правки профиля не зависели от него.
         telegramUsername ??= "tg_" + Guid.NewGuid().ToString("N")[..12];
 

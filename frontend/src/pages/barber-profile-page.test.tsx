@@ -384,7 +384,8 @@ describe('BarberProfilePage: чтение', () => {
 
 describe('BarberProfilePage: мутации', () => {
   it('сохраняет карточку: PUT, объявление и повторное чтение', async () => {
-    const profile = mockOwnProfile()
+    // Правка профиля требует ровно одно имя мессенджера: оставляем только Telegram.
+    const profile = mockOwnProfile({ ...testBarberProfile, maxUsername: null })
     let body: unknown = null
 
     server.use(
