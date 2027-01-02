@@ -30,6 +30,22 @@ export const notificationSettings = {
   botConfigured: true,
 } as const
 
+/** Клиентский Telegram по умолчанию: канал включён, бот настроен, чат не привязан. */
+export const clientTelegramSettings = {
+  telegramLinked: false,
+  telegramLinkedAt: null,
+  botConfigured: true,
+  notificationsEnabled: true,
+} as const
+
+/** Ответ выдачи кода привязки: 33 символа (`C` + 32 base32) и deep link на бота. */
+export const clientTelegramLink = {
+  code: 'CABCDEFGHIJKLMNOPQRSTUVWXYZ234567',
+  deepLink:
+    'https://t.me/barbersearch_bot?start=CABCDEFGHIJKLMNOPQRSTUVWXYZ234567',
+  expiresAt: '2026-11-07T09:10:00Z',
+} as const
+
 /**
  * Свой профиль барбера для кабинета: неподтверждённый (чтение работает до
  * верификации), с активной и скрытой услугой — так видно оба состояния прайса.
@@ -248,6 +264,16 @@ export const handlers = [
   http.get('/api/v1/barber/notification-settings', () =>
     HttpResponse.json(notificationSettings)
   ),
+  // Клиентский Telegram: по умолчанию чат не привязан, бот настроен, канал включён.
+  // Привязка, отвязка, `409`/`429`/`401` и выключенный канал собираются в тестах
+  // через `server.use`.
+  http.get('/api/v1/users/me/telegram', () =>
+    HttpResponse.json(clientTelegramSettings)
+  ),
+  http.post('/api/v1/users/me/telegram/link', () =>
+    HttpResponse.json(clientTelegramLink)
+  ),
+  http.post('/api/v1/users/me/telegram/unlink', () => noContent()),
   // Статистика мастера: экран всегда передаёт `from`/`to`/`compare` явно, поэтому
   // обработчик отдаёт фикстуру ровно за запрошенный период (кривой или слишком
   // длинный период — дефолт в 30 дней). Ошибки, `401` и пустые периоды собираются

@@ -263,6 +263,61 @@ public class NotificationSettingsHandlerTests
     }
 
     [Fact]
+    public async Task CreateTelegramLink_WhenAddHitsUniqueViolation_ReReadsRowAndUpdatesWithNewCode()
+    {
+        // Гонка первого запроса: победитель вставил строку между нашим чтением и AddAsync.
+        // Проигравший не должен отдавать 409: он перечитывает строку и выдаёт новый код.
+        var userId = Guid.CreateVersion7();
+        var settings = new FakeBarberNotificationSettingsRepository();
+        var winner = BarberNotificationSettings.CreateDefault(userId).Value;
+        settings.OnAdd = () => settings.Seed(winner);
+        var handler = new CreateTelegramLinkHandler(
+            settings,
+            new FakeCurrentUser(userId),
+            ConfiguredBot,
+            new FakeTimeProvider(Now));
+
+        var result = await handler.Handle(new CreateTelegramLinkCommand(), CancellationToken.None);
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal(1, settings.AddCalls);
+        Assert.Equal(1, settings.UpdateCalls);
+
+        var stored = Assert.Single(settings.All);
+        Assert.Same(winner, stored);
+        Assert.Equal(TelegramLinkCode.Hash(result.Value.Code), stored.TelegramLinkCodeHash);
+        Assert.Equal(result.Value.ExpiresAt, stored.TelegramLinkCodeExpiresAt);
+        Assert.False(stored.IsTelegramLinked);
+        Assert.Equal(
+            $"https://t.me/{BotUsername}?start={result.Value.Code}",
+            result.Value.DeepLink);
+    }
+
+    [Fact]
+    public async Task CreateTelegramLink_WhenAddHitsUniqueViolationAndRereadRowIsLinked_ReturnsConflict()
+    {
+        var userId = Guid.CreateVersion7();
+        var settings = new FakeBarberNotificationSettingsRepository();
+        var winner = BarberNotificationSettings.CreateDefault(userId).Value;
+        Assert.True(winner.LinkTelegram(4242, Now).IsSuccess);
+        settings.OnAdd = () => settings.Seed(winner);
+        var handler = new CreateTelegramLinkHandler(
+            settings,
+            new FakeCurrentUser(userId),
+            ConfiguredBot,
+            new FakeTimeProvider(Now));
+
+        var result = await handler.Handle(new CreateTelegramLinkCommand(), CancellationToken.None);
+
+        Assert.True(result.IsFailure);
+        Assert.Equal(ApiErrorCodes.Notification.TelegramAlreadyLinked, result.Error.Errors[0].Code);
+        Assert.Equal(ErrorType.CONFLICT, result.Error.Errors[0].Type);
+        Assert.Equal(1, settings.AddCalls);
+        Assert.Equal(0, settings.UpdateCalls);
+        Assert.True(winner.IsTelegramLinked);
+    }
+
+    [Fact]
     public async Task CreateTelegramLink_WithoutConfiguredBot_ReturnsConflict()
     {
         var userId = Guid.CreateVersion7();

@@ -4,6 +4,7 @@ using BarberSearch.Application.Bookings.BookingChangeEmail;
 using BarberSearch.Application.Common;
 using BarberSearch.Application.Push.BarberBooking;
 using BarberSearch.Application.Push.BookingStatus;
+using BarberSearch.Application.TelegramNotifications;
 using BarberSearch.Contracts.Common;
 using BarberSearch.Domain.Bookings;
 using CSharpFunctionalExtensions;
@@ -37,6 +38,7 @@ public class CancelBookingHandler : ICommandHandler<CancelBookingCommand>
     private readonly IBookingStatusPushNotifier _pushNotifier;
     private readonly IBarberBookingPushNotifier _barberPushNotifier;
     private readonly IBookingChangeEmailNotifier _emailNotifier;
+    private readonly IBookingTelegramNotifier _telegramNotifier;
     private readonly ILogger<CancelBookingHandler> _logger;
 
     public CancelBookingHandler(
@@ -46,6 +48,7 @@ public class CancelBookingHandler : ICommandHandler<CancelBookingCommand>
         IBookingStatusPushNotifier pushNotifier,
         IBarberBookingPushNotifier barberPushNotifier,
         IBookingChangeEmailNotifier emailNotifier,
+        IBookingTelegramNotifier telegramNotifier,
         ILogger<CancelBookingHandler> logger)
     {
         _repository = repository;
@@ -54,6 +57,7 @@ public class CancelBookingHandler : ICommandHandler<CancelBookingCommand>
         _pushNotifier = pushNotifier;
         _barberPushNotifier = barberPushNotifier;
         _emailNotifier = emailNotifier;
+        _telegramNotifier = telegramNotifier;
         _logger = logger;
     }
 
@@ -187,6 +191,16 @@ public class CancelBookingHandler : ICommandHandler<CancelBookingCommand>
             _logger,
             booking,
             cancelledByBarber: isBarberCancellation,
+            cancellationToken);
+
+        // Telegram-события: клиенту — по поверхности, мастеру — если отменил не он сам.
+        // Гейты поверхности и автора живут в уведомителе, здесь передаются оба признака.
+        await BookingTelegramNotify.NotifyStatusAsync(
+            _telegramNotifier,
+            _logger,
+            booking,
+            change,
+            isBarberCancellation,
             cancellationToken);
 
         // Письмо заменяет push тогда и только тогда, когда клиент отменил запись в том же

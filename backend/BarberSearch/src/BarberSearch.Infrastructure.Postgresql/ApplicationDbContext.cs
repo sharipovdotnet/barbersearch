@@ -19,6 +19,7 @@ using BarberSearch.Domain.Reviews;
 using BarberSearch.Domain.Salons;
 using BarberSearch.Domain.Specializations;
 using BarberSearch.Domain.SupportRequests;
+using BarberSearch.Domain.TelegramNotifications;
 using BarberSearch.Domain.TimeOffs;
 using BarberSearch.Domain.Users;
 using BarberSearch.Domain.WorkingSchedules;
@@ -81,6 +82,10 @@ public class ApplicationDbContext : DbContext
     // Push-напоминания клиенту и токены его устройств
     public DbSet<PushNotification> PushNotifications => Set<PushNotification>();
     public DbSet<PushDeviceToken> PushDeviceTokens => Set<PushDeviceToken>();
+
+    // Telegram-уведомления клиенту и мастеру и настройки клиентского чата
+    public DbSet<TelegramNotification> TelegramNotifications => Set<TelegramNotification>();
+    public DbSet<ClientTelegramSettings> ClientTelegramSettings => Set<ClientTelegramSettings>();
 
     // Вход по 4-значному коду: привязки устройств
     public DbSet<QuickSignInDevice> QuickSignInDevices => Set<QuickSignInDevice>();

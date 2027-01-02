@@ -25,6 +25,11 @@ public static class NotificationMessages
     public const string TELEGRAM_LINKED = "Готово! Напоминания будут приходить сюда.";
 
     /// <summary>
+    /// Ответ бота на успешную привязку клиентского чата Telegram.
+    /// </summary>
+    public const string TELEGRAM_CLIENT_LINKED = "Готово! Уведомления будут приходить сюда.";
+
+    /// <summary>
     /// Ответ бота, когда код привязки не найден или истёк.
     /// </summary>
     public const string TELEGRAM_LINK_CODE_EXPIRED = "Код устарел. Получите новый в кабинете.";
@@ -57,6 +62,16 @@ public static class NotificationMessages
     public const string NOTIFICATIONS_PATH = "/barber/notifications";
 
     /// <summary>
+    /// Путь личного кабинета клиента.
+    /// </summary>
+    public const string ACCOUNT_PATH = "/account";
+
+    /// <summary>
+    /// Путь кабинета мастера.
+    /// </summary>
+    public const string BARBER_PATH = "/barber";
+
+    /// <summary>
     /// Собирает ссылку в кабинет: публичный корень приложения плюс путь страницы.
     /// </summary>
     /// <remarks>
@@ -66,9 +81,29 @@ public static class NotificationMessages
     /// <param name="publicUrl">Публичный корень приложения из <c>App:PublicUrl</c>.</param>
     public static string CabinetUrl(string? publicUrl)
     {
+        return ComposeUrl(publicUrl, NOTIFICATIONS_PATH);
+    }
+
+    /// <summary>
+    /// Собирает ссылку в кабинет клиента: <c>{publicUrl}/account</c>.
+    /// </summary>
+    /// <param name="publicUrl">Публичный корень приложения из <c>App:PublicUrl</c>.</param>
+    public static string AccountUrl(string? publicUrl) => ComposeUrl(publicUrl, ACCOUNT_PATH);
+
+    /// <summary>
+    /// Собирает ссылку в кабинет мастера: <c>{publicUrl}/barber</c>.
+    /// </summary>
+    /// <param name="publicUrl">Публичный корень приложения из <c>App:PublicUrl</c>.</param>
+    public static string BarberUrl(string? publicUrl) => ComposeUrl(publicUrl, BARBER_PATH);
+
+    /// <summary>
+    /// Собирает публичный адрес из корня и пути; пустой корень даёт относительный путь.
+    /// </summary>
+    private static string ComposeUrl(string? publicUrl, string path)
+    {
         var root = publicUrl?.Trim().TrimEnd('/');
 
-        return string.IsNullOrEmpty(root) ? NOTIFICATIONS_PATH : root + NOTIFICATIONS_PATH;
+        return string.IsNullOrEmpty(root) ? path : root + path;
     }
 
     /// <summary>

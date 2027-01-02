@@ -5,6 +5,7 @@ using BarberSearch.Application.Common;
 using BarberSearch.Application.Push.BarberBooking;
 using BarberSearch.Application.Push.BookingCreated;
 using BarberSearch.Application.Salons;
+using BarberSearch.Application.TelegramNotifications;
 using BarberSearch.Application.Users;
 using BarberSearch.Contracts.BarberProfiles.GetBarberSlots;
 using BarberSearch.Contracts.Common;
@@ -99,6 +100,11 @@ namespace BarberSearch.Application.Bookings.CreateBooking;
 /// получателя), а сбой постановки в очередь не роняет создание — бронь важнее уведомления,
 /// поэтому ошибка только логируется предупреждением с идентификатором брони.
 /// </para>
+/// <para>
+/// Telegram-события ставятся <b>после коммита</b> брони (в отличие от push внутри транзакции),
+/// чтобы новая очередь не могла отравить транзакцию записи. Сбой постановки логируется
+/// предупреждением и не меняет результат команды; идемпотентный повтор события не создаёт.
+/// </para>
 /// </remarks>
 public class CreateBookingHandler : ICommandHandler<Guid, CreateBookingCommand>
 {
@@ -120,6 +126,7 @@ public class CreateBookingHandler : ICommandHandler<Guid, CreateBookingCommand>
     private readonly ICurrentUser _currentUser;
     private readonly IBookingCreatedPushNotifier _pushNotifier;
     private readonly IBarberBookingPushNotifier _barberPushNotifier;
+    private readonly IBookingTelegramNotifier _telegramNotifier;
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<CreateBookingHandler> _logger;
 
@@ -132,6 +139,7 @@ public class CreateBookingHandler : ICommandHandler<Guid, CreateBookingCommand>
         ICurrentUser currentUser,
         IBookingCreatedPushNotifier pushNotifier,
         IBarberBookingPushNotifier barberPushNotifier,
+        IBookingTelegramNotifier telegramNotifier,
         TimeProvider timeProvider,
         ILogger<CreateBookingHandler> logger)
     {
@@ -143,6 +151,7 @@ public class CreateBookingHandler : ICommandHandler<Guid, CreateBookingCommand>
         _currentUser = currentUser;
         _pushNotifier = pushNotifier;
         _barberPushNotifier = barberPushNotifier;
+        _telegramNotifier = telegramNotifier;
         _timeProvider = timeProvider;
         _logger = logger;
     }
@@ -288,6 +297,8 @@ public class CreateBookingHandler : ICommandHandler<Guid, CreateBookingCommand>
         // поэтому транзакционная проверка здесь — основная защита (R-02).
         Failure? addFailure = null;
         var returnedExistingInsideLock = false;
+        Booking? createdBooking = null;
+        var createdByBarber = false;
 
         var created = await _unitOfWork.ExecuteAsync<Guid>(async ct =>
         {
@@ -652,7 +663,8 @@ public class CreateBookingHandler : ICommandHandler<Guid, CreateBookingCommand>
             // коммитятся вместе. Клиентское событие и событие мастеру — разные получатели
             // и разные тексты, поэтому это две строки. Сбой уведомления не должен откатывать
             // бронь — см. NotifyBookingCreatedAsync и BarberBookingPush.
-            var createdByBarber = command.CustomerId is not null || hasGuestContact;
+            createdByBarber = command.CustomerId is not null || hasGuestContact;
+            createdBooking = booking.Value;
 
             await NotifyBookingCreatedAsync(booking.Value, createdByBarber, ct);
 
@@ -671,6 +683,18 @@ public class CreateBookingHandler : ICommandHandler<Guid, CreateBookingCommand>
             if (!returnedExistingInsideLock)
             {
                 _logger.LogInformation("Booking {BookingId} has been created.", created.Value);
+
+                // Telegram ставится после коммита: сбой новой очереди не отравляет транзакцию
+                // брони. Идемпотентный повтор (и гонка с ним) сюда не попадает — только новая бронь.
+                if (createdBooking is { } bookingValue)
+                {
+                    await BookingTelegramNotify.NotifyCreatedAsync(
+                        _telegramNotifier,
+                        _logger,
+                        bookingValue,
+                        createdByBarber,
+                        cancellationToken);
+                }
             }
 
             return created.Value;

@@ -2,6 +2,7 @@ using System.Globalization;
 using Asp.Versioning.ApiExplorer;
 using BarberSearch.Application.Notifications;
 using BarberSearch.Application.QuickSignIn;
+using BarberSearch.Application.TelegramNotifications;
 using BarberSearch.Infrastructure.Email;
 using BarberSearch.Infrastructure.Geocoding;
 using BarberSearch.Infrastructure.Push;
@@ -15,6 +16,7 @@ using BarberSearch.Web.Notifications;
 using BarberSearch.Web.Push;
 using BarberSearch.Web.Support;
 using BarberSearch.Web.Sync;
+using BarberSearch.Web.Telegram;
 using BarberSearch.Web.Versioning;
 using BarberSearch.Infrastructure.Storage;
 using Serilog;
@@ -147,6 +149,16 @@ try
     // у того же экземпляра, а не создаёт второй фоновый сервис.
     builder.Services.AddSingleton<PushDispatchService>();
     builder.Services.AddHostedService(sp => sp.GetRequiredService<PushDispatchService>());
+
+    // Telegram-уведомления клиенту и мастеру: флаг, интервал, пачка, попытки и ретенция уже
+    // проверены StartupSettings. Секреты бота сюда не входят: настроенность канала приходит
+    // через ITelegramBot, пустой бот — штатное выключенное состояние, а не падение старта.
+    builder.Services.AddSingleton(startup.TelegramNotifications);
+
+    // Воркер Telegram. Тот же приём с синглтоном: интеграционный тест вызывает RunTickAsync
+    // у того же экземпляра, а не создаёт второй фоновый сервис.
+    builder.Services.AddSingleton<TelegramDispatchService>();
+    builder.Services.AddHostedService(sp => sp.GetRequiredService<TelegramDispatchService>());
 
     // Ключи Data Protection лежат на постоянном томе и общие для всех инстансов.
     builder.Services.AddPersistentDataProtection(startup.DataProtection);

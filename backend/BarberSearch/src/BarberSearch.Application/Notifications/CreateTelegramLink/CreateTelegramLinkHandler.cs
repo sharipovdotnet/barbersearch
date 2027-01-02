@@ -23,10 +23,20 @@ namespace BarberSearch.Application.Notifications.CreateTelegramLink;
 /// смена чата не входит в этот срез, сначала нужно отвязать текущий. Ненастроенный бот —
 /// <c>409 notification.telegram.notConfigured</c>, а не ссылка на несуществующего бота.
 /// </para>
+/// <para>
+/// Гонка первого запроса: два параллельных запроса не находят строку и оба пытаются вставить
+/// настройки. Проигравший получает <c>notificationSettings.add.uniqueViolation</c>,
+/// перечитывает строку победителя и выдаёт в неё новый код (прежний код проигравшего не был
+/// сохранён), а не отвечает <c>409</c>. Если победитель уже успел привязать чат, это штатный
+/// <c>409 notification.telegram.alreadyLinked</c>.
+/// </para>
 /// </remarks>
 public sealed class CreateTelegramLinkHandler
     : ICommandHandler<TelegramLinkResponse, CreateTelegramLinkCommand>
 {
+    private const string ALREADY_LINKED_MESSAGE =
+        "The Telegram chat is already linked to these notification settings.";
+
     private readonly IBarberNotificationSettingsRepository _settings;
     private readonly ICurrentUser _currentUser;
     private readonly ITelegramBot _telegramBot;
@@ -93,11 +103,78 @@ public sealed class CreateTelegramLinkHandler
 
         if (settings.IsTelegramLinked)
         {
-            return new Failure(Error.Conflict(
-                ApiErrorCodes.Notification.TelegramAlreadyLinked,
-                "The Telegram chat is already linked to these notification settings."));
+            return AlreadyLinked();
         }
 
+        var issued = IssueCode(settings);
+        if (issued.IsFailure)
+        {
+            return issued.Error;
+        }
+
+        if (!isNew)
+        {
+            var updated = await _settings.UpdateAsync(settings, cancellationToken);
+            if (updated.IsFailure)
+            {
+                return updated.Error;
+            }
+
+            return BuildResponse(issued.Value);
+        }
+
+        var saved = await _settings.AddAsync(settings, cancellationToken);
+        if (saved.IsSuccess)
+        {
+            return BuildResponse(issued.Value);
+        }
+
+        if (!IsAddUniqueViolation(saved.Error))
+        {
+            return saved.Error;
+        }
+
+        // Гонка первого запроса: строку уже создал параллельный запрос. Проигравший
+        // перечитывает победителя и выпускает в него новый код — код, выданный до AddAsync,
+        // не сохранён и повторно не используется.
+        var reread = await _settings.FindByUserIdAsync(userId.Value, cancellationToken);
+        if (reread.IsFailure)
+        {
+            return reread.Error;
+        }
+
+        if (reread.Value is null)
+        {
+            return saved.Error;
+        }
+
+        settings = reread.Value;
+
+        if (settings.IsTelegramLinked)
+        {
+            return AlreadyLinked();
+        }
+
+        var reissued = IssueCode(settings);
+        if (reissued.IsFailure)
+        {
+            return reissued.Error;
+        }
+
+        var overwritten = await _settings.UpdateAsync(settings, cancellationToken);
+        if (overwritten.IsFailure)
+        {
+            return overwritten.Error;
+        }
+
+        return BuildResponse(reissued.Value);
+    }
+
+    /// <summary>
+    /// Генерирует новый код и кладёт его хеш со сроком в настройки.
+    /// </summary>
+    private Result<IssuedTelegramCode, Failure> IssueCode(BarberNotificationSettings settings)
+    {
         var code = TelegramLinkCode.Generate();
         var expiresAt = _timeProvider
             .GetUtcNow()
@@ -109,14 +186,32 @@ public sealed class CreateTelegramLinkHandler
             return issued.Error;
         }
 
-        var saved = isNew
-            ? await _settings.AddAsync(settings, cancellationToken)
-            : await _settings.UpdateAsync(settings, cancellationToken);
-        if (saved.IsFailure)
-        {
-            return saved.Error;
-        }
-
-        return new TelegramLinkResponse(code, _telegramBot.BuildDeepLink(code), expiresAt);
+        return new IssuedTelegramCode(code, expiresAt);
     }
+
+    /// <summary>
+    /// Собирает ответ по уже сохранённому коду.
+    /// </summary>
+    private TelegramLinkResponse BuildResponse(IssuedTelegramCode issued)
+        => new(issued.Code, _telegramBot.BuildDeepLink(issued.Code), issued.ExpiresAt);
+
+    /// <summary>
+    /// Конфликт «чат уже привязан».
+    /// </summary>
+    private static Failure AlreadyLinked()
+        => new(Error.Conflict(
+            ApiErrorCodes.Notification.TelegramAlreadyLinked,
+            ALREADY_LINKED_MESSAGE));
+
+    /// <summary>
+    /// Отличает гонку первичного ключа от остальных ошибок сохранения.
+    /// </summary>
+    private static bool IsAddUniqueViolation(Failure failure)
+        => failure.Errors.Any(
+            error => error.Code == ApiErrorCodes.NotificationSettings.AddUniqueViolation);
+
+    /// <summary>
+    /// Выданный, но ещё не сохранённый код и его срок.
+    /// </summary>
+    private readonly record struct IssuedTelegramCode(string Code, DateTimeOffset ExpiresAt);
 }

@@ -329,6 +329,13 @@
                     </VerticalStackLayout>
                 </Border>
 
+                <!--
+                    Привязка Telegram: общий блок с «Уведомлениями» мастера. Состояние —
+                    свойство Telegram, собственного ViewModel у карточки нет; без зависимости
+                    карточка скрыта сама.
+                -->
+                <controls:TelegramLinkView BindingContext="{Binding Telegram}" />
+
             </VerticalStackLayout>
         </ScrollView>
 

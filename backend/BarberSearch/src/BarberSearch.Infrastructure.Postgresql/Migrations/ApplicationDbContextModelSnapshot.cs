@@ -2028,6 +2028,147 @@ namespace BarberSearch.Infrastructure.Postgresql.Migrations
                         });
                 });
 
+            modelBuilder.Entity("BarberSearch.Domain.TelegramNotifications.ClientTelegramSettings", b =>
+                {
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.Property<long?>("TelegramChatId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("telegram_chat_id");
+
+                    b.Property<DateTimeOffset?>("TelegramLinkCodeExpiresAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("telegram_link_code_expires_at");
+
+                    b.Property<string>("TelegramLinkCodeHash")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("telegram_link_code_hash");
+
+                    b.Property<DateTimeOffset?>("TelegramLinkedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("telegram_linked_at");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("UserId")
+                        .HasName("pk_client_telegram_settings");
+
+                    b.HasIndex("TelegramChatId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_client_telegram_settings_telegram_chat_id")
+                        .HasFilter("telegram_chat_id IS NOT NULL");
+
+                    b.HasIndex("TelegramLinkCodeHash")
+                        .IsUnique()
+                        .HasDatabaseName("ux_client_telegram_settings_telegram_link_code_hash")
+                        .HasFilter("telegram_link_code_hash IS NOT NULL");
+
+                    b.ToTable("client_telegram_settings", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_client_telegram_settings_telegram_code_hash", "telegram_link_code_hash IS NULL OR char_length(telegram_link_code_hash) = 64");
+
+                            t.HasCheckConstraint("ck_client_telegram_settings_telegram_code_pair", "(telegram_link_code_hash IS NULL) = (telegram_link_code_expires_at IS NULL)");
+                        });
+                });
+
+            modelBuilder.Entity("BarberSearch.Domain.TelegramNotifications.TelegramNotification", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("BarberName")
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)")
+                        .HasColumnName("barber_name");
+
+                    b.Property<Guid>("BookingId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("booking_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("Delivery")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("delivery");
+
+                    b.Property<int>("DeliveryAttempts")
+                        .HasColumnType("integer")
+                        .HasColumnName("delivery_attempts");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("kind");
+
+                    b.Property<string>("LastError")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("last_error");
+
+                    b.Property<DateTimeOffset?>("NextAttemptAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("next_attempt_at");
+
+                    b.Property<string>("SalonName")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("salon_name");
+
+                    b.Property<string>("SalonTimeZoneId")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("salon_time_zone_id");
+
+                    b.Property<string>("ServiceName")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("service_name");
+
+                    b.Property<DateTimeOffset>("StartAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("start_at");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_telegram_notifications");
+
+                    b.HasIndex("CreatedAt")
+                        .HasDatabaseName("ix_telegram_notifications_dispatch")
+                        .HasFilter("delivery = 'Pending' AND delivery_attempts < 5");
+
+                    b.HasIndex("UserId")
+                        .HasDatabaseName("ix_telegram_notifications_user_id");
+
+                    b.HasIndex("BookingId", "Kind", "StartAt")
+                        .IsUnique()
+                        .HasDatabaseName("ux_telegram_notifications_booking_id");
+
+                    b.ToTable("telegram_notifications", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_telegram_notifications_delivery", "delivery IN ('Pending', 'Sent', 'Skipped', 'Failed')");
+
+                            t.HasCheckConstraint("ck_telegram_notifications_delivery_attempts", "delivery_attempts BETWEEN 0 AND 5");
+
+                            t.HasCheckConstraint("ck_telegram_notifications_kind", "kind IN ('Reminder', 'BookingCreatedByCustomer', 'BookingCreatedByBarber', 'BookingConfirmed', 'BookingCancelledByBarber', 'BookingRescheduledByBarber', 'BookingCancelledByCustomer', 'BookingRescheduledByCustomer', 'BarberBookingCreated', 'BarberBookingCancelled')");
+                        });
+                });
+
             modelBuilder.Entity("BarberSearch.Domain.TimeOffs.TimeOff", b =>
                 {
                     b.Property<Guid>("Id")
@@ -2918,6 +3059,26 @@ namespace BarberSearch.Infrastructure.Postgresql.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_support_requests_users_user_id");
+                });
+
+            modelBuilder.Entity("BarberSearch.Domain.TelegramNotifications.ClientTelegramSettings", b =>
+                {
+                    b.HasOne("BarberSearch.Domain.Users.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_client_telegram_settings_users_user_id");
+                });
+
+            modelBuilder.Entity("BarberSearch.Domain.TelegramNotifications.TelegramNotification", b =>
+                {
+                    b.HasOne("BarberSearch.Domain.Users.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_telegram_notifications_users_user_id");
                 });
 
             modelBuilder.Entity("BarberSearch.Domain.TimeOffs.TimeOff", b =>

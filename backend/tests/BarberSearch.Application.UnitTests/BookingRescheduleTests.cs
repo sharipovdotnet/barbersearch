@@ -113,11 +113,13 @@ public class BookingRescheduleTests
         var bookings = AddBooking(booking);
         var push = new FakeBookingStatusPushNotifier();
         var email = new FakeBookingChangeEmailNotifier();
+        var telegram = new FakeBookingTelegramNotifier();
         var handler = CreateHandler(
             bookings,
             salon,
             pushNotifier: push,
-            emailNotifier: email);
+            emailNotifier: email,
+            telegramNotifier: telegram);
         var first = await handler.Handle(
             new RescheduleBookingCommand(booking.Id, FreeSlot, "move-key"),
             CancellationToken.None);
@@ -125,6 +127,7 @@ public class BookingRescheduleTests
         Assert.Equal(1, bookings.UpdateCalls);
         Assert.Equal(1, push.Calls);
         Assert.Equal(1, email.RescheduledCalls);
+        Assert.Equal(1, telegram.StatusCalls);
 
         if (terminalStatus == BookingStatus.Cancelled)
         {
@@ -147,6 +150,7 @@ public class BookingRescheduleTests
         Assert.Equal(1, bookings.UpdateCalls);
         Assert.Equal(1, push.Calls);
         Assert.Equal(1, email.RescheduledCalls);
+        Assert.Equal(1, telegram.StatusCalls);
         Assert.Equal(updatedAtBeforeRepeat, booking.UpdatedAt);
     }
 
@@ -279,7 +283,12 @@ public class BookingRescheduleTests
         var booking = CreateBooking(salon.Id);
         var bookings = AddBooking(booking);
         var push = new FakeBookingStatusPushNotifier();
-        var handler = CreateHandler(bookings, salon, pushNotifier: push);
+        var telegram = new FakeBookingTelegramNotifier();
+        var handler = CreateHandler(
+            bookings,
+            salon,
+            pushNotifier: push,
+            telegramNotifier: telegram);
 
         var result = await handler.Handle(
             new RescheduleBookingCommand(
@@ -293,6 +302,7 @@ public class BookingRescheduleTests
         Assert.Equal(BookingStart, booking.StartAt);
         Assert.Equal(0, bookings.UpdateCalls);
         Assert.Equal(0, push.Calls);
+        Assert.Equal(0, telegram.Calls);
     }
 
     [Fact]
@@ -626,6 +636,60 @@ public class BookingRescheduleTests
     }
 
     [Fact]
+    public async Task Handle_WhenTelegramFails_StillSucceeds()
+    {
+        var salon = CreateSalon();
+        var booking = CreateBooking(salon.Id);
+        var bookings = AddBooking(booking);
+        var telegram = new FakeBookingTelegramNotifier
+        {
+            Failure = new Failure(Error.Failure(
+                "internal.database",
+                "The Telegram notification could not be saved."))
+        };
+        var handler = CreateHandler(
+            bookings,
+            salon,
+            currentUser: new FakeCurrentUser(BarberUserId),
+            telegramNotifier: telegram);
+
+        var result = await handler.Handle(
+            new RescheduleBookingCommand(booking.Id, FreeSlot),
+            CancellationToken.None);
+
+        // Telegram-сбой не откатывает уже сохранённый перенос.
+        Assert.True(result.IsSuccess);
+        Assert.Equal(FreeSlot, booking.StartAt);
+        Assert.Equal(1, bookings.UpdateCalls);
+        Assert.Equal(1, telegram.StatusCalls);
+    }
+
+    [Fact]
+    public async Task Handle_WhenTelegramThrows_StillSucceeds()
+    {
+        var salon = CreateSalon();
+        var booking = CreateBooking(salon.Id);
+        var bookings = AddBooking(booking);
+        var telegram = new FakeBookingTelegramNotifier
+        {
+            Exception = new InvalidOperationException("Telegram transport failed")
+        };
+        var handler = CreateHandler(
+            bookings,
+            salon,
+            currentUser: new FakeCurrentUser(BarberUserId),
+            telegramNotifier: telegram);
+
+        var result = await handler.Handle(
+            new RescheduleBookingCommand(booking.Id, FreeSlot),
+            CancellationToken.None);
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal(FreeSlot, booking.StartAt);
+        Assert.Equal(1, telegram.StatusCalls);
+    }
+
+    [Fact]
     public async Task Handle_GuestBooking_CustomerIsForbidden()
     {
         var salon = CreateSalon();
@@ -953,7 +1017,8 @@ public class BookingRescheduleTests
         IReadOnlyList<TimeOffInterval>? timeOffs = null,
         int bufferMinutes = 0,
         FakeBookingStatusPushNotifier? pushNotifier = null,
-        IBookingChangeEmailNotifier? emailNotifier = null)
+        IBookingChangeEmailNotifier? emailNotifier = null,
+        FakeBookingTelegramNotifier? telegramNotifier = null)
     {
         salons ??= CreateSalons(salon);
         profiles ??= CreateProfiles(
@@ -971,6 +1036,7 @@ public class BookingRescheduleTests
             currentUser ?? new FakeCurrentUser(ClientId),
             pushNotifier ?? new FakeBookingStatusPushNotifier(),
             emailNotifier ?? new FakeBookingChangeEmailNotifier(),
+            telegramNotifier ?? new FakeBookingTelegramNotifier(),
             new FakeTimeProvider(now ?? Now),
             NullLogger<RescheduleBookingHandler>.Instance);
     }

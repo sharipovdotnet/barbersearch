@@ -14,7 +14,10 @@ namespace BarberSearch.Contracts.Notifications.CreateTelegramLink;
 /// клиент не должен кэшировать ответ дольше, чем до <see cref="ExpiresAt"/>.
 /// </para>
 /// </remarks>
-/// <param name="Code">Одноразовый код привязки (32 символа base32).</param>
+/// <param name="Code">
+/// Одноразовый код привязки: 32 символа base32 для барберского чата или 33 символа с
+/// префиксом <c>C</c> для клиентского. Клиент различает их по длине и префиксу.
+/// </param>
 /// <param name="DeepLink">Ссылка <c>https://t.me/{bot}?start={code}</c>.</param>
 /// <param name="ExpiresAt">Срок действия кода в UTC.</param>
 public record TelegramLinkResponse(

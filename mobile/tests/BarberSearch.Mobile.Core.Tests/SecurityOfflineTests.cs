@@ -2,12 +2,14 @@ using System.Net;
 using BarberSearch.Contracts.Auth.Login;
 using BarberSearch.Contracts.Auth.Me;
 using BarberSearch.Contracts.Auth.Register;
+using BarberSearch.Contracts.Notifications.CreateTelegramLink;
 using BarberSearch.Contracts.Users.Me;
 using BarberSearch.Domain.Common;
 using BarberSearch.Domain.Users;
 using BarberSearch.Mobile.Core.Api;
 using BarberSearch.Mobile.Core.Api.Account;
 using BarberSearch.Mobile.Core.Api.Auth;
+using BarberSearch.Mobile.Core.Api.Telegram;
 using BarberSearch.Mobile.Core.Auth;
 using BarberSearch.Mobile.Core.Auth.QuickSignIn;
 using BarberSearch.Mobile.Core.Offline;
@@ -136,6 +138,26 @@ public sealed class SecurityOfflineTests
         Assert.False(harness.ViewModel.HasOfflineNotice);
         Assert.True(harness.Session.IsAuthenticated);
         Assert.Equal(1, harness.AccountApi.ProfileCalls);
+    }
+
+    [Fact]
+    public async Task InitializeAsync_OfflineWithCachedProfile_TelegramShowsNetworkError()
+    {
+        var harness = new Harness(online: false);
+        await harness.Cache.WriteAsync(ProfileKey, ProfileOf());
+
+        harness.TelegramApi.State = _ =>
+            Task.FromException<TelegramLinkState>(new HttpRequestException("offline"));
+
+        await harness.ViewModel.InitializeAsync();
+
+        // Профиль из кэша показывает карточки, а состояние Telegram без сети — свою ошибку:
+        // кэша у канала нет, и выдумывать «не подключён» нельзя.
+        Assert.True(harness.ViewModel.ShowContent);
+        Assert.NotNull(harness.ViewModel.Telegram);
+        Assert.True(harness.ViewModel.Telegram!.ShowLoadError);
+        Assert.Equal(NetworkText, harness.ViewModel.Telegram.LoadError);
+        Assert.False(harness.ViewModel.Telegram.HasLoaded);
     }
 
     [Fact]
@@ -387,7 +409,8 @@ public sealed class SecurityOfflineTests
                 AuthApi,
                 Session,
                 quickSignIn,
-                offline: useOfflineReader ? reader : null);
+                offline: useOfflineReader ? reader : null,
+                telegramApi: TelegramApi);
         }
 
         public FixedTimeProvider Clock { get; }
@@ -404,7 +427,28 @@ public sealed class SecurityOfflineTests
 
         public FakeAuthApi AuthApi { get; } = new();
 
+        public FakeClientTelegramApi TelegramApi { get; } = new();
+
         public SecurityViewModel ViewModel { get; }
+    }
+
+    /// <summary>
+    /// Подменённый клиент привязки Telegram: экран только читает состояние.
+    /// </summary>
+    private sealed class FakeClientTelegramApi : IClientTelegramApi
+    {
+        public Func<CancellationToken, Task<TelegramLinkState>> State { get; set; } =
+            static _ => Task.FromResult(new TelegramLinkState(false, null, true, true));
+
+        public Task<TelegramLinkState> GetStateAsync(CancellationToken cancellationToken = default) =>
+            State(cancellationToken);
+
+        public Task<TelegramLinkResponse> CreateLinkAsync(
+            CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException("Экран безопасности не проверяет выдачу кода Telegram.");
+
+        public Task UnlinkAsync(CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException("Экран безопасности не проверяет отвязку Telegram.");
     }
 
     /// <summary>

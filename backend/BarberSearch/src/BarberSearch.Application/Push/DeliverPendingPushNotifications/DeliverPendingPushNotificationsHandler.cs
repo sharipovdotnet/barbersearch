@@ -1,6 +1,7 @@
 using BarberSearch.Application.Abstractions;
 using BarberSearch.Application.BarberRequests;
 using BarberSearch.Application.Bookings;
+using BarberSearch.Application.Notifications;
 using BarberSearch.Contracts.Common;
 using BarberSearch.Domain.BarberRequests;
 using BarberSearch.Domain.Bookings;
@@ -80,41 +81,6 @@ using BookingStatus = BarberSearch.Domain.Bookings.BookingStatus;
 public sealed class DeliverPendingPushNotificationsHandler
     : ICommandHandler<DeliverPendingPushNotificationsResult, DeliverPendingPushNotificationsCommand>
 {
-    /// <summary>
-    /// Причина пропуска «визит больше не подтверждён» — только для напоминания.
-    /// </summary>
-    private const string BOOKING_NOT_CONFIRMED_REASON = "booking is not confirmed";
-
-    /// <summary>
-    /// Причина пропуска «событие создания относится к удалённой брони».
-    /// </summary>
-    private const string BOOKING_DELETED_REASON = "booking was deleted";
-
-    /// <summary>
-    /// Причина пропуска «бронь отменена после создания события».
-    /// </summary>
-    private const string BOOKING_CANCELLED_REASON = "booking is cancelled";
-
-    /// <summary>
-    /// Причина пропуска «бронь больше не отменена» — только для события отмены.
-    /// </summary>
-    private const string BOOKING_NOT_CANCELLED_REASON = "booking is not cancelled";
-
-    /// <summary>
-    /// Причина пропуска «визит больше не активен» — для события переноса.
-    /// </summary>
-    private const string BOOKING_NOT_ACTIVE_REASON = "booking is not active";
-
-    /// <summary>
-    /// Причина пропуска «визит перенесли после создания уведомления».
-    /// </summary>
-    private const string RESCHEDULED_REASON = "booking was rescheduled";
-
-    /// <summary>
-    /// Причина пропуска «время визита уже наступило».
-    /// </summary>
-    private const string WINDOW_CLOSED_REASON = "window closed";
-
     /// <summary>
     /// Причина пропуска «заявка на мастера удалена после создания уведомления».
     /// </summary>
@@ -453,103 +419,19 @@ public sealed class DeliverPendingPushNotificationsHandler
         if (notification.BookingId is not { } bookingId
             || notification.StartAt is not { } startAt)
         {
-            return Result.Success<string?, Failure>(BOOKING_DELETED_REASON);
+            return Result.Success<string?, Failure>(
+                BookingNotificationPolicy.BOOKING_DELETED_REASON);
         }
 
-        var bookingResult = await _bookings.GetByIdAsync(bookingId, cancellationToken);
-
-        switch (notification.Kind)
-        {
-            case PushNotificationKind.Reminder:
-                if (bookingResult.IsFailure
-                    || bookingResult.Value.Status != BookingStatus.Confirmed)
-                {
-                    return Result.Success<string?, Failure>(BOOKING_NOT_CONFIRMED_REASON);
-                }
-
-                break;
-
-            case PushNotificationKind.BookingCreatedByCustomer:
-            case PushNotificationKind.BookingCreatedByBarber:
-            case PushNotificationKind.BarberBookingCreated:
-                if (bookingResult.IsFailure)
-                {
-                    return Result.Success<string?, Failure>(BOOKING_DELETED_REASON);
-                }
-
-                if (bookingResult.Value.Status == BookingStatus.Cancelled)
-                {
-                    return Result.Success<string?, Failure>(BOOKING_CANCELLED_REASON);
-                }
-
-                break;
-
-            case PushNotificationKind.BookingConfirmed:
-                if (bookingResult.IsFailure)
-                {
-                    return Result.Success<string?, Failure>(BOOKING_DELETED_REASON);
-                }
-
-                if (bookingResult.Value.Status != BookingStatus.Confirmed)
-                {
-                    return Result.Success<string?, Failure>(BOOKING_NOT_CONFIRMED_REASON);
-                }
-
-                break;
-
-            case PushNotificationKind.BookingCancelledByBarber:
-            case PushNotificationKind.BookingCancelledByCustomer:
-            case PushNotificationKind.BarberBookingCancelled:
-                if (bookingResult.IsFailure)
-                {
-                    return Result.Success<string?, Failure>(BOOKING_DELETED_REASON);
-                }
-
-                if (bookingResult.Value.Status != BookingStatus.Cancelled)
-                {
-                    return Result.Success<string?, Failure>(BOOKING_NOT_CANCELLED_REASON);
-                }
-
-                break;
-
-            case PushNotificationKind.BookingRescheduledByBarber:
-            case PushNotificationKind.BookingRescheduledByCustomer:
-                if (bookingResult.IsFailure)
-                {
-                    return Result.Success<string?, Failure>(BOOKING_DELETED_REASON);
-                }
-
-                if (bookingResult.Value.Status
-                    is BookingStatus.Cancelled
-                    or BookingStatus.Completed
-                    or BookingStatus.NoShow)
-                {
-                    return Result.Success<string?, Failure>(BOOKING_NOT_ACTIVE_REASON);
-                }
-
-                break;
-
-            default:
-                throw new ArgumentOutOfRangeException(
-                    nameof(notification),
-                    notification.Kind,
-                    "Unsupported push notification kind.");
-        }
-
-        // Перенос и закрытое окно общие для всех видов: снимок StartAt — это повод, а не
-        // текущее состояние визита. Для переноса он же отсекает устаревшее событие, когда
-        // визит уже перенесли ещё раз.
-        if (bookingResult.Value.StartAt != startAt)
-        {
-            return Result.Success<string?, Failure>(RESCHEDULED_REASON);
-        }
-
-        if (now >= startAt)
-        {
-            return Result.Success<string?, Failure>(WINDOW_CLOSED_REASON);
-        }
-
-        return Result.Success<string?, Failure>(null);
+        // Правило перепроверки общее с Telegram (BookingNotificationPolicy): причины не
+        // должны разойтись между каналами.
+        return await BookingNotificationPolicy.ResolveSkipReasonAsync(
+            notification.Kind,
+            bookingId,
+            startAt,
+            now,
+            _bookings,
+            cancellationToken);
     }
 
     /// <summary>

@@ -52,21 +52,6 @@ public interface IBarberNotificationSettingsRepository
         CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Привязан ли чат Telegram к другому барберу.
-    /// </summary>
-    /// <remarks>
-    /// Проверка перед привязкой: один чат — один кабинет. Окончательная защита — уникальный
-    /// индекс по <c>telegram_chat_id</c>, предпроверка лишь даёт понятный ответ вместо <c>500</c>.
-    /// </remarks>
-    /// <param name="chatId">Идентификатор чата из обновления Telegram.</param>
-    /// <param name="exceptUserId">Владелец настроек, который привязывает чат; его строка не считается.</param>
-    /// <param name="cancellationToken">Токен отмены.</param>
-    Task<Result<bool, Failure>> IsChatLinkedToAnotherUserAsync(
-        long chatId,
-        Guid exceptUserId,
-        CancellationToken cancellationToken = default);
-
-    /// <summary>
     /// Добавляет настройки по умолчанию. Повтор по первичному ключу — <c>Error.Conflict</c>
     /// с кодом <c>notificationSettings.add.uniqueViolation</c>.
     /// </summary>

@@ -178,6 +178,10 @@ public sealed partial class SecurityViewModel : ObservableObject, IPinSetupOwner
     /// Офлайн-чтение профиля; <c>null</c> — прежнее поведение без кэша. Параметр необязательный
     /// и стоит последним, чтобы существующие вызовы (DI и тесты) не менялись.
     /// </param>
+    /// <param name="telegramApi">
+    /// Привязка Telegram-чата клиента; <c>null</c> — карточки нет. Необязательный параметр в
+    /// конце: прежние вызовы (DI и тесты) собираются как раньше.
+    /// </param>
     public SecurityViewModel(
         IAccountApi accountApi,
         IAuthApi authApi,
@@ -186,7 +190,8 @@ public sealed partial class SecurityViewModel : ObservableObject, IPinSetupOwner
         AutoRetryLoop? autoRetry = null,
         PinSignInService? pinSignIn = null,
         IQuickSignInIntentStore? quickSignInIntent = null,
-        IOfflineReader? offline = null)
+        IOfflineReader? offline = null,
+        IClientTelegramApi? telegramApi = null)
     {
         ArgumentNullException.ThrowIfNull(accountApi);
         ArgumentNullException.ThrowIfNull(authApi);
@@ -201,9 +206,16 @@ public sealed partial class SecurityViewModel : ObservableObject, IPinSetupOwner
         _quickSignInIntent = quickSignInIntent;
         _offline = offline;
 
+        Telegram = telegramApi is null ? null : new TelegramLinkViewModel(telegramApi);
+
         _autoRetry = autoRetry ?? new AutoRetryLoop();
         _autoRetry.StateChanged += OnAutoRetryStateChanged;
     }
+
+    /// <summary>
+    /// Карточка привязки Telegram; <c>null</c>, когда зависимости нет (старые вызовы).
+    /// </summary>
+    public TelegramLinkViewModel? Telegram { get; }
 
     /// <summary>
     /// Идёт первая проверка сессии и профиля.
@@ -719,6 +731,13 @@ public sealed partial class SecurityViewModel : ObservableObject, IPinSetupOwner
             await PrepareQuickSignInAsync(cancellationToken);
 
             await LoadProfileAsync(_profile is not null, cancellationToken);
+
+            // Карточка живёт внутри блока с данными профиля: без него показывать её нечему.
+            // Сбой привязки не должен ронять экран — ViewModel карточки показывает причину сам.
+            if (Telegram is not null && _profile is not null)
+            {
+                await Telegram.LoadAsync(cancellationToken);
+            }
         }
         catch (OperationCanceledException)
         {
@@ -770,6 +789,8 @@ public sealed partial class SecurityViewModel : ObservableObject, IPinSetupOwner
         IsPinBusy = false;
         SyncPinSwitch(false);
         PinResult = null;
+
+        Telegram?.Reset();
 
         OnPropertyChanged(nameof(ShowLoading));
         OnPropertyChanged(nameof(ShowError));

@@ -51,6 +51,13 @@
                 LineBreakMode="WordWrap"
                 Text="{Binding MarkAllError}"
                 TextColor="{AppThemeBinding Light={StaticResource Destructive}, Dark={StaticResource DestructiveDark}}" />
+
+            <!--
+                Привязка Telegram мастера: тот же блок, что и на «Безопасности» клиента.
+                Состояние читается из существующих настроек напоминаний, отдельных запросов
+                у карточки нет; инбокс ниже работает как прежде.
+            -->
+            <controls:TelegramLinkView BindingContext="{Binding Telegram}" />
         </VerticalStackLayout>
 
         <Grid Grid.Row="2" RowDefinitions="Auto,*">

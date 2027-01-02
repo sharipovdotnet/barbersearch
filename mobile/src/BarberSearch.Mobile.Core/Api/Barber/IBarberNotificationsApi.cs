@@ -2,6 +2,7 @@ using BarberSearch.Contracts.Common;
 using BarberSearch.Contracts.Notifications;
 using BarberSearch.Contracts.Notifications.CreateTelegramLink;
 using BarberSearch.Contracts.Notifications.UpdateNotificationSettings;
+using BarberSearch.Mobile.Core.Api.Telegram;
 
 namespace BarberSearch.Mobile.Core.Api.Barber;
 
@@ -18,8 +19,14 @@ namespace BarberSearch.Mobile.Core.Api.Barber;
 /// Маршрут <c>{id}</c> ограничен <c>guid</c> на сервере: <c>read-all</c> и <c>unread-count</c>
 /// не могут быть разобраны как идентификатор уведомления.
 /// </para>
+/// <para>
+/// Порт привязки Telegram (<see cref="ITelegramLinkApi"/>) реализован поверх уже
+/// существующих настроек и точек привязки: отдельных запросов у мастера не появляется.
+/// Реализации по умолчанию оставлены для заглушек и прежних реализаций интерфейса, которым
+/// не нужен Telegram; <see cref="BarberNotificationsApi"/> переопределяет их явно.
+/// </para>
 /// </remarks>
-public interface IBarberNotificationsApi
+public interface IBarberNotificationsApi : ITelegramLinkApi
 {
     /// <summary>
     /// Читает страницу инбокса: свежие уведомления сверху, keyset-курсор.
@@ -121,4 +128,22 @@ public interface IBarberNotificationsApi
     /// <param name="cancellationToken">Токен отмены.</param>
     /// <exception cref="BarberSearchApiException">API ответил ошибкой.</exception>
     Task UnlinkTelegramAsync(CancellationToken cancellationToken = default);
+
+    /// <inheritdoc />
+    async Task<TelegramLinkState> ITelegramLinkApi.GetStateAsync(
+        CancellationToken cancellationToken)
+    {
+        var settings = await GetSettingsAsync(cancellationToken).ConfigureAwait(false);
+
+        return TelegramLinkState.FromBarberSettings(settings);
+    }
+
+    /// <inheritdoc />
+    Task<TelegramLinkResponse> ITelegramLinkApi.CreateLinkAsync(
+        CancellationToken cancellationToken) =>
+        CreateTelegramLinkAsync(cancellationToken);
+
+    /// <inheritdoc />
+    Task ITelegramLinkApi.UnlinkAsync(CancellationToken cancellationToken) =>
+        UnlinkTelegramAsync(cancellationToken);
 }

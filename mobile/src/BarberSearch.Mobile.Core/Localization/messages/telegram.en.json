@@ -1,0 +1,19 @@
+{
+  "Уведомления в Telegram": "Telegram notifications",
+  "Присылать уведомления о записях в Telegram.": "Receive booking notifications in Telegram.",
+  "В Telegram приходят время, услуга, салон и мастер. Телефон, заметка и причина отмены не отправляются.": "Telegram receives the time, service, salon and barber. Your phone number, notes and the cancellation reason are never sent.",
+  "Telegram не настроен на сервере.": "Telegram is not configured on the server.",
+  "Уведомления в Telegram временно отключены.": "Telegram notifications are temporarily disabled.",
+  "Подключён": "Connected",
+  "Не подключён": "Not connected",
+  "Подключить": "Connect",
+  "Отключить": "Disconnect",
+  "Проверить": "Check",
+  "Открыть Telegram": "Open Telegram",
+  "Код: {0}": "Code: {0}",
+  "Откройте бота и нажмите «Открыть Telegram». Код действует 10 минут.": "Open the bot and tap “Open Telegram”. The code is valid for 10 minutes.",
+  "Не удалось загрузить настройки Telegram.": "Could not load Telegram settings.",
+  "Не удалось подключить Telegram.": "Could not connect Telegram.",
+  "Не удалось отключить Telegram.": "Could not disconnect Telegram.",
+  "Telegram уже подключён. Обновите состояние.": "Telegram is already connected. Refresh the status."
+}

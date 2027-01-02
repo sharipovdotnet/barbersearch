@@ -1,0 +1,162 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentView
+    x:Class="BarberSearch.Mobile.Controls.TelegramLinkView"
+    xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+    xmlns:loc="clr-namespace:BarberSearch.Mobile.Localization"
+    xmlns:vm="clr-namespace:BarberSearch.Mobile.Core.ViewModels;assembly=BarberSearch.Mobile.Core"
+    x:DataType="vm:TelegramLinkViewModel">
+
+    <!--
+        Общая карточка привязки Telegram: её показывает «Безопасность» клиента и
+        «Уведомления» мастера. Текущее состояние и команды приходят из
+        TelegramLinkViewModel (BindingContext карточки); сама карточка про кабинет ничего не
+        знает. Состояния: первая загрузка, ошибка с «Повторить», «не подключён» с кнопкой
+        (неактивной при ненастроенном боте или выключенном канале) и «подключён» с датой и
+        «Отключить». После выдачи кода — код вручную, ссылка на бота, «Открыть Telegram» и
+        «Проверить». Ссылку открывает code-behind: Core не знает про Launcher.
+    -->
+    <Border
+        Padding="16"
+        Stroke="{AppThemeBinding Light={StaticResource Border}, Dark={StaticResource BorderDark}}"
+        StrokeShape="RoundRectangle 10">
+        <VerticalStackLayout Spacing="8">
+
+            <Label
+                FontFamily="GeistSemiBold"
+                FontSize="16"
+                Text="{loc:Translate Key='Уведомления в Telegram'}" />
+            <Label
+                FontSize="12"
+                LineBreakMode="WordWrap"
+                Text="{loc:Translate Key='Присылать уведомления о записях в Telegram.'}"
+                TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
+
+            <!-- Первая загрузка. -->
+            <ActivityIndicator
+                HorizontalOptions="Center"
+                IsRunning="{Binding ShowLoading}"
+                IsVisible="{Binding ShowLoading}" />
+
+            <!-- Первая загрузка не удалась: причина и «Повторить». -->
+            <VerticalStackLayout IsVisible="{Binding ShowLoadError}" Spacing="8">
+                <Label
+                    FontSize="12"
+                    LineBreakMode="WordWrap"
+                    Text="{Binding LoadError}"
+                    TextColor="{AppThemeBinding Light={StaticResource Destructive}, Dark={StaticResource DestructiveDark}}" />
+                <Button
+                    Command="{Binding RetryCommand}"
+                    HorizontalOptions="Start"
+                    Text="{loc:Translate Key='Повторить'}" />
+            </VerticalStackLayout>
+
+            <VerticalStackLayout IsVisible="{Binding HasLoaded}" Spacing="8">
+
+                <!-- Бот не настроен или канал выключен: кнопка подключения неактивна. -->
+                <Label
+                    FontSize="12"
+                    IsVisible="{Binding ShowBotNotConfigured}"
+                    LineBreakMode="WordWrap"
+                    Text="{loc:Translate Key='Telegram не настроен на сервере.'}"
+                    TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
+                <Label
+                    FontSize="12"
+                    IsVisible="{Binding ShowNotificationsDisabled}"
+                    LineBreakMode="WordWrap"
+                    Text="{loc:Translate Key='Уведомления в Telegram временно отключены.'}"
+                    TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
+
+                <!-- Подключён: состояние, дата и отвязка. -->
+                <Label
+                    FontSize="14"
+                    IsVisible="{Binding ShowLinked}"
+                    Text="{loc:Translate Key='Подключён'}" />
+                <Label
+                    FontSize="12"
+                    IsVisible="{Binding HasLinkedAt}"
+                    LineBreakMode="WordWrap"
+                    Text="{Binding LinkedAtText}"
+                    TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
+                <Button
+                    BackgroundColor="{AppThemeBinding Light={StaticResource Secondary}, Dark={StaticResource SecondaryDark}}"
+                    Command="{Binding UnlinkCommand}"
+                    HorizontalOptions="Start"
+                    IsEnabled="{Binding CanUnlink}"
+                    IsVisible="{Binding ShowLinked}"
+                    Text="{loc:Translate Key='Отключить'}"
+                    TextColor="{AppThemeBinding Light={StaticResource SecondaryForeground}, Dark={StaticResource SecondaryForegroundDark}}" />
+
+                <!-- Не подключён: кнопка видна всегда, но работает только при готовом канале. -->
+                <Label
+                    FontSize="14"
+                    IsVisible="{Binding ShowUnlinked}"
+                    Text="{loc:Translate Key='Не подключён'}"
+                    TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
+                <Button
+                    Command="{Binding LinkCommand}"
+                    HorizontalOptions="Start"
+                    IsEnabled="{Binding CanLink}"
+                    IsVisible="{Binding ShowLinkButton}"
+                    Text="{loc:Translate Key='Подключить'}" />
+
+                <!-- Выдан код: его можно ввести вручную, открыть ссылку и проверить привязку. -->
+                <VerticalStackLayout IsVisible="{Binding ShowLinkCode}" Spacing="8">
+                    <Label
+                        FontSize="14"
+                        LineBreakMode="WordWrap"
+                        Text="{Binding LinkCodeText}" />
+                    <Label
+                        FontSize="12"
+                        IsVisible="{Binding HasDeepLink}"
+                        LineBreakMode="CharacterWrap"
+                        Text="{Binding DeepLink}"
+                        TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
+                    <Label
+                        FontSize="12"
+                        LineBreakMode="WordWrap"
+                        Text="{loc:Translate Key='Откройте бота и нажмите «Открыть Telegram». Код действует 10 минут.'}"
+                        TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
+                    <FlexLayout
+                        AlignItems="Center"
+                        Direction="Row"
+                        Wrap="Wrap">
+                        <Button
+                            Margin="0,0,8,8"
+                            Clicked="OnOpenTelegramClicked"
+                            IsVisible="{Binding HasDeepLink}"
+                            Text="{loc:Translate Key='Открыть Telegram'}" />
+                        <Button
+                            Margin="0,0,8,8"
+                            BackgroundColor="{AppThemeBinding Light={StaticResource Secondary}, Dark={StaticResource SecondaryDark}}"
+                            Command="{Binding CheckCommand}"
+                            IsEnabled="{Binding CanCheck}"
+                            Text="{loc:Translate Key='Проверить'}"
+                            TextColor="{AppThemeBinding Light={StaticResource SecondaryForeground}, Dark={StaticResource SecondaryForegroundDark}}" />
+                    </FlexLayout>
+                </VerticalStackLayout>
+
+                <ActivityIndicator
+                    HorizontalOptions="Start"
+                    IsRunning="{Binding IsBusy}"
+                    IsVisible="{Binding IsBusy}" />
+
+                <Label
+                    FontSize="12"
+                    IsVisible="{Binding HasErrorMessage}"
+                    LineBreakMode="WordWrap"
+                    Text="{Binding ErrorMessage}"
+                    TextColor="{AppThemeBinding Light={StaticResource Destructive}, Dark={StaticResource DestructiveDark}}" />
+
+                <!-- Что уходит в Telegram и чего там нет. -->
+                <Label
+                    FontSize="12"
+                    LineBreakMode="WordWrap"
+                    Text="{loc:Translate Key='В Telegram приходят время, услуга, салон и мастер. Телефон, заметка и причина отмены не отправляются.'}"
+                    TextColor="{AppThemeBinding Light={StaticResource MutedForeground}, Dark={StaticResource MutedForegroundDark}}" />
+            </VerticalStackLayout>
+
+        </VerticalStackLayout>
+    </Border>
+
+</ContentView>

@@ -4,6 +4,7 @@ using BarberSearch.Application.Emails;
 using BarberSearch.Application.Push;
 using BarberSearch.Application.SupportRequests;
 using BarberSearch.Application.Sync;
+using BarberSearch.Application.TelegramNotifications;
 using BarberSearch.Domain;
 using BarberSearch.Web.Auth;
 
@@ -42,6 +43,14 @@ public sealed record StartupSettings
     private const string PUSH_PROJECT_ID_KEY = "Push:ProjectId";
     private const string PUSH_SERVICE_ACCOUNT_JSON_KEY = "Push:ServiceAccountJson";
     private const string PUSH_SERVICE_ACCOUNT_PATH_KEY = "Push:ServiceAccountPath";
+    private const string TELEGRAM_NOTIFICATIONS_ENABLED_KEY = "TelegramNotifications:Enabled";
+    private const string TELEGRAM_NOTIFICATIONS_INTERVAL_SECONDS_KEY =
+        "TelegramNotifications:IntervalSeconds";
+    private const string TELEGRAM_NOTIFICATIONS_BATCH_SIZE_KEY = "TelegramNotifications:BatchSize";
+    private const string TELEGRAM_NOTIFICATIONS_MAX_ATTEMPTS_KEY =
+        "TelegramNotifications:MaxAttempts";
+    private const string TELEGRAM_NOTIFICATIONS_RETENTION_DAYS_KEY =
+        "TelegramNotifications:RetentionDays";
     private const string ADDRESS_SUGGESTIONS_ENABLED_KEY = "AddressSuggestions:Enabled";
     private const string ADDRESS_SUGGESTIONS_BASE_URL_KEY = "AddressSuggestions:BaseUrl";
     private const string ADDRESS_SUGGESTIONS_API_KEY_KEY = "AddressSuggestions:ApiKey";
@@ -122,6 +131,16 @@ public sealed record StartupSettings
     /// а не падение старта.
     /// </remarks>
     public required PushOptions Push { get; init; }
+
+    /// <summary>
+    /// Проверенные настройки Telegram-канала: флаг, интервал, пачка, попытки и ретенция.
+    /// </summary>
+    /// <remarks>
+    /// Проверяются только числовые диапазоны и флаг; токен и имя бота не валидируются:
+    /// приложение обязано стартовать без них, а канал тогда — no-op. Дополнительно требуется,
+    /// чтобы фиксированное окно напоминания (60 минут) было не короче одного тика.
+    /// </remarks>
+    public required TelegramNotificationsOptions TelegramNotifications { get; init; }
 
     /// <summary>
     /// Проверенные настройки подсказок города и адреса: флаг, адрес провайдера, ключ и пределы.
@@ -273,6 +292,7 @@ public sealed record StartupSettings
                     max: 365)
             },
             Push = ReadPushOptions(configuration),
+            TelegramNotifications = ReadTelegramNotificationsOptions(configuration),
             AddressSuggestions = ReadAddressSuggestions(configuration, environment),
             Support = ReadSupportOptions(configuration),
             Sync = new SyncOptions
@@ -441,6 +461,64 @@ public sealed record StartupSettings
             throw new InvalidOperationException(
                 "Push:ReminderLeadMinutes must cover at least one Push:IntervalSeconds tick: "
                 + $"{options.ReminderLeadMinutes} minutes is shorter than "
+                + $"{options.IntervalSeconds} seconds.");
+        }
+
+        return options;
+    }
+
+    /// <summary>
+    /// Читает и проверяет секцию <c>TelegramNotifications</c>.
+    /// </summary>
+    /// <remarks>
+    /// Числовые диапазоны проверяются здесь, токен и имя бота — нет: пустой бот — штатное
+    /// выключенное состояние. Дополнительно требуется, чтобы окно напоминания (60 минут)
+    /// покрывало хотя бы один тик: иначе тик мог бы не попасть ни в одно окно.
+    /// </remarks>
+    /// <param name="configuration">Конфигурация приложения.</param>
+    /// <exception cref="InvalidOperationException">Значение вне диапазона или окно короче тика.</exception>
+    private static TelegramNotificationsOptions ReadTelegramNotificationsOptions(
+        IConfiguration configuration)
+    {
+        var options = new TelegramNotificationsOptions
+        {
+            // Включение воркера — необязательный флаг; пустая строка трактуется как false.
+            Enabled = bool.TryParse(
+                configuration[TELEGRAM_NOTIFICATIONS_ENABLED_KEY],
+                out var enabled)
+                && enabled,
+            IntervalSeconds = ReadInt(
+                configuration,
+                TELEGRAM_NOTIFICATIONS_INTERVAL_SECONDS_KEY,
+                TelegramNotificationsOptions.DEFAULT_INTERVAL_SECONDS,
+                min: 1,
+                max: 3600),
+            BatchSize = ReadInt(
+                configuration,
+                TELEGRAM_NOTIFICATIONS_BATCH_SIZE_KEY,
+                TelegramNotificationsOptions.DEFAULT_BATCH_SIZE,
+                min: 1,
+                max: 1000),
+            MaxAttempts = ReadInt(
+                configuration,
+                TELEGRAM_NOTIFICATIONS_MAX_ATTEMPTS_KEY,
+                TelegramNotificationsOptions.DEFAULT_MAX_ATTEMPTS,
+                min: 1,
+                max: 100),
+            RetentionDays = ReadInt(
+                configuration,
+                TELEGRAM_NOTIFICATIONS_RETENTION_DAYS_KEY,
+                TelegramNotificationsOptions.DEFAULT_RETENTION_DAYS,
+                min: 1,
+                max: 365)
+        };
+
+        if (TelegramNotificationsOptions.REMINDER_LEAD_MINUTES * 60 < options.IntervalSeconds)
+        {
+            throw new InvalidOperationException(
+                "The fixed TelegramNotifications reminder window (60 minutes) must cover at least "
+                + "one TelegramNotifications:IntervalSeconds tick: "
+                + $"{TelegramNotificationsOptions.REMINDER_LEAD_MINUTES} minutes is shorter than "
                 + $"{options.IntervalSeconds} seconds.");
         }
 

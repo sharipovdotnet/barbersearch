@@ -1,6 +1,7 @@
 using BarberSearch.Application.Abstractions;
 using BarberSearch.Application.Notifications;
 using BarberSearch.Application.Notifications.LinkTelegramChat;
+using BarberSearch.Application.TelegramNotifications.LinkClientTelegramChat;
 using BarberSearch.Application.TelegramVerifications.VerifyTelegramUsername;
 using BarberSearch.Contracts.Common;
 using BarberSearch.Infrastructure.Telegram;
@@ -30,6 +31,8 @@ public class TelegramPollingServiceTests
         "V" + new string('A', 32);
     private static readonly string LinkCodeWithVerificationPrefix =
         "V" + new string('A', 31);
+    private static readonly string ClientLinkCode =
+        "C" + new string('A', 32);
 
     [Theory]
     [InlineData(null)]
@@ -280,6 +283,50 @@ public class TelegramPollingServiceTests
     }
 
     [Fact]
+    public async Task Polling_routes_client_link_codes_to_the_client_handler()
+    {
+        var linkHandler = new FakeLinkHandler();
+        var clientHandler = new FakeClientLinkHandler();
+        var receiver = new FakeUpdateReceiver();
+        receiver.GetUpdatesResults.Enqueue(
+            Result.Success<IReadOnlyList<TelegramBotUpdate>, Failure>(
+            [
+                new TelegramBotUpdate(
+                    20,
+                    new TelegramBotMessage(
+                        $"/start {ClientLinkCode}",
+                        new TelegramBotChat(200),
+                        new TelegramBotUser("client_user"))),
+                new TelegramBotUpdate(
+                    21,
+                    new TelegramBotMessage(
+                        "/start AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+                        new TelegramBotChat(201),
+                        new TelegramBotUser("barber_user")))
+            ]));
+
+        using var provider = BuildProvider(linkHandler, clientHandler: clientHandler);
+        var service = CreateService(
+            PollingOptions(),
+            receiver,
+            provider.GetRequiredService<IServiceScopeFactory>());
+
+        var outcome = await service.PollOnceAsync(CancellationToken.None);
+
+        Assert.Equal(TelegramPollOutcome.Processed, outcome);
+
+        var client = Assert.Single(clientHandler.Commands);
+        Assert.Equal(20, client.UpdateId);
+        Assert.Equal(200, client.ChatId);
+        Assert.Equal(ClientLinkCode, client.Code);
+
+        var barber = Assert.Single(linkHandler.Commands);
+        Assert.Equal(21, barber.UpdateId);
+        Assert.Equal(201, barber.ChatId);
+        Assert.Equal("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", barber.Code);
+    }
+
+    [Fact]
     public async Task Polling_startup_delete_failure_is_logged_and_does_not_throw()
     {
         var receiver = new FakeUpdateReceiver
@@ -328,7 +375,8 @@ public class TelegramPollingServiceTests
 
     private static ServiceProvider BuildProvider(
         FakeLinkHandler? handler = null,
-        FakeVerifyHandler? verificationHandler = null)
+        FakeVerifyHandler? verificationHandler = null,
+        FakeClientLinkHandler? clientHandler = null)
     {
         var services = new ServiceCollection();
 
@@ -340,6 +388,11 @@ public class TelegramPollingServiceTests
         if (verificationHandler is not null)
         {
             services.AddSingleton<ICommandHandler<VerifyTelegramUsernameCommand>>(verificationHandler);
+        }
+
+        if (clientHandler is not null)
+        {
+            services.AddSingleton<ICommandHandler<LinkClientTelegramChatCommand>>(clientHandler);
         }
 
         return services.BuildServiceProvider();
@@ -376,6 +429,20 @@ public class TelegramPollingServiceTests
 
             return Task.FromResult(
                 Respond?.Invoke(command) ?? UnitResult.Success<Failure>());
+        }
+    }
+
+    private sealed class FakeClientLinkHandler : ICommandHandler<LinkClientTelegramChatCommand>
+    {
+        public List<LinkClientTelegramChatCommand> Commands { get; } = [];
+
+        public Task<UnitResult<Failure>> Handle(
+            LinkClientTelegramChatCommand command,
+            CancellationToken cancellationToken)
+        {
+            Commands.Add(command);
+
+            return Task.FromResult(UnitResult.Success<Failure>());
         }
     }
 

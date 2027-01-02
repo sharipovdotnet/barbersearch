@@ -6,6 +6,7 @@ using BarberSearch.Mobile.Core.Api.Barber;
 using BarberSearch.Mobile.Core.Formatting;
 using BarberSearch.Mobile.Core.Localization;
 using BarberSearch.Mobile.Core.Offline;
+using BarberSearch.Mobile.Core.ViewModels;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 
@@ -118,7 +119,16 @@ public sealed partial class BarberNotificationsViewModel : ObservableObject, IBa
         _nextPageAutoRetry = nextPageAutoRetry ?? new AutoRetryLoop();
         _firstPageAutoRetry.StateChanged += OnFirstPageAutoRetryStateChanged;
         _nextPageAutoRetry.StateChanged += OnNextPageAutoRetryStateChanged;
+
+        // Привязка Telegram живёт в том же API мастера: отдельных запросов у карточки нет,
+        // а её состояние читается из уже существующих настроек напоминаний.
+        Telegram = new TelegramLinkViewModel(api, timeProvider);
     }
+
+    /// <summary>
+    /// Карточка привязки Telegram мастера.
+    /// </summary>
+    public TelegramLinkViewModel Telegram { get; }
 
     /// <summary>
     /// Строка просит открыть «Записи»: deep link в конкретный визит невозможен.
@@ -394,6 +404,10 @@ public sealed partial class BarberNotificationsViewModel : ObservableObject, IBa
         }
 
         TryStartFirstPageAutoRetry();
+
+        // Карточка привязки читается после инбокса и отдельно от него: её сбой не должен
+        // задерживать ленту (автоповтор уже запущен), а инбокс — прятать настройку канала.
+        await Telegram.LoadAsync(cancellationToken);
     }
 
     /// <inheritdoc />

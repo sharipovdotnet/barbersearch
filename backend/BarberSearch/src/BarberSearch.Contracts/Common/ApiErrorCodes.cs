@@ -1747,6 +1747,34 @@ public static class ApiErrorCodes
     }
 
     /// <summary>
+    /// Настройки клиентского Telegram-чата.
+    /// </summary>
+    /// <remarks>
+    /// Коды операций сохранения настроек. Ошибки правил (<c>clientTelegramSettings.*</c>)
+    /// родились в домене и здесь не дублируются. Гонка первого запроса кода приходит как
+    /// <c>clientTelegramSettings.add.uniqueViolation</c>; обработчик перечитывает уже
+    /// созданную строку и выдаёт новый код, а не отдаёт <c>409</c> клиенту.
+    /// </remarks>
+    public static class ClientTelegramSettings
+    {
+        /// <summary>
+        /// Префикс кодов создания настроек; гонка первого запроса кода даёт
+        /// <c>clientTelegramSettings.add.uniqueViolation</c>.
+        /// </summary>
+        public const string AddPrefix = "clientTelegramSettings.add";
+
+        /// <summary>
+        /// Гонка двух первых запросов кода: строку уже создал параллельный запрос; <c>409</c>.
+        /// </summary>
+        public const string AddUniqueViolation = AddPrefix + ".uniqueViolation";
+
+        /// <summary>
+        /// Префикс кодов обновления настроек; к нему добавляется суффикс из фабрик.
+        /// </summary>
+        public const string UpdatePrefix = "clientTelegramSettings.update";
+    }
+
+    /// <summary>
     /// Push-уведомления клиенту: доставка через FCM и регистрация устройств.
     /// </summary>
     /// <remarks>

@@ -40,6 +40,7 @@ public class BookingConcurrencyTests
             new FakeBookingStatusPushNotifier(),
             new FakeBarberBookingPushNotifier(),
             new FakeBookingChangeEmailNotifier(),
+            new FakeBookingTelegramNotifier(),
             NullLogger<CancelBookingHandler>.Instance);
 
         var result = await handler.Handle(

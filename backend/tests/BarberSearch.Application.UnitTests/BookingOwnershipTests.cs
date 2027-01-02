@@ -78,6 +78,7 @@ public class BookingOwnershipTests
             profiles,
             new FakeCurrentUser(clientId),
             push,
+            new FakeBookingTelegramNotifier(),
             NullLogger<ConfirmBookingHandler>.Instance);
 
         var result = await handler.Handle(
@@ -106,6 +107,7 @@ public class BookingOwnershipTests
             profiles,
             new FakeCurrentUser(barberId),
             push,
+            new FakeBookingTelegramNotifier(),
             NullLogger<ConfirmBookingHandler>.Instance);
 
         var result = await handler.Handle(
@@ -133,6 +135,7 @@ public class BookingOwnershipTests
             new FakeBarberProfileRepository(),
             new FakeCurrentUser(Guid.CreateVersion7(), isAdmin: true),
             push,
+            new FakeBookingTelegramNotifier(),
             NullLogger<ConfirmBookingHandler>.Instance);
 
         var result = await handler.Handle(
@@ -167,6 +170,7 @@ public class BookingOwnershipTests
             profiles,
             new FakeCurrentUser(barberId),
             push,
+            new FakeBookingTelegramNotifier(),
             NullLogger<ConfirmBookingHandler>.Instance);
 
         var result = await handler.Handle(
@@ -198,6 +202,7 @@ public class BookingOwnershipTests
             profiles,
             new FakeCurrentUser(barberId),
             push,
+            new FakeBookingTelegramNotifier(),
             NullLogger<ConfirmBookingHandler>.Instance);
 
         var result = await handler.Handle(
@@ -206,6 +211,72 @@ public class BookingOwnershipTests
 
         Assert.True(result.IsSuccess);
         Assert.Equal(BookingStatus.Confirmed, booking.Status);
+    }
+
+    [Fact]
+    public async Task Confirm_WhenTelegramFails_StillSucceeds()
+    {
+        var barberId = Guid.CreateVersion7();
+        var profile = CreateProfile(barberId);
+        var booking = CreateBooking(Guid.CreateVersion7(), profile.Id);
+        var bookings = new FakeBookingRepository();
+        bookings.Add(booking);
+        var profiles = new FakeBarberProfileRepository();
+        profiles.Add(profile);
+        var telegram = new FakeBookingTelegramNotifier
+        {
+            Failure = new Failure(Error.Failure(
+                "internal.database",
+                "The Telegram notification could not be saved."))
+        };
+        var handler = new ConfirmBookingHandler(
+            bookings,
+            profiles,
+            new FakeCurrentUser(barberId),
+            new FakeBookingStatusPushNotifier(),
+            telegram,
+            NullLogger<ConfirmBookingHandler>.Instance);
+
+        var result = await handler.Handle(
+            new ConfirmBookingCommand(booking.Id),
+            CancellationToken.None);
+
+        // Telegram-сбой не откатывает уже сохранённое подтверждение.
+        Assert.True(result.IsSuccess);
+        Assert.Equal(BookingStatus.Confirmed, booking.Status);
+        Assert.Equal(1, bookings.UpdateCalls);
+        Assert.Equal(1, telegram.StatusCalls);
+    }
+
+    [Fact]
+    public async Task Confirm_WhenTelegramThrows_StillSucceeds()
+    {
+        var barberId = Guid.CreateVersion7();
+        var profile = CreateProfile(barberId);
+        var booking = CreateBooking(Guid.CreateVersion7(), profile.Id);
+        var bookings = new FakeBookingRepository();
+        bookings.Add(booking);
+        var profiles = new FakeBarberProfileRepository();
+        profiles.Add(profile);
+        var telegram = new FakeBookingTelegramNotifier
+        {
+            Exception = new InvalidOperationException("Telegram transport failed")
+        };
+        var handler = new ConfirmBookingHandler(
+            bookings,
+            profiles,
+            new FakeCurrentUser(barberId),
+            new FakeBookingStatusPushNotifier(),
+            telegram,
+            NullLogger<ConfirmBookingHandler>.Instance);
+
+        var result = await handler.Handle(
+            new ConfirmBookingCommand(booking.Id),
+            CancellationToken.None);
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal(BookingStatus.Confirmed, booking.Status);
+        Assert.Equal(1, telegram.StatusCalls);
     }
 
     [Fact]
@@ -224,6 +295,7 @@ public class BookingOwnershipTests
             push,
             new FakeBarberBookingPushNotifier(),
             email,
+            new FakeBookingTelegramNotifier(),
             NullLogger<CancelBookingHandler>.Instance);
 
         var result = await handler.Handle(
@@ -261,6 +333,7 @@ public class BookingOwnershipTests
             new FakeBookingStatusPushNotifier(),
             new FakeBarberBookingPushNotifier(),
             email,
+            new FakeBookingTelegramNotifier(),
             NullLogger<CancelBookingHandler>.Instance);
 
         var result = await handler.Handle(
@@ -296,6 +369,7 @@ public class BookingOwnershipTests
             new FakeBookingStatusPushNotifier(),
             new FakeBarberBookingPushNotifier(),
             CreateEmailNotifier(users, outbox, isMobileApp: true),
+            new FakeBookingTelegramNotifier(),
             NullLogger<CancelBookingHandler>.Instance);
 
         var result = await handler.Handle(
@@ -321,6 +395,7 @@ public class BookingOwnershipTests
             push,
             new FakeBarberBookingPushNotifier(),
             new FakeBookingChangeEmailNotifier(),
+            new FakeBookingTelegramNotifier(),
             NullLogger<CancelBookingHandler>.Instance);
 
         var result = await handler.Handle(
@@ -349,6 +424,7 @@ public class BookingOwnershipTests
             push,
             new FakeBarberBookingPushNotifier(),
             new FakeBookingChangeEmailNotifier(),
+            new FakeBookingTelegramNotifier(),
             NullLogger<CancelBookingHandler>.Instance);
 
         var result = await handler.Handle(
@@ -381,6 +457,7 @@ public class BookingOwnershipTests
             new FakeBookingStatusPushNotifier(),
             new FakeBarberBookingPushNotifier(),
             new FakeBookingChangeEmailNotifier(),
+            new FakeBookingTelegramNotifier(),
             NullLogger<CancelBookingHandler>.Instance);
 
         var result = await handler.Handle(
@@ -409,6 +486,7 @@ public class BookingOwnershipTests
             push,
             new FakeBarberBookingPushNotifier(),
             new FakeBookingChangeEmailNotifier(),
+            new FakeBookingTelegramNotifier(),
             NullLogger<CancelBookingHandler>.Instance);
 
         var result = await handler.Handle(
@@ -442,6 +520,7 @@ public class BookingOwnershipTests
             push,
             new FakeBarberBookingPushNotifier(),
             new FakeBookingChangeEmailNotifier(),
+            new FakeBookingTelegramNotifier(),
             NullLogger<CancelBookingHandler>.Instance);
 
         var result = await handler.Handle(
@@ -475,6 +554,7 @@ public class BookingOwnershipTests
             push,
             new FakeBarberBookingPushNotifier(),
             new FakeBookingChangeEmailNotifier(),
+            new FakeBookingTelegramNotifier(),
             NullLogger<CancelBookingHandler>.Instance);
 
         var result = await handler.Handle(
@@ -501,6 +581,7 @@ public class BookingOwnershipTests
             push,
             new FakeBarberBookingPushNotifier(),
             new FakeBookingChangeEmailNotifier(),
+            new FakeBookingTelegramNotifier(),
             NullLogger<CancelBookingHandler>.Instance);
 
         var result = await handler.Handle(
@@ -539,6 +620,7 @@ public class BookingOwnershipTests
             push,
             new FakeBarberBookingPushNotifier(),
             new FakeBookingChangeEmailNotifier(),
+            new FakeBookingTelegramNotifier(),
             NullLogger<CancelBookingHandler>.Instance);
 
         var result = await handler.Handle(
@@ -549,6 +631,76 @@ public class BookingOwnershipTests
         Assert.True(result.IsSuccess);
         Assert.Equal(BookingStatus.Cancelled, booking.Status);
         Assert.Equal(1, bookings.UpdateCalls);
+    }
+
+    [Fact]
+    public async Task Cancel_WhenTelegramFails_StillSucceeds()
+    {
+        var barberId = Guid.CreateVersion7();
+        var profile = CreateProfile(barberId);
+        var booking = CreateBooking(Guid.CreateVersion7(), profile.Id);
+        var bookings = new FakeBookingRepository();
+        bookings.Add(booking);
+        var profiles = new FakeBarberProfileRepository();
+        profiles.Add(profile);
+        var telegram = new FakeBookingTelegramNotifier
+        {
+            Failure = new Failure(Error.Failure(
+                "internal.database",
+                "The Telegram notification could not be saved."))
+        };
+        var handler = new CancelBookingHandler(
+            bookings,
+            profiles,
+            new FakeCurrentUser(barberId),
+            new FakeBookingStatusPushNotifier(),
+            new FakeBarberBookingPushNotifier(),
+            new FakeBookingChangeEmailNotifier(),
+            telegram,
+            NullLogger<CancelBookingHandler>.Instance);
+
+        var result = await handler.Handle(
+            new CancelBookingCommand(booking.Id, "barber is sick"),
+            CancellationToken.None);
+
+        // Отмена уже сохранена: сбой Telegram не превращает её в ошибку.
+        Assert.True(result.IsSuccess);
+        Assert.Equal(BookingStatus.Cancelled, booking.Status);
+        Assert.Equal(1, bookings.UpdateCalls);
+        Assert.Equal(1, telegram.StatusCalls);
+    }
+
+    [Fact]
+    public async Task Cancel_WhenTelegramThrows_StillSucceeds()
+    {
+        var barberId = Guid.CreateVersion7();
+        var profile = CreateProfile(barberId);
+        var booking = CreateBooking(Guid.CreateVersion7(), profile.Id);
+        var bookings = new FakeBookingRepository();
+        bookings.Add(booking);
+        var profiles = new FakeBarberProfileRepository();
+        profiles.Add(profile);
+        var telegram = new FakeBookingTelegramNotifier
+        {
+            Exception = new InvalidOperationException("Telegram transport failed")
+        };
+        var handler = new CancelBookingHandler(
+            bookings,
+            profiles,
+            new FakeCurrentUser(barberId),
+            new FakeBookingStatusPushNotifier(),
+            new FakeBarberBookingPushNotifier(),
+            new FakeBookingChangeEmailNotifier(),
+            telegram,
+            NullLogger<CancelBookingHandler>.Instance);
+
+        var result = await handler.Handle(
+            new CancelBookingCommand(booking.Id, "barber is sick"),
+            CancellationToken.None);
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal(BookingStatus.Cancelled, booking.Status);
+        Assert.Equal(1, telegram.StatusCalls);
     }
 
     [Fact]
